@@ -44,7 +44,9 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--runs", type=int, default=2)
-    parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--threads",
+                        type=int,
+                        default=os.getenv("AICORE_TEST_THREADS", "8"))
     parser.add_argument("--source-benchmark-python", type=Path,
                         help="isolated source CUDA environment; required for release GPU throughput")
     parser.add_argument("--source-benchmark-root", type=Path,

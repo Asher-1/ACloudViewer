@@ -1,12 +1,11 @@
 {
   "schema_version": 1,
-  "approved_on": "2026-10-22",
-  "catalog_sha256": "47725354e1bf7ba2ef2907e8a109b227ab4b5ecb223de2c8761c1ee5cadd854e",
-  "validation_manifest_sha256": "07b8f4d97b79a26e2258f0cdab1438824cb5a974ecc6d9f46815f8a14f19145f",
+  "approved_on": "2026-12-08",
+  "validation_manifest_sha256": "5e981dcf2e452673ee0864a90a70544782345a0e9ce465b752aabdb9a0a1b5e1",
   "excluded_tasks": [
     "sam3d",
     "trellis",
-    "map_anything",
+    "multi_view_recon",
     "lingbot"
   ],
   "excluded_model_globs": {
@@ -38,10 +37,10 @@
     ]
   },
   "scope_counts": {
-    "catalog_rows": 556,
+    "catalog_rows": 545,
     "selected_rows": 344,
     "selected_unique_files": 326,
-    "waived_rows": 212,
+    "waived_rows": 201,
     "waived_unique_files": 200,
     "selected_tasks": 18
   },

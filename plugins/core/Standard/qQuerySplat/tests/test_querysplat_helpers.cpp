@@ -19,7 +19,7 @@
 
 TEST(QuerySplatCatalog, RowsArePublished) {
     const auto models = QuerySplatHelpers::catalogModels();
-    ASSERT_EQ(models.size(), 4);  // decoder f32/f16/q8_0 + lpips
+    ASSERT_EQ(models.size(), 3);  // decoder f16/q8_0 + lpips
     int decoders = 0;
     int lpips = 0;
     for (const auto& m : models) {
@@ -34,24 +34,24 @@ TEST(QuerySplatCatalog, RowsArePublished) {
                   nullptr)
                 << m.filename.toStdString();
     }
-    EXPECT_EQ(decoders, 3);
+    EXPECT_EQ(decoders, 2);
     EXPECT_EQ(lpips, 1);
 }
 
 TEST(QuerySplatCatalog, DecoderOrderPutsQ8First) {
     const auto decoders = QuerySplatHelpers::decoderModels();
-    ASSERT_EQ(decoders.size(), 3);
+    ASSERT_EQ(decoders.size(), 2);
     EXPECT_EQ(decoders[0].filename,
               QStringLiteral("querysplat-paper-q8_0.gguf"));
     EXPECT_EQ(QuerySplatHelpers::defaultDecoderIndex(), 0);
 }
 
-TEST(QuerySplatCatalog, DefaultEncoderDelegatesToMapAnything) {
+TEST(QuerySplatCatalog, DefaultEncoderDelegatesToMultiViewRecon) {
     const QString enc = QuerySplatHelpers::encoderDefaultPath();
     EXPECT_TRUE(enc.contains(QStringLiteral("vggt-omega-1b-512")))
             << enc.toStdString();
-    // the shared encoder resolves through the map_anything cache root
-    EXPECT_TRUE(enc.contains(QStringLiteral("map_anything_models")))
+    // the shared encoder resolves through the multi_view_recon cache root
+    EXPECT_TRUE(enc.contains(QStringLiteral("multi_view_recon_models")))
             << enc.toStdString();
 }
 
@@ -68,9 +68,9 @@ TEST(QuerySplatCatalog, ResolveCachePath) {
 
 TEST(QuerySplatCapiContract, AbiVersionAndCatalog) {
     EXPECT_EQ(aicore_querysplat_abi_version(), 1);
-    EXPECT_EQ(aicore_querysplat_model_count(), 4);
+    EXPECT_EQ(aicore_querysplat_model_count(), 3);
     ASSERT_NE(aicore_querysplat_model_at(0), nullptr);
-    EXPECT_EQ(aicore_querysplat_model_at(4), nullptr);
+    EXPECT_EQ(aicore_querysplat_model_at(3), nullptr);
     // role defaults: decoder/encoder/lpips resolve, unknown role does not
     EXPECT_NE(aicore_querysplat_model_default("decoder"), nullptr);
     EXPECT_NE(aicore_querysplat_model_default("encoder"), nullptr);

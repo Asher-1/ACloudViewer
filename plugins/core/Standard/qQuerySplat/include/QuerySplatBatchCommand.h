@@ -27,7 +27,7 @@
 #include "ecvCommandLineInterface.h"
 
 #ifdef AICore_ENABLED
-#include <aicore/map_anything_capi.h>
+#include <aicore/multi_view_recon_capi.h>
 #include <aicore/querysplat_capi.h>
 
 #include <cmath>
@@ -64,7 +64,7 @@ struct CommandQuerySplatPredict : public ccCommandLineInterface::Command {
                  "Decoder GGUF path or published catalog filename"},
                 {"ENCODER", "string", "",
                  "VGGT-Omega encoder GGUF; empty = catalog default (the "
-                 "map_anything shared cache)"},
+                 "multi_view_recon shared cache)"},
                 {"DEVICE", "string", "auto", "auto|cpu|cuda|vulkan|metal[:N]"},
                 {"IMAGE_SIZE", "int", "0", "0 uses the decoder GGUF metadata"},
                 {"TTO", "bool", "0", "Run test-time optimization"},
@@ -148,9 +148,9 @@ struct CommandQuerySplatPredict : public ccCommandLineInterface::Command {
         }
         {
             QString url;
-            const int32_t n = aicore_map_anything_model_count();
+            const int32_t n = aicore_multi_view_recon_model_count();
             for (int32_t i = 0; i < n; ++i) {
-                const auto* e = aicore_map_anything_model_at(i);
+                const auto* e = aicore_multi_view_recon_model_at(i);
                 if (e && encoderName == QString::fromUtf8(e->filename)) {
                     url = QString::fromUtf8(e->download_url);
                     break;

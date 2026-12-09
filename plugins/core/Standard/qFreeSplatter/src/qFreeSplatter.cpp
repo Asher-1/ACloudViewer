@@ -193,7 +193,7 @@ float sceneMaxExtentFromBBox(const ccBBox& bbox) {
 bool computeAdaptiveSceneExtent(const FreeSplatterResult& result,
                                 float opacityThreshold,
                                 float& outExtent) {
-    if (result.gaussians || result.nViews < 1 || result.height < 1 ||
+    if (!result.gaussians || result.nViews < 1 || result.height < 1 ||
         result.width < 1 || result.gaussianChannels < 16) {
         return false;
     }
@@ -322,7 +322,7 @@ ccCameraSensor* buildCameraSensorFromPose(const float* rowMajorCam2world,
 bool buildGaussianDisplayBBox(const FreeSplatterResult& result,
                               float opacityThreshold,
                               ccBBox& out) {
-    if (result.gaussians || result.nViews < 1 || result.height < 1 ||
+    if (!result.gaussians || result.nViews < 1 || result.height < 1 ||
         result.width < 1 || result.gaussianChannels < 16) {
         return false;
     }
@@ -368,7 +368,7 @@ bool computeGaussianBounds(const FreeSplatterResult& result,
                            float& cy,
                            float& cz,
                            float& radius) {
-    if (result.gaussians || result.nViews < 1 || result.height < 1 ||
+    if (!result.gaussians || result.nViews < 1 || result.height < 1 ||
         result.width < 1 || result.gaussianChannels < 16) {
         return false;
     }

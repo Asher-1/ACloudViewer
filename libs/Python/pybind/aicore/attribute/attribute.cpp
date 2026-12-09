@@ -35,12 +35,17 @@ void pybind_aicore_attribute_Attribute(pybind11::module& ai) {
                     })
             .def_readonly("timings", &aicore::AttributeResult::timings);
 
-    auto attributesession =
-            py::class_<aicore::AttributeSession>(ai, "AttributeSession");
+    auto attributesession = py::class_<aicore::AttributeSession>(
+            ai, "AttributeSession",
+            "Reusable PULC person or vehicle attribute classifier. "
+            "The selected model determines the attribute vocabulary.");
 
     attributesession.def(
             py::init<const std::string&, const std::string&, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "Load an existing local PULC GGUF without downloading. "
+            "device='auto' permits native fallback; explicit unavailable "
+            "devices raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(attributesession);
@@ -52,7 +57,12 @@ void pybind_aicore_attribute_Attribute(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Infer(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Classify one uint8 grayscale, RGB or RGBA NumPy image or crop. "
+            "Returns an owned AttributeResult with source dimensions, decoded "
+            "name/value/score attributes, raw probabilities and native "
+            "timings. This classifies the supplied crop; it does not detect "
+            "person or vehicle boxes first.");
 }
 
 }  // namespace cloudViewer

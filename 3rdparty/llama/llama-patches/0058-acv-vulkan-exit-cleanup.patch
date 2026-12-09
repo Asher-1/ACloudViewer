@@ -1,0 +1,50 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -5212,6 +5212,46 @@
+ 
+         // publish the device only when it is fully built
+         vk_instance.devices[idx] = device;
++
++        // Driver initialization can register exit handlers that unload EGL
++        // code used by Vulkan workers. Register afterwards so idle logical
++        // devices and the instance are destroyed before those handlers run.
++        static const bool cleanup_registered = [] {
++            std::atexit([] {
++                // Do not invalidate live backend buffers or imported memory.
++                if (!vk_instance.host_allocations.empty()) {
++                    return;
++                }
++                for (const auto & cached : vk_instance.devices) {
++                    if (!cached) {
++                        continue;
++                    }
++                    // The cache, its buffer-type context and optional staging
++                    // buffer are the only internal strong references.
++                    const long owned = 2 + (cached->sync_staging ? 1 : 0);
++                    if (cached.use_count() != owned ||
++                        (cached->sync_staging && cached->sync_staging.use_count() != 1)) {
++                        return;
++                    }
++                }
++                for (auto & cached : vk_instance.devices) {
++                    if (!cached) {
++                        continue;
++                    }
++                    cached->device.waitIdle();
++                    // Break device -> staging/context -> device cycles before
++                    // dropping the cache's final reference.
++                    cached->sync_staging.reset();
++                    delete static_cast<ggml_backend_vk_buffer_type_context *>(cached->buffer_type.context);
++                    cached->buffer_type.context = nullptr;
++                    cached.reset();
++                }
++                vk_instance.instance.destroy();
++                vk_instance.instance = nullptr;
++            });
++            return true;
++        }();
++        (void) cleanup_registered;
+ 
+         return device;
+     }

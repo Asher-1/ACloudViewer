@@ -1007,8 +1007,8 @@ diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-t
      uint32_t limit_occupancy_shmem;
      ggml_type k_type;
      ggml_type v_type;
-+    // map_anything: mapany_* FA nodes keep the pristine F32-K/V module choice
-+    // (see ggml_vk_mapany_pristine_node); part of the key because it selects
++    // Parity: parity_* FA nodes keep the pristine F32-K/V module choice
++    // (see ggml_vk_parity_pristine_node); part of the key because it selects
 +    // a different SPIR-V module for the same scalar tuning.
 +    bool pristine;
  
@@ -1082,7 +1082,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-t
 +    std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv2d_f16_f32_scalar[CONV_SHAPE_COUNT];
 +    std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv2d_f16[CONV_SHAPE_COUNT];
      std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv_transpose_2d_f32[CONV_SHAPE_COUNT];
-+    std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv_transpose_2d_f32_mapany[CONV_SHAPE_COUNT];
++    std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv_transpose_2d_f32_parity[CONV_SHAPE_COUNT];
      std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv_transpose_2d_f16_f32[CONV_SHAPE_COUNT];
 +    std::map<vk_conv2d_pipeline_state, vk_pipeline> pipeline_conv_transpose_2d_f16[CONV_SHAPE_COUNT];
      std::map<vk_conv3d_pipeline_state, vk_pipeline> pipeline_conv3d_f32[CONV_SHAPE_COUNT];
@@ -1170,7 +1170,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
 +    // The cooperative-matrix modules use F16/BF16 multiplicands.  F32 K/V is
 +    // still useful for accuracy-sensitive attention, but must run through the
 +    // scalar module whose packed-F32 decode path preserves those inputs.
-+    // map_anything: pristine nodes keep the upstream device-based path.
++    // Parity: pristine nodes keep the upstream device-based path.
 +    FaCodePath path = (!pristine && (k_type == GGML_TYPE_F32 || v_type == GGML_TYPE_F32)) ? FA_SCALAR :
 +                      device->coopmat2 ? FA_COOPMAT2 :
                        device->coopmat1_fa_support ? FA_COOPMAT1 : FA_SCALAR;
@@ -1373,11 +1373,11 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
 +#define CREATE_F16_CONVS(spv_suffix) \
 +        CREATE_CONV(conv2d, _f16_f32, spv_suffix) \
          CREATE_CONV(conv_transpose_2d, _f16_f32, spv_suffix)
-+// map_anything: F32-weight conv_transpose_2d for mapany_* nodes with the
++// Parity: F32-weight conv_transpose_2d for parity_* nodes with the
 +// module pristine ggml selects on this device (cooperative-matrix variant on
 +// cm2/cm1), next to the lingbot scalar routing of the regular _f32 slot.
-+#define CREATE_MAPANY_CONVT(spv_suffix) \
-+        for (auto &c : device->pipeline_conv_transpose_2d_f32_mapany[s]) { \
++#define CREATE_PARITY_CONVT(spv_suffix) \
++        for (auto &c : device->pipeline_conv_transpose_2d_f32_parity[s]) { \
 +            const vk_conv2d_pipeline_state &state = c.first;  \
 +            std::vector<uint32_t> spec_constants_cpy = spec_constants; \
 +            spec_constants_cpy.push_back(state.s0); \
@@ -1400,7 +1400,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
  #if defined(GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT)
          if (device->coopmat2) {
 -            CREATE_CONVS(_cm2)
-+            CREATE_MAPANY_CONVT(_cm2)
++            CREATE_PARITY_CONVT(_cm2)
 +            CREATE_F16_CONVS(_cm2)
 +            // lingbot patch: coopmat2 only ships the _f16_f32 conv variants,
 +            // but GCT's DPT heads feed F32 weights and an F32 dst to conv2d
@@ -1413,22 +1413,22 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
  #if defined(VK_KHR_cooperative_matrix) && defined(GGML_VULKAN_COOPMAT_GLSLC_SUPPORT)
          if (conv2d_use_cm1) {
 -            CREATE_CONVS(_cm1)
-+            CREATE_MAPANY_CONVT(_cm1)
++            CREATE_PARITY_CONVT(_cm1)
 +            CREATE_F16_CONVS(_cm1)
 +            CREATE_CONVS( )
          } else
  #endif
          if (conv2d_UNROLL) {
-+            CREATE_MAPANY_CONVT(_unroll)
++            CREATE_PARITY_CONVT(_unroll)
              CREATE_CONVS(_unroll)
          } else {
              CREATE_CONVS( )
-+            CREATE_MAPANY_CONVT( )
++            CREATE_PARITY_CONVT( )
          }
  #undef CREATE_CONV
  #undef CREATE_CONVS
 +#undef CREATE_F16_CONVS
-+#undef CREATE_MAPANY_CONVT
++#undef CREATE_PARITY_CONVT
 +
 +#define CREATE_SCALAR_CONV(type_suffix, spv_suffix) \
 +        for (auto &c : device->pipeline_conv2d##type_suffix##_scalar[s]) { \
@@ -1563,21 +1563,21 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
      return f16_type;
  }
  
-+// MapAnything parity contract: the map-anything-ggml reference runs on
++// Upstream-parity contract: the upstream reference runs on
 +// pristine ggml Vulkan dispatch. Three downstream overrides change the module
 +// selected for its graph: the RMBG F32-K/V flash-attention scalar routing, the
 +// SAM3 2x2/stride-2 conv_transpose fast path, and the lingbot scalar routing of
-+// F32-weight conv_transpose_2d on cooperative-matrix devices. The MapAnything
-+// graph builder names its flash-attention / conv_transpose outputs "mapany_*";
++// F32-weight conv_transpose_2d on cooperative-matrix devices. The builder
++// names its flash-attention / conv_transpose outputs "parity_*";
 +// those nodes keep the pristine selection, every other task is unchanged.
-+static bool ggml_vk_mapany_pristine_node(const ggml_tensor * t) {
-+    return strncmp(t->name, "mapany_", 7) == 0;
++static bool ggml_vk_parity_pristine_node(const ggml_tensor * t) {
++    return strncmp(t->name, "parity_", 7) == 0;
 +}
 +
 +// InstantMesh LRM retains original transposed-convolution dispatch, not attention or other tasks.
 +static bool ggml_vk_pristine_conv_transpose_node(const ggml_tensor * t) {
 +    constexpr char prefix[] = "instantmesh_lrm_convt_";
-+    return ggml_vk_mapany_pristine_node(t) ||
++    return ggml_vk_parity_pristine_node(t) ||
 +           strncmp(t->name, prefix, sizeof(prefix) - 1) == 0;
 +}
 +
@@ -1718,8 +1718,8 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
      // For scalar/coopmat1 FA, we can use the "large" size to accommodate qga.
      // For coopmat2 FA, we always use the small size (which is still pretty large for gqa).
 -    vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc);
-+    const bool mapany_pristine = ggml_vk_mapany_pristine_node(dst);
-+    vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc, mapany_pristine);
++    const bool parity_pristine = ggml_vk_parity_pristine_node(dst);
++    vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc, parity_pristine);
      const uint32_t max_gqa = std::min(tuning_params.block_rows, 32u);
  
      if (N <= 8 && qk_ratio > 1 && qk_ratio <= max_gqa &&
@@ -1728,7 +1728,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
      }
  
 -    tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc);
-+    tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, mapany_pristine);
++    tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, parity_pristine);
  
      float scale         = 1.0f;
      float max_bias      = 0.0f;
@@ -1737,7 +1737,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
                          && (ctx->device->architecture != vk_device_architecture::AMD_GCN || HSK > 256 || HSV > 256);
      vk_fa_pipeline_state fa_pipeline_state = get_fa_pipeline_state(ctx->device, tuning_params, HSK, HSV, aligned, f32acc,
 -                                                                   mask != nullptr, use_mask_opt, logit_softcap != 0, use_sparse, k_type_eff, v_type_eff);
-+                                                                   mask != nullptr, use_mask_opt, logit_softcap != 0, use_sparse, k_type_eff, v_type_eff, mapany_pristine);
++                                                                   mask != nullptr, use_mask_opt, logit_softcap != 0, use_sparse, k_type_eff, v_type_eff, parity_pristine);
  
      vk_pipeline pipeline = nullptr;
  
@@ -1825,7 +1825,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
              } else if (op == GGML_OP_CONV_TRANSPOSE_2D) {
                  if (src0->type == GGML_TYPE_F32) {
 -                    pipelines = &ctx->device->pipeline_conv_transpose_2d_f32[shape];
-+                    pipelines = ggml_vk_pristine_conv_transpose_node(dst) ? &ctx->device->pipeline_conv_transpose_2d_f32_mapany[shape]
++                    pipelines = ggml_vk_pristine_conv_transpose_node(dst) ? &ctx->device->pipeline_conv_transpose_2d_f32_parity[shape]
 +                                                                  : &ctx->device->pipeline_conv_transpose_2d_f32[shape];
 +                } else if (src1->type == GGML_TYPE_F16) {
 +                    pipelines = &ctx->device->pipeline_conv_transpose_2d_f16[shape];
@@ -4409,16 +4409,16 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
 -                    + (a_f16 ? "_f16" : "") + "_f32";
 +                    + (a_f16 ? "_f16" : "") + (io_f16 ? "" : "_f32");
                  string_to_spv(name + (unroll ? "_unroll" : ""), "conv2d_mm.comp", defines);
-+                // map_anything: the pristine F32-weight conv_transpose_2d
-+                // coopmat modules stay available for mapany_* nodes
-+                // (pipeline_conv_transpose_2d_f32_mapany); the regular _f32
++                // Parity: the pristine F32-weight conv_transpose_2d
++                // coopmat modules stay available for parity_* nodes
++                // (pipeline_conv_transpose_2d_f32_parity); the regular _f32
 +                // slot keeps the scalar routing below.
-+                [[maybe_unused]] const bool mapany_convt = transpose && io_type == 0;
++                [[maybe_unused]] const bool parity_convt = transpose && io_type == 0;
  #if defined(GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT)
 -                if (unroll) {
 +                // conv2d_mm uses float16 cooperative-matrix accumulators.
 +                // Do not select it for an explicit f32-weight convolution.
-+                if (unroll && (a_f16 || mapany_convt)) {
++                if (unroll && (a_f16 || parity_convt)) {
                      auto cm2_defines = defines;
                      cm2_defines["COOPMAT2"] = "1";
                      string_to_spv(name, "conv2d_mm.comp", cm2_defines, true, false, true);
@@ -4426,7 +4426,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  #endif
  #if defined(GGML_VULKAN_COOPMAT_GLSLC_SUPPORT)
 -                if (unroll) {
-+                if (unroll && (a_f16 || mapany_convt)) {
++                if (unroll && (a_f16 || parity_convt)) {
                      auto cm1_defines = defines;
                      cm1_defines["COOPMAT"] = "1";
                      string_to_spv(name, "conv2d_mm.comp", cm1_defines, true, true, false);

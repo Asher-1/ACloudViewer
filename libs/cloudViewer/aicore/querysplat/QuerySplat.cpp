@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/querysplat/QuerySplat.h"
 
+#include <cmath>
+
 #include "aicore/querysplat_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -26,8 +28,15 @@ QuerySplatSession::QuerySplatSession(const std::string& encoder_path,
                                      const std::string& device,
                                      int threads,
                                      bool f32_accuracy,
-                                     const std::string& lpips_path)
+                                     const std::string& lpips_path,
+                                     double tto_lr,
+                                     double tto_lpips_weight)
     : impl_(new Impl) {
+    if (!std::isfinite(tto_lr) || tto_lr <= 0.0)
+        throw std::invalid_argument("tto_lr must be finite and positive");
+    if (!std::isfinite(tto_lpips_weight) || tto_lpips_weight < 0.0)
+        throw std::invalid_argument(
+                "tto_lpips_weight must be finite and nonnegative");
     requireLocalModel(encoder_path);
     requireLocalModel(decoder_path);
     requireDevice(device);
@@ -39,6 +48,9 @@ QuerySplatSession::QuerySplatSession(const std::string& encoder_path,
     aicore_querysplat_options_set_threads(options.get(), threads);
     aicore_querysplat_options_set_f32_accuracy(options.get(),
                                                f32_accuracy ? 1 : 0);
+    aicore_querysplat_options_set_tto_lr(options.get(), tto_lr);
+    aicore_querysplat_options_set_tto_lpips_weight(options.get(),
+                                                   tto_lpips_weight);
     if (!lpips_path.empty()) {
         requireLocalModel(lpips_path);
         aicore_querysplat_options_set_tto_lpips_model(options.get(),

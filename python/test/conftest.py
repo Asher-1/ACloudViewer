@@ -16,12 +16,13 @@ sys.path.insert(0, os.path.dirname(__file__))
 def pytest_addoption(parser):
     group = parser.getgroup("aicore")
     group.addoption("--aicore-tasks", default="all")
-    group.addoption("--aicore-models", default="all")
+    group.addoption("--aicore-models", default="default")
     group.addoption("--aicore-device", default="cpu")
-    group.addoption("--aicore-threads",
-                    type=int,
-                    default=4,
-                    help="Native numeric probe thread count (default: 4).")
+    group.addoption(
+        "--aicore-threads",
+        type=int,
+        default=4,
+        help="Model session and numeric probe threads (default: 4).")
     group.addoption("--aicore-data-root", default=None)
     group.addoption("--aicore-run-models",
                     action="store_true",
@@ -31,6 +32,16 @@ def pytest_addoption(parser):
         action="store_true",
         help="Fail every selected model without pinned remote metadata.")
     group.addoption("--aicore-native-build", default=None)
+    group.addoption(
+        "--aicore-scenarios",
+        default="",
+        help="Exact native numeric scenario IDs; does not filter Python recipes."
+    )
+    group.addoption(
+        "--aicore-native-timeout",
+        type=int,
+        default=3600,
+        help="Seconds per native scenario attempt, including its reference.")
     group.addoption("--aicore-baseline-build", default=None)
     group.addoption("--aicore-reference", action="append", default=[])
     group.addoption("--aicore-report",
@@ -48,6 +59,8 @@ def pytest_configure(config):
     config._aicore_results = []
     if config.getoption("--aicore-threads") < 1:
         raise pytest.UsageError("--aicore-threads must be positive")
+    if config.getoption("--aicore-native-timeout") < 1:
+        raise pytest.UsageError("--aicore-native-timeout must be positive")
     if config.getoption("--aicore-acceptance"):
         if not config.getoption(
                 "--aicore-native-build") or not config.getoption(

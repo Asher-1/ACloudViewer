@@ -93,7 +93,7 @@ private slots:
     void onTestDataReady(bool ok, ecvTestDataRepository::Dataset kind);
     void onTestDataProgress(int percent, const QString& statusText);
     void onTestDataLog(const QString& message);
-    // input preview (shared ecvClickableImageLabel, MapAnything semantics)
+    // input preview (shared ecvClickableImageLabel, MultiViewRecon semantics)
     void updatePreview();
 
 private:
@@ -149,7 +149,7 @@ private:
     // The scene dataset the running shared preparation belongs to (the
     // repository signal is broadcast to every listener).
     ecvTestDataRepository::Dataset m_pendingTestDataset =
-            ecvTestDataRepository::Dataset::MapAnythingCourtyard;
+            ecvTestDataRepository::Dataset::MultiViewReconCourtyard;
     QString m_lastTaskError;
 };
 

@@ -14,6 +14,7 @@
 
 #include <QApplication>
 #include <QBuffer>
+#include <QComboBox>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -22,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -29,6 +31,7 @@
 #include <cstdio>
 
 #include "RemoteServerClient.h"
+#include "RemoteServerDialog.h"
 
 namespace {
 
@@ -100,12 +103,13 @@ void handleConnection(QTcpSocket* socket) {
             writeJson(
                     socket,
                     modelsReply.isEmpty()
-                            ? QByteArrayLiteral(
-                                      "{\"data\":{\"demo-det\":{\"classes\":["
-                                      "\"cat\"],"
-                                      "\"filter_classes\":[\"cat\"],"
-                                      "\"batch_processing_mode\":\"default\"},"
-                                      "\"demo-seg\":{\"classes\":[]}}}")
+                            ? QByteArrayLiteral("{\"data\":{\"demo-seg\":{"
+                                                "\"classes\":[]},"
+                                                "\"demo-det\":{\"classes\":["
+                                                "\"cat\"],"
+                                                "\"filter_classes\":[\"cat\"],"
+                                                "\"batch_processing_mode\":"
+                                                "\"default\"}}}")
                             : QJsonDocument(QJsonObject{{"data", modelsReply}})
                                       .toJson(QJsonDocument::Compact));
         } else if (line.contains("/v1/predict")) {
@@ -209,6 +213,98 @@ TEST_F(RemoteServerTest, ModelListRoundTrips) {
     EXPECT_TRUE((modelError.isEmpty())) << "model list must succeed";
     EXPECT_TRUE((modelData.contains(QStringLiteral("demo-det"))))
             << "model list must carry demo-det";
+    EXPECT_EQ(client.modelIds(), (QStringList{"demo-seg", "demo-det"}));
+}
+
+TEST_F(RemoteServerTest, ModelSelectionPreservesWireOrderAndSavedSelection) {
+    RemoteServerDialog dialog;
+    dialog.setSettings(client.settings());
+    auto* models = dialog.findChild<QComboBox*>("RemoteServerModels");
+    auto* fetch = dialog.findChild<QPushButton*>("RemoteServerFetchModels");
+    ASSERT_TRUE(models && fetch);
+    const auto refresh = [&]() {
+        QEventLoop loop;
+        QTimer poll;
+        QObject::connect(&poll, &QTimer::timeout, &loop, [&]() {
+            if (fetch->isEnabled()) loop.quit();
+        });
+        poll.start(10);
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        fetch->click();
+        loop.exec();
+        EXPECT_TRUE(fetch->isEnabled());
+    };
+    refresh();
+    ASSERT_EQ(models->count(), 2);
+    EXPECT_EQ(models->itemData(0).toString(), "demo-seg");
+    EXPECT_EQ(models->itemData(1).toString(), "demo-det");
+    EXPECT_EQ(dialog.selectedModelId(), "demo-seg");
+    models->setCurrentIndex(1);
+    refresh();
+    EXPECT_EQ(dialog.selectedModelId(), "demo-det");
+    models->clear();
+    dialog.setSelectedModelId("demo-det");
+    refresh();
+    EXPECT_EQ(dialog.selectedModelId(), "demo-det");
+}
+
+TEST_F(RemoteServerTest, AnnotationModelsExcludeDocumentCapabilities) {
+    const QJsonArray excluded{true,
+                              QJsonObject{},
+                              QJsonObject{{"enabled", true}},
+                              QJsonObject{{"enabled", "false"}},
+                              "TRUE",
+                              "yes",
+                              "Enabled",
+                              "1"};
+    const QJsonArray included{false,
+                              QJsonObject{{"enabled", false}},
+                              "false",
+                              " true ",
+                              1,
+                              0,
+                              QJsonValue::Null};
+    for (const auto& choices : {excluded, included}) {
+        for (const auto& capability : choices) {
+            modelsReply = QJsonObject{
+                    {"demo",
+                     QJsonObject{{"capabilities", QJsonObject{{"ppocr_pipeline",
+                                                               capability}}}}}};
+            QEventLoop loop;
+            QJsonObject models;
+            const auto connection = QObject::connect(
+                    &client, &RemoteServerClient::modelsFetched, &loop,
+                    [&](const QJsonObject& data, const QString&) {
+                        models = data;
+                        loop.quit();
+                    });
+            client.fetchModels();
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            QObject::disconnect(connection);
+            ASSERT_TRUE(models.contains("demo"));
+            EXPECT_EQ(client.annotationModelIds(models).contains("demo"),
+                      choices == included);
+        }
+    }
+}
+
+TEST_F(RemoteServerTest, CancelledMetadataDoesNotSettleTheNextRequest) {
+    int settlements = 0;
+    QEventLoop loop;
+    QObject::connect(&client, &RemoteServerClient::modelsFetched, &loop,
+                     [&](const QJsonObject&, const QString& error) {
+                         ++settlements;
+                         EXPECT_TRUE(error.isEmpty());
+                         loop.quit();
+                     });
+    client.fetchModels();
+    client.cancelModelFetch();
+    client.fetchModels();
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(settlements, 1);
+    EXPECT_EQ(client.modelIds(), (QStringList{"demo-seg", "demo-det"}));
 }
 
 TEST_F(RemoteServerTest, PredictionRoundTripsShapeFields) {
@@ -243,6 +339,37 @@ TEST_F(RemoteServerTest, PredictionRoundTripsShapeFields) {
                 << "shape points must round-trip";
         EXPECT_TRUE((shape.value(QStringLiteral("score")).toDouble() > 0.89))
                 << "shape score must round-trip";
+    }
+}
+
+TEST_F(RemoteServerTest, InvalidPredictionSettlesBothResultConsumersOnce) {
+    int results = 0;
+    int finished = 0;
+    QString resultError;
+    QString finishedError;
+    QObject::connect(&client, &RemoteServerClient::predictResult, &client,
+                     [&](const QJsonObject&, const QString& error) {
+                         ++results;
+                         resultError = error;
+                     });
+    QObject::connect(&client, &RemoteServerClient::predictFinished, &client,
+                     [&](const QJsonArray&, const QString& error) {
+                         ++finished;
+                         finishedError = error;
+                     });
+    const auto configured = client.settings();
+    for (int invalid = 0; invalid < 3; ++invalid) {
+        auto settings = configured;
+        if (invalid == 0) settings.serverUrl.clear();
+        client.applySettings(settings);
+        const QImage image =
+                invalid == 2 ? QImage() : QImage(8, 8, QImage::Format_RGB888);
+        client.predict(image, {}, invalid == 1 ? QString() : QString("demo"),
+                       {});
+        EXPECT_EQ(results, invalid + 1);
+        EXPECT_EQ(finished, invalid + 1);
+        EXPECT_FALSE(resultError.isEmpty());
+        EXPECT_EQ(resultError, finishedError);
     }
 }
 
@@ -380,7 +507,8 @@ TEST_F(RemoteServerTest, PredictionCarriesTaskFilterClassesAndModelPromptRule) {
                                      QJsonObject{{"id", "detection"},
                                                  {"name", "Detection"}}}},
                          {"batch_processing_mode", "default"}}},
-            {"demo-det", QJsonObject{{"filter_classes", QJsonArray{"cat"}}}}};
+            {"demo-det", QJsonObject{{"filter_classes", QJsonArray{"cat"}},
+                                     {"classes", QJsonArray{"cat", "dog"}}}}};
     QJsonObject data;
     QObject::connect(&client, &RemoteServerClient::modelsFetched, &client,
                      [&](const QJsonObject& value, const QString& error) {
@@ -443,6 +571,22 @@ TEST_F(RemoteServerTest, PredictionCarriesTaskFilterClassesAndModelPromptRule) {
     EXPECT_TRUE((params.value(QStringLiteral("filter_classes")).toArray() ==
                  QJsonArray{QStringLiteral("cat")}))
             << "filter_classes must ride the params";
+    client.setFilterClasses({QStringLiteral("dog")});
+    payload = predict(QString(), QStringLiteral("demo-det"));
+    EXPECT_EQ(payload.value("params")
+                      .toObject()
+                      .value("filter_classes")
+                      .toArray(),
+              QJsonArray{QStringLiteral("dog")});
+    client.setFilterClasses({QStringLiteral("cat"), QStringLiteral("dog")});
+    EXPECT_TRUE(client.filterClasses().toArray().isEmpty());
+    client.setFilterClasses({});
+    EXPECT_TRUE(client.filterClasses().toArray().isEmpty());
+    // Re-selecting the source model intentionally restores its default.
+    client.setModelId(QStringLiteral("demo-det"),
+                      data.value(QStringLiteral("demo-det")).toObject());
+    EXPECT_EQ(client.filterClasses().toArray(),
+              QJsonArray{QStringLiteral("cat")});
 }
 
 TEST_F(RemoteServerTest, ArtifactsExportPreviewsScopedAndClearedOnEmptyResult) {
@@ -498,6 +642,38 @@ TEST_F(RemoteServerTest, ArtifactsExportPreviewsScopedAndClearedOnEmptyResult) {
     predict();
     EXPECT_TRUE((client.previewPath(source).isEmpty()))
             << "a result without artifacts clears the preview";
+
+    // Selection may change while the asynchronous reply is still in flight.
+    // Its artifacts belong to the dispatched model/task, including a later
+    // empty result that clears that key without erasing another task's export.
+    predictReply = cutoutPixels(128, 128);
+    client.predict(frame, source, QStringLiteral("wevisone_vl"), {});
+    client.setModelId(QStringLiteral("other_model"), QJsonObject());
+    client.setTask(QStringLiteral("detection"));
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_TRUE(client.previewPath(source).isEmpty())
+            << "an old reply cannot attach a preview to the new selection";
+    client.setModelId(QStringLiteral("wevisone_vl"), QJsonObject());
+    client.setTask(QStringLiteral("matting"));
+    const QString dispatchedPreview = client.previewPath(source);
+    EXPECT_TRUE(QFileInfo(dispatchedPreview).isFile())
+            << "the dispatched model and task own their preview";
+
+    client.setTask(QStringLiteral("detection"));
+    predict();
+    const QString otherTaskPreview = client.previewPath(source);
+    ASSERT_TRUE(QFileInfo(otherTaskPreview).isFile());
+    client.setTask(QStringLiteral("matting"));
+    predictReply = QJsonObject{{"shapes", QJsonArray{}}};
+    client.predict(frame, source, QStringLiteral("wevisone_vl"), {});
+    client.setTask(QStringLiteral("detection"));
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(client.previewPath(source), otherTaskPreview)
+            << "a stale empty result cannot clear another task's preview";
+    client.setTask(QStringLiteral("matting"));
+    EXPECT_TRUE(client.previewPath(source).isEmpty());
 }
 
 TEST_F(RemoteServerTest, MultipleCutoutsPreviewUsesMaximumAlpha) {
@@ -560,6 +736,92 @@ TEST_F(RemoteServerTest, InvalidArtifactsDoNotCreateOutput) {
                          .entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
                          .isEmpty()))
             << "invalid artifacts must not create an output folder";
+}
+
+// Opt-in real-service evidence: the caller starts the frozen official server
+// and supplies independent original-framework predictions for the same assets.
+TEST(RemoteServerLiveTest, DISABLED_OfficialDetectionMatchesOriginalFramework) {
+    QFile file(qEnvironmentVariable("QANYLABELING_REMOTE_ACCEPTANCE"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const auto fixture = QJsonDocument::fromJson(file.readAll()).object();
+    const QString model = fixture.value("model").toString();
+    const auto cases = fixture.value("cases").toArray();
+    ASSERT_FALSE(model.isEmpty());
+    ASSERT_FALSE(cases.isEmpty());
+    RemoteServerClient client;
+    client.applySettings({fixture.value("url").toString(),
+                          fixture.value("token").toString(), 30});
+    QEventLoop modelLoop;
+    QJsonObject models;
+    QString modelError;
+    bool fetched = false;
+    QObject::connect(&client, &RemoteServerClient::modelsFetched, &modelLoop,
+                     [&](const QJsonObject& data, const QString& error) {
+                         fetched = true;
+                         models = data;
+                         modelError = error;
+                         modelLoop.quit();
+                     });
+    client.fetchModels();
+    QTimer::singleShot(35000, &modelLoop, &QEventLoop::quit);
+    modelLoop.exec();
+    ASSERT_TRUE(fetched);
+    ASSERT_TRUE(modelError.isEmpty()) << modelError.toStdString();
+    ASSERT_TRUE(models.value(model).isObject());
+    client.setModelId(model, models.value(model).toObject());
+    for (const auto& value : cases) {
+        const auto item = value.toObject();
+        SCOPED_TRACE(item.value("name").toString().toStdString());
+        const QString path = item.value("image").toString();
+        const QImage image(path);
+        ASSERT_FALSE(image.isNull());
+        auto info = models.value(model).toObject();
+        info.insert("filter_classes", item.value("filter_classes"));
+        client.setModelId(model, info);
+        const auto expected = item.value("expected").toArray();
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            QEventLoop loop;
+            QJsonArray shapes;
+            QString error;
+            bool received = false;
+            QObject::connect(
+                    &client, &RemoteServerClient::predictFinished, &loop,
+                    [&](const QJsonArray& data, const QString& failure) {
+                        received = true;
+                        shapes = data;
+                        error = failure;
+                        loop.quit();
+                    });
+            client.predict(image, path, model,
+                           item.value("params").toObject().toVariantMap());
+            QTimer::singleShot(35000, &loop, &QEventLoop::quit);
+            loop.exec();
+            ASSERT_TRUE(received);
+            ASSERT_TRUE(error.isEmpty()) << error.toStdString();
+            ASSERT_EQ(shapes.size(), expected.size());
+            for (int i = 0; i < shapes.size(); ++i) {
+                const auto actual = shapes[i].toObject();
+                const auto reference = expected[i].toObject();
+                EXPECT_EQ(actual.value("label"), reference.value("label"));
+                EXPECT_EQ(actual.value("shape_type").toString(),
+                          QStringLiteral("rectangle"));
+                EXPECT_NEAR(actual.value("score").toDouble(),
+                            reference.value("score").toDouble(), 1e-5);
+                const auto points = actual.value("points").toArray();
+                const auto truth = reference.value("points").toArray();
+                ASSERT_EQ(points.size(), truth.size());
+                for (int j = 0; j < points.size(); ++j) {
+                    const auto xy = points[j].toArray();
+                    const auto target = truth[j].toArray();
+                    ASSERT_EQ(xy.size(), 2);
+                    ASSERT_EQ(target.size(), 2);
+                    for (int axis = 0; axis < 2; ++axis)
+                        EXPECT_NEAR(xy[axis].toDouble(),
+                                    target[axis].toDouble(), 1e-4);
+                }
+            }
+        }
+    }
 }
 
 int main(int argc, char** argv) {

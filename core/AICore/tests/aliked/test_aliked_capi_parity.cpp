@@ -95,9 +95,11 @@ ExtractResult ExtractTimed(const char* gguf,
         return result;
     }
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return result;
     aicore_aliked_options* opts = aicore_aliked_options_new();
     aicore_aliked_options_set_device(opts, device);
-    aicore_aliked_options_set_threads(opts, 0);
+    aicore_aliked_options_set_threads(opts, threads);
     aicore_aliked_options_set_max_keypoints(opts, max_kpts);
     aicore_aliked_options_set_resize_long_edge(opts, resize_long_edge);
     aicore_aliked_ctx* ctx = aicore_aliked_load_opts(gguf, opts);

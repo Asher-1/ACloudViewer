@@ -23,8 +23,18 @@ struct AlikedSession::Impl {
 
 AlikedSession::AlikedSession(const std::string& model_path,
                              const std::string& device,
-                             int threads)
+                             int threads,
+                             int maximum_keypoints,
+                             int resize_long_edge,
+                             float detection_threshold)
     : impl_(new Impl) {
+    if (maximum_keypoints <= 0 || resize_long_edge < 0 ||
+        !(detection_threshold >= 0.0f && detection_threshold <= 1.0f)) {
+        throw std::invalid_argument(
+                "maximum_keypoints must be positive, resize_long_edge must be "
+                "nonnegative, and detection_threshold must be finite in [0, "
+                "1]");
+    }
     requireLocalModel(model_path);
     requireDevice(device);
     NativeOwner<aicore_aliked_options, aicore_aliked_options_free> options(
@@ -32,6 +42,10 @@ AlikedSession::AlikedSession(const std::string& model_path,
     if (!options) throw std::bad_alloc();
     aicore_aliked_options_set_device(options.get(), device.c_str());
     aicore_aliked_options_set_threads(options.get(), threads);
+    aicore_aliked_options_set_max_keypoints(options.get(), maximum_keypoints);
+    aicore_aliked_options_set_resize_long_edge(options.get(), resize_long_edge);
+    aicore_aliked_options_set_detection_threshold(options.get(),
+                                                  detection_threshold);
     impl_->context.reset(
             aicore_aliked_load_opts(model_path.c_str(), options.get()));
     if (!aicore_aliked_is_ready(impl_->context.get()))

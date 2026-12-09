@@ -996,3 +996,163 @@ snapshot. All 56 existing scenarios require that snapshot; 33 parser/unit checks
 and both manifest views pass. Evidence lives in florence-v829-source-binding.
 The resulting 157/204 count measures checkpoint-dependency declarations only;
 it does not promote historical numerical evidence to current workflow acceptance.
+
+## Detector class selection in automation
+
+Use the installed harness to query the actual plugin schema before running a
+batch. `FILTER_CLASSES` repeats a class name from the selected model's own
+vocabulary; omitting it selects all classes. Detection and segmentation retain
+the model's original class IDs, result order and scores.
+
+```bash
+cli-anything-acloudviewer --json --mode headless ai schema anylabel
+cli-anything-acloudviewer --json --mode headless ai run anylabel \
+  --model /path/to/dfine_seg_n_coco.gguf --device cpu --threads 4 \
+  --image frame-1.jpg --image frame-2.jpg --out-dir ./annotations \
+  --result-json ./annotations/result.json \
+  --option TASK=dfine-segment --option CONFIDENCE=0.5 \
+  --option FILTER_CLASSES=bus --option FILTER_CLASSES=person \
+  --option PROMPT_FILE=prompts.json
+```
+
+The per-image `filter_classes` field accepts an array of exact class names.
+An absent field inherits the global selection; an empty array clears it for
+that image without changing later images. For example, `prompts.json` can
+contain:
+
+```json
+{
+  "frame-1.jpg": {"filter_classes": ["person"]},
+  "frame-2.jpg": {"filter_classes": []}
+}
+```
+
+Strings, null, objects and arrays containing non-string values fail that
+image explicitly. `CONTINUE_ON_ERROR=1` allows subsequent images to run with
+the unchanged global selection. MCP `run_ai_batch` and JSON-RPC
+`aicore.batch` accept the same native schema; pass `FILTER_CLASSES` as an
+array such as `["bus", "person"]`. D-FINE and RF-DETR segmentation use the
+same source-compatible `masks2segments` contour owner as the existing worker
+flows, including ordered contour selection, fineness and explicit closure.
+
+`MASK_EPSILON` exposes that existing fineness control to automation. Its default
+is `0.001`; the accepted range `0.0001` through `0.01` matches the GUI slider.
+Lower values retain finer contours. A per-image numeric `mask_epsilon` overrides
+the global value for that image. Missing values inherit it; invalid types,
+nonfinite values and values outside the range are errors. For example:
+
+```json
+{
+  "frame-1.jpg": {"mask_epsilon": 0.0001},
+  "frame-2.jpg": {"mask_epsilon": 0.01}
+}
+```
+
+`TASK=dfine-obb` routes the existing oriented DFine executor and RiO-DETR catalog
+models through the same worker as the GUI. `LIST_MODELS=1` reports their
+`dfine-obb` role from the public owning catalog query. Omitting `MODEL` for a
+DFine task selects the first catalog model with that task's role; a segmentation
+or oriented task no longer defaults to a horizontal detector. Explicit model
+paths retain the existing custom-model behavior. Source-backed acceptance of
+individual models, quantizations and installed platforms remains separate.
+
+For catalogued detector models, omitted `CONFIDENCE` now uses the public task
+catalog value, matching model selection in the GUI. Explicit values still
+win. Grounding and YOLO/SAM2 pipeline defaults retain their existing owners;
+an uncatalogued model retains the `0.5` fallback. HELP describes the selected
+model default instead of advertising one fixed threshold for every model.
+
+Omitted `IOU` also follows its existing model owner. YOLO reads the public
+catalog recommendation; DFine sends the public API's nonpositive sentinel so
+its GGUF metadata selects the NMS threshold. YOLO/SAM2 retains its pipeline
+value. Explicit `IOU` values win; uncatalogued YOLO models retain the `0.7`
+fallback. HELP leaves the fixed default empty and describes this selection.
+
+The annotation output selector is rebuilt by `refreshQuantizations()` from the
+selected model's existing capabilities. SAM, SAM-HQ, SAM2, Grounding/SAM and
+YOLO/SAM2 list Polygon, Rectangle and Rotation in source order; SAM2 additionally
+offers Contour. D-FINE segmentation offers Polygon then Rectangle. OpenVision
+keeps Rectangle, Polygon and Rotation. Remote Server hides the selector and
+retains its Rectangle default; the existing hidden RF-DETR segmentation control
+retains its Polygon default. Switching away and back restores the selected
+model's default instead of retaining another model's item order.
+
+Annotation model search applies the source's case-insensitive substring or
+SequenceMatcher-compatible match to each row's model family and display name
+separately, with threshold `0.7`. Whitespace is part of the query. It reuses
+`AnnotationChatConfig::modelNameMatches()`; Chat retains its `0.4` default.
+The catalog remains owned by AICore. Search matching does not imply that the
+host's model browser layout or every original preset binding is aligned.
+
+When annotation model filtering finds no visible row, the browser shows the
+source's `No models found.` message. Clearing the query restores its rows.
+Selection, import and cache actions use the filtered selection, so a hidden
+model cannot remain actionable. The message uses the workspace theme, which
+is already initialized when the transient browser dialog is constructed.
+
+The Chat model menu's empty message also reads the initialized parent panel's
+palette. Its own popup palette is not yet polished while rows are rebuilt.
+Visual checks compare the displayed label region with the original popup
+stylesheet, including its background; a transparent standalone label capture
+does not represent the visible popup.
+
+PPOCRv6 source-reference dictionaries use the shared sample-asset catalog:
+`ppocrv6-tiny-dictionary` and `ppocrv6-dictionary` resolve immutable files from
+the frozen upstream revision into `ocr_dictionaries/`. Source pipeline probes
+verify the selected dictionary's recipe SHA-256 and byte length before ONNX
+inference, and include that identity in their reports. Their manifest rows
+declare the consumed asset explicitly. These files belong to independent
+reference execution; local GGUF recognizers keep their embedded vocabulary.
+
+The opt-in real-training dialog probe accepts `--task=Classify`, `Segment`,
+`Pose` or `OBB` alongside its existing default `Detect`. It selects the actual
+task control before following the normal training and export dialogs. Training
+evidence must include an optimizer update and changed shared parameters, not
+only completed epochs or an exported file. For a tiny dataset, account for the
+original trainer's nominal batch size and warmup: two epochs with batch two can
+finish without a nonzero parameter update. The selected four-head acceptance
+fixture explicitly uses CPU, batch 64, two epochs, SGD and zero warmup; these
+are fixture settings, not changes to production defaults or a quality claim.
+
+
+The native PDF path has now run with matching QtPdf components on both tested
+Qt majors: Qt 5.15.2 and Qt 6.4.2. The Qt5 component was built from the official
+5.15.2 source into an isolated prefix; the application Qt prefix was not
+modified. The actual dynamically loaded plugin imports an uncached two-page
+PDF, navigates in page order and restores the first cached page after reopen.
+The selected fractional-page fixture also matches the frozen original
+`ensure_pdf_pages()` output exactly on both runtimes. This does not establish
+complex-document coverage, real Paddle service accuracy or installed delivery;
+QtPdf availability and packaging remain part of the host's delivery contract.
+
+
+The Chat model popup now follows the source search-icon inset, provider badge,
+header and row alignment, separator fill and empty-result position. Toolbar
+icons reuse the workspace's existing themed SVG rasterizer through
+`annotationIcon()`; the source's two non-toolbar SVGs retain direct Qt icon
+rendering. The selected single-model fixture has exact full-popup RGBA matches
+for both themes and default, fuzzy-filtered, empty and hover states on Qt 5.15.2
+and Qt 6.4.2, repeated three times. This is stronger than the earlier cropped
+empty-label comparison, but does not qualify multiple-model/provider behavior
+or the separate annotation task/family browser.
+
+
+The selected five-model Chat fixture now covers both Ollama and Custom
+providers. Search preserves the complete favorites section whenever any
+provider row matches, including a match outside favorites. Custom uses the
+source's direct 16px application icon rather than a circular provider badge;
+its resource aliases the already bundled, upstream-identical icon. The wrong
+duplicate bitmap was removed. Both runtimes and themes pass all five popup
+states three times with exact RGBA. Model insertion order is tracked by a
+separate original-JSON fixture and is not implied by these sorted fixtures.
+
+
+Chat model rows use the existing raw JSON member-order reader rather than
+`QJsonObject` iteration. Configuration writes preserve existing object order,
+remove unavailable model IDs and append newly discovered IDs in server order.
+Unknown fields retain their JSON values. Ordered serialization materializes
+its final `QByteArray` before writing: with `QT_USE_QSTRINGBUILDER`, storing the
+concatenation in `auto` can retain a reference to an expired temporary.
+Discovery updates the model choices only; it must preserve address/key edits
+made while the reply is pending. The existing Chat workflow test covers both
+ordered configuration round trips and that asynchronous edit boundary.

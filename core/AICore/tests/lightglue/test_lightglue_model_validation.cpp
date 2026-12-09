@@ -82,6 +82,8 @@ uint64_t hashMatches(const aicore_lightglue_match* matches, int count) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     char* cache_dir_buf = aicore_lightglue_model_cache_dir();
     const std::string cache_dir = cache_dir_buf ? cache_dir_buf : "";
     aicore_lightglue_free_buffer(cache_dir_buf);
@@ -106,6 +108,7 @@ int main(int argc, char** argv) {
 
     aicore_lightglue_options* options = aicore_lightglue_options_new();
     aicore_lightglue_options_set_device(options, device.c_str());
+    aicore_lightglue_options_set_threads(options, threads);
     aicore_lightglue_options_set_matcher_type(options, 0);
     aicore_lightglue_options_set_min_score(options, 0.0);
     aicore_lightglue_ctx* ctx =

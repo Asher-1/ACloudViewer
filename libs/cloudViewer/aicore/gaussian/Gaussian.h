@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aicore/image_view.h"
@@ -22,6 +23,8 @@ struct GaussianResult {
     int views = 0, width = 0, height = 0, channels = 0, sh_degree = 0;
     std::vector<float> values;
     aicore_pipeline_timings timings{};
+    std::pair<std::vector<float>, float> EstimatePoses(
+            float opacity_threshold = 0.01f) const;
     void ExportPly(const std::string& path,
                    float opacity_threshold = 0.01f) const;
 };

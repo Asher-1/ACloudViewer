@@ -113,6 +113,20 @@ per-model download-state controls in
 The browser also exposes the existing GroundingDINO API and Remote Server
 service entries; local inference remains restricted to catalog-owned GGUFs.
 
+For the SAM2.1 tiny negative-point precision repair, the existing browser's
+**Import GGUF** action accepts a local model for the selected catalog family.
+Regenerate mixed-Q8 from the pinned floating source with the public
+`aicore_sam3_quantize_gguf(source, output, "q8_0")` entry point, then select
+`sam2.1_hiera_tiny_q8_0.gguf` in the browser and import the regenerated file.
+The original Q8 file cannot recover precision by requantization. The verified
+local candidate has SHA-256
+`41d254573dd87e7a36e6fdaa3589a40ab180a85622b52b965548d537d3840495`;
+the source digest, runnable conversion harness, CPU/CUDA/Vulkan numerical
+reports and Qt5/Qt6 import/save/reopen evidence are recorded in
+[UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md). The default downloaded
+Q8 remains unchanged and fails the negative-point accuracy gate until a
+verified replacement is published and registered.
+
 | Task | Models in the panel |
 | :--- | :--- |
 | Object detection | YOLO family (detect), RF-DETR |
@@ -161,6 +175,8 @@ Panel controls that follow the upstream model `Meta.widgets` membership:
 | **GroundingDINO model** combo, **Set API token...** | GroundingDINO (API) | Upstream `gd_select_combobox` (1.6 Pro default, 1.6 / 1.5 Edge, 1.5 Pro; remembered) and `button_set_api_token` (password prompt, stored in the application settings). The shared text field takes English words separated by `.` (trailing dots removed, anything else rejected before any request); the shared confidence / IoU boxes ride the request as `bbox_threshold` / `iou_threshold`. Frames are uploaded to `api.deepdataspace.com` as PNG data URIs and the task status is polled once per second, at most 30 times. |
 | **Florence-2 task** | Florence-2-large-ft | Select an upstream task; text and region tasks require their corresponding prompt before model preparation. |
 | **Keywords (optional)** and output geometry | Open Vision | Comma-separated keywords filter CountGD tokens. Rectangle is the upstream default; polygon output preserves external contour order. Rotation output remains pending. |
+| **AMG / Cancel AMG** | SAM2 | Generate masks for the current image without prompts, using the upstream 32×32 point grid. The first run asks for confirmation. Cancel AMG or closing the window discards unfinished results; completed objects receive `objectN` labels and use ordinary annotation saving. |
+| **Cropping** and output geometry | SAM2 | Cropping uses the prompt box with 20% padding, then restores masks to image coordinates. Point-only prompts use the full image. Choose polygon (default), rectangle, rotation or contour; AMG uses polygons for rectangle/rotation, as upstream does, and contour output uses line strips. |
 
 Implementation update (2026-12-02): Open Vision, GroundingSAM and GroundingSAM2
 support rotation output through the shared minimum-area-rectangle geometry
@@ -271,3 +287,12 @@ profile by default. SAM-HQ has separate model parameters and still-image
 capabilities within the same SAM task; it is excluded from video tracking.
 Research, exact model identities and current acceptance evidence are recorded
 in [TODOS2.md](../../../../TODOS2.md).
+
+SAM2 numerical update (2026-12-07): the X-AnyLabeling profile also uses the
+existing source-compatible score rounding before selecting a multimask.
+This fixes the demonstrated Small F16/mixed-Q8 negative-point selection
+error. Local mixed-Q8 candidates and published legacy Q8 files remain
+distinct; a model's presence in the browser is not an accuracy certificate.
+Current model/prompt/backend evidence and remaining publication/workflow
+gaps are recorded in [MODEL_MATRIX.md](MODEL_MATRIX.md) and the
+[parity audit](UPSTREAM_PARITY_AUDIT.md).

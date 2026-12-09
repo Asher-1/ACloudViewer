@@ -21,6 +21,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -29,6 +34,7 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <cstdio>
 #include <functional>
 
@@ -596,6 +602,16 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     prediction = QJsonDocument(QJsonObject{{"data", remoteData}}).toJson();
     // Cached PDF pages are sent in source order and retain PDF/page_no params.
     const QString pdfPath = remoteWork + "/files/document.pdf";
+    {
+        QPdfWriter writer(pdfPath);
+        writer.setResolution(72);
+        writer.setPageSize(QPageSize(QSizeF(50, 60), QPageSize::Point));
+        writer.setPageMargins(QMarginsF(), QPageLayout::Point);
+        QPainter painter(&writer);
+        painter.fillRect(QRect(0, 0, 50, 60), Qt::red);
+        REQUIRE(writer.newPage());
+        painter.fillRect(QRect(0, 0, 50, 60), Qt::blue);
+    }
     REQUIRE(QDir().mkpath(remoteWork + "/files/__PDF_document"));
     REQUIRE(transparent.save(remoteWork +
                              "/files/__PDF_document/page_001.png"));
@@ -609,10 +625,17 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
             QJsonDocument::fromJson(remoteRequests.last().body).object();
     REQUIRE(pdfSent.value("params").toObject() ==
             (QJsonObject{{"page_no", 2}, {"source_file_type", "pdf"}}));
+#ifdef QANYLABELING_HAS_QTPDF
+    // Parsing refreshes stale preview pages, as upstream force=True does.
+    REQUIRE(QImage(remoteWork + "/files/__PDF_document/page_001.png")
+                    .pixelColor(50, 60) == QColor(Qt::red));
+    REQUIRE(QImage(remoteWork + "/files/__PDF_document/page_002.png")
+                    .pixelColor(50, 60) == QColor(Qt::blue));
+#endif
     client.parseRemoteFile(remoteWork + "/files/uncached.pdf", remote,
                            "a-last");
-    REQUIRE(waitFor([&]() { return finished == 16; }) &&
-            failure.contains("PDF page images are unavailable"));
+    REQUIRE(waitFor([&]() { return finished == 16; }) && !failure.isEmpty());
+    REQUIRE(!QDir(remoteWork + "/files/__PDF_uncached").exists());
     const auto goodModels = modelResponse;
     const auto goodDiscovered = discovered;
     modelResponse =
@@ -672,6 +695,88 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
                                                  {"data", documentData}})
                                .toJson();
     modelResponse = goodModels;
+    // A real two-page PDF with fractional point sizes exercises the cold
+    // cache. Its page dimensions hit both directions of Python's even tie.
+    const QString coldPdf = remoteWork + "/files/cold.pdf";
+    QByteArray pdf = "%PDF-1.4\n";
+    QList<qint64> offsets{0};
+    const QList<QByteArray> objects{
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10.25 12.75] "
+            "/Contents 5 0 R /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 13.75 15.25] "
+            "/Contents 6 0 R /Resources << >> >>",
+            "<< /Length 23 >>\nstream\n1 0 0 rg 1 1 5 5 re f\n\nendstream",
+            "<< /Length 23 >>\nstream\n0 0 1 rg 1 1 5 5 re f\n\nendstream"};
+    for (const auto& object : objects) {
+        offsets.append(pdf.size());
+        pdf += QByteArray::number(offsets.size() - 1) + " 0 obj\n" + object +
+               "\nendobj\n";
+    }
+    const auto xref = pdf.size();
+    pdf += "xref\n0 7\n0000000000 65535 f \n";
+    for (int i = 1; i < offsets.size(); ++i)
+        pdf += QByteArray::number(offsets[i]).rightJustified(10, '0') +
+               " 00000 n \n";
+    pdf += "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" +
+           QByteArray::number(xref) + "\n%%EOF\n";
+    QFile coldFile(coldPdf);
+    REQUIRE(coldFile.open(QIODevice::WriteOnly) &&
+            coldFile.write(pdf) == pdf.size());
+    coldFile.close();
+    const auto coldStart = remoteRequests.size();
+    client.parseRemoteFile(coldPdf, remote, "a-last");
+    REQUIRE(waitFor([&]() { return finished == 20; }));
+#ifdef QANYLABELING_HAS_QTPDF
+    REQUIRE(failure.isEmpty());
+    const auto coldPages = PpocrDocument::ensurePdfPages(coldPdf, &error);
+    REQUIRE(error.isEmpty() && coldPages.size() == 2);
+    REQUIRE(QImage(coldPages[0]).size() == QSize(20, 26));
+    REQUIRE(QImage(coldPages[1]).size() == QSize(28, 30));
+    REQUIRE(remoteRequests.size() == coldStart + 3);
+    for (int i = 0; i < 2; ++i) {
+        const auto request =
+                QJsonDocument::fromJson(remoteRequests[coldStart + i + 1].body)
+                        .object();
+        REQUIRE(request.value("params").toObject().value("page_no") == i + 1);
+        REQUIRE(request.value("params").toObject().value("source_file_type") ==
+                "pdf");
+        const auto sentPage = QImage::fromData(QByteArray::fromBase64(
+                request.value("image").toString().section(',', 1).toLatin1()));
+        REQUIRE(sentPage.size() == QImage(coldPages[i]).size());
+        REQUIRE(sentPage.pixelColor(0, 0) == QColor(Qt::white));
+    }
+    // Reopening uses the complete cache without requiring the source file.
+    REQUIRE(QFile::remove(coldPdf));
+    REQUIRE(PpocrDocument::ensurePdfPages(coldPdf, &error) == coldPages &&
+            error.isEmpty());
+    REQUIRE(PpocrDocument::ensurePdfPages(coldPdf, &error, true).isEmpty() &&
+            !error.isEmpty());
+    REQUIRE(QImage(coldPages[0]).size() == QSize(20, 26) &&
+            QImage(coldPages[1]).size() == QSize(28, 30));
+    REQUIRE(coldFile.open(QIODevice::WriteOnly) &&
+            coldFile.write(pdf) == pdf.size());
+    coldFile.close();
+    if (argc == 2) {
+        const QString artifactRoot =
+                QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
+        QFile input(artifactRoot + "/cold.pdf");
+        REQUIRE(input.open(QIODevice::WriteOnly) &&
+                input.write(pdf) == pdf.size());
+        for (int i = 0; i < coldPages.size(); ++i) {
+            const QString output =
+                    artifactRoot +
+                    QStringLiteral("/cold-page-%1.png").arg(i + 1);
+            QFile::remove(output);
+            REQUIRE(QFile::copy(coldPages[i], output));
+        }
+    }
+#else
+    REQUIRE(failure.contains("QtPdf is not available"));
+    REQUIRE(remoteRequests.size() == coldStart + 1);
+    REQUIRE(!QDir(remoteWork + "/files/__PDF_cold").exists());
+#endif
     if (argc == 2) {
         const QString artifactRoot =
                 QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
@@ -911,6 +1016,315 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     previewEditor->findChild<QPushButton*>("PpocrRichCancel")->click();
     reopenedRecords->setCurrentRow(-1);
 
+    // Formula blocks use the official validated inline source/preview editor.
+    // Close the old modal input path so this regression also fails unattended.
+    for (const auto& label : {"display_formula", "formula_number", "algorithm",
+                              "formula", " Formula "})
+        REQUIRE(PpocrLatexPreview::isFormula(label));
+    REQUIRE(!PpocrLatexPreview::isFormula("inline_formula"));
+    // A desktop without a renderer gets an explicit error, never a valid edit.
+    {
+        const auto path = qgetenv("PATH");
+        qputenv("PATH", QByteArray());
+        PpocrLatexPreview unavailable;
+        unavailable.setSource("a+b", Qt::black);
+        const bool finished =
+                waitFor([&] { return !unavailable.toolTip().isEmpty(); });
+        qputenv("PATH", path);
+        REQUIRE(finished && !unavailable.valid() &&
+                unavailable.text().contains("requires Matplotlib"));
+    }
+    auto formulaBlock = block;
+    formulaBlock["block_label"] = "display_formula";
+    formulaBlock["block_content"] = QStringLiteral("\\frac{a}{b}");
+    auto formulaPage = page;
+    auto formulaPruned = formulaPage.value("prunedResult").toObject();
+    formulaPruned["parsing_res_list"] = QJsonArray{formulaBlock};
+    formulaPage["prunedResult"] = formulaPruned;
+    auto formulaDocument = original;
+    formulaDocument["layoutParsingResults"] = QJsonArray{formulaPage};
+    REQUIRE(PpocrDocument::save(richPath, formulaDocument, &error));
+    for (int i = 0; i < reopenedRecords->count(); ++i)
+        if (reopenedRecords->item(i)->data(Qt::UserRole).toString() == name)
+            reopenedRecords->setCurrentRow(i);
+    auto* formulaBlocks = reopened->findChild<QListWidget*>("PpocrBlocks");
+    formulaBlocks->setCurrentRow(0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QTimer::singleShot(0, reopened, [&]() {
+        if (auto* modal =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+            modal->reject();
+    });
+    reopened->findChild<QPushButton*>("PpocrEdit")->click();
+    auto* formulaEditor =
+            reopened->findChild<QWidget*>("PPOCRLatexBlockEditor");
+    REQUIRE(formulaEditor);
+    REQUIRE(!formulaEditor->isWindow());
+    REQUIRE(formulaBlocks->itemWidget(formulaBlocks->item(0)) == formulaEditor);
+    auto* formulaSource =
+            formulaEditor->findChild<QPlainTextEdit*>("PpocrLatexSource");
+    auto* formulaPreview =
+            formulaEditor->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+    auto* formulaSave =
+            formulaEditor->findChild<QPushButton*>("PpocrLatexSave");
+    REQUIRE(formulaSource && formulaPreview && formulaSave);
+    reopened->show();
+    QCoreApplication::processEvents();
+    REQUIRE(formulaSource->height() == 132);
+    auto* resizeHandle =
+            formulaSource->findChild<QWidget*>("PpocrLatexResizeHandle");
+    REQUIRE(resizeHandle && resizeHandle->isVisible());
+    REQUIRE(resizeHandle->size() == QSize(14, 14));
+    REQUIRE(resizeHandle->cursor().shape() == Qt::SizeVerCursor);
+    const auto dragSource = [&](int delta) {
+        const QPoint origin =
+                resizeHandle->mapToGlobal(resizeHandle->rect().center());
+        const auto send = [&](QEvent::Type type, const QPoint& position,
+                              Qt::MouseButton button,
+                              Qt::MouseButtons buttons) {
+            QMouseEvent event(type, resizeHandle->mapFromGlobal(position),
+                              position, button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(resizeHandle, &event);
+        };
+        send(QEvent::MouseButtonPress, origin, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, origin + QPoint(0, delta), Qt::NoButton,
+             Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, origin + QPoint(0, delta),
+             Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::processEvents();
+    };
+    dragSource(80);
+    REQUIRE(formulaSource->height() == 212);
+    formulaSource->setPlainText("x");
+    QCoreApplication::processEvents();
+    REQUIRE(formulaSource->height() == 212);
+    dragSource(1000);
+    REQUIRE(formulaSource->height() == 360);
+    dragSource(-1000);
+    REQUIRE(formulaSource->height() == 132);
+    formulaSource->setPlainText("\\frac{a}{b}");
+    REQUIRE(!formulaSave->isEnabled());
+    REQUIRE(waitFor(
+            [&] {
+                return formulaPreview->valid() ||
+                       !formulaPreview->toolTip().isEmpty();
+            },
+            30000));
+    if (qEnvironmentVariableIsSet("CLOUDVIEWER_TEST_RUN_HEAVY"))
+        REQUIRE(formulaPreview->valid());
+    if (formulaPreview->valid()) {
+        REQUIRE(formulaSave->isEnabled());
+        if (argc == 2) {
+            const QString prefix = QString::fromLocal8Bit(argv[1]) + ".latex";
+            REQUIRE(formulaEditor->grab().save(prefix + ".png"));
+            QJsonObject geometry;
+            const auto record = [&](const QString& name, QWidget* widget) {
+                const QPoint position = widget->mapTo(formulaEditor, QPoint());
+                geometry[name] = QJsonArray{position.x(), position.y(),
+                                            widget->width(), widget->height()};
+            };
+            record("editor", formulaEditor);
+            record("source", formulaSource);
+            record("viewport", formulaSource->viewport());
+            record("handle", resizeHandle);
+            record("preview", formulaPreview);
+            record("preview_title",
+                   formulaEditor->findChild<QLabel*>("PPOCRLatexPreviewTitle"));
+            record("save", formulaSave);
+            record("cancel",
+                   formulaEditor->findChild<QPushButton*>("PpocrLatexCancel"));
+            QFile output(prefix + ".json");
+            REQUIRE(output.open(QIODevice::WriteOnly));
+            REQUIRE(output.write(QJsonDocument(geometry).toJson()) > 0);
+            QWidget darkParent;
+            auto darkPalette = darkParent.palette();
+            darkPalette.setColor(QPalette::Window, QColor("#1c1c1e"));
+            darkPalette.setColor(QPalette::Text, QColor("#f5f5f7"));
+            darkParent.setPalette(darkPalette);
+            PpocrLatexBlockEditor darkEditor("\\frac{a}{b}", &darkParent);
+            auto* darkLayout = new QVBoxLayout(&darkParent);
+            darkLayout->setContentsMargins(0, 0, 0, 0);
+            darkLayout->addWidget(&darkEditor);
+            darkEditor.resize(formulaEditor->size());
+            darkParent.resize(darkEditor.size());
+            darkParent.show();
+            darkEditor.show();
+            REQUIRE(waitFor(
+                    [&] {
+                        return darkEditor
+                                .findChild<PpocrLatexPreview*>(
+                                        "PPOCRLatexPreview")
+                                ->valid();
+                    },
+                    30000));
+            REQUIRE(darkEditor.grab().save(prefix + ".dark.png"));
+            const auto captureStates = [&](QWidget* editor,
+                                           const QString& suffix) {
+                auto* source =
+                        editor->findChild<QPlainTextEdit*>("PpocrLatexSource");
+                auto* preview = editor->findChild<PpocrLatexPreview*>(
+                        "PPOCRLatexPreview");
+                source->setPlainText("\\badcommand");
+                REQUIRE(preview->text() == "Rendering preview...");
+                REQUIRE(editor->grab().save(prefix + suffix + ".pending.png"));
+                REQUIRE(waitFor(
+                        [&] { return preview->text().contains("badcommand"); },
+                        10000));
+                REQUIRE(editor->grab().save(prefix + suffix + ".error.png"));
+                source->setPlainText(
+                        "\\frac{a}{b}\n\n\\frac{c}{d}\n\n"
+                        "\\frac{e}{f}\n\n\\frac{g}{h}");
+                REQUIRE(waitFor([&] { return preview->valid(); }, 10000));
+                REQUIRE(waitFor([&] {
+                    return editor->height() >=
+                                   preview->mapTo(editor, QPoint()).y() +
+                                           preview->height() &&
+                           preview->visibleRegion().boundingRect().height() ==
+                                   preview->height();
+                }));
+                REQUIRE(editor->grab().save(prefix + suffix +
+                                            ".multiline.png"));
+            };
+            captureStates(&darkEditor, ".dark");
+            captureStates(formulaEditor, "");
+        }
+        formulaSource->setPlainText("\\badcommand");
+        REQUIRE(!formulaSave->isEnabled());
+        REQUIRE(formulaPreview->text() == "Rendering preview...");
+        REQUIRE(formulaPreview->font().pixelSize() == 13);
+        REQUIRE(waitFor(
+                [&] { return formulaPreview->text().contains("badcommand"); },
+                10000));
+        REQUIRE(!formulaSave->isEnabled() && !formulaPreview->valid());
+        REQUIRE(formulaPreview->palette().color(QPalette::WindowText) ==
+                QColor(255, 77, 79));
+        formulaSource->setPlainText("\\frac{a}{b}\n\n\\badcommand");
+        REQUIRE(waitFor(
+                [&] { return formulaPreview->text().contains("Line 3:"); },
+                10000));
+        const QString multiline = QStringList{"\\frac{a}{b}", "\\frac{c}{d}",
+                                              "\\frac{e}{f}", "\\frac{g}{h}"}
+                                          .join("\n\n");
+        formulaSource->setPlainText(multiline);
+        REQUIRE(waitFor([&] { return formulaPreview->valid(); }, 10000));
+        REQUIRE(formulaPreview->height() > 72 && formulaSave->isEnabled());
+        reopened->show();
+        QCoreApplication::processEvents();
+        const bool visiblePreview = waitFor([&] {
+            const int bottom =
+                    formulaPreview->mapTo(formulaEditor, QPoint()).y() +
+                    formulaPreview->height();
+            return formulaEditor->height() >= bottom &&
+                   formulaBlocks->visualItemRect(formulaBlocks->item(0))
+                                   .height() >= bottom &&
+                   formulaPreview->visibleRegion().boundingRect().height() ==
+                           formulaPreview->height();
+        });
+        REQUIRE(visiblePreview);
+        // Inline formulas share the renderer and escape surrounding user text.
+        const QString inlineSource = "before < & $\\frac{a}{b}$ after \\$9";
+        QTextEdit lightInline, darkInline;
+        lightInline.setPlainText(inlineSource);
+        darkInline.setPlainText(inlineSource);
+        PpocrLatexPreview::setInlineContent(&lightInline, inlineSource,
+                                            QColor("#1d1d1f"));
+        PpocrLatexPreview::setInlineContent(&darkInline, inlineSource,
+                                            QColor("#f5f5f7"));
+        REQUIRE(waitFor(
+                [&] {
+                    return lightInline.toHtml().contains(
+                                   "data:image/png;base64,") &&
+                           darkInline.toHtml().contains(
+                                   "data:image/png;base64,");
+                },
+                10000));
+        REQUIRE(lightInline.toHtml() != darkInline.toHtml());
+        REQUIRE(lightInline.toPlainText().startsWith("before < & ") &&
+                lightInline.toPlainText().endsWith(" after \\$9"));
+        REQUIRE(formulaEditor->height() >=
+                formulaPreview->mapTo(formulaEditor, QPoint()).y() +
+                        formulaPreview->height());
+        if (argc == 2)
+            REQUIRE(reopened->grab().save(QString::fromLocal8Bit(argv[1]) +
+                                          ".inline-latex.png"));
+    } else {
+        REQUIRE(formulaPreview->toolTip().contains("requires Matplotlib"));
+        REQUIRE(!formulaSave->isEnabled());
+    }
+    formulaEditor->findChild<QPushButton*>("PpocrLatexCancel")->click();
+    REQUIRE(formulaBlocks->currentItem()->data(Qt::UserRole + 1).toString() ==
+            QStringLiteral("\\frac{a}{b}"));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    reopened->findChild<QPushButton*>("PpocrEdit")->click();
+    auto* latex = reopened->findChild<PpocrLatexBlockEditor*>(
+            "PPOCRLatexBlockEditor");
+    REQUIRE(latex);
+    formulaSource = latex->findChild<QPlainTextEdit*>("PpocrLatexSource");
+    formulaPreview = latex->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+    formulaSave = latex->findChild<QPushButton*>("PpocrLatexSave");
+    const QString rawSource =
+            "  $$\\frac{x}{y}$$  "
+            "\n\n\\frac{a}{b}\n\n\\frac{c}{d}\n\n\\frac{e}{f}\n";
+    formulaSource->setPlainText(rawSource);
+    REQUIRE(!formulaSave->isEnabled());
+    REQUIRE(waitFor(
+            [&] {
+                return formulaPreview->valid() ||
+                       !formulaPreview->toolTip().isEmpty();
+            },
+            30000));
+    if (formulaPreview->valid()) {
+        formulaSave->click();
+        QFile formulaFile(richPath);
+        REQUIRE(formulaFile.open(QIODevice::ReadOnly));
+        const auto savedFormula =
+                PpocrDocument::parse(formulaFile.readAll(), &error);
+        formulaFile.close();
+        REQUIRE(error.isEmpty());
+        REQUIRE(PpocrDocument::blocks(savedFormula)[0].text == rawSource);
+        REQUIRE(savedFormula.value("future_schema") == "preserved");
+        REQUIRE(savedFormula.value("layoutParsingResults")
+                        .toArray()[0]
+                        .toObject()
+                        .value("prunedResult")
+                        .toObject()
+                        .value("parsing_res_list")
+                        .toArray()[0]
+                        .toObject()
+                        .value("unrecognized_attribute") == 17);
+        // Card previews use the same renderer after saving the untouched
+        // source.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        auto* cardPreview =
+                reopened->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+        REQUIRE(cardPreview &&
+                waitFor([&] { return cardPreview->valid(); }, 10000));
+        REQUIRE(waitFor([&] {
+            auto* card = formulaBlocks->itemWidget(formulaBlocks->item(0));
+            const int bottom = cardPreview->mapTo(card, QPoint()).y() +
+                               cardPreview->height();
+            return card->height() >= bottom &&
+                   cardPreview->visibleRegion().boundingRect().height() ==
+                           cardPreview->height();
+        }));
+        reopened->findChild<QPushButton*>("PpocrEdit")->click();
+        latex = reopened->findChild<PpocrLatexBlockEditor*>(
+                "PPOCRLatexBlockEditor");
+        REQUIRE(latex);
+        QFile before(richPath);
+        REQUIRE(before.open(QIODevice::ReadOnly));
+        const auto bytes = before.readAll();
+        before.close();
+        reopenedRecords->setCurrentRow(-1);
+        REQUIRE(QMetaObject::invokeMethod(
+                latex, "saveRequested", Qt::DirectConnection,
+                Q_ARG(QString, QString("stale formula edit"))));
+        REQUIRE(before.open(QIODevice::ReadOnly) && before.readAll() == bytes);
+    } else {
+        latex->findChild<QPushButton*>("PpocrLatexCancel")->click();
+    }
+    reopenedRecords->setCurrentRow(-1);
+
     // Exercise the real document -> inline table editor -> atomic save path.
     // Unknown block attributes and cancellation must survive that round trip.
     auto tableBlock = block;
@@ -992,6 +1406,31 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(afterStale.open(QIODevice::ReadOnly) &&
             afterStale.readAll() == beforeStaleBytes);
     delete reopened;
+    // Importing a PDF with no workspace cache must immediately populate the
+    // preview and page controls, before any OCR service has returned results.
+    const QString pdfWork = temporary.path() + "/pdf-workspace";
+    {
+        PpocrDialog pdfDialog(nullptr, pdfWork);
+        REQUIRE(pdfDialog.importFiles({coldPdf}) == QStringList{"cold.pdf"});
+        auto* preview = pdfDialog.findChild<QGraphicsView*>("PpocrPreview");
+        auto* total = pdfDialog.findChild<QLabel*>("PpocrPageTotal");
+        REQUIRE(preview && total);
+#ifdef QANYLABELING_HAS_QTPDF
+        REQUIRE(preview->sceneRect().size() == QSizeF(20, 26));
+        REQUIRE(total->text().contains('2'));
+        pdfDialog.findChild<QPushButton*>("PpocrNext")->click();
+        REQUIRE(preview->sceneRect().size() == QSizeF(28, 30));
+#else
+        REQUIRE(preview->sceneRect().isEmpty());
+        REQUIRE(preview->toolTip().contains("QtPdf is not available"));
+#endif
+    }
+#ifdef QANYLABELING_HAS_QTPDF
+    PpocrDialog restoredPdf(nullptr, pdfWork);
+    REQUIRE(restoredPdf.findChild<QGraphicsView*>("PpocrPreview")
+                    ->sceneRect()
+                    .size() == QSizeF(20, 26));
+#endif
     std::puts(
             "PASS: OCR document editing, JSONL, service "
             "success/error/cancel/timeout/restart, workspace persistence");

@@ -1,5 +1,5 @@
 # qQuerySplat plugin tests (googletest, sources compiled in like the
-# qMapAnything helpers target: the plugin target carries moc wiring that the
+# qMultiViewRecon helpers target: the plugin target carries moc wiring that the
 # test binary does not need).
 
 add_executable( test_qquerysplat_helpers test_querysplat_helpers.cpp

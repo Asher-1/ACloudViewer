@@ -10,5 +10,7 @@ tensorboard==2.19.0
 # affect every release <= 3.3.1.
 oauthlib>=4.0.0
 certifi
-# python/test/reconstruction/sensor/test_bitmap.py decodes bitmaps via PIL.
+# Bitmap tests and the qAnyLabeling LaTeX preview use Pillow.
 pillow
+# The native qAnyLabeling formula test renders LaTeX with Matplotlib.
+matplotlib

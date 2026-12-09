@@ -471,7 +471,8 @@ add_executable(test_host_parallel common/test_host_parallel.cpp
     ../src/tasks/openpcdet/extensions/deterministic_sparse_conv.cpp
     ../src/tasks/openpcdet/extensions/sparse_ops.cpp)
 target_link_libraries(test_host_parallel PRIVATE CVCoreLib ${GGML_DEPENDENCY_TARGET} gtest_main)
-target_include_directories(test_host_parallel PRIVATE ${GGML_INCLUDE_DIRS})
+target_include_directories(test_host_parallel PRIVATE ${GGML_INCLUDE_DIRS}
+    ${AICORE_TEST_INC}/../include)
 add_dependencies(test_host_parallel ${GGML_DEPENDENCY_TARGET})
 if(TARGET OpenMP::OpenMP_CXX)
     target_link_libraries(test_host_parallel PRIVATE OpenMP::OpenMP_CXX)
@@ -487,9 +488,25 @@ aicore_add_capi_test(test_deeplsd_capi_load deeplsd LABELS capi;model)
 aicore_add_capi_test(test_gkd_capi_contract gkd)
 aicore_add_capi_test(test_gkd_capi_load gkd LABELS capi;model)
 aicore_add_capi_test(test_anycalib_capi_contract anycalib)
-aicore_add_capi_test(test_map_anything_capi_contract map_anything)
-aicore_add_capi_test(test_map_anything_capi_load map_anything LABELS capi;model)
-aicore_add_capi_test(test_querysplat_capi querysplat LABELS capi;model)
+aicore_add_capi_test(test_multi_view_recon_capi_contract multi_view_recon)
+aicore_add_capi_test(test_multi_view_recon_capi_load multi_view_recon LABELS capi;model)
+aicore_add_capi_test(test_querysplat_capi querysplat
+    LIBS Qt::Core LABELS capi;model)
+aicore_add_capi_test(test_querysplat_tto_matmul querysplat
+    LIBS ${GGML_DEPENDENCY_TARGET} LABELS "fast;querysplat;accuracy")
+target_include_directories(test_querysplat_tto_matmul PRIVATE ${GGML_INCLUDE_DIRS})
+aicore_add_capi_test(test_querysplat_attention querysplat
+    LIBS ${GGML_DEPENDENCY_TARGET} LABELS "fast;querysplat;accuracy")
+target_include_directories(test_querysplat_attention PRIVATE ${GGML_INCLUDE_DIRS})
+if(TARGET AICore_test)
+    aicore_add_whitebox_test(test_querysplat_lpips querysplat LABELS "whitebox;fast")
+    # These task sources are not part of the shared white-box library.
+    target_sources(test_querysplat_lpips PRIVATE
+        ../src/tasks/querysplat/querysplat_lpips_graph.cpp
+        ../src/tasks/multi_view_recon/multi_view_recon_backend.cpp
+        ../src/tasks/multi_view_recon/multi_view_recon_common.cpp
+        ../src/tasks/multi_view_recon/multi_view_recon_gguf_loader.cpp)
+endif()
 aicore_add_capi_test(test_querysplat_preprocess querysplat LIBS gtest_main)
 target_sources(test_querysplat_preprocess PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/querysplat/querysplat_preprocess.cpp)
@@ -504,9 +521,15 @@ target_include_directories(test_querysplat_npz PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 # Candidate half of the upstream cpp_ggml frames parity gate (NOT a ctest: it
 # needs the external vggt-cli reference; driven by the manifest row
-# map_anything-upstream-frames via run_map_anything_upstream_parity.py).
-aicore_add_capi_tool(test_map_anything_upstream_frames
-    map_anything/test_map_anything_upstream_frames.cpp)
+# multi_view_recon-upstream-frames via run_multi_view_recon_upstream_parity.py).
+aicore_add_capi_tool(test_multi_view_recon_upstream_frames
+    multi_view_recon/test_multi_view_recon_upstream_frames.cpp)
+# Candidate half of the images parity gate: both programs decode and resample
+# the same lossless files (run_images / cpp_ggml --images), so this one needs no
+# frames.bin hand-off. Same external-reference contract as above; driven by
+# run_multi_view_recon_upstream_parity.py --input-mode images.
+aicore_add_capi_tool(test_multi_view_recon_upstream_images
+    multi_view_recon/test_multi_view_recon_upstream_images.cpp)
 
 aicore_add_capi_test(test_lingbot_capi_contract lingbot)
 aicore_add_capi_test(test_lingbot_capi_load lingbot LABELS capi;model)
@@ -813,7 +836,7 @@ target_include_directories(cmp_sam3_vit_stages PRIVATE ${AICORE_TEST_INC})
 target_include_directories(cmp_sam3_vit_stages PRIVATE ${AICORE_TEST_INC}/../src)
 aicore_apply_compile_definitions(cmp_sam3_vit_stages)
 cloudviewer_set_aicore_test_runtime_layout(cmp_sam3_vit_stages)
-aicore_add_capi_test(test_trellis_capi_contract trellis)
+aicore_add_capi_test(test_trellis_capi_contract trellis LIBS CVCoreLib)
 aicore_add_capi_test(test_instantmesh_capi_contract instantmesh)
 target_link_libraries(test_instantmesh_capi_contract PRIVATE Qt::Core Qt::Gui)
 
@@ -822,7 +845,8 @@ add_executable(test_image_png test_image_png.cpp
 target_include_directories(test_image_png PRIVATE
     ${AICORE_INC_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src ${GGML_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-target_link_libraries(test_image_png PRIVATE Qt::Core Qt::Gui Threads::Threads gtest_main)
+target_link_libraries(test_image_png PRIVATE
+    ${GGML_DEPENDENCY_TARGET} Qt::Core Qt::Gui Threads::Threads gtest_main)
 _aicore_test_common(test_image_png)
 set_tests_properties(test_image_png PROPERTIES LABELS "capi;image;export")
 
@@ -1392,11 +1416,17 @@ function(aicore_configure_model_test_assets)
     if(AICORE_TEST_AUTO_DOWNLOAD)
         # This fixture is only selected by asset-dependent CTests. It is not a
         # build dependency, so compiling ACloudViewer cannot trigger I/O.
+        if(NOT Python3_EXECUTABLE)
+            message(FATAL_ERROR
+                "AICORE_TEST_AUTO_DOWNLOAD requires a Python3 interpreter")
+        endif()
         aicore_add_registered_test(
             NAME aicore_fetch_test_assets
-            COMMAND ${CMAKE_COMMAND}
-                    -DAICORE_TEST_ASSET_ROOT=${AICORE_TEST_ASSET_ROOT}
-                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchAICoreTestAssets.cmake)
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/fetch_test_assets.py
+                    --build ${CMAKE_BINARY_DIR}
+                    --assets ${AICORE_TEST_ASSET_ROOT}
+                    --catalog-binary $<TARGET_FILE:test_catalog_dump_urls>)
         set_tests_properties(aicore_fetch_test_assets PROPERTIES
             FIXTURES_SETUP aicore_model_assets
             LABELS "asset")
@@ -1413,7 +1443,7 @@ function(aicore_configure_model_test_assets)
             test_facedetect_contexts_capi
             test_rmbg_capi_performance
             test_gkd_capi_load
-            test_map_anything_capi_load
+            test_multi_view_recon_capi_load
             test_table_capi_e2e
             test_ocr_capi_e2e
             test_attribute_capi_e2e)
@@ -1673,8 +1703,9 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
         test_rmbg_capi_performance
         bench_sam3_backend_acceptance
         test_gkd_capi_load
-        test_map_anything_capi_load
-        test_map_anything_upstream_frames
+        test_multi_view_recon_capi_load
+        test_multi_view_recon_upstream_frames
+test_multi_view_recon_upstream_images
         test_lingbot_capi_load
         test_reid_capi_load
         test_yolo_capi_performance
@@ -1710,8 +1741,8 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
              "AICORE_CUDA_LIBRARY_DIR=${_aicore_cuda_lib_dir}")
     endif()
     # External truth programs for {reference:NAME} manifest rows, e.g.
-    # "map_anything_ggml=/path/to/map-anything-ggml". Rows whose reference is
-    # not configured are reported skipped, which fails the gate.
+    # "multi_view_recon_ggml=/path/to/<reference checkout>". Rows whose
+    # reference is not configured are reported skipped, which fails the gate.
     set(AICORE_VALIDATION_REFERENCES "" CACHE STRING
         "Semicolon list of NAME=PATH upstream references for aicore-validate-all")
     set(_aicore_validation_reference_args)
@@ -1748,6 +1779,11 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
             COMMAND ${Python3_EXECUTABLE} -m pytest -q
                 ${CMAKE_SOURCE_DIR}/agent-integration/tests/test_bundle_cuda_runtime.py)
         set_tests_properties(test_aicore_linux_cuda_bundle PROPERTIES
+            LABELS "fast;validation;packaging" TIMEOUT 120)
+        aicore_add_registered_test(NAME test_aicore_linux_wheel_bundle
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/scripts/platforms/linux/test_pack_ubuntu.py)
+        set_tests_properties(test_aicore_linux_wheel_bundle PROPERTIES
             LABELS "fast;validation;packaging" TIMEOUT 120)
     endif()
 
@@ -1840,11 +1876,35 @@ set_tests_properties(test_instantmesh_synth_reference_contract PROPERTIES
                 --root ${CMAKE_SOURCE_DIR})
     set_tests_properties(test_relation_dependency_closure PROPERTIES
         LABELS "fast;validation")
-    aicore_add_registered_test(NAME test_map_anything_upstream_parity_runner
+    aicore_add_registered_test(NAME test_multi_view_recon_upstream_parity_runner
         COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_run_map_anything_upstream_parity.py)
-    set_tests_properties(test_map_anything_upstream_parity_runner PROPERTIES
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_run_multi_view_recon_upstream_parity.py)
+    set_tests_properties(test_multi_view_recon_upstream_parity_runner PROPERTIES
         LABELS "fast;validation" SKIP_RETURN_CODE 77)
+
+    aicore_add_registered_test(NAME test_querysplat_comparator_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/querysplat/test_compare_upstream_bins.py)
+    set_tests_properties(test_querysplat_comparator_contract PROPERTIES
+        LABELS "fast;querysplat;validation")
+
+    aicore_add_registered_test(NAME test_deeplsd_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_deeplsd_reference.py)
+    set_tests_properties(test_deeplsd_reference_contract PROPERTIES
+        LABELS "fast;deeplsd;validation")
+
+    aicore_add_registered_test(NAME test_aliked_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_aliked_reference.py)
+    set_tests_properties(test_aliked_reference_contract PROPERTIES
+        LABELS "fast;aliked;validation")
+
+    aicore_add_registered_test(NAME test_lightglue_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_lightglue_reference.py)
+    set_tests_properties(test_lightglue_reference_contract PROPERTIES
+        LABELS "fast;lightglue;validation")
 
     aicore_add_registered_test(NAME test_ocr_gt_eval
         COMMAND ${Python3_EXECUTABLE}

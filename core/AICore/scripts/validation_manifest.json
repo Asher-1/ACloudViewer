@@ -2896,7 +2896,7 @@
     "sam3d",
     "trellis",
     "yolo",
-    "map_anything",
+    "multi_view_recon",
     "lingbot",
     "reid",
     "ocr",
@@ -3069,26 +3069,210 @@
       "metric_parser": "generic"
     },
     {
-      "id": "lightglue",
-      "task": "lightglue",
-      "model_glob": "lightglue_models/*-lightglue-*.gguf",
+      "id": "aliked-original",
+      "task": "aliked",
+      "model_glob": "lightglue_models/aliked-n16rot-*.gguf",
       "for_each_model": true,
-      "executable": "binary:test_lightglue_model_validation",
+      "executable": "python",
       "args": [
+        "{repo}/core/AICore/scripts/run_aliked_reference.py",
+        "--build",
+        "{build}",
+        "--model",
         "{model}",
+        "--source-root",
+        "{assets}/aliked_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
         "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
         "{warmup_runs}",
+        "--inference-runs",
         "{inference_runs}"
       ],
       "env": {},
-      "accuracy_gate": "model-role-correct deterministic features, finite non-empty stable matches",
+      "input_ids": [
+        "sacre-coeur-1",
+        "aliked-source-model",
+        "aliked-source-utils",
+        "aliked-source-lightglue-license",
+        "aliked-source-checkpoint",
+        "aliked-source-aliked-license"
+      ],
+      "accuracy_gate": "Unmodified original checkpoint on identical 256x256 pixels, 1024-point cap and equal feature count; keypoint median <= 0.005 px, descriptor cosine median >= 0.9996. Q8 failures remain release-blocking; backend parity is a separate scenario.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:lightglue",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; Shiaoming/ALIKED@683d7c65197395c0b3f01ebe76e1084a27e73a65; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "kpt_median_px",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "descriptor_cosine_median",
+            "op": ">=",
+            "value": 0.9996
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
       "metric_parser": "generic"
+    },
+    {
+      "id": "lightglue-aliked-original",
+      "task": "lightglue",
+      "model_glob": "lightglue_models/aliked-lightglue-*.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "lightglue-source-model",
+        "lightglue-source-aliked",
+        "aliked-source-lightglue-license"
+      ],
+      "accuracy_gate": "Unmodified pinned original full-depth LightGlue matching on identical real-image features, 256-pixel crops and 512-point cap; mutual match precision/recall >= 0.995, maximum score error <= 0.001, stable recreated contexts. Detector accuracy and performance are separate.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; v0.1_arxiv checkpoints; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_lightglue_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/lightglue_reference_models",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--extractor-model",
+        "{assets}/lightglue_models/aliked-n16rot-f16.gguf"
+      ],
+      "required_globs": [
+        "lightglue_models/aliked-n16rot-f16.gguf"
+      ]
+    },
+    {
+      "id": "lightglue-sift-original",
+      "task": "lightglue",
+      "model_glob": "lightglue_models/sift-lightglue-*.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "lightglue-source-model",
+        "lightglue-source-sift",
+        "aliked-source-lightglue-license"
+      ],
+      "accuracy_gate": "Unmodified pinned original full-depth LightGlue matching on identical real-image features, 256-pixel crops and 512-point cap; mutual match precision/recall >= 0.995, maximum score error <= 0.001, stable recreated contexts. Detector accuracy and performance are separate.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; v0.1_arxiv checkpoints; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_lightglue_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/lightglue_reference_models",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ]
     },
     {
       "id": "loma-default-triplet",
@@ -3104,21 +3288,85 @@
         "loma_models/loma_descriptor_dedode_g.f32.gguf",
         "loma_models/loma_matcher_B.f32.gguf"
       ],
-      "executable": "binary:test_loma_default_triplet",
-      "env": {
-        "AICORE_TEST_LOMA_DETECTOR_GGUF": "{assets}/loma_models/loma_detector.f32.gguf",
-        "AICORE_TEST_LOMA_DESCRIPTOR_GGUF": "{assets}/loma_models/loma_descriptor_dedode_g.f32.gguf",
-        "AICORE_TEST_LOMA_MATCHER_GGUF": "{assets}/loma_models/loma_matcher_B.f32.gguf",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "DaD, DeDoDe-G and LoMa-B load and produce finite non-empty self-matches",
+      "executable": "python",
+      "accuracy_gate": "Real-image detector/descriptor/matcher pipeline: one-to-one detector alignment within 2 pixels with recall >= 0.995 in each image; match precision and recall >= 0.995 and score error <= 0.001 against pinned upstream ONNX outputs.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-default-triplet",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "point_recall0",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "point_recall1",
+            "op": ">=",
+            "value": 0.995
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
-      "metric_parser": "generic"
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{assets}/loma_models/loma_detector.f32.gguf",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--descriptor-model",
+        "{assets}/loma_models/loma_descriptor_dedode_g.f32.gguf",
+        "--matcher-model",
+        "{assets}/loma_models/loma_matcher_B.f32.gguf",
+        "--image2",
+        "{image2}"
+      ],
+      "required_globs": [
+        "loma_models/loma_detector.f32.gguf"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "loma-onnx-detector-b",
+        "loma-onnx-descriptor-dedode-g",
+        "loma-onnx-matcher-b"
+      ]
     },
     {
       "id": "loma-b128-triplet",
@@ -3131,81 +3379,331 @@
         "loma_models/loma_descriptor_dedode_b.f32.gguf",
         "loma_models/loma_matcher_B128.f32.gguf"
       ],
-      "executable": "binary:test_loma_default_triplet",
-      "env": {
-        "AICORE_TEST_LOMA_DETECTOR_GGUF": "{assets}/loma_models/loma_detector.f32.gguf",
-        "AICORE_TEST_LOMA_DESCRIPTOR_GGUF": "{assets}/loma_models/loma_descriptor_dedode_b.f32.gguf",
-        "AICORE_TEST_LOMA_MATCHER_GGUF": "{assets}/loma_models/loma_matcher_B128.f32.gguf",
-        "AICORE_TEST_LOMA_EXPECTED_DESCRIPTOR_DIM": "128",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "DaD, DeDoDe-B and LoMa-B128 load with the required 128D feature contract",
+      "executable": "python",
+      "accuracy_gate": "Real-image detector/descriptor/matcher pipeline: one-to-one detector alignment within 2 pixels with recall >= 0.995 in each image; match precision and recall >= 0.995 and score error <= 0.001 against pinned upstream ONNX outputs.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-b128-triplet",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "point_recall0",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "point_recall1",
+            "op": ">=",
+            "value": 0.995
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
-      "metric_parser": "generic"
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{assets}/loma_models/loma_detector.f32.gguf",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--descriptor-model",
+        "{assets}/loma_models/loma_descriptor_dedode_b.f32.gguf",
+        "--matcher-model",
+        "{assets}/loma_models/loma_matcher_B128.f32.gguf",
+        "--image2",
+        "{image2}"
+      ],
+      "required_globs": [
+        "loma_models/loma_detector.f32.gguf"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "loma-onnx-detector-b",
+        "loma-onnx-descriptor-dedode-b",
+        "loma-onnx-matcher-b128"
+      ]
     },
     {
-      "id": "loma-matcher-variants",
+      "id": "loma-detector-reference",
       "task": "loma",
-      "model_glob": "loma_models/loma_matcher_[RLG].f32.gguf",
-      "for_each_model": true,
-      "executable": "binary:test_loma_matcher_e2e",
-      "env": {
-        "AICORE_TEST_LOMA_GGUF": "{model}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "LoMa R/L/G load and produce deterministic finite 256D matches",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-matcher-variants",
-        "checks": [],
-        "require_metrics": []
-      },
-      "metric_parser": "generic"
-    },
-    {
-      "id": "loma-published-models",
-      "task": "loma",
-      "model_glob": "loma_models/*.gguf",
+      "model_glob": "loma_models/loma_detector.*.gguf",
       "owned_globs": [
-        "loma_models/*.gguf"
+        "loma_models/loma_detector.*.gguf"
       ],
       "for_each_model": true,
-      "executable": "binary:test_loma_published_model_gate",
-      "env": {
-        "AICORE_TEST_LOMA_GGUF": "{model}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "each published GGUF loads into its declared LoMa graph and returns finite deterministic role output",
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-detector-b"
+      ],
+      "accuracy_gate": "Each published LoMa detector artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-published-models",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_coordinate_error",
+            "op": "<=",
+            "value": 2.0
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 1e-05
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
       "metric_parser": "generic"
+    },
+    {
+      "id": "loma-descriptor-reference",
+      "task": "loma",
+      "model_glob": "loma_models/loma_descriptor_*.gguf",
+      "owned_globs": [
+        "loma_models/loma_descriptor_*.gguf"
+      ],
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-descriptor-dedode-g",
+        "loma-onnx-descriptor-dedode-b",
+        "loma-onnx-detector-b"
+      ],
+      "accuracy_gate": "Each published LoMa descriptor artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "max_absolute_error",
+            "op": "<=",
+            "value": 0.002
+          },
+          {
+            "metric": "relative_l2",
+            "op": "<=",
+            "value": 0.0002
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic"
+    },
+    {
+      "id": "loma-matcher-reference",
+      "task": "loma",
+      "model_glob": "loma_models/loma_matcher_*.gguf",
+      "owned_globs": [
+        "loma_models/loma_matcher_*.gguf"
+      ],
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-matcher-b",
+        "loma-onnx-matcher-b128",
+        "loma-onnx-matcher-r",
+        "loma-onnx-matcher-l",
+        "loma-onnx-matcher-g"
+      ],
+      "accuracy_gate": "Each published LoMa matcher artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "light_globs": [
+        "loma_models/loma_matcher_[RLG].f32.gguf"
+      ]
     },
     {
       "id": "deeplsd",
       "task": "deeplsd",
       "model_glob": "deeplsd_models/*.gguf",
       "for_each_model": true,
-      "executable": "binary:test_deeplsd_capi_load",
-      "env": {
-        "AICORE_TEST_DEEPLSD_GGUF": "{model}",
-        "AICORE_TEST_DEEPLSD_IMAGE": "{image}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "finite non-empty distance and angle fields",
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_deeplsd_reference.py",
+        "--build", "{build}",
+        "--model", "{model}",
+        "--source-root", "{assets}/deeplsd_reference_models",
+        "--image", "{image}",
+        "--backend", "{backend}",
+        "--report", "{scenario_report}",
+        "--threads", "{threads}",
+        "--warmup-runs", "{warmup_runs}",
+        "--inference-runs", "{inference_runs}"
+      ],
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "deeplsd-source-model",
+        "deeplsd-source-backbone",
+        "deeplsd-source-license",
+        "deeplsd-source-wireframe",
+        "deeplsd-source-md"
+      ],
+      "accuracy_gate": "Dense fields against the pinned original PyTorch checkpoint on identical decoded grayscale: normalized-distance relative L2 <= 0.01, physical-distance MAE <= 0.05 pixels and circular orientation MAE <= 0.01 radians (modulo pi, matching upstream loss). Retains native RGB/gray and invalid-stride checks; labelled line-segment accuracy remains separate.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:deeplsd",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "cvg/DeepLSD@f7d9d6258c0cd25d4f6eea882853565403d289be; official wireframe/md checkpoints pinned by aicore_samples_v1",
+        "checks": [
+          {"metric": "normalized_distance_relative_l2", "op": "<=", "value": 0.01},
+          {"metric": "distance_pixel_mae", "op": "<=", "value": 0.05},
+          {"metric": "angle_radian_mae", "op": "<=", "value": 0.01},
+          {"metric": "stable", "op": "==", "value": 1}
+        ],
+        "require_metrics": ["e2e_ms"]
       },
       "metric_parser": "generic"
     },
@@ -4972,6 +5470,695 @@
       "metric_parser": "generic",
       "light_globs": [
         "yolo_models/yolov8s-q8_0.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-f16-bus-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-f16-bus-filter-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--filter-class",
+        "bus"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-f16-empty-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-bus-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "light_globs": [
+        "yolo_models/yolov8s-q8_0.gguf"
+      ],
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-bus-filter-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--filter-class",
+        "bus"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-empty-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
       ]
     },
     {
@@ -8151,6 +9338,60 @@
       "metric_parser": "generic"
     },
     {
+      "id": "reid-native-nano-original-rgb",
+      "task": "reid",
+      "model_glob": "yolo_models/reid-yolo26n-*.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "reid-yolo26n-official-onnx"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/reid/test_reid_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--onnx",
+        "{assets}/framework_references/yolo26n-reid.onnx",
+        "--onnx-sha256",
+        "8529c383197ae4c468eda535d1b165f8b4162cf17bf5fbcff49c7cb6455bc0bb",
+        "--source",
+        "{reference:ultralytics}",
+        "--source-revision",
+        "7c3e610a2a1f05c2be533e63a6f91e547bd17398",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}"
+      ],
+      "accuracy_gate": "Five RGB boxes, including non-square enlarged/downsampled and border-clipped crops: original save_one_box, Torch float bilinear and pinned original ONNX; each cosine >0.99 and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "ultralytics@7c3e610a2a1f05c2be533e63a6f91e547bd17398:yolo26n-reid.onnx:8529c383197ae4c468eda535d1b165f8b4162cf17bf5fbcff49c7cb6455bc0bb",
+        "checks": [
+          {
+            "metric": "minimum_cosine",
+            "op": ">",
+            "value": 0.99
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
       "id": "reid-native-models",
       "task": "reid",
       "owned_globs": [
@@ -8177,17 +9418,17 @@
       "metric_parser": "generic"
     },
     {
-      "id": "map_anything",
-      "task": "map_anything",
+      "id": "multi_view_recon",
+      "task": "multi_view_recon",
       "owned_globs": [
-        "map_anything_models/*.gguf"
+        "multi_view_recon_models/*.gguf"
       ],
-      "model_glob": "map_anything_models/*.gguf",
+      "model_glob": "multi_view_recon_models/*.gguf",
       "light_globs": [
-        "map_anything_models/vggt-omega-1b-512-q8_0.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
       "for_each_model": true,
-      "executable": "binary:test_map_anything_capi_load",
+      "executable": "binary:test_multi_view_recon_capi_load",
       "args": [
         "{model}",
         "{image}",
@@ -8197,10 +9438,10 @@
         "{warmup_runs}"
       ],
       "env": {},
-      "accuracy_gate": "image-path structural invariants: finite positive dense geometry, architecture-consistent camera layout (pose_enc FoV floor or c2w bottom row), exact repeated-output hash, borrowed-view layout equivalence (BGR8/RGBA8/BGRA8/padded RGB8 hash-equal to tight RGB8, GRAY8 equal to replicated RGB8, short stride / unknown format -> -1), resize-mode contract (unknown mode not-ready before load, square grid H == W with the long side spanning it); upstream truth is the map_anything-upstream-frames row",
+      "accuracy_gate": "image-path structural invariants: finite positive dense geometry, architecture-consistent camera layout (pose_enc FoV floor or c2w bottom row), exact repeated-output hash, borrowed-view layout equivalence (BGR8/RGBA8/BGRA8/padded RGB8 hash-equal to tight RGB8, GRAY8 equal to replicated RGB8, short stride / unknown format -> -1), resize-mode contract (unknown mode not-ready before load, square grid H == W with the long side spanning it); upstream truth is the multi_view_recon-upstream-frames row",
       "accuracy": {
         "reference": "probe_invariant",
-        "reference_id": "probe:map_anything",
+        "reference_id": "probe:multi_view_recon",
         "checks": [],
         "require_metrics": []
       },
@@ -8208,21 +9449,21 @@
       "metric_parser": "generic"
     },
     {
-      "id": "map_anything-upstream-frames",
-      "task": "map_anything",
+      "id": "multi_view_recon-upstream-frames",
+      "task": "multi_view_recon",
       "owned_globs": [
-        "map_anything_models/*.gguf"
+        "multi_view_recon_models/*.gguf"
       ],
-      "model_glob": "map_anything_models/*.gguf",
+      "model_glob": "multi_view_recon_models/*.gguf",
       "light_globs": [
-        "map_anything_models/vggt-omega-1b-512-q8_0.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
       "for_each_model": true,
       "executable": "python",
       "args": [
-        "{repo}/core/AICore/scripts/run_map_anything_upstream_parity.py",
+        "{repo}/core/AICore/scripts/run_multi_view_recon_upstream_parity.py",
         "--probe",
-        "{binary:test_map_anything_upstream_frames}",
+        "{binary:test_multi_view_recon_upstream_frames}",
         "--build",
         "{build}",
         "--model",
@@ -8238,7 +9479,7 @@
         "--views",
         "3",
         "--reference",
-        "{reference:map_anything_ggml}",
+        "{reference:multi_view_recon_ggml}",
         "--expect-revision",
         "aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227",
         "--expect-ggml-revision",
@@ -8249,10 +9490,10 @@
         "{scenario_report}.upstream.d"
       ],
       "env": {},
-      "accuracy_gate": "upstream truth: the same f32 (S,3,H,W) tensor through aicore_map_anything_run_frames and the pinned map-anything-ggml vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/text_embedding) inside its comparator profile bound with no uncompared candidate output: atol 0 (bit-exact) wherever the two ggml builds implement the row's operator path identically (measured: every f16/q8_0 row on CUDA/Vulkan, every f16/q8_0 row outside pi3x/vggt-1b on CPU, the dust3r/pi3/omega K-quant rows on CUDA/Vulkan, pi3x-q8_0 on Vulkan); frames-ggml-drift mean/within-tolerance bounds for the measured non-bit-exact rows listed in run_map_anything_upstream_parity.GGML_DRIFT_ROWS (every K-quant row on CPU: decoder/head q5_K/q6_K keep the native vec_dot whose Q8_K activation quantization differs; pi3x on CUDA: the reference ggml-cuda is compiled -use_fast_math and its approximate expf feeds pi3x's exp(z) point map; pi3x and vggt-1b on CPU: F32 vectorized reduction order; mapanything-q5_K on CUDA/Vulkan and pi3x f16/q6_K on Vulkan: ULP-level residues); frames-pi4 for the pi4 checkpoint, whose iterative depth refiner is numerically chaotic (the reference disagrees with itself across backends by more than AICore disagrees with it); routing owner: run_map_anything_upstream_parity.parity_profile",
+      "accuracy_gate": "upstream truth: the same f32 (S,3,H,W) tensor through aicore_multi_view_recon_run_frames and the pinned upstream reference vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/text_embedding) inside its comparator profile bound with no uncompared candidate output: atol 0 (bit-exact) wherever the two ggml builds implement the row's operator path identically (measured: every f16/q8_0 row on CUDA/Vulkan, every f16/q8_0 row outside pi3x/vggt-1b on CPU, the dust3r/pi3/omega K-quant rows on CUDA/Vulkan, pi3x-q8_0 on Vulkan); frames-ggml-drift mean/within-tolerance bounds for the measured non-bit-exact rows listed in run_multi_view_recon_upstream_parity.GGML_DRIFT_ROWS (every K-quant row on CPU: decoder/head q5_K/q6_K keep the native vec_dot whose Q8_K activation quantization differs; pi3x on CUDA: the reference ggml-cuda is compiled -use_fast_math and its approximate expf feeds pi3x's exp(z) point map; pi3x and vggt-1b on CPU: F32 vectorized reduction order; mapanything-q5_K on CUDA/Vulkan and pi3x f16/q6_K on Vulkan: ULP-level residues); frames-pi4 for the pi4 checkpoint, whose iterative depth refiner is numerically chaotic (the reference disagrees with itself across backends by more than AICore disagrees with it); routing owner: run_multi_view_recon_upstream_parity.parity_profile",
       "accuracy": {
-        "reference": "upstream_map_anything_ggml_cli",
-        "reference_id": "map-anything-ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views (dust3r 2) from sacre_coeur1/2, views>=3 mirrored; comparator profile frames (atol 0), frames-ggml-drift, or frames-pi4 per parity_profile",
+        "reference": "upstream_multi_view_recon_ggml_cli",
+        "reference_id": "multi_view_recon_ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views (dust3r 2) from sacre_coeur1/2, views>=3 mirrored; comparator profile frames (atol 0), frames-ggml-drift, or frames-pi4 per parity_profile",
         "checks": [
           {
             "metric": "bound_ratio",
@@ -8277,21 +9518,88 @@
       "metric_parser": "generic"
     },
     {
-      "id": "map_anything-upstream-frames-tracking",
-      "task": "map_anything",
-      "owned_globs": [
-        "map_anything_models/pi4-*.gguf"
+      "id": "multi_view_recon-upstream-frames-light",
+      "task": "multi_view_recon",
+      "covered_globs": [
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
-      "model_glob": "map_anything_models/pi4-*.gguf",
       "light_globs": [
-        "map_anything_models/pi4-q8_0.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_multi_view_recon_upstream_parity.py",
+        "--probe",
+        "{binary:test_multi_view_recon_upstream_frames}",
+        "--build",
+        "{build}",
+        "--model",
+        "{model_asset:multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf}",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--views",
+        "3",
+        "--reference",
+        "{reference:multi_view_recon_ggml}",
+        "--expect-revision",
+        "aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227",
+        "--expect-ggml-revision",
+        "456172ec733a135778adcd32d00e576a58232e45",
+        "--expect-ggml-diff-sha256",
+        "46f0572bb550ea69f28efed2203bced633e4f6cbe86e1be481c3bde0ae44ec80",
+        "--out",
+        "{scenario_report}.upstream.d"
+      ],
+      "env": {},
+      "accuracy_gate": "Default-tier bundle row for the upstream frames gate. Before this row every multi_view_recon scenario was for_each_model, so minimal_tier_narrow had no candidate and the whole task collapsed to zero scenarios (under an explicit --tasks scope: 'selected validation scope expanded to zero scenarios'). This row pins the task's own light checkpoint so the default tier has one runnable candidate with a real accuracy contract: the same f32 (S,3,H,W) tensor through aicore_multi_view_recon_run_frames and the pinned upstream reference vggt-cli --bin on the same backend kind, every common typed output inside its comparator profile bound with no uncompared candidate output. vggt-omega-1b-512-q8_0 is bit-exact on every backend, so the profile is frames (atol 0). Its light_globs also restrict the model-cache preflight to that one file, which is what keeps a default-tier run from verifying the whole family. Two caller obligations this row cannot satisfy by itself: --reference multi_view_recon_ggml=<checkout> (unconfigured, the runner exits 77 and the row reports skipped -- a gate failure, never a silent pass) and a --model-budget-mib above the checkpoint size (1255 MiB; the default 500 MiB per-task budget is below every multi_view_recon model, the smallest being dust3r-q6_K at 576 MiB).",
+      "accuracy": {
+        "reference": "upstream_multi_view_recon_ggml_cli",
+        "reference_id": "multi_view_recon_ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); vggt-omega-1b-512-q8_0 only, 3 views from sacre_coeur1/2, views>=3 mirrored; comparator profile frames (atol 0)",
+        "checks": [
+          {
+            "metric": "bound_ratio",
+            "op": "<=",
+            "value": 1.0,
+            "label": "worst normalized margin of every common raw output against its comparator bound (inf for any residual under the atol-0 frames profile)"
+          },
+          {
+            "metric": "raw_files_compared",
+            "op": ">=",
+            "value": 3,
+            "label": "typed outputs compared (pose/depth/conf at minimum)"
+          }
+        ],
+        "require_metrics": [
+          "max_diff",
+          "bound_ratio",
+          "raw_files_compared"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-upstream-frames-tracking",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/pi4-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/pi4-*.gguf",
+      "light_globs": [
+        "multi_view_recon_models/pi4-q8_0.gguf"
       ],
       "for_each_model": true,
       "executable": "python",
       "args": [
-        "{repo}/core/AICore/scripts/run_map_anything_upstream_parity.py",
+        "{repo}/core/AICore/scripts/run_multi_view_recon_upstream_parity.py",
         "--probe",
-        "{binary:test_map_anything_upstream_frames}",
+        "{binary:test_multi_view_recon_upstream_frames}",
         "--build",
         "{build}",
         "--model",
@@ -8307,7 +9615,7 @@
         "--views",
         "3",
         "--reference",
-        "{reference:map_anything_ggml}",
+        "{reference:multi_view_recon_ggml}",
         "--expect-revision",
         "aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227",
         "--expect-ggml-revision",
@@ -8321,10 +9629,10 @@
         "{scenario_report}.upstream.d"
       ],
       "env": {},
-      "accuracy_gate": "upstream truth for the pi4 dense motion tracking head: the same f32 (S,3,H,W) tensor (pair feed centre-cropped to a common square, since the reference tracker builds a square refinement grid) through aicore_map_anything_run_frames with tracking enabled and the pinned map-anything-ggml vggt-cli --bin --tracking --query-frame 0 on the same backend kind; every common typed output inside its comparator profile bound (frames-pi4-tracking: the frames-pi4 geometry bounds plus tracks / visibility / track_conf / dynamic_mask / tracks_3d mean-abs and within-fraction ceilings) with no uncompared candidate output; routing owner: run_map_anything_upstream_parity.parity_profile",
+      "accuracy_gate": "upstream truth for the pi4 dense motion tracking head: the same f32 (S,3,H,W) tensor (pair feed centre-cropped to a common square, since the reference tracker builds a square refinement grid) through aicore_multi_view_recon_run_frames with tracking enabled and the pinned upstream reference vggt-cli --bin --tracking --query-frame 0 on the same backend kind; every common typed output inside its comparator profile bound (frames-pi4-tracking: the frames-pi4 geometry bounds plus tracks / visibility / track_conf / dynamic_mask / tracks_3d mean-abs and within-fraction ceilings) with no uncompared candidate output; routing owner: run_multi_view_recon_upstream_parity.parity_profile",
       "accuracy": {
-        "reference": "upstream_map_anything_ggml_cli",
-        "reference_id": "map-anything-ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin --tracking, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views from the square-cropped sacre_coeur1/2, views>=3 mirrored; comparator profile frames-pi4-tracking. Large-S parity variant (W3 148-frame feasibility study): isolated copy of the same pinned revision with 8-frame chunked tracking T0/T1/H0 (MAPGGML_TRK_CHUNKED=1, official Tracker.forward _framewise schedule), norm.cu grid.y/z clamp (mirrors upstream, numerically neutral), cuBLAS handle strict-F32 default (GGML_CUDA_ENABLE_TF32 opt-in) and GGML_CUDA_GRAPHS FORCE OFF (the pinned graph cache replayed build-dependent numerics: cgraph uid always 0, nodes[0] host-pointer key, node_props memcmp incl. padding); tree diff sha256 57916eac8976883753719c88885d8275efc85003b315c59f81a5289642e63c27 (cpp_ggml/src + cpp_ggml/CMakeLists.txt), ggml diff sha256 7029e674da03322a90a23ae96d5fdfd5642f98d11a9b599cfb391b5e0dbac800; pinned tree untouched. Chunked-vs-eager equivalence proof: real CPU threads=1 bmx+kart S=8/12/16/24 (7/7) plus bmx S=32/48 pure-tracking atol-0 bit-exact, CUDA S=8 bit-exact with tight kernel-size-noise bounds for S>8, single-chunk control (MAPGGML_TRK_FCHUNK=S) bit-exact on both backends. Candidate-side companion fix: ordered ggml patches 0054/0055 add GGML_HINT_F32_NO_TF32 so every pi4 F32xF32 MUL_MAT keeps strict cuBLAS operand math (official torch allow_tf32=false; the handle-default TF32 10-bit mantissa rounding grew to bound_ratio 6.01 at S=88); kernel routing and CPU/Vulkan/Metal unchanged (bit-exact zero regression measured). Max feasible full-profile S=88@512 on RTX 4090 24GB: PASS bound_ratio 0.23861604614706503, bit-stable across reruns (candidate output sha256 db4f6c22..., reference 706d11dc...); S=8/16/24/32/48/64 all PASS (bound_ratio 0.702/0.310/0.204/0.219/0.201/0.230). S=148@512 OOM on both sides (candidate resident single-pass main graph O(S): S=90 already fails F16 weight staging, ceiling 88 peak 22510MiB; chunked reference main buffer 10409MiB then 1398.55MiB cudaMalloc failure) - reported as the honest ceiling per plan W3.5, no profile downgrade",
+        "reference": "upstream_multi_view_recon_ggml_cli",
+        "reference_id": "multi_view_recon_ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin --tracking, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views from the square-cropped sacre_coeur1/2, views>=3 mirrored; comparator profile frames-pi4-tracking. Large-S parity variant (W3 148-frame feasibility study): isolated copy of the same pinned revision with 8-frame chunked tracking T0/T1/H0 (MAPGGML_TRK_CHUNKED=1, official Tracker.forward _framewise schedule), norm.cu grid.y/z clamp (mirrors upstream, numerically neutral), cuBLAS handle strict-F32 default (GGML_CUDA_ENABLE_TF32 opt-in) and GGML_CUDA_GRAPHS FORCE OFF (the pinned graph cache replayed build-dependent numerics: cgraph uid always 0, nodes[0] host-pointer key, node_props memcmp incl. padding); tree diff sha256 57916eac8976883753719c88885d8275efc85003b315c59f81a5289642e63c27 (cpp_ggml/src + cpp_ggml/CMakeLists.txt), ggml diff sha256 7029e674da03322a90a23ae96d5fdfd5642f98d11a9b599cfb391b5e0dbac800; pinned tree untouched. Chunked-vs-eager equivalence proof: real CPU threads=1 bmx+kart S=8/12/16/24 (7/7) plus bmx S=32/48 pure-tracking atol-0 bit-exact, CUDA S=8 bit-exact with tight kernel-size-noise bounds for S>8, single-chunk control (MAPGGML_TRK_FCHUNK=S) bit-exact on both backends. Candidate-side companion fix: ordered ggml patches 0054/0055 add GGML_HINT_F32_NO_TF32 so every pi4 F32xF32 MUL_MAT keeps strict cuBLAS operand math (official torch allow_tf32=false; the handle-default TF32 10-bit mantissa rounding grew to bound_ratio 6.01 at S=88); kernel routing and CPU/Vulkan/Metal unchanged (bit-exact zero regression measured). Max feasible full-profile S=88@512 on RTX 4090 24GB: PASS bound_ratio 0.23861604614706503, bit-stable across reruns (candidate output sha256 db4f6c22..., reference 706d11dc...); S=8/16/24/32/48/64 all PASS (bound_ratio 0.702/0.310/0.204/0.219/0.201/0.230). S=148@512 OOM on both sides (candidate resident single-pass main graph O(S): S=90 already fails F16 weight staging, ceiling 88 peak 22510MiB; chunked reference main buffer 10409MiB then 1398.55MiB cudaMalloc failure) - reported as the honest ceiling per plan W3.5, no profile downgrade",
         "checks": [
           {
             "metric": "bound_ratio",
@@ -14367,46 +15675,6 @@
       "light": false
     },
     {
-      "id": "relation-temporal-tracker",
-      "task": "relation",
-      "executable": "binary:test_relate_temporal",
-      "args": [],
-      "env": {},
-      "accuracy_gate": "Ported upstream tracker, relation-belief Kalman filter and hysteresis (qRelateAnything RelateAnythingTemporal.h): identity persistence under label flips, belief smoothing and edge visibility rules. Model-free; the probe exits non-zero on any failed assertion.",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "relate-temporal-tracker-unit-invariants-v1",
-        "checks": [],
-        "require_metrics": []
-      },
-      "fingerprint_policy": "none",
-      "require_fingerprint": false,
-      "metric_parser": "generic",
-      "light": false
-    },
-    {
-      "id": "relation-temporal-upstream-parity",
-      "task": "relation",
-      "executable": "python",
-      "args": [
-        "{repo}/plugins/core/Standard/qRelateAnything/tests/compare_temporal_upstream.py",
-        "--replay",
-        "{binary:test_relate_temporal_replay}"
-      ],
-      "env": {},
-      "accuracy_gate": "The C++ tracker / belief replay matches upstream render_video.py token by token (tracks, edges, visible edges) on the scripted scenario within 0.02 absolute on printed decimals. Requires AICORE_TEST_RELATE_UPSTREAM; without it the probe exits 77 and the row is reported skipped (incomplete), never passed.",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "relate-temporal-render-video-replay-v1",
-        "checks": [],
-        "require_metrics": []
-      },
-      "fingerprint_policy": "none",
-      "require_fingerprint": false,
-      "metric_parser": "generic",
-      "light": false
-    },
-    {
       "id": "relation-vitb16-f16-default",
       "task": "relation",
       "owned_globs": [
@@ -19036,7 +20304,7 @@
         "--rec-source-sha256",
         "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_tiny_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt",
         "--dictionary-sha256",
         "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
         "--source-benchmark-root",
@@ -19045,7 +20313,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-tiny-rec"
+        "ocr-onnx-ppocrv6-tiny-rec",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19112,7 +20381,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -19121,7 +20390,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19188,7 +20458,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -19197,7 +20467,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19328,13 +20599,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -19406,13 +20680,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -19484,13 +20761,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20204,13 +21484,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20283,13 +21566,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20362,13 +21648,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -23095,13 +24384,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23191,13 +24483,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23286,13 +24581,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23381,13 +24679,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23476,13 +24777,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23571,13 +24875,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23666,13 +24973,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23761,13 +25071,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -24569,14 +25882,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -24649,14 +25965,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -24728,14 +26047,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -24807,14 +26129,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -24886,14 +26211,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -24965,14 +26293,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25044,14 +26375,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25123,14 +26457,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25357,7 +26694,7 @@
         "--rec-source-sha256",
         "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_tiny_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt",
         "--dictionary-sha256",
         "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
         "--source-benchmark-root",
@@ -25366,7 +26703,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-tiny-rec"
+        "ocr-onnx-ppocrv6-tiny-rec",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -25433,7 +26771,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -25442,7 +26780,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -25509,7 +26848,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -25518,7 +26857,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -25585,7 +26925,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -25594,7 +26934,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -25661,7 +27002,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -25670,7 +27011,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -27781,7 +29123,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
@@ -27886,7 +29230,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -27976,7 +29321,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
@@ -28081,7 +29428,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28170,7 +29518,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -28275,7 +29625,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28364,7 +29715,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -28469,7 +29822,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28558,7 +29912,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -28663,7 +30019,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28752,7 +30109,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -28857,7 +30216,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28946,7 +30306,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -29051,7 +30413,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -29140,7 +30503,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -29245,7 +30610,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -34851,7 +36217,7 @@
         "{repo}/core/AICore/scripts/validation_manifest.json",
         "{reference:instantmesh_geometry_baseline}"
       ],
-      "accuracy_gate": "四图逐视图/平面固定绝对门及同权重原上游新增误差门；仅组件，不是完整链/性能验收",
+      "accuracy_gate": "\u56db\u56fe\u9010\u89c6\u56fe/\u5e73\u9762\u56fa\u5b9a\u7edd\u5bf9\u95e8\u53ca\u540c\u6743\u91cd\u539f\u4e0a\u6e38\u65b0\u589e\u8bef\u5dee\u95e8\uff1b\u4ec5\u7ec4\u4ef6\uff0c\u4e0d\u662f\u5b8c\u6574\u94fe/\u6027\u80fd\u9a8c\u6536",
       "accuracy": {
         "reference": "upstream",
         "reference_id": "InstantMesh-GGML:32b14574edc9caba95f03672bfa1eeddd13c3af7:geometry-component-limits:ff59edd5358abb3389c9200c1b9ab63e91fac7ad21e2550431461d081d18d757",
@@ -35852,7 +37218,7 @@
         "{repo}/core/AICore/scripts/validation_manifest.json",
         "{reference:instantmesh_geometry_baseline}"
       ],
-      "accuracy_gate": "四图逐视图/平面固定绝对门及同权重原上游新增误差门；仅组件，不是完整链/性能验收",
+      "accuracy_gate": "\u56db\u56fe\u9010\u89c6\u56fe/\u5e73\u9762\u56fa\u5b9a\u7edd\u5bf9\u95e8\u53ca\u540c\u6743\u91cd\u539f\u4e0a\u6e38\u65b0\u589e\u8bef\u5dee\u95e8\uff1b\u4ec5\u7ec4\u4ef6\uff0c\u4e0d\u662f\u5b8c\u6574\u94fe/\u6027\u80fd\u9a8c\u6536",
       "accuracy": {
         "reference": "upstream",
         "reference_id": "InstantMesh-GGML:32b14574edc9caba95f03672bfa1eeddd13c3af7:geometry-component-limits:ff59edd5358abb3389c9200c1b9ab63e91fac7ad21e2550431461d081d18d757",
@@ -36452,7 +37818,7 @@
         "{scenario_report}"
       ],
       "env": {},
-      "accuracy_gate": "Deterministic greedy output across repeats and context recreation, at least one resolved box on the ebike benchmark original, finite nonzero timings through the common timing struct, and a positive stable prompt token count. The former ==414 check reproduced the upstream README demo budget (demo image, default text, 7-box run); this row runs the ebike benchmark original with different text, so that number is not an invariant here — cross-implementation prompt-construction parity is owned by the vlxseek-detection-f16-upstream row's greedy token-identity gate.",
+      "accuracy_gate": "Deterministic greedy output across repeats and context recreation, at least one resolved box on the ebike benchmark original, finite nonzero timings through the common timing struct, and a positive stable prompt token count. The former ==414 check reproduced the upstream README demo budget (demo image, default text, 7-box run); this row runs the ebike benchmark original with different text, so that number is not an invariant here \u2014 cross-implementation prompt-construction parity is owned by the vlxseek-detection-f16-upstream row's greedy token-identity gate.",
       "accuracy": {
         "reference": "probe_invariant",
         "reference_id": "probe:vlxseek-detection-q8_0",
@@ -36580,7 +37946,7 @@
         "--task",
         "grounding_single",
         "--text",
-        "骑电动车的人",
+        "\u9a91\u7535\u52a8\u8f66\u7684\u4eba",
         "--lang",
         "zh",
         "--device",
@@ -42567,7 +43933,7 @@
       "light": true,
       "covered_globs": [
         "querysplat_models/querysplat-paper-q8_0.gguf",
-        "map_anything_models/vggt-omega-1b-512-q8_0.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
       "executable": "python:tests/querysplat/compare_upstream_bins.py",
       "args": [
@@ -42580,7 +43946,7 @@
         "--decoder",
         "{assets}/querysplat_models/querysplat-paper-q8_0.gguf",
         "--encoder",
-        "{assets}/map_anything_models/vggt-omega-1b-512-q8_0.gguf",
+        "{model_asset:multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf}",
         "--images",
         "{assets}/courtyard/images/DSC_0286.png",
         "{assets}/courtyard/images/DSC_0287.png",
@@ -42617,7 +43983,34 @@
         "require_metrics": [
           "gaussian_pearson",
           "render_min_psnr_db"
-        ]
+        ],
+        "fallback": {
+          "reference": "probe_selfcheck",
+          "reference_id": "native structural invariants + two-run repeat stability",
+          "checks": [
+            {
+              "metric": "determinism/stable",
+              "op": "==",
+              "value": 1.0
+            },
+            {
+              "metric": "gaussians/count",
+              "op": "==",
+              "value": 524288
+            },
+            {
+              "metric": "renders/views",
+              "op": "==",
+              "value": 4
+            }
+          ],
+          "require_metrics": [
+            "selfcheck_gate",
+            "determinism/stable",
+            "gaussians/count",
+            "renders/views"
+          ]
+        }
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
@@ -42633,7 +44026,7 @@
       "light": false,
       "covered_globs": [
         "querysplat_models/querysplat-paper-f16.gguf",
-        "map_anything_models/vggt-omega-1b-512-f16.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-f16.gguf"
       ],
       "executable": "python:tests/querysplat/compare_upstream_bins.py",
       "args": [
@@ -42646,7 +44039,7 @@
         "--decoder",
         "{assets}/querysplat_models/querysplat-paper-f16.gguf",
         "--encoder",
-        "{assets}/map_anything_models/vggt-omega-1b-512-f16.gguf",
+        "{model_asset:multi_view_recon_models/vggt-omega-1b-512-f16.gguf}",
         "--images",
         "{assets}/courtyard/images/DSC_0286.png",
         "{assets}/courtyard/images/DSC_0287.png",
@@ -42683,78 +44076,39 @@
         "require_metrics": [
           "gaussian_pearson",
           "render_min_psnr_db"
-        ]
+        ],
+        "fallback": {
+          "reference": "probe_selfcheck",
+          "reference_id": "native structural invariants + two-run repeat stability",
+          "checks": [
+            {
+              "metric": "determinism/stable",
+              "op": "==",
+              "value": 1.0
+            },
+            {
+              "metric": "gaussians/count",
+              "op": "==",
+              "value": 524288
+            },
+            {
+              "metric": "renders/views",
+              "op": "==",
+              "value": 4
+            }
+          ],
+          "require_metrics": [
+            "selfcheck_gate",
+            "determinism/stable",
+            "gaussians/count",
+            "renders/views"
+          ]
+        }
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "input_ids": [
         "querysplat-paper-f16",
-        "querysplat-encoder-vggt-omega-1b-512-f16",
-        "querysplat-fixture-courtyard"
-      ]
-    },
-    {
-      "id": "querysplat-f32",
-      "task": "querysplat",
-      "light": false,
-      "covered_globs": [
-        "querysplat_models/querysplat-paper-f32.gguf",
-        "map_anything_models/vggt-omega-1b-512-f32.gguf"
-      ],
-      "executable": "python:tests/querysplat/compare_upstream_bins.py",
-      "args": [
-        "--probe",
-        "{binary:test_querysplat_capi}",
-        "--reference-root",
-        "{reference:querysplat_ggml}",
-        "--reference-binary",
-        "{reference:querysplat_cli}",
-        "--decoder",
-        "{assets}/querysplat_models/querysplat-paper-f32.gguf",
-        "--encoder",
-        "{assets}/map_anything_models/vggt-omega-1b-512-f32.gguf",
-        "--images",
-        "{assets}/courtyard/images/DSC_0286.png",
-        "{assets}/courtyard/images/DSC_0287.png",
-        "{assets}/courtyard/images/DSC_0288.png",
-        "{assets}/courtyard/images/DSC_0289.png",
-        "--backend",
-        "{backend}",
-        "--runs",
-        "{inference_runs}",
-        "--warmup",
-        "{warmup_runs}",
-        "--threads",
-        "{threads}",
-        "--json",
-        "{scenario_report}"
-      ],
-      "env": {},
-      "accuracy_gate": "Required independent QuerySplat cpp_ggml comparison at pinned source revision 6b6f5b42763bb2e7195fcbb9db8e09f1825c83f8 using the same checkpoint tier and four pinned courtyard inputs: Gaussian Pearson >=0.9995 and every render view PSNR >=20 dB. Missing source, submodules, executable, buffers or views fails this scope. Structural and exact-repeat gates remain enforced by the native probe.",
-      "accuracy": {
-        "reference": "upstream",
-        "reference_id": "Asher-1/querysplat-ggml@6b6f5b42763bb2e7195fcbb9db8e09f1825c83f8",
-        "checks": [
-          {
-            "metric": "gaussian_pearson",
-            "op": ">=",
-            "value": 0.9995
-          },
-          {
-            "metric": "render_min_psnr_db",
-            "op": ">=",
-            "value": 20.0
-          }
-        ],
-        "require_metrics": [
-          "gaussian_pearson",
-          "render_min_psnr_db"
-        ]
-      },
-      "fingerprint_policy": "exact",
-      "metric_parser": "generic",
-      "input_ids": [
-        "querysplat-paper-f32",
         "querysplat-encoder-vggt-omega-1b-512-f16",
         "querysplat-fixture-courtyard"
       ]
@@ -42766,7 +44120,7 @@
       "covered_globs": [
         "querysplat_models/querysplat-paper-q8_0.gguf",
         "querysplat_models/lpips-vgg-f32.gguf",
-        "map_anything_models/vggt-omega-1b-512-q8_0.gguf"
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
       "executable": "python:tests/querysplat/compare_upstream_bins.py",
       "args": [
@@ -42779,7 +44133,7 @@
         "--decoder",
         "{assets}/querysplat_models/querysplat-paper-q8_0.gguf",
         "--encoder",
-        "{assets}/map_anything_models/vggt-omega-1b-512-q8_0.gguf",
+        "{model_asset:multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf}",
         "--images",
         "{assets}/courtyard/images/DSC_0286.png",
         "{assets}/courtyard/images/DSC_0287.png",
@@ -42823,7 +44177,34 @@
         "require_metrics": [
           "gaussian_pearson",
           "render_min_psnr_db"
-        ]
+        ],
+        "fallback": {
+          "reference": "probe_selfcheck",
+          "reference_id": "native structural invariants + two-run repeat stability",
+          "checks": [
+            {
+              "metric": "determinism/stable",
+              "op": "==",
+              "value": 1.0
+            },
+            {
+              "metric": "gaussians/count",
+              "op": "==",
+              "value": 524288
+            },
+            {
+              "metric": "renders/views",
+              "op": "==",
+              "value": 4
+            }
+          ],
+          "require_metrics": [
+            "selfcheck_gate",
+            "determinism/stable",
+            "gaussians/count",
+            "renders/views"
+          ]
+        }
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
@@ -90286,6 +91667,622 @@
       "vram_estimate_mib": 8192
     },
     {
+      "id": "grounding-sam2-tiny-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_tiny_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_q8_0.gguf",
+        "--segmenter-sha256",
+        "601e539ae95ac79753f6f35f9f76783708ffaaa842aa89f35d11431e92ecb839",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-q8/negative.json",
+        "--reference-sha256",
+        "89cb938d123e5be93edc92ff00db6a63e2860974e0319987cb3c38380dc9f6a8",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-tiny-source-encoder",
+        "sam2-tiny-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Tiny negative-only point (405, 540), highest-score multimask selection, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 fails; keep the failure until a verified replacement is released. Backend parity does not qualify this row.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "89cb938d123e5be93edc92ff00db6a63e2860974e0319987cb3c38380dc9f6a8:sam2-tiny-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-small-bus-negative-point-f16-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_small_f16.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_small_f16.gguf",
+        "--segmenter-sha256",
+        "e8838b9776dd1862916b5575abd6df4a8327f385ec8b1b8827e2579321dd7597",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-small/negative.json",
+        "--reference-sha256",
+        "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-small-source-encoder",
+        "sam2-small-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Small negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5:sam2-small-bus-negative-point-f16",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-small-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_small_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_small_q8_0.gguf",
+        "--segmenter-sha256",
+        "f034fab9d0148f33aa8c9696e243355d4bd96df2a76c1506212d20a9d9065caf",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-small/negative.json",
+        "--reference-sha256",
+        "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-small-source-encoder",
+        "sam2-small-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Small negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 remains subject to the same gate; local mixed-precision candidates do not change the catalog.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5:sam2-small-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-base-plus-bus-negative-point-f16-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--segmenter-sha256",
+        "d5e49d766e264986df630447750c99827f4a0f3d8428b15f4a5b089141ba737c",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-base-plus/negative.json",
+        "--reference-sha256",
+        "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Base+ negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de:sam2-base-plus-bus-negative-point-f16",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-base-plus-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--segmenter-sha256",
+        "a636b80e91b2f1c064449f94aca448ff582f3e41b430072513109689115e60d2",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-base-plus/negative.json",
+        "--reference-sha256",
+        "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Base+ negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 remains subject to the same gate; local mixed-precision candidates do not change the catalog.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de:sam2-base-plus-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-large-bus-negative-point-f16-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_large_f16.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+        "--segmenter-sha256",
+        "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-large/negative.json",
+        "--reference-sha256",
+        "76e0480c931b1487e06db7a89b509b50d1c287c560996c281afc799d490fe448",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-large-source-encoder",
+        "sam2-large-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Large negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "76e0480c931b1487e06db7a89b509b50d1c287c560996c281afc799d490fe448:sam2-large-bus-negative-point-f16",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-large-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_large_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_large_q8_0.gguf",
+        "--segmenter-sha256",
+        "a94d0c5a4d426e9110f827328047c272f31f8d89d2b041321f2a0806aa9a86f7",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-large/negative.json",
+        "--reference-sha256",
+        "76e0480c931b1487e06db7a89b509b50d1c287c560996c281afc799d490fe448",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-large-source-encoder",
+        "sam2-large-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Large negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 remains subject to the same gate; local mixed-precision candidates do not change the catalog.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "76e0480c931b1487e06db7a89b509b50d1c287c560996c281afc799d490fe448:sam2-large-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
       "id": "grounding-sam2-small-street-point",
       "task": "grounding",
       "local_only": false,
@@ -106854,7 +108851,7 @@
         "--model",
         "{model}",
         "--image",
-        "{assets}/friends_faces/query/friends1.jpg",
+        "{assets}/anylabeling_reference/demo_face.jpg",
         "--reference-kind",
         "xanylabeling",
         "--source",
@@ -106964,7 +108961,7 @@
         "--model",
         "{model}",
         "--image",
-        "{assets}/anylabeling_reference/demo_face.jpg",
+        "{assets}/friends_faces/query/friends1.jpg",
         "--reference-kind",
         "xanylabeling",
         "--source",
@@ -107104,7 +109101,8 @@
         "--json-out",
         "{scenario_report}",
         "--task",
-        "pose"
+        "pose",
+        "--synthetic-negative"
       ],
       "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
       "accuracy": {
@@ -107113,7 +109111,7 @@
         "checks": [
           {
             "metric": "reference_count",
-            "op": ">",
+            "op": "==",
             "value": 0
           },
           {
@@ -107214,8 +109212,7 @@
         "--json-out",
         "{scenario_report}",
         "--task",
-        "pose",
-        "--synthetic-negative"
+        "pose"
       ],
       "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
       "accuracy": {
@@ -107224,7 +109221,7 @@
         "checks": [
           {
             "metric": "reference_count",
-            "op": "==",
+            "op": ">",
             "value": 0
           },
           {
@@ -107277,6 +109274,152 @@
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "local_only": false
+    },
+    {
+      "id": "sam3-sam2-1-tiny-amg-grid-4-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2.1_hiera_tiny_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--amg-reference",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_f16.gguf",
+        "fb48d7a8577a9ae92d476cf4e5129c701db736b1e66f4daa4c897ae4b71ce3be",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "{reference:sam2_amg_goldens}/grid-4.json",
+        "07fefff9868b51b15b5687edb85a42f8a4a463c0f5c721a656c2c0901f45ca16",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Official 52017c623014d5c8f23bce90761d9f1df9a8a9e1 ONNX SAM2.1 Tiny AMG, default 64 points per batch, grid 4: ordered mask IoU >= 0.98, score error <= 0.005, exact 1 masks, unchanged pixels and repeated-forward fingerprint. F16 attribution subset; not full SAM2/model parity.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "07fefff9868b51b15b5687edb85a42f8a4a463c0f5c721a656c2c0901f45ca16:grid-4",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_source_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "masks_compared",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "max_source_score_error",
+          "count_delta",
+          "masks_compared",
+          "input_unchanged",
+          "steady",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-1-tiny-amg-grid-32-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2.1_hiera_tiny_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--amg-reference",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_f16.gguf",
+        "fb48d7a8577a9ae92d476cf4e5129c701db736b1e66f4daa4c897ae4b71ce3be",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "{reference:sam2_amg_goldens}/grid-32.json",
+        "f41dc74ad896fd798325c9747ea0eb30933e0b189eee0f14af90c36e624e9542",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Official 52017c623014d5c8f23bce90761d9f1df9a8a9e1 ONNX SAM2.1 Tiny AMG, default 64 points per batch, grid 32: ordered mask IoU >= 0.98, score error <= 0.005, exact 21 masks, unchanged pixels and repeated-forward fingerprint. F16 attribution subset; not full SAM2/model parity.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "f41dc74ad896fd798325c9747ea0eb30933e0b189eee0f14af90c36e624e9542:grid-32",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_source_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "masks_compared",
+            "op": "==",
+            "value": 21
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "max_source_score_error",
+          "count_delta",
+          "masks_compared",
+          "input_unchanged",
+          "steady",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",

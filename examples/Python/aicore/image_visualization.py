@@ -6,16 +6,46 @@
 # ----------------------------------------------------------------------------
 """Image panels for public AICore results; no inference or asset preparation."""
 
+import math
+from pathlib import Path
+
+import cloudViewer as cv
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
 
 def field(result, name, default=None):
     return result.get(name, default) if isinstance(result, dict) else getattr(
         result, name, default)
 
 
+def class_color(label):
+    """Stable colors for class IDs or names across boxes, labels and legends."""
+    key = int(label) if str(label).lstrip("-").isdigit() else sum(
+        (i + 1) * ord(c) for i, c in enumerate(str(label)))
+    return np.array([(key * factor + 31) % 256 for factor in (73, 151, 199)
+                    ]) / 255.0
+
+
+def label_font(text, size):
+    """Use system or bundled fonts, with Pillow's font for headless wheels."""
+    if any(ord(char) > 127 for char in text):
+        for path in ('NotoSansCJK-Regular.ttc', 'C:/Windows/Fonts/msyh.ttc',
+                     '/System/Library/Fonts/PingFang.ttc'):
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                continue
+    path = Path(cv.__file__).parent / 'resources' / 'Roboto-Medium.ttf'
+    return ImageFont.truetype(
+        str(path), size) if path.is_file() else ImageFont.load_default()
+
+
 def color_image(array, categorical=False):
     """Map scalar outputs to RGB; retain RGB/RGBA colors and composite alpha."""
-    import numpy as np
     array = np.asarray(array)
+    if array.ndim == 3 and array.shape[-1] == 1:
+        array = array[..., 0]
     if array.ndim == 3 and array.shape[-1] in (3, 4):
         rgb = array.astype(np.float32)
         if array.dtype != np.uint8:
@@ -44,14 +74,31 @@ def color_image(array, categorical=False):
     return np.ascontiguousarray(np.clip(rgb, 0, 255), dtype=np.uint8)
 
 
-def overlay_image(result, image):
+def overlay_image(result,
+                  image,
+                  *,
+                  records=None,
+                  threshold=0,
+                  hidden_labels=(),
+                  show_boxes=True,
+                  show_labels=True,
+                  show_masks=True):
     """Draw boxes, rotated boxes, OCR polygons, masks, keypoints and lines."""
-    import numpy as np
-    from PIL import Image, ImageDraw
     canvas = Image.fromarray(color_image(image))
+    font = label_font(result_summary(result), max(18, min(canvas.size) // 30))
 
-    def visit(node, labels=()):
-        labels = field(node, "labels", labels)
+    def visit(node, instance_label="", instance_score=None):
+        label = field(node, "text", field(node, "label", instance_label))
+        class_id = field(node, "class_id")
+        label = str(label or
+                    (class_id if class_id is not None else "Detection"))
+        score = field(node, "score", instance_score)
+        if (score is not None and score < threshold) or label in hidden_labels:
+            return
+        labels = field(node, "labels", ())
+        detections = field(node, "detections", ())
+        if field(detections, "detections") is not None:
+            detections = field(detections, "detections")
         masks = list(field(node, "masks", ()))
         masks += [
             field(node, name)
@@ -62,6 +109,18 @@ def overlay_image(result, image):
         if classes is not None:
             masks.append(classes)
         for index, mask in enumerate(masks):
+            scores = field(node, "scores", ())
+            mask_score = (field(detections[index], "score")
+                          if index < len(detections) else None)
+            if not show_masks or (index < len(scores) and scores[index]
+                                  < threshold) or (mask_score is not None and
+                                                   mask_score < threshold):
+                continue
+            ids = field(node, "instance_ids", ())
+            mask_label = str(labels[index]) if index < len(labels) else (
+                f"Instance {ids[index]}" if index < len(ids) else "Detection")
+            if mask_label in hidden_labels:
+                continue
             plane = np.asarray(field(mask, "alpha", mask))
             if plane.ndim != 2 or not plane.size:
                 continue
@@ -69,15 +128,24 @@ def overlay_image(result, image):
                 paint = Image.fromarray(color_image(
                     plane, categorical=True)).resize(canvas.size,
                                                      Image.Resampling.NEAREST)
-                canvas.paste(Image.blend(canvas, paint, 0.45))
+                visible = np.ones(plane.shape, dtype=np.uint8) * 255
+                for class_id in np.unique(plane):
+                    name = str(labels[int(class_id)]) if 0 <= class_id < len(
+                        labels) else str(class_id)
+                    if name in hidden_labels:
+                        visible[plane == class_id] = 0
+                visible = Image.fromarray(visible).resize(
+                    canvas.size, Image.Resampling.NEAREST)
+                canvas.paste(Image.blend(canvas, paint, 0.45), (0, 0), visible)
             else:
                 alpha = np.clip(
                     plane if plane.dtype == np.uint8 else plane * 255, 0,
                     255).astype(np.uint8)
                 alpha = Image.fromarray(alpha).resize(canvas.size,
                                                       Image.Resampling.BILINEAR)
-                tint = Image.new("RGB", canvas.size,
-                                 (50, 180, 80 + (index * 53) % 150))
+                tint = Image.new(
+                    "RGB", canvas.size,
+                    tuple((class_color(mask_label) * 255).astype(int)))
                 canvas.paste(Image.blend(canvas, tint, 0.5), (0, 0), alpha)
         draw = ImageDraw.Draw(canvas)
         points = None
@@ -101,46 +169,69 @@ def overlay_image(result, image):
                 points = node
         if points is not None:
             points = np.asarray(points, dtype=float)
+            if not points.size or not np.isfinite(points).all():
+                return
+            if records is not None:
+                records.append(
+                    dict(label=label,
+                         score=float(score) if score is not None else 1.0,
+                         color=class_color(label),
+                         points=points.copy()))
+            color = tuple((class_color(label) *
+                           255).astype(int)) if label != "Detection" else "lime"
+            outline = color if show_boxes else None
             if points.size == 2:
                 x, y = points.ravel()
-                draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill="yellow")
+                if show_boxes:
+                    draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill="yellow")
                 anchor = (x, y)
             elif points.size == 4:
                 x0, y0, x1, y1 = points.ravel()
                 if field(node, "point", False):
-                    draw.ellipse((x0 - 3, y0 - 3, x0 + 3, y0 + 3),
-                                 fill="yellow")
+                    if show_boxes:
+                        draw.ellipse((x0 - 3, y0 - 3, x0 + 3, y0 + 3),
+                                     fill="yellow")
                 else:
                     draw.rectangle(
                         (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)),
-                        outline="lime",
+                        outline=outline,
                         width=2)
                 anchor = (x0, y0)
             else:
                 points = points.reshape(-1, 2)
-                draw.line([tuple(p) for p in points] + [tuple(points[0])],
-                          fill="lime",
-                          width=2)
+                if show_boxes:
+                    draw.line([tuple(p) for p in points] + [tuple(points[0])],
+                              fill=color,
+                              width=2)
                 anchor = tuple(points[0])
-            class_id = field(node, "class_id")
-            label = field(node, "text", field(node, "label", ""))
-            if not label and class_id is not None:
-                label = labels[class_id] if 0 <= class_id < len(
-                    labels) else class_id
-            score = field(node, "score")
-            label = str(label) + (f" {score:.3f}" if score is not None else "")
-            if label.strip():
-                draw.text(anchor,
+            label = (label if label != "Detection" else
+                     "") + (f" {score:.3f}" if score is not None else "")
+            if label.strip() and show_labels:
+                left, top, right, bottom = draw.textbbox((0, 0),
+                                                         label,
+                                                         font=font)
+                width, height = right - left + 10, bottom - top + 6
+                x = max(0, min(anchor[0], canvas.width - width))
+                y = max(0, min(anchor[1] - height - 3, canvas.height - height))
+                draw.rectangle((x, y, x + width, y + height), fill=(24, 27, 32))
+                draw.rectangle((x, y, x + 3, y + height), fill=color)
+                draw.text((x + 7 - left, y + 3 - top),
                           label,
-                          fill="yellow",
-                          stroke_width=1,
-                          stroke_fill="black")
+                          font=font,
+                          fill="white")
         for name in ("keypoints", "landmarks", "dense_points_2d"):
-            keypoints = field(node, name, ())
+            keypoints = field(node, name, ()) if show_boxes else ()
             # Face's five landmarks are packed as interleaved x,y pairs.
             if name == "landmarks":
                 keypoints = np.asarray(keypoints).reshape(-1, 2)
-            for point in keypoints:
+            for index, point in enumerate(keypoints):
+                if (name == "keypoints" and index < len(detections) and
+                        isinstance(point, (list, tuple, np.ndarray)) and
+                        len(point) and not np.isscalar(point[0])):
+                    score = field(detections[index], "score", 1)
+                    label = str(labels[index]) if index < len(labels) else ""
+                    if score < threshold or label in hidden_labels:
+                        continue
                 if field(point, "visibility", 1) <= 0:
                     continue
                 position = field(point, "pixel")
@@ -149,28 +240,91 @@ def overlay_image(result, image):
                         point, "x") is not None else point
                 if len(position) >= 2 and np.isscalar(position[0]):
                     x, y = position[:2]
-                    draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill="yellow")
+                    if field(point, 'prompt') is not None:
+                        visit(
+                            dict(box=position[:2],
+                                 label=field(point, 'prompt'),
+                                 score=field(point, 'score')))
+                    else:
+                        draw.ellipse((x - 2, y - 2, x + 2, y + 2),
+                                     fill="yellow")
                 else:
                     visit(dict(keypoints=point))
-        for line in field(node, "segments", ()):
+        for line in field(node, "segments", ()) if show_boxes else ():
             draw.line(tuple(np.asarray(line).ravel()[:4]), fill="cyan", width=2)
         for name in ("detections", "boxes", "faces", "regions", "items",
                      "tables", "cells"):
-            for child in field(node, name, ()):
-                visit(child, labels)
+            children = field(node, name, ())
+            if field(children, "detections") is not None:
+                visit(children)
+                continue
+            # Result labels follow instance order, not numeric class IDs.
+            scores = field(node, "scores", ())
+            ids = field(node, "instance_ids", ())
+            for index, child in enumerate(children):
+                label = labels[index] if index < len(labels) else (
+                    f"Instance {ids[index]}" if index < len(ids) else "")
+                visit(child, label,
+                      scores[index] if index < len(scores) else None)
         if field(node, "ocr") is not None:
             visit(field(node, "ocr"))
 
     visit(result)
+    boxes = np.asarray(field(result, "input_boxes", ()))
+    predicates = field(result, "predicates", ())
+    if boxes.size:
+        draw = ImageDraw.Draw(canvas)
+        centers = (boxes[:, :2] + boxes[:, 2:]) / 2
+        for index, box in enumerate(boxes):
+            if show_boxes:
+                draw.rectangle(tuple(box), outline="lime", width=2)
+            if show_labels:
+                draw.text(tuple(box[:2]),
+                          f"#{index}",
+                          font=font,
+                          fill="yellow",
+                          stroke_width=1,
+                          stroke_fill="black")
+        for edge in field(result, "relations", ()):
+            if field(edge, "score", 0) < threshold:
+                continue
+            subject, target = int(field(edge,
+                                        "subject")), int(field(edge, "object"))
+            if not (0 <= subject < len(boxes) and 0 <= target < len(boxes)):
+                continue
+            a, b = centers[subject], centers[target]
+            if show_boxes:
+                draw.line([tuple(a), tuple(b)], fill="cyan", width=2)
+            delta = b - a
+            length = np.linalg.norm(delta)
+            if length > 0 and show_boxes:
+                direction = delta / length
+                normal = np.array([-direction[1], direction[0]])
+                draw.polygon([
+                    tuple(b),
+                    tuple(b - 10 * direction + 4 * normal),
+                    tuple(b - 10 * direction - 4 * normal)
+                ],
+                             fill="cyan")
+            predicate = int(field(edge, "predicate"))
+            name = predicates[predicate] if 0 <= predicate < len(
+                predicates) else str(predicate)
+            if show_labels:
+                draw.text(tuple((a + b) / 2),
+                          f"{name} {field(edge, 'score', 0):.2f}",
+                          font=font,
+                          fill="yellow",
+                          stroke_width=1,
+                          stroke_fill="black")
     return np.asarray(canvas)
 
 
 def image_panels(result, images=()):
-    """Yield one panel at a time, including multiview maps and text-only results."""
-    import numpy as np
-    from PIL import Image, ImageDraw
+    """Yield visual predictions one panel at a time, including multiview maps."""
     if images:
-        yield "overlay", overlay_image(result, images[0])
+        overlay = overlay_image(result, images[0])
+        if not np.array_equal(overlay, color_image(images[0])):
+            yield "overlay", overlay
         alpha = field(result, "alpha")
         if alpha is not None and np.asarray(alpha).shape == images[0].shape[:2]:
             alpha = np.asarray(alpha)
@@ -178,8 +332,7 @@ def image_panels(result, images=()):
                 alpha = np.clip(alpha * 255, 0, 255).astype(np.uint8)
             yield "foreground", color_image(np.dstack((images[0], alpha)))
     for name in ("depth", "confidence", "sky", "mask", "alpha", "matte",
-                 "classes", "distance", "angle", "texture", "rays", "tangent",
-                 "embedding", "probabilities", "predicate_logits"):
+                 "classes", "distance", "angle", "texture", "rays", "tangent"):
         value = field(result, name)
         if value is None:
             continue
@@ -187,8 +340,7 @@ def image_panels(result, images=()):
         if not array.size:
             continue
         if name in ("rays", "tangent") and array.ndim == 2:
-            from math import isqrt
-            side = isqrt(len(array))
+            side = math.isqrt(len(array))
             if side * side == len(array):
                 array = array.reshape(side, side, -1)
                 if name == "rays":
@@ -198,7 +350,7 @@ def image_panels(result, images=()):
                         yield f"{name}-{index}", color_image(array[..., index])
                 continue
         if array.ndim == 1:
-            array = array[None, :]
+            continue
         if array.ndim == 2 or (array.ndim == 3 and array.shape[-1] in (3, 4) and
                                name in ("texture", "rays", "tangent")):
             yield name, color_image(array, name == "classes")
@@ -232,26 +384,41 @@ def image_panels(result, images=()):
                       width=1)
         yield "matches", np.asarray(canvas)
     for index, render in enumerate(field(result, "renders", ())):
+        render = np.asarray(render)
+        if render.ndim == 1:
+            prediction = field(result, "prediction", result)
+            height = field(prediction, "height", 0)
+            width = field(prediction, "width", 0)
+            if height <= 0 or width <= 0:
+                raise ValueError(
+                    "Flat render planes require prediction height and width")
+            render = render.reshape(3, height, width).transpose(1, 2, 0)
         yield f"render-{index}", color_image(render)
-    # Text, classes, attributes, embeddings and relations remain visible even
-    # when a task has no image or geometric prediction.
+
+
+def result_summary(result):
+    """Describe predictions as terminal text without expanding large arrays."""
+
     def describe(value, name="result"):
         if isinstance(value, np.ndarray):
             return [f"{name}: shape={value.shape}, dtype={value.dtype}"]
         if isinstance(value, dict):
             return [
-                line for key, item in value.items() if key != "timings"
+                line for key, item in value.items()
                 for line in describe(item, key)
             ]
         if isinstance(value, (list, tuple)):
+            if all(np.isscalar(item) for item in value):
+                preview = ", ".join(str(item) for item in value[:10])
+                if len(value) > 10:
+                    preview += f", ... ({len(value)} items)"
+                return [f"{name}: [{preview}]"]
             lines = [
                 line for index, item in enumerate(value[:50])
                 for line in describe(item, f"{name}[{index}]")
             ]
             if len(value) > 50:
-                lines.append(
-                    f"{name}: {len(value) - 50} further items retained in the saved result"
-                )
+                lines.append(f"{name}: {len(value) - 50} further items omitted")
             return lines
         if hasattr(
                 value,
@@ -267,7 +434,7 @@ def image_panels(result, images=()):
 
     lines = describe(result)
     probabilities = np.asarray(field(result, "probabilities", ()))
-    if probabilities.size:
+    if probabilities.ndim == 1 and probabilities.size:
         labels = field(result, "labels", ())
         count = min(10, probabilities.size)
         indices = np.argpartition(-probabilities, count - 1)[:count]
@@ -277,16 +444,25 @@ def image_panels(result, images=()):
             f"{labels[i] if i < len(labels) else i}: {probabilities[i]:.5f}"
             for i in indices
         ] + lines
-    import textwrap
-    lines = [
-        part for line in lines
-        for part in (textwrap.wrap(line, width=140) or [""])
-    ]
-    for start in range(0, max(1, len(lines)), 85):
-        page = lines[start:start + 85]
-        text = Image.new("RGB", (1000, max(60, 18 * len(page) + 20)), "#182028")
-        draw = ImageDraw.Draw(text)
-        for index, line in enumerate(page):
-            draw.text((10, 10 + 18 * index), line, fill="white")
-        yield "summary" if start == 0 else f"summary-{start // 85 + 1}", np.asarray(
-            text)
+    return "\n".join(lines)
+
+
+def scalar_legend(values, name):
+    """Draw a labeled color bar using the same mapping as scalar point colors."""
+    finite = np.asarray(values)[np.isfinite(values)]
+    low, high = float(finite.min()), float(finite.max())
+    panel = Image.new("RGB", (288, 66), (44, 44, 44))
+    gradient = color_image(np.linspace(low, high, 248)[None, :])
+    panel.paste(Image.fromarray(gradient).resize((248, 12)), (20, 23))
+    draw = ImageDraw.Draw(panel)
+    draw.text((20, 3), name.capitalize(), fill="white")
+    for t in (0, 0.25, 0.5, 0.75, 1):
+        x = 20 + round(t * 247)
+        draw.line((x, 35, x, 39), fill="white")
+        label = f"{low + t * (high - low):.3g}"
+        width = draw.textbbox((0, 0), label)[2]
+        draw.text((x - width / 2, 42), label, fill="white")
+    if not np.isfinite(values).all():
+        draw.rectangle((20, 57, 27, 64), fill="black")
+        draw.text((34, 54), "Non-finite", fill="white")
+    return np.asarray(panel)

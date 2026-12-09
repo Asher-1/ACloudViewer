@@ -15,12 +15,14 @@
 #include <aicore/dfine_capi.h>
 #include <aicore/facedetect_capi.h>
 #include <aicore/grounding_capi.h>
+#include <aicore/rfdetr_capi.h>
 #include <aicore/rmbg_capi.h>
 #include <aicore/sam3_capi.h>
 #include <aicore/vision_language_capi.h>
 #include <aicore/wevisone_capi.h>
 #include <aicore/yolo_capi.h>
 #include <ecvAssetIntegrity.h>
+#include <ecvModelDownloader.h>
 #include <ecvStdPluginInterface.h>
 
 #include <QAction>
@@ -43,22 +45,29 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -109,6 +118,21 @@ QString wevisoneCatalogWeight(const char* filename) {
 bool check(bool condition, const char* message) {
     if (!condition) std::fprintf(stderr, "FAIL: %s\n", message);
     return condition;
+}
+
+bool finishPendingObject(QMainWindow* window) {
+    QAction* finish = nullptr;
+    for (auto* action : window->findChildren<QAction*>()) {
+        if (action->property("qAnyShortcutId").toString() ==
+            "toggle_auto_use_last_label")
+            action->setChecked(true);
+        if (action->property("qAnyShortcutId").toString() ==
+            "auto_labeling_finish_object")
+            finish = action;
+    }
+    if (!finish) return false;
+    finish->trigger();
+    return true;
 }
 
 QString dataRoot() {
@@ -215,27 +239,18 @@ bool importCustomModel(QMainWindow* window,
     return imported;
 }
 
-// Click Run and wait until the status label changes to something other than
-// the sentinel, i.e. the worker result has been handled by the window.
-bool runAndWait(
-        QMainWindow* window,
-        QString* statusOut,
-        qint64* msOut,
-        const QString& buttonName = QStringLiteral("AnnotationRunModel")) {
+// Wait for the window to handle the worker result, including an automatic
+// prompt preview that is already running when this function is called.
+bool waitForInference(QMainWindow* window, QString* statusOut, qint64* msOut) {
     auto* status =
             window->findChild<QLabel*>(QStringLiteral("AnnotationStatus"));
-    auto* run = window->findChild<QPushButton*>(buttonName);
-    if (!status || !run) return false;
+    if (!status) return false;
     const QString sentinel = QStringLiteral("<running>");
-    status->setText(sentinel);
     QElapsedTimer timer;
     timer.start();
     // Status trajectory: the run path is event-driven, so the sequence of
     // status texts (not just the last one) is the diagnostic evidence.
     QString lastText = sentinel;
-    std::fprintf(stderr, "[runAndWait] click: %s\n",
-                 buttonName.toUtf8().constData());
-    run->click();
     // "Running ...", "Preparing ...", "Downloading ..." and the progress line
     // ("18.7 KB / 23.3 MB (0%)") are progress, not a result.
     const bool done = waitFor(
@@ -246,6 +261,9 @@ bool runAndWait(
                     std::fprintf(stderr, "[runAndWait %lldms] status=\"%s\"\n",
                                  timer.elapsed(), text.toUtf8().constData());
                 }
+                const auto* downloader =
+                        window->findChild<ecvModelDownloader*>();
+                if (downloader && downloader->isBusy()) return false;
                 return text != sentinel &&
                        !text.startsWith(QStringLiteral("Running")) &&
                        !text.startsWith(QStringLiteral("Preparing")) &&
@@ -259,6 +277,134 @@ bool runAndWait(
                  status->text().toUtf8().constData());
     if (statusOut) *statusOut = status->text();
     return done;
+}
+
+bool runAndWait(
+        QMainWindow* window,
+        QString* statusOut,
+        qint64* msOut,
+        const QString& buttonName = QStringLiteral("AnnotationRunModel")) {
+    auto* status = window->findChild<QLabel*>("AnnotationStatus");
+    auto* run = window->findChild<QPushButton*>(buttonName);
+    if (!status || !run) return false;
+    status->setText(QStringLiteral("<running>"));
+    std::fprintf(stderr, "[runAndWait] click: %s\n",
+                 buttonName.toUtf8().constData());
+    run->click();
+    return waitForInference(window, statusOut, msOut);
+}
+
+bool selectClassFilter(QMainWindow* window,
+                       const QStringList& selected,
+                       const QStringList& previous = {}) {
+    auto* button = window->findChild<QPushButton*>("AnnotationClassesFilter");
+    if (!button) return false;
+    bool accepted = false;
+    for (int phase = 0; phase < 3; ++phase) {
+        QTimer::singleShot(0, window, [&]() {
+            auto* dialog = window->findChild<QDialog*>(
+                    "AnnotationClassesFilterDialog");
+            if (!dialog) return;
+            auto* list =
+                    dialog->findChild<QListWidget*>("AnnotationFilterClasses");
+            if (list) {
+                auto* search =
+                        dialog->findChild<QLineEdit*>("AnnotationClassSearch");
+                auto* confirm = dialog->findChild<QPushButton*>(
+                        "AnnotationConfirmClasses");
+                auto* cancel = dialog->findChild<QPushButton*>(
+                        "AnnotationCancelClasses");
+                auto* toggle = dialog->findChild<QPushButton*>(
+                        "AnnotationToggleClasses");
+                if (!search || !confirm || !cancel || !toggle ||
+                    list->count() == 0) {
+                    dialog->reject();
+                    return;
+                }
+                const auto& initial = phase == 2 ? selected : previous;
+                for (int i = 0; i < list->count(); ++i) {
+                    const auto* item = list->item(i);
+                    if (!check((item->checkState() == Qt::Checked) ==
+                                       (initial.isEmpty() ||
+                                        initial.contains(item->text())),
+                               "Cancel and reopen retain the committed class "
+                               "filter")) {
+                        dialog->reject();
+                        return;
+                    }
+                }
+                if (phase == 2) {
+                    cancel->click();
+                    accepted = true;
+                    return;
+                }
+                if (!selected.isEmpty()) {
+                    search->setText("  " + selected.first().toUpper() + "  ");
+                    int visible = 0;
+                    for (int i = 0; i < list->count(); ++i) {
+                        const auto* item = list->item(i);
+                        if (!check(item->isHidden() !=
+                                           item->text().contains(
+                                                   selected.first(),
+                                                   Qt::CaseInsensitive),
+                                   "Source class search trims and ignores "
+                                   "case")) {
+                            dialog->reject();
+                            return;
+                        }
+                        visible += !item->isHidden();
+                    }
+                    if (!check(visible > 0,
+                               "Selected classes exist in vocabulary")) {
+                        dialog->reject();
+                        return;
+                    }
+                    if (phase == 0) {
+                        bool all = true;
+                        for (int i = 0; i < list->count(); ++i)
+                            if (!list->item(i)->isHidden() &&
+                                list->item(i)->checkState() != Qt::Checked)
+                                all = false;
+                        toggle->click();
+                        for (int i = 0; i < list->count(); ++i) {
+                            const auto* item = list->item(i);
+                            if (!check((item->checkState() == Qt::Checked) ==
+                                               (item->isHidden()
+                                                        ? initial.isEmpty() ||
+                                                                  initial.contains(
+                                                                          item->text())
+                                                        : !all),
+                                       "Select or deselect all affects only "
+                                       "visible classes")) {
+                                dialog->reject();
+                                return;
+                            }
+                        }
+                    }
+                }
+                if (phase == 0) {
+                    cancel->click();
+                    accepted = true;
+                    return;
+                }
+                search->clear();
+                for (int i = 0; i < list->count(); ++i)
+                    list->item(i)->setCheckState(
+                            selected.contains(list->item(i)->text())
+                                    ? Qt::Checked
+                                    : Qt::Unchecked);
+                confirm->click();
+            } else {
+                dialog->reject();
+                return;
+            }
+            accepted = dialog->result() == QDialog::Accepted;
+        });
+        button->click();
+        if (!accepted) return false;
+        accepted = false;
+    }
+    return true;
 }
 
 bool setRamOptions(QMainWindow* window,
@@ -553,25 +699,9 @@ int runTagged(QMainWindow* window,
             return 1;
         confidence->setValue(.25);
         iou->setValue(.45);
-        bool accepted = false;
-        QTimer::singleShot(0, window, [&]() {
-            auto* dialog = window->findChild<QDialog*>(
-                    "AnnotationClassesFilterDialog");
-            auto* names = dialog ? dialog->findChild<QPlainTextEdit*>(
-                                           "AnnotationFilterClasses")
-                                 : nullptr;
-            auto* buttons =
-                    dialog ? dialog->findChild<QDialogButtonBox*>() : nullptr;
-            if (!names || !buttons) {
-                if (dialog) dialog->reject();
-                return;
-            }
-            names->setPlainText(QStringLiteral("person\ncar"));
-            buttons->button(QDialogButtonBox::Ok)->click();
-            accepted = true;
-        });
-        filter->click();
-        if (!check(accepted, "Apply original person/car filter")) return 1;
+        if (!check(selectClassFilter(window, {"person", "car"}),
+                   "Apply original person/car filter"))
+            return 1;
     } else {
         auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
         if (!check(text, "world vocabulary field")) return 1;
@@ -998,10 +1128,14 @@ int runGrounding(QMainWindow* window,
                        objects->count() == detected.size() + 1,
                "OpenVision keyword filtering appends one SAM2 bus polygon"))
         return 1;
+    if (!check(readJson(sidecar)["shapes"].toArray() == detected &&
+                       finishPendingObject(window),
+               "OpenVision saves its pending mask only after confirmation"))
+        return 1;
     const auto segmented = readJson(sidecar)["shapes"].toArray();
     const auto polygon = segmented.last().toObject();
     if (!check(polygon["shape_type"] == "polygon" &&
-                       polygon["label"] == "AUTOLABEL_OBJECT" &&
+                       polygon["label"] != "AUTOLABEL_OBJECT" &&
                        polygon["points"].toArray().size() >= 4,
                "OpenVision keeps upstream segmentation label and geometry"))
         return 1;
@@ -1065,12 +1199,16 @@ int runGrounding(QMainWindow* window,
                        objects->count() == grounded.size() + 1,
                "An empty text with a drawn box prompts SAM2 directly"))
         return 1;
+    if (!check(readJson(sidecar)["shapes"].toArray() == grounded &&
+                       finishPendingObject(window),
+               "SAM2 box preview is not saved before confirmation"))
+        return 1;
     const auto promptedShapes = readJson(sidecar)["shapes"].toArray();
     const auto prompted = promptedShapes.last().toObject();
     if (!check(prompted["shape_type"] == "rectangle" &&
-                       prompted["label"] == "AUTOLABEL_OBJECT" &&
+                       prompted["label"] != "AUTOLABEL_OBJECT" &&
                        !prompted["score"].isDouble(),
-               "Direct SAM2 prompting keeps the upstream unlabeled geometry"))
+               "Confirming direct SAM2 preserves its unscored geometry"))
         return 1;
     output->setCurrentIndex(output->findData("rotation"));
     if (!check(output->currentData() == "rotation",
@@ -1080,15 +1218,19 @@ int runGrounding(QMainWindow* window,
     mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
     mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
-    if (!check(runAndWait(window, &status, nullptr) &&
+    if (!check(waitForInference(window, &status, nullptr) &&
                        objects->count() == promptedShapes.size() + 1,
                "Cropping the drawn box appends a restored SAM2 mask"))
+        return 1;
+    if (!check(readJson(sidecar)["shapes"].toArray() == promptedShapes &&
+                       finishPendingObject(window),
+               "Cropped SAM2 preview requires confirmation before saving"))
         return 1;
     const auto cropped = readJson(sidecar)["shapes"].toArray();
     const auto restored = cropped.last().toObject();
     const auto corners = restored["points"].toArray();
     if (!check(restored["shape_type"] == "rotation" &&
-                       restored["label"] == "AUTOLABEL_OBJECT" &&
+                       restored["label"] != "AUTOLABEL_OBJECT" &&
                        !restored["score"].isDouble() && corners.size() == 4 &&
                        restored["direction"].isDouble() &&
                        restored["direction"].toDouble(-1) >= 0 &&
@@ -1112,12 +1254,116 @@ int runGrounding(QMainWindow* window,
     return 0;
 }
 
+int runSamAutomatic(QMainWindow* window,
+                    const QTemporaryDir& work,
+                    const QStringList& inputs) {
+    if (!check(selectModel(window, "sam2.1_hiera_tiny",
+                           "sam2.1_hiera_tiny_q8_0.gguf"),
+               "Select the SAM2 automatic-mask model"))
+        return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    const QString image = work.filePath("automatic.jpg");
+    if (!QFile::copy(inputs[1], image)) return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    auto* button =
+            window->findChild<QPushButton*>("AnnotationSegmentEverything");
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(button && button->isVisible() && output && objects &&
+                       output->currentData() == "polygon" &&
+                       output->findData("contour") >= 0,
+               "SAM2 exposes AMG and the official output modes"))
+        return 1;
+    int confirmations = 0;
+    QTimer responder;
+    QObject::connect(&responder, &QTimer::timeout, window, [&] {
+        auto* dialog =
+                qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        ++confirmations;
+        dialog->button(confirmations == 1 ? QMessageBox::No : QMessageBox::Yes)
+                ->click();
+    });
+    responder.start(10);
+    button->click();
+    if (!check(confirmations == 1 && button->text() == "AMG" &&
+                       objects->count() == 0,
+               "Declining the first-run warning starts no inference"))
+        return 1;
+    button->click();
+    if (!check(confirmations == 2 && button->text() == "Cancel AMG",
+               "Accepting the warning starts cancellable grid inference"))
+        return 1;
+    button->click();
+    if (!check(waitFor([&] { return button->text() == "AMG"; }, 120000) &&
+                       objects->count() == 0,
+               "Cancelling AMG publishes no partial objects"))
+        return 1;
+    output->setCurrentIndex(output->findData("contour"));
+    button->click();
+    if (!check(confirmations == 2 && button->text() == "Cancel AMG",
+               "The warning is confirmed only once per session"))
+        return 1;
+    window->close();
+    if (!check(!window->isVisible() &&
+                       waitFor([&] { return button->text() == "AMG"; },
+                               120000) &&
+                       objects->count() == 0,
+               "Closing the workspace cancels and discards pending AMG"))
+        return 1;
+    window->show();
+    if (!check(button->isEnabled() && objects->count() == 0,
+               "Reopening restores the automatic-mask action"))
+        return 1;
+    // AMG deliberately returns polygons for the rectangle/rotation selectors,
+    // exactly like the source adapter; contour is its only linestrip mode.
+    output->setCurrentIndex(output->findData("rectangle"));
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr,
+                          QStringLiteral("AnnotationSegmentEverything")) &&
+                       objects->count() > 0 && button->text() == "AMG",
+               "The default grid finishes and publishes automatic objects"))
+        return 1;
+    const QString sidecar = work.filePath("automatic.json");
+    const QJsonArray saved = readJson(sidecar)["shapes"].toArray();
+    if (!check(saved.size() == objects->count(),
+               "Automatic masks are saved through the normal document owner"))
+        return 1;
+    for (int i = 0; i < saved.size(); ++i) {
+        const QJsonObject shape = saved[i].toObject();
+        if (!check(shape["shape_type"] == "polygon" &&
+                           shape["label"].toString() ==
+                                   QStringLiteral("object%1").arg(i + 1) &&
+                           shape["points"].toArray().size() >= 3 &&
+                           !shape.contains("source_roi"),
+                   "AMG preserves source polygon types, names and geometry"))
+            return 1;
+    }
+    window->close();
+    window->show();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    if (!check(objects->count() == saved.size() &&
+                       readJson(sidecar)["shapes"].toArray() == saved,
+               "Reopening retains every saved automatic annotation"))
+        return 1;
+    std::fprintf(stderr, "SAM2 automatic-mask interaction PASS\n");
+    return 0;
+}
+
 int runSamNegative(QMainWindow* window,
                    const QTemporaryDir& work,
-                   const QStringList& inputs) {
-    const QString filename = QStringLiteral("sam2.1_hiera_tiny_q8_0.gguf");
-    if (!check(selectModel(window, "SAM 2.1 Hiera", filename),
+                   const QStringList& inputs,
+                   const QString& family,
+                   bool customModel) {
+    const QString filename = family + QStringLiteral("_q8_0.gguf");
+    if (!check(selectModel(window, family.toUtf8().constData(), filename),
                "Select the existing SAM2 catalog entry"))
+        return 1;
+    if (customModel &&
+        !check(importCustomModel(window, filename, inputs[0]),
+               "Import the explicit SAM2 candidate through the model dialog"))
         return 1;
     for (auto* action : window->findChildren<QAction*>())
         if (action->property("qAnyToolbarId").toString() == "auto_label")
@@ -1125,6 +1371,18 @@ int runSamNegative(QMainWindow* window,
     auto* canvas = findCanvas(window);
     auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
     if (!check(canvas && objects, "SAM prompt canvas and object list"))
+        return 1;
+    int requests = 0;
+    QAction requestObserver(window);
+    QObject::connect(&requestObserver, &QAction::triggered,
+                     [&] { ++requests; });
+    if (!check(QObject::connect(window,
+                                SIGNAL(inferenceRequested(
+                                        QString, QString, QString, QString,
+                                        QString, QImage, quint64, double,
+                                        quint64, AnnotationPrompt)),
+                                &requestObserver, SLOT(trigger())),
+               "Observe real inference submissions"))
         return 1;
     const QJsonObject manual{
             {"label", "manual"},
@@ -1168,20 +1426,39 @@ int runSamNegative(QMainWindow* window,
             }
         if (!check(pointTool, "Activate SAM points")) return 1;
         if (selected) objects->setCurrentRow(0);
-        const QPointF point = canvas->rect().center();
-        QMouseEvent press(QEvent::MouseButtonPress, point,
-                          canvas->mapToGlobal(point.toPoint()), Qt::RightButton,
-                          Qt::RightButton, Qt::NoModifier);
-        QApplication::sendEvent(canvas, &press);
-        QMouseEvent release(QEvent::MouseButtonRelease, point,
-                            canvas->mapToGlobal(point.toPoint()),
-                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(canvas, &release);
+        const int beforeRequests = requests;
+        for (int mark = 0; mark < 3; ++mark) {
+            const QPointF point =
+                    canvas->rect().center() + QPointF(mark * 10, mark * 5);
+            QMouseEvent press(QEvent::MouseButtonPress, point,
+                              canvas->mapToGlobal(point.toPoint()),
+                              Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, point,
+                                canvas->mapToGlobal(point.toPoint()),
+                                Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &release);
+            if (!mark && requests == beforeRequests &&
+                !check(waitFor([&] { return requests == beforeRequests + 1; },
+                               120000),
+                       "Shared preparation starts the first prompt request"))
+                return 1;
+        }
+        if (!check(requests == beforeRequests + 1,
+                   "The first mark starts inference without Run; later marks "
+                   "do not queue worker jobs"))
+            return 1;
         if (!check(objects->selectedItems().size() == selected,
                    "SAM prompting preserves the requested box selection"))
             return 1;
-        if (!check(runAndWait(window, &status, nullptr) && objects->count() > 1,
-                   "A negative point reaches SAM inference"))
+        if (!check(waitForInference(window, &status, nullptr) &&
+                           objects->count() > 1 &&
+                           requests == beforeRequests + 2,
+                   "One latest preview follows the stale running request"))
+            return 1;
+        if (!check(readJson(sidecar)["shapes"].toArray().size() == 1 &&
+                           finishPendingObject(window),
+                   "Negative-point previews require confirmation to save"))
             return 1;
         const QJsonArray saved = readJson(sidecar)["shapes"].toArray();
         if (!check(saved.size() == objects->count() &&
@@ -1205,13 +1482,149 @@ int runSamNegative(QMainWindow* window,
                         "Box selection cannot change a negative-point mask"))
             return 1;
     }
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* crop = window->findChild<QPushButton*>("AnnotationGroundingCrop");
+    if (!check(output && crop && crop->isVisible() && !crop->isChecked(),
+               "Plain SAM2 exposes the official crop toggle"))
+        return 1;
+    crop->setChecked(true);
+    for (const QString& mode :
+         {QStringLiteral("rectangle"), QStringLiteral("rotation"),
+          QStringLiteral("contour")}) {
+        output->setCurrentIndex(output->findData(mode));
+        objects->clearSelection();
+        const QPointF point = canvas->rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, point,
+                          canvas->mapToGlobal(point.toPoint()), Qt::RightButton,
+                          Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point,
+                            canvas->mapToGlobal(point.toPoint()),
+                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &release);
+        const int before = objects->count();
+        QString status;
+        if (!check(waitForInference(window, &status, nullptr) &&
+                           objects->count() > before,
+                   "SAM2 output mode runs through the shared worker"))
+            return 1;
+        if (!check(readJson(work.filePath("negative-1.json"))["shapes"]
+                                           .toArray()
+                                           .size() == before &&
+                           finishPendingObject(window),
+                   "SAM2 output modes preserve the committed sidecar until "
+                   "confirmation"))
+            return 1;
+        const QJsonArray shapes =
+                readJson(work.filePath("negative-1.json"))["shapes"].toArray();
+        const QJsonObject shape = shapes.at(before).toObject();
+        const QString expected = mode == "contour" ? "linestrip" : mode;
+        if (!check(shape["shape_type"] == expected &&
+                           shape["points"].toArray().size() >=
+                                   (mode == "contour" ? 2 : 4),
+                   "SAM2 preserves rectangle, rotation and contour types"))
+            return 1;
+        if (mode == "rotation") {
+            const QJsonArray points = shape["points"].toArray();
+            const auto first = points[0].toArray();
+            const auto second = points[1].toArray();
+            double direction =
+                    std::atan2(second[1].toDouble() - first[1].toDouble(),
+                               second[0].toDouble() - first[0].toDouble());
+            if (direction < 0) direction += 2 * std::acos(-1.0);
+            if (!check(std::abs(shape["direction"].toDouble() - direction) <
+                               1e-6,
+                       "Rotation direction follows its saved ordered edge"))
+                return 1;
+        }
+    }
+    output->setCurrentIndex(output->findData("rectangle"));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->data() == "sam_box") action->trigger();
+    const QPointF center = canvas->rect().center();
+    const auto mouse = [&](QEvent::Type type, const QPointF& point,
+                           Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, point, canvas->mapToGlobal(point.toPoint()),
+                          button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    mouse(QEvent::MouseButtonPress, center - QPointF(40, 40), Qt::LeftButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseMove, center + QPointF(40, 40), Qt::NoButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, center + QPointF(40, 40), Qt::LeftButton,
+          Qt::NoButton);
+    const int before = objects->count();
+    QString status;
+    if (!check(waitForInference(window, &status, nullptr) &&
+                       objects->count() == before + 1,
+               "Plain SAM2 crops a drawn box and restores one rectangle"))
+        return 1;
+    if (!check(finishPendingObject(window), "Confirm cropped SAM2 result"))
+        return 1;
+    const QString sidecar = work.filePath("negative-1.json");
+    const auto cropped = readJson(sidecar)["shapes"].toArray();
+    const auto rectangle = cropped.last().toObject();
+    const auto points = rectangle["points"].toArray();
+    if (!check(rectangle["shape_type"] == "rectangle" && points.size() == 4 &&
+                       points[0].toArray()[0].toDouble() > 0 &&
+                       points[0].toArray()[1].toDouble() > 0,
+               "Cropped geometry remains in the original image coordinates"))
+        return 1;
+    window->close();
+    window->show();
+    QMetaObject::invokeMethod(window, "openImage",
+                              Q_ARG(QString, work.filePath("negative-1.jpg")));
+    if (!check(readJson(sidecar)["shapes"].toArray() == cropped &&
+                       objects->count() == cropped.size(),
+               "Reopening retains cropped SAM2 annotations"))
+        return 1;
+    QAction* clearMarks = nullptr;
+    for (auto* action : window->findChildren<QAction*>()) {
+        if (action->data() == "sam_point") action->trigger();
+        if (action->property("qAnyShortcutId").toString() ==
+            "auto_labeling_clear")
+            clearMarks = action;
+    }
+    if (!check(clearMarks, "Find the source clear-marks action")) return 1;
+    for (const bool hide : {false, true}) {
+        const int beforeRequests = requests;
+        for (int mark = 0; mark < 3; ++mark) {
+            const QPointF point = center + QPointF(mark * 10, mark * 5);
+            mouse(QEvent::MouseButtonPress, point, Qt::RightButton,
+                  Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease, point, Qt::RightButton,
+                  Qt::NoButton);
+        }
+        if (!check(requests == beforeRequests + 1,
+                   "Start one request before invalidating queued marks"))
+            return 1;
+        if (hide)
+            window->hide();
+        else
+            clearMarks->trigger();
+        if (!check(waitForInference(window, &status, nullptr) &&
+                           requests == beforeRequests + 1 &&
+                           objects->count() == cropped.size() &&
+                           readJson(sidecar)["shapes"].toArray() == cropped,
+                   "Clear or hide discards both the running preview and "
+                   "latest pending intent"))
+            return 1;
+        if (hide) {
+            window->show();
+            QMetaObject::invokeMethod(
+                    window, "openImage",
+                    Q_ARG(QString, work.filePath("negative-1.jpg")));
+        }
+    }
     std::fprintf(stderr, "SAM negative-point Run path PASS\n");
     return 0;
 }
 
 int runGroundingHQ(QMainWindow* window,
                    const QTemporaryDir& work,
-                   const QStringList& inputs) {
+                   const QStringList& inputs,
+                   const QString& capture = {}) {
     QTemporaryDir localRoot;
     if (!check(localRoot.isValid(), "Temporary GroundingSAM data root"))
         return 1;
@@ -1241,18 +1654,12 @@ int runGroundingHQ(QMainWindow* window,
             "extract/sam3_models/sam-hq-vit-l-source-q8-f32.gguf");
     QDir().mkpath(directory);
     QDir().mkpath(QFileInfo(sam).absolutePath());
-    if (!check(stageModel(inputs[0], directory + "/" + detector),
-               "Stage original floating detector"))
+    if (!check(stageModel(inputs[0], directory + "/" + detector) &&
+                       stageModel(inputs[1], sam),
+               "Stage original catalog detector and SAM-HQ weights"))
         return 1;
     text->setText("bus");
     QString status;
-    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 0 &&
-                       status.contains("Convert the local SAM model") &&
-                       !status.contains("Downloading"),
-               "Missing local SAM-HQ names the conversion destination"))
-        return 1;
-    if (!check(stageModel(inputs[1], sam), "Stage local SAM-HQ conversion"))
-        return 1;
     if (!check(runAndWait(window, &status, nullptr) && objects->count() == 1,
                "Original GroundingSAM Run appends its bus mask"))
         return 1;
@@ -1289,8 +1696,13 @@ int runGroundingHQ(QMainWindow* window,
           Qt::LeftButton);
     mouse(QEvent::MouseButtonRelease, center + QPointF(40, 40), Qt::LeftButton,
           Qt::NoButton);
-    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 2,
+    if (!check(waitForInference(window, &status, nullptr) &&
+                       objects->count() == 2,
                "Cropped box prompting runs SAM-HQ directly"))
+        return 1;
+    if (!check(readJson(sidecar)["shapes"].toArray() == detected &&
+                       finishPendingObject(window),
+               "SAM-HQ crop preview requires confirmation before saving"))
         return 1;
     const auto prompted = readJson(sidecar)["shapes"].toArray();
     if (!check(prompted[0] == detected[0] &&
@@ -1299,6 +1711,71 @@ int runGroundingHQ(QMainWindow* window,
                                4,
                "SAM-HQ crop restoration preserves existing annotations"))
         return 1;
+    if (!check(selectModel(window, "sam-hq-vit-l-source-q8",
+                           "sam-hq-vit-l-source-q8-f32.gguf"),
+               "Select the standalone original SAM-HQ model"))
+        return 1;
+    if (!check(output->isVisible() && output->currentData() == "polygon" &&
+                       !crop->isVisible(),
+               "SAM-HQ exposes its source output modes without cropping"))
+        return 1;
+    if (!capture.isEmpty() && !QDir().mkpath(capture)) return 1;
+    for (const QString& mode :
+         {QStringLiteral("polygon"), QStringLiteral("rectangle"),
+          QStringLiteral("rotation")}) {
+        output->setCurrentIndex(output->findData(mode));
+        objects->clearSelection();
+        for (auto* action : window->findChildren<QAction*>())
+            if (action->data() == "sam_box") action->trigger();
+        mouse(QEvent::MouseButtonPress, center - QPointF(40, 40),
+              Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, center + QPointF(40, 40), Qt::NoButton,
+              Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, center + QPointF(40, 40),
+              Qt::LeftButton, Qt::NoButton);
+        const int before = objects->count();
+        if (!check(waitForInference(window, &status, nullptr) &&
+                           objects->count() > before,
+                   "Standalone SAM-HQ runs the selected output mode"))
+            return 1;
+        const int previewCount = objects->count();
+        if (!check(readJson(sidecar)["shapes"].toArray().size() == before &&
+                           runAndWait(window, &status, nullptr) &&
+                           objects->count() == previewCount,
+                   "Refining SAM-HQ replaces only pending shapes and retains "
+                   "prompts"))
+            return 1;
+        if (!check(finishPendingObject(window), "Confirm SAM-HQ preview"))
+            return 1;
+        const auto saved = readJson(sidecar);
+        const auto committed = saved["shapes"].toArray();
+        if (!check(committed.size() == previewCount &&
+                           window->findChild<QPushButton*>("AnnotationRunModel")
+                                   ->isEnabled(),
+                   "Finish commits SAM-HQ without running inference"))
+            return 1;
+        for (int index = before; index < committed.size(); ++index)
+            if (!check(committed[index].toObject()["label"] == "bus" &&
+                               committed[index].toObject()["shape_type"] ==
+                                       mode &&
+                               !committed[index]
+                                        .toObject()["score"]
+                                        .isDouble() &&
+                               committed[index].toObject()["points"]
+                                               .toArray()
+                                               .size() >= 3,
+                       "Confirmed SAM-HQ retains its source geometry and "
+                       "chosen label"))
+                return 1;
+        if (!capture.isEmpty()) {
+            QFile file(QDir(capture).filePath(mode + ".json"));
+            QJsonObject receipt = saved;
+            receipt["first_generated_shape"] = before;
+            if (!file.open(QIODevice::WriteOnly) ||
+                file.write(QJsonDocument(receipt).toJson()) < 0)
+                return 1;
+        }
+    }
     return 0;
 }
 
@@ -1374,6 +1851,107 @@ int runScrfd(QMainWindow* window,
     if (!check(runAndWait(window, &status, nullptr) &&
                        readJson(sidecar)["shapes"].toArray().size() > 36,
                "Low confidence reaches the detector before source NMS"))
+        return 1;
+    return 0;
+}
+
+int runYoloSam2(QMainWindow* window,
+                const QTemporaryDir& work,
+                const QStringList& inputs,
+                const aicore_yolo_sam2_pipeline_entry& pipeline,
+                const QString& capture) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary YOLO/SAM2 data root")) return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString detector =
+            catalogWeight(pipeline.detector_filename,
+                          aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
+    const QString segmenter =
+            catalogWeight(pipeline.segmenter_filename,
+                          aicore_sam3_model_cache_dir, aicore_sam3_free_buffer);
+    QDir().mkpath(QFileInfo(detector).absolutePath());
+    QDir().mkpath(QFileInfo(segmenter).absolutePath());
+    const QString image = work.filePath("composed.png");
+    const QString sidecar = work.filePath("composed.json");
+    const QImage decoded(inputs[2]);
+    if (!check(stageModel(inputs[0], detector) &&
+                       stageModel(inputs[1], segmenter) &&
+                       decoded.save(image, "PNG"),
+               "Stage original published composition and lossless input"))
+        return 1;
+    QFile seed(sidecar);
+    const QJsonObject extra{{"fixture_extra", "preserved"},
+                            {"shapes", QJsonArray()}};
+    const auto bytes = QJsonDocument(extra).toJson();
+    if (!check(seed.open(QIODevice::WriteOnly) &&
+                       seed.write(bytes) == bytes.size(),
+               "Seed unknown annotation fields"))
+        return 1;
+    seed.close();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, QString::fromUtf8(pipeline.display_name),
+                           QString::fromUtf8(pipeline.detector_filename)),
+               "Select the public composed catalog recipe on CPU"))
+        return 1;
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(output && output->isVisible() &&
+                       output->currentData() == "polygon" &&
+                       output->count() == 3 && confidence &&
+                       confidence->value() == .25 && iou &&
+                       iou->value() == .45 && replace && replace->isVisible() &&
+                       !replace->isChecked(),
+               "Use the source composition controls and defaults"))
+        return 1;
+    QJsonArray captures;
+    QString status;
+    for (const QString& mode :
+         {QStringLiteral("polygon"), QStringLiteral("rectangle"),
+          QStringLiteral("rotation")}) {
+        output->setCurrentIndex(output->findData(mode));
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Run the actual composed plugin workflow"))
+            return 1;
+        const auto saved = readJson(sidecar);
+        const auto shapes = saved["shapes"].toArray();
+        QStringList labels;
+        for (const auto& value : shapes) {
+            const auto shape = value.toObject();
+            const auto points = shape["points"].toArray();
+            if (!check(shape["shape_type"] == mode &&
+                               (mode == "polygon"
+                                        ? points.size() >= 4 &&
+                                                  points.first() ==
+                                                          points.last()
+                                        : points.size() == 4),
+                       "Save the selected source shape representation"))
+                return 1;
+            labels.append(shape["label"].toString());
+        }
+        if (!check(labels.count("bus") == 1 && labels.count("person") == 4 &&
+                           labels.size() == 5 &&
+                           saved["fixture_extra"] == "preserved",
+                   "Replacement retains all five instances and unknown fields"))
+            return 1;
+        captures.append(QJsonObject{{"mode", mode}, {"document", saved}});
+    }
+    replace->click();
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       readJson(sidecar)["shapes"].toArray().size() == 10,
+               "Preserve appends the next composed result"))
+        return 1;
+    QFile retained(capture);
+    const auto result = QJsonDocument(captures).toJson();
+    if (!check(retained.open(QIODevice::WriteOnly) &&
+                       retained.write(result) == result.size() &&
+                       decoded.save(capture + ".input.png", "PNG"),
+               "Retain saved annotations and exact decoded input for truth"))
         return 1;
     return 0;
 }
@@ -1707,30 +2285,11 @@ int runYoloAnnotation(QMainWindow* window,
         if (!check(classes && !classes->isHidden(),
                    "The source model exposes its class filter"))
             return 1;
-        auto selectClasses = [&](const QString& text) {
-            bool accepted = false;
-            QTimer::singleShot(0, window, [&]() {
-                auto* dialog = window->findChild<QDialog*>(
-                        "AnnotationClassesFilterDialog");
-                if (!dialog) return;
-                auto* names = dialog->findChild<QPlainTextEdit*>(
-                        "AnnotationFilterClasses");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!names || !buttons) {
-                    dialog->reject();
-                    return;
-                }
-                names->setPlainText(text);
-                buttons->button(QDialogButtonBox::Ok)->click();
-                accepted = true;
-            });
-            classes->click();
-            return accepted;
-        };
+
         replace->click();
         const QString selectedClass = doclayout ? QStringLiteral("plain text")
                                                 : QStringLiteral("person");
-        if (!check(selectClasses(selectedClass) &&
+        if (!check(selectClassFilter(window, {selectedClass}) &&
                            runAndWait(window, &status, nullptr),
                    "Run source class filtering on the reused YOLO context"))
             return 1;
@@ -1742,11 +2301,129 @@ int runYoloAnnotation(QMainWindow* window,
             if (!check(shape.toObject()["label"] == selectedClass,
                        "Exclude unselected source classes"))
                 return 1;
-        if (!check(selectClasses({}) && runAndWait(window, &status, nullptr) &&
+        auto* model = window->findChild<QComboBox*>("AnnotationModelFamily");
+        if (!check(model && model->count() > 1,
+                   "Select another model before restoring the original"))
+            return 1;
+        model->setCurrentIndex((model->currentIndex() + 1) % model->count());
+        if (!check(selectModel(window, family, filename) &&
+                           selectClassFilter(window, {selectedClass}),
+                   "Reloading a model restores its default class selection"))
+            return 1;
+        if (!check(selectClassFilter(window, {}, {selectedClass}) &&
+                           runAndWait(window, &status, nullptr) &&
                            readJson(sidecar)["shapes"].toArray().size() ==
                                    expected,
                    "Clearing the class selection restores all source boxes"))
             return 1;
+    }
+    return 0;
+}
+
+int runClassSelection(QMainWindow* window,
+                      const QTemporaryDir& work,
+                      const QStringList& inputs,
+                      const QString& filename,
+                      const QString& capture) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary class-filter data root"))
+        return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const bool rfdetr = filename.startsWith("rfdetr-");
+    const auto* rf = rfdetr ? aicore_rfdetr_model_by_filename(
+                                      filename.toUtf8().constData())
+                            : nullptr;
+    const auto* df = rfdetr ? nullptr
+                            : aicore_dfine_model_by_filename(
+                                      filename.toUtf8().constData());
+    if (!check(rf || df, "Class-filter model belongs to the public catalog"))
+        return 1;
+    const QString weights =
+            rfdetr ? catalogWeight(filename.toUtf8().constData(),
+                                   aicore_rfdetr_model_cache_dir,
+                                   aicore_rfdetr_free_buffer)
+                   : catalogWeight(filename.toUtf8().constData(),
+                                   aicore_dfine_model_cache_dir,
+                                   aicore_dfine_free_buffer);
+    QDir().mkpath(QFileInfo(weights).absolutePath());
+    const QString image = work.filePath("classes.png");
+    const QString sidecar = work.filePath("classes.json");
+    const QImage decoded(inputs[1]);
+    if (!check(stageModel(inputs[0], weights) && decoded.save(image),
+               "Stage exact weights and lossless input for class selection"))
+        return 1;
+    if (!capture.isEmpty() &&
+        !check(decoded.save(capture + ".png"), "Retain the exact GUI input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window,
+                           rfdetr ? filename.left(filename.lastIndexOf('-'))
+                                  : QString::fromUtf8(df->display_name),
+                           filename),
+               "Select the exact class-filter model"))
+        return 1;
+    auto* classes = window->findChild<QPushButton*>("AnnotationClassesFilter");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(classes && !classes->isHidden() && replace &&
+                       !replace->isHidden() && !replace->isChecked(),
+               "Source detector exposes Classes and defaults to replacement"))
+        return 1;
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr),
+               "Run the unfiltered source detector"))
+        return 1;
+    const auto baseline = readJson(sidecar)["shapes"].toArray();
+    if (!check(!baseline.isEmpty(), "The real detector returns source objects"))
+        return 1;
+    if (filename.contains("seg")) {
+        for (const auto& value : baseline) {
+            const auto shape = value.toObject();
+            const auto points = shape["points"].toArray();
+            if (!check(shape["shape_type"] == "polygon" && points.size() >= 3 &&
+                               points.first() == points.last(),
+                       "Segmentation retains masks2segments contour closure"))
+                return 1;
+        }
+    }
+    const auto geometry = [](QJsonObject shape) {
+        return QJsonObject{{"label", shape["label"]},
+                           {"score", shape["score"]},
+                           {"shape_type", shape["shape_type"]},
+                           {"points", shape["points"]}};
+    };
+    QStringList previous;
+    for (const QString& name :
+         {QString("bus"), QString("person"), QString("airplane"), QString()}) {
+        const QStringList selected =
+                name.isEmpty() ? QStringList{} : QStringList{name};
+        if (!check(selectClassFilter(window, selected, previous) &&
+                           runAndWait(window, &status, nullptr),
+                   "Change and clear source classes on the reused context"))
+            return 1;
+        QJsonArray expected, actual;
+        for (const auto& value : baseline)
+            if (name.isEmpty() || value.toObject()["label"] == name)
+                expected.append(geometry(value.toObject()));
+        const auto document = readJson(sidecar);
+        for (const auto& value : document["shapes"].toArray())
+            actual.append(geometry(value.toObject()));
+        if (!check(actual == expected,
+                   "Class selection preserves exact ordered source geometry "
+                   "and scores, including empty results"))
+            return 1;
+        if (!capture.isEmpty()) {
+            QFile file(capture + "." +
+                       (name.isEmpty() ? QString("all") : name) + ".json");
+            const auto bytes = QJsonDocument(document).toJson();
+            if (!check(file.open(QIODevice::WriteOnly) &&
+                               file.write(bytes) == bytes.size(),
+                       "Retain selected-class results for original readback"))
+                return 1;
+        }
+        previous = selected;
     }
     return 0;
 }
@@ -1802,11 +2479,7 @@ int runDfineAnnotation(QMainWindow* window,
                                               qAbs(iou->value() - .45) < 1e-6
                                     : iou->isHidden()) &&
                            fineness && fineness->isHidden() && replace &&
-                           ((damo || yolox || nas || rio || ultralytics ||
-                             paddle)
-                                    ? !replace->isHidden() &&
-                                              !replace->isChecked()
-                                    : replace->isHidden()) &&
+                           !replace->isHidden() && !replace->isChecked() &&
                            confidence &&
                            qAbs(confidence->value() -
                                 entry->confidence_threshold) < 1e-6,
@@ -1870,7 +2543,7 @@ int runDfineAnnotation(QMainWindow* window,
                    "readback"))
             return 1;
         saved.close();
-        if (damo || yolox || nas || rio || ultralytics || paddle) {
+        {
             if (damo || yolox || nas) {
                 confidence->setValue(.01);
                 if (!check(runAndWait(window, &status, nullptr),
@@ -1899,31 +2572,12 @@ int runDfineAnnotation(QMainWindow* window,
             if (!check(classes && !classes->isHidden(),
                        "The detector exposes the source class filter"))
                 return 1;
-            auto selectClasses = [&](const QString& text) {
-                bool accepted = false;
-                QTimer::singleShot(0, window, [&]() {
-                    auto* dialog = window->findChild<QDialog*>(
-                            "AnnotationClassesFilterDialog");
-                    if (!dialog) return;
-                    auto* names = dialog->findChild<QPlainTextEdit*>(
-                            "AnnotationFilterClasses");
-                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                    if (!names || !buttons) {
-                        dialog->reject();
-                        return;
-                    }
-                    names->setPlainText(text);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    accepted = true;
-                });
-                classes->click();
-                return accepted;
-            };
+
             confidence->setValue(entry->confidence_threshold);
             const QString selectedClass =
                     rio ? boxes.first().toObject()["label"].toString()
                         : QStringLiteral("bus");
-            if (!check(selectClasses(selectedClass) &&
+            if (!check(selectClassFilter(window, {selectedClass}) &&
                                runAndWait(window, &status, nullptr),
                        "Run the detector with the source class filter"))
                 return 1;
@@ -1942,7 +2596,7 @@ int runDfineAnnotation(QMainWindow* window,
                        "Preserve appends the source filtered detections"))
                 return 1;
             replace->click();
-            if (!check(selectClasses({}) &&
+            if (!check(selectClassFilter(window, {}, {selectedClass}) &&
                                runAndWait(window, &status, nullptr) &&
                                readJson(sidecar)["shapes"].toArray().size() ==
                                        counts[variant],
@@ -1969,10 +2623,11 @@ int runDfineAnnotation(QMainWindow* window,
         return 1;
     for (const auto& value : polygons) {
         const auto shape = value.toObject();
-        if (!check(shape["shape_type"] == "polygon" &&
-                           shape["points"].toArray().size() >= 3 &&
+        const auto points = shape["points"].toArray();
+        if (!check(shape["shape_type"] == "polygon" && points.size() >= 3 &&
+                           points.first() == points.last() &&
                            shape["score"].toDouble() >= 0.5,
-                   "D-FINE saves scored source polygons"))
+                   "D-FINE saves scored polygons closed by masks2segments"))
             return 1;
     }
     replace->click();
@@ -1994,8 +2649,11 @@ int runDfineAnnotation(QMainWindow* window,
     if (!check(selectModel(window, "D-FINE-S (COCO-80)",
                            "dfine_s_obj2coco.gguf") &&
                        output->isHidden() && iou->isHidden() &&
-                       fineness->isHidden() && replace->isHidden(),
-               "Detection retains its NMS-free controls"))
+                       fineness->isHidden() && !replace->isHidden() &&
+                       replace->isChecked() &&
+                       replace->text() == "Replace (Off)",
+               "Detection retains NMS-free controls and the user's source "
+               "preserve selection"))
         return 1;
     return 0;
 }
@@ -2033,11 +2691,6 @@ int runFlorence(QMainWindow* window,
     };
     QString status;
     const QString directory = localRoot.filePath("extract/florence2_models");
-    if (!check(runAndWait(window, &status, nullptr) &&
-                       status.contains(directory + "/" + filename) &&
-                       !status.contains("Downloading"),
-               "Missing local Florence weights report the exact cache path"))
-        return 1;
     QDir().mkpath(directory);
     if (!check(stageModel(weights, directory + "/" + filename),
                "Stage converted Florence weights without changing the cache"))
@@ -2116,7 +2769,7 @@ int runFlorence(QMainWindow* window,
                "Changing the task discards the pending result before saving"))
         return 1;
     std::fprintf(stderr,
-                 "Florence Run: catalog/local-error/detection/region/caption/"
+                 "Florence Run: catalog/detection/region/caption/"
                  "replace/save/required-prompt/stale-result PASS\n");
     return 0;
 }
@@ -2127,7 +2780,7 @@ int runAttribute(QMainWindow* window,
                  const QString& personWeights,
                  const QString& vehicleWeights,
                  const QString& imageSource) {
-    // Stage the local recipes only inside a temporary data root; the shared
+    // Stage the catalog models only inside a temporary data root; the shared
     // model cache must not be modified. All inputs (converted PULC weights,
     // the ObjectsDetection bus.jpg image) were resolved from the AICore
     // catalog cache and the shared test-data repository by the caller
@@ -2143,9 +2796,19 @@ int runAttribute(QMainWindow* window,
                "Copy the real attribute input"))
         return 1;
     QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
-    if (!check(selectModel(window, "PULC Person (local F32)",
-                           "pulc-person-f32.gguf"),
-               "The public local person recipe must appear in the picker"))
+    const auto* person = aicore_attribute_preset_at(0);
+    const auto* vehicle = aicore_attribute_preset_at(1);
+    if (!check(person && vehicle &&
+                       QByteArray(person->filename) == "pulc-person-f32.gguf" &&
+                       QByteArray(vehicle->filename) ==
+                               "pulc-vehicle-f32.gguf" &&
+                       person->download_url && vehicle->download_url,
+               "Published person and vehicle models own their presets"))
+        return 1;
+    const QString personFamily = QString::fromUtf8(person->display_name);
+    const QString vehicleFamily = QString::fromUtf8(vehicle->display_name);
+    if (!check(selectModel(window, personFamily, "pulc-person-f32.gguf"),
+               "The public person preset must appear in the picker"))
         return 1;
     auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
     int deviceIndex = -1;
@@ -2160,12 +2823,6 @@ int runAttribute(QMainWindow* window,
     backend->setCurrentIndex(deviceIndex);
     QString status;
     const QString directory = localRoot.path() + "/extract/attribute_models";
-    if (!check(runAndWait(window, &status, nullptr) &&
-                       status.contains(directory + "/pulc-person-f32.gguf") &&
-                       !status.contains("Downloading"),
-               "A missing local model must report its path and must not "
-               "download"))
-        return 1;
     QDir().mkpath(directory);
     if (!check(stageModel(personWeights, directory + "/pulc-person-f32.gguf") &&
                        stageModel(vehicleWeights,
@@ -2184,10 +2841,10 @@ int runAttribute(QMainWindow* window,
     for (const QString& family :
          {QStringLiteral("person"), QStringLiteral("vehicle"),
           QStringLiteral("person")}) {
-        if (!check(selectModel(window,
-                               family == "person" ? "PULC Person (local F32)"
-                                                  : "PULC Vehicle (local F32)",
-                               "pulc-" + family + "-f32.gguf"),
+        if (!check(selectModel(
+                           window,
+                           family == "person" ? personFamily : vehicleFamily,
+                           "pulc-" + family + "-f32.gguf"),
                    "Switch the attribute model"))
             return 1;
         backend->setCurrentIndex(deviceIndex);
@@ -2240,8 +2897,7 @@ int runAttribute(QMainWindow* window,
                "Real attribute inference must already be submitted before "
                "switching models"))
         return 1;
-    if (!check(selectModel(window, "PULC Vehicle (local F32)",
-                           "pulc-vehicle-f32.gguf"),
+    if (!check(selectModel(window, vehicleFamily, "pulc-vehicle-f32.gguf"),
                "Switch the attribute model during inference"))
         return 1;
     backend->setCurrentIndex(deviceIndex);
@@ -2254,8 +2910,7 @@ int runAttribute(QMainWindow* window,
                "The old model's result must not overwrite the current "
                "document"))
         return 1;
-    if (!check(selectModel(window, "PULC Person (local F32)",
-                           "pulc-person-f32.gguf"),
+    if (!check(selectModel(window, personFamily, "pulc-person-f32.gguf"),
                "Restore the person model"))
         return 1;
     backend->setCurrentIndex(deviceIndex);
@@ -2337,8 +2992,7 @@ int runAttribute(QMainWindow* window,
 
     // The model file exists but is invalid: this must go through the real
     // worker error path, not a cache-missing precondition check.
-    if (!check(selectModel(window, "PULC Vehicle (local F32)",
-                           "pulc-vehicle-f32.gguf"),
+    if (!check(selectModel(window, vehicleFamily, "pulc-vehicle-f32.gguf"),
                "Switch the context before the error test"))
         return 1;
     backend->setCurrentIndex(deviceIndex);
@@ -2346,31 +3000,40 @@ int runAttribute(QMainWindow* window,
                "Create the real vehicle context"))
         return 1;
     const auto beforeError = readJson(work.filePath("other.json"));
-    const QString personPath = directory + "/pulc-person-f32.gguf";
-    if (!check(QFile::rename(personPath, personPath + ".saved"),
-               "Park the temporary recipe link"))
+    const QString personPath = work.filePath("custom-person.gguf");
+    if (!check(QFile::copy(personWeights, personPath) &&
+                       importCustomModel(window, "pulc-person-f32.gguf",
+                                         personPath),
+               "Import the real person GGUF before injecting a worker error"))
         return 1;
     {
         QFile corrupt(personPath);
         if (!check(corrupt.open(QIODevice::WriteOnly),
                    "Create the temporary invalid model"))
             return 1;
-        corrupt.write("invalid GGUF");
+        QByteArray invalid(64 * 1024, '\0');
+        invalid.replace(0, 4, "GGUF");
+        if (!check(corrupt.write(invalid) == invalid.size(),
+                   "Keep the unpinned custom-file transport checks valid"))
+            return 1;
     }
-    if (!check(selectModel(window, "PULC Person (local F32)",
-                           "pulc-person-f32.gguf"),
-               "Select the invalid local model"))
-        return 1;
     backend->setCurrentIndex(deviceIndex);
-    if (!check(runAndWait(window, &status, nullptr) && !status.isEmpty() &&
-                       !status.contains("attributes:") &&
-                       !status.contains("Downloading") &&
+    run->click();
+    if (!check(statusLabel->text().startsWith("Running") &&
+                       waitFor(
+                               [&]() {
+                                   return !statusLabel->text().startsWith(
+                                           "Running");
+                               },
+                               120000) &&
+                       !statusLabel->text().isEmpty() &&
+                       !statusLabel->text().contains("attributes:") &&
                        readJson(work.filePath("other.json")) == beforeError,
                "A real model load failure releases the in-flight state and "
                "writes no document"))
         return 1;
     if (!check(QFile::remove(personPath) &&
-                       QFile::rename(personPath + ".saved", personPath) &&
+                       QFile::copy(personWeights, personPath) &&
                        runAndWait(window, &status, nullptr) &&
                        status.contains("attributes:"),
                "Real attribute inference can recover after a worker error"))
@@ -2400,7 +3063,7 @@ int runAttribute(QMainWindow* window,
         return 1;
     std::fprintf(stdout,
                  "attribute %s: "
-                 "picker/local-error/replace/attributes/save/switch/"
+                 "picker/replace/attributes/save/switch/"
                  "source-stale/model-stale/batch-cancel/restart/worker-error/"
                  "inflight-teardown PASS\n",
                  device.toUtf8().constData());
@@ -2916,6 +3579,719 @@ int runYoloFace(QMainWindow* window,
     return 0;
 }
 
+// Opt-in service workflow, using independently generated original-framework
+// results. The service and its checkpoint are supplied by the acceptance run.
+// Exercise metadata-driven controls in the actual plugin without model assets.
+// This fixture verifies UI/protocol ownership, not inference accuracy.
+int runRemoteControls(QMainWindow* window) {
+    QTcpServer server;
+    if (!check(server.listen(QHostAddress::LocalHost), "Listen for metadata"))
+        return 1;
+    const QByteArray metadata = R"({"data":{
+      "z-detect":{"display_name":"Detector first","widgets":[
+        {"name":"edit_conf","value":0.31},
+        {"name":"edit_iou","value":0.42},
+        {"name":"button_run"}]},
+      "a-document":{"capabilities":{"ppocr_pipeline":{"enabled":true}}},
+      "b-tasks":{"display_name":"Task model","widgets":[
+        {"name":"edit_conf","value":0.63},
+        {"name":"edit_text","value":"initial prompt"},
+        {"name":"button_run"}],"available_tasks":[
+          {"id":"z-first","name":"First task","active_widgets":{
+            "edit_conf":{"tooltip":"Task confidence"},"button_run":{}}},
+          {"id":"a-second","name":"Second task","active_widgets":{
+            "edit_text":{"placeholder":"Describe an object","tooltip":"Task prompt"},
+            "button_run":{}}}]}
+    }})";
+    int requests = 0;
+    bool modelsOnly = true;
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&]() {
+        while (server.hasPendingConnections()) {
+            auto* socket = server.nextPendingConnection();
+            QObject::connect(
+                    socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                        QByteArray request =
+                                socket->property("request").toByteArray();
+                        request += socket->readAll();
+                        socket->setProperty("request", request);
+                        if (!request.contains("\r\n\r\n")) return;
+                        ++requests;
+                        modelsOnly &= request.startsWith("GET /v1/models ");
+                        socket->write(
+                                "HTTP/1.1 200 OK\r\nContent-Type: "
+                                "application/json\r\n"
+                                "Connection: close\r\nContent-Length: " +
+                                QByteArray::number(metadata.size()) +
+                                "\r\n\r\n" + metadata);
+                        socket->disconnectFromHost();
+                    });
+            QObject::connect(socket, &QTcpSocket::disconnected, socket,
+                             &QTcpSocket::deleteLater);
+        }
+    });
+    QSettings settings;
+    settings.setValue("qAnyLabeling/remoteServerUrl",
+                      QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* models = window->findChild<QComboBox*>("AnnotationRemoteModel");
+    auto* tasks = window->findChild<QComboBox*>("AnnotationRemoteTask");
+    auto* family = window->findChild<QComboBox*>("AnnotationModelFamily");
+    auto* status = window->findChild<QLabel*>("AnnotationStatus");
+    if (!check(confidence && iou && text && models && tasks && family && status,
+               "Inline remote selectors exist in the actual plugin"))
+        return 1;
+    confidence->setValue(.91);
+    iou->setValue(.92);
+    if (!check(selectModel(window, "Remote Server", "remote-server") &&
+                       waitFor([&] { return models->count() == 2; }, 5000),
+               "Load remote controls before opening an image or running"))
+        return 1;
+    if (!check(models->itemData(0).toString() == "z-detect" &&
+                       models->itemData(1).toString() == "b-tasks" &&
+                       models->currentIndex() == 0 && tasks->isHidden() &&
+                       confidence->value() == .31 && iou->value() == .42 &&
+                       models->toolTip() == "Detector first" &&
+                       models->itemData(1, Qt::ToolTipRole) == "Task model",
+               "Preserve wire order, exclude document capabilities and apply "
+               "defaults"))
+        return 1;
+    models->setCurrentIndex(1);
+    if (!check(tasks->count() == 2 && tasks->currentData() == "z-first" &&
+                       tasks->itemData(1) == "a-second" &&
+                       confidence->value() == .63 && !confidence->isHidden() &&
+                       confidence->toolTip() == "Task confidence" &&
+                       text->isHidden() && iou->isHidden(),
+               "Model changes select its first task and its active controls"))
+        return 1;
+    confidence->setValue(.57);
+    tasks->setCurrentIndex(1);
+    if (!check(confidence->value() == .57 && confidence->isHidden() &&
+                       !text->isHidden() && text->text() == "initial prompt" &&
+                       text->placeholderText() == "Describe an object" &&
+                       text->toolTip() == "Task prompt" &&
+                       tasks->toolTip() == "Second task" &&
+                       settings.value("qAnyLabeling/remoteServerTask") ==
+                               "a-second",
+               "Task changes preserve values and project text metadata"))
+        return 1;
+    // Leave before dispatching the metadata reply: it must not refill controls.
+    family->setCurrentIndex(family->currentIndex() == 0 ? 1 : 0);
+    if (!selectModel(window, "Remote Server", "remote-server")) return 1;
+    family->setCurrentIndex(family->currentIndex() == 0 ? 1 : 0);
+    waitFor([&] { return false; }, 100);
+    if (!check(models->isHidden() && tasks->isHidden(),
+               "Cancel metadata when leaving the remote family"))
+        return 1;
+    if (!selectModel(window, "Remote Server", "remote-server") ||
+        !check(waitFor([&] { return status->text() == "Remote models ready"; },
+                       5000),
+               "Reload controls after a cancelled request"))
+        return 1;
+    if (!check(models->currentData() == "b-tasks" &&
+                       tasks->currentData() == "a-second" && modelsOnly &&
+                       requests >= 2 && confidence->value() == .63 &&
+                       text->text() == "initial prompt",
+               "Restore the selected model/task and its defaults without "
+               "inference"))
+        return 1;
+    const QString capture =
+            QString::fromLocal8Bit(qgetenv("QANYLABELING_REMOTE_UI_CAPTURE"));
+    if (!capture.isEmpty()) window->grab().save(capture);
+    std::fprintf(stderr, "Remote inline controls PASS\n");
+    return 0;
+}
+
+// A real plugin/canvas and an HTTP recorder verify source prompt semantics.
+// The recorder returns no inferred shapes and provides no accuracy evidence.
+int runRemoteMarks(QMainWindow* window, const QTemporaryDir& work) {
+    QTcpServer server;
+    if (!server.listen(QHostAddress::LocalHost)) return 1;
+    QJsonArray widgets;
+    for (const auto& name :
+         {"button_add_point", "button_remove_point", "button_add_rect",
+          "add_pos_rect", "add_neg_rect", "button_run_rect", "button_clear",
+          "button_finish_object", "button_send", "button_run", "input_conf",
+          "input_iou", "output_label", "edit_conf", "edit_iou"})
+        widgets.append(QJsonObject{{"name", name}});
+    const QByteArray metadata =
+            QJsonDocument(
+                    QJsonObject{
+                            {"data",
+                             QJsonObject{{"interactive",
+                                          QJsonObject{{"widgets", widgets}}},
+                                         {"interactive-other",
+                                          QJsonObject{{"widgets", widgets}}}}}})
+                    .toJson();
+    const QByteArray response = R"({"data":{"shapes":[],"replace":false}})";
+    const auto respond = [](QTcpSocket* socket, const QByteArray& body) {
+        socket->write(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                "Connection: close\r\nContent-Length: " +
+                QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    };
+    QVector<QJsonObject> predictions;
+    QPointer<QTcpSocket> held;
+    bool hold = false;
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        while (server.hasPendingConnections()) {
+            auto* socket = server.nextPendingConnection();
+            QObject::connect(
+                    socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                        if (socket->property("handled").toBool()) return;
+                        auto bytes = socket->property("request").toByteArray();
+                        bytes += socket->readAll();
+                        socket->setProperty("request", bytes);
+                        const int end = bytes.indexOf("\r\n\r\n");
+                        if (end < 0) return;
+                        int length = 0;
+                        for (const auto& line : bytes.left(end).split('\n'))
+                            if (line.toLower().startsWith("content-length:"))
+                                length = line.mid(line.indexOf(':') + 1)
+                                                 .trimmed()
+                                                 .toInt();
+                        if (bytes.size() < end + 4 + length) return;
+                        socket->setProperty("handled", true);
+                        if (bytes.startsWith("GET /v1/models ")) {
+                            respond(socket, metadata);
+                            return;
+                        }
+                        predictions.append(QJsonDocument::fromJson(
+                                                   bytes.mid(end + 4, length))
+                                                   .object()
+                                                   .value("params")
+                                                   .toObject());
+                        if (hold)
+                            held = socket;
+                        else
+                            respond(socket, response);
+                    });
+            QObject::connect(socket, &QTcpSocket::disconnected, socket,
+                             &QTcpSocket::deleteLater);
+        }
+    });
+    QSettings().setValue(
+            "qAnyLabeling/remoteServerUrl",
+            QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    if (!selectModel(window, "Remote Server", "remote-server")) return 1;
+    auto* model = window->findChild<QComboBox*>("AnnotationRemoteModel");
+    auto* status = window->findChild<QLabel*>("AnnotationStatus");
+    if (!check(model && status &&
+                       waitFor([&] { return model->count() == 2; }, 5000),
+               "Resolve interactive model metadata"))
+        return 1;
+    const auto button = [&](const char* name) {
+        return window->findChild<QPushButton*>(QString("AnnotationRemote_") +
+                                               name);
+    };
+    for (const auto& value : widgets) {
+        const QByteArray name =
+                value.toObject().value("name").toString().toLatin1();
+        if (name == "button_run" || name == "edit_conf" || name == "edit_iou")
+            continue;
+        auto* control = window->findChild<QWidget*>(
+                QStringLiteral("AnnotationRemote_") + name.constData());
+        if (!check(control && !control->isHidden(),
+                   "Project every declared prompt control"))
+            return 1;
+    }
+    auto* controls =
+            window->findChild<QScrollArea*>("model_selection_scroll_area");
+    window->resize(760, 640);
+    if (!check(controls && controls->widget() &&
+                       waitFor(
+                               [&] {
+                                   return controls->horizontalScrollBar()
+                                                  ->maximum() > 0;
+                               },
+                               5000),
+               "Narrow model controls scroll horizontally without wrapping"))
+        return 1;
+    auto* layout = controls->widget()->layout();
+    const int rowHeight = controls->widget()->sizeHint().height();
+    auto* bar = controls->horizontalScrollBar();
+    if (!check(layout && layout->contentsMargins() == QMargins(0, 0, 0, 0) &&
+                       layout->spacing() == 6 &&
+                       controls->height() ==
+                               rowHeight + bar->sizeHint().height(),
+               "Model controls use source row margins, spacing and scrollbar "
+               "height"))
+        return 1;
+    int previous = -1;
+    for (const auto* name :
+         {"button_send", "button_add_point", "button_remove_point",
+          "button_add_rect", "add_pos_rect", "add_neg_rect", "button_clear",
+          "button_run_rect", "button_finish_object"}) {
+        auto* control = button(name);
+        if (!check(control->parentWidget() == controls->widget() &&
+                           control->x() > previous,
+                   "Prompt controls retain source horizontal order"))
+            return 1;
+        previous = control->x();
+    }
+    controls->ensureWidgetVisible(button("button_finish_object"));
+    if (!check(bar->value() > 0,
+               "The last prompt control remains reachable at narrow width"))
+        return 1;
+    QImage image(100, 100, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    const QString path = work.filePath("remote-marks.png");
+    if (!image.save(path)) return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, path));
+    auto* canvas = findCanvas(window);
+    if (!canvas) return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->objectName() == "qAnyShortcut_zoom_to_original")
+            action->trigger();
+    QApplication::processEvents();
+    const auto send = [&](QEvent::Type type, const QPointF& p) {
+        const QPointF at =
+                QPointF(canvas->width() / 2.0, canvas->height() / 2.0) + p -
+                QPointF(50, 50);
+        QMouseEvent event(type, at, canvas->mapToGlobal(at.toPoint()),
+                          Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                             : Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    const auto point = [&](double x, double y) {
+        send(QEvent::MouseButtonPress, QPointF(x, y));
+        send(QEvent::MouseButtonRelease, QPointF(x, y));
+    };
+    const auto box = [&](const QPointF& start, const QPointF& end) {
+        send(QEvent::MouseButtonPress, start);
+        send(QEvent::MouseMove, end);
+        send(QEvent::MouseButtonRelease, end);
+    };
+    hold = true;
+    button("button_remove_point")->click();
+    point(20.75, 30.25);
+    if (!check(waitFor([&] { return predictions.size() == 1 && held; }, 5000),
+               "A negative point starts inference without Run"))
+        return 1;
+    button("button_add_point")->click();
+    point(70.5, 80.5);
+    button("add_pos_rect")->click();
+    box(QPointF(60, 64), QPointF(10, 12));
+    button("add_neg_rect")->click();
+    box(QPointF(22, 24), QPointF(44, 46));
+    if (!check(predictions.size() == 1,
+               "In-flight edits and deferred boxes do not queue requests"))
+        return 1;
+    hold = false;
+    respond(held, response);
+    if (!check(waitFor([&] { return status->text().contains("discarded"); },
+                       5000) &&
+                       predictions.size() == 1,
+               "A superseded result is discarded while box prompting is "
+               "deferred"))
+        return 1;
+    button("button_run_rect")->click();
+    if (!check(waitFor(
+                       [&] {
+                           return predictions.size() == 2 &&
+                                  status->text().contains(" annotations on ");
+                       },
+                       5000),
+               "Run Rect submits the current ordered marks"))
+        return 1;
+    const QJsonArray expected{QJsonObject{{"type", "point"},
+                                          {"data", QJsonArray{20, 30}},
+                                          {"label", 0}},
+                              QJsonObject{{"type", "point"},
+                                          {"data", QJsonArray{70, 80}},
+                                          {"label", 1}},
+                              QJsonObject{{"type", "rectangle"},
+                                          {"data", QJsonArray{10, 12, 60, 64}},
+                                          {"label", 1}},
+                              QJsonObject{{"type", "rectangle"},
+                                          {"data", QJsonArray{22, 24, 44, 46}},
+                                          {"label", 0}}};
+    if (!check(predictions.last().value("marks").toArray() == expected,
+               "Wire marks preserve operation order, polarity, integer "
+               "coordinates and boxes"))
+        return 1;
+    button("button_clear")->click();
+    button("button_send")->click();
+    if (!check(waitFor(
+                       [&] {
+                           return predictions.size() == 3 &&
+                                  status->text().contains(" annotations on ");
+                       },
+                       5000) &&
+                       !predictions.last().contains("marks"),
+               "Clear removes every prompt from the next request"))
+        return 1;
+    button("button_add_point")->click();
+    hold = true;
+    point(25, 25);
+    if (!waitFor([&] { return predictions.size() == 4 && held; }, 5000))
+        return 1;
+    point(35, 35);
+    point(45, 45);
+    hold = false;
+    respond(held, response);
+    if (!check(waitFor(
+                       [&] {
+                           return predictions.size() == 5 &&
+                                  status->text().contains(" annotations on ");
+                       },
+                       5000) &&
+                       predictions.last()["marks"].toArray().size() == 3,
+               "Rapid auto-prompt edits run one latest request after the stale "
+               "result"))
+        return 1;
+    button("add_neg_rect")->click();
+    box(QPointF(5, 6), QPointF(15, 16));
+    if (!check(predictions.size() == 5,
+               "Deferred marks do not start a request before model switching"))
+        return 1;
+    int toolChanges = 0;
+    QAction toolObserver(window);
+    QObject::connect(&toolObserver, &QAction::triggered,
+                     [&] { ++toolChanges; });
+    if (!check(QObject::connect(canvas, SIGNAL(toolChanged()), &toolObserver,
+                                SLOT(trigger())),
+               "Observe model-switch prompt mode changes"))
+        return 1;
+    model->setCurrentIndex(1);
+    if (!check(toolChanges == 1,
+               "Changing the remote model leaves prompt drawing mode"))
+        return 1;
+    button("button_send")->click();
+    if (!check(waitFor(
+                       [&] {
+                           return predictions.size() == 6 &&
+                                  status->text().contains(" annotations on ");
+                       },
+                       5000) &&
+                       !predictions.last().contains("marks"),
+               "Changing the remote model clears the old prompt sequence"))
+        return 1;
+    button("button_add_point")->click();
+    point(55, 55);
+    if (!check(waitFor(
+                       [&] {
+                           return predictions.size() == 7 &&
+                                  status->text().contains(" annotations on ");
+                       },
+                       5000) &&
+                       predictions.last()["marks"].toArray() ==
+                               QJsonArray{
+                                       QJsonObject{{"type", "point"},
+                                                   {"data", QJsonArray{55, 55}},
+                                                   {"label", 1}}},
+               "The new model starts automatic prompting with only new marks"))
+        return 1;
+    button("button_clear")->click();
+    const QString capture = QString::fromLocal8Bit(
+            qgetenv("QANYLABELING_REMOTE_MARKS_CAPTURE"));
+    if (!capture.isEmpty()) {
+        QJsonArray requests;
+        for (const auto& request : predictions) requests.append(request);
+        QFile output(capture);
+        if (!output.open(QIODevice::WriteOnly) ||
+            output.write(QJsonDocument(QJsonObject{{"requests", requests}})
+                                 .toJson()) < 0)
+            return 1;
+    }
+    std::fprintf(stderr, "Remote prompt wire workflow PASS\n");
+    return 0;
+}
+
+int runRemote(QMainWindow* window,
+              const QTemporaryDir& work,
+              const QJsonObject& fixture) {
+    if (!check(selectModel(window, "Remote Server", "remote-server"),
+               "Select the real remote service"))
+        return 1;
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* preserve = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    auto* run = window->findChild<QPushButton*>("AnnotationRunModel");
+    auto* status = window->findChild<QLabel*>("AnnotationStatus");
+    if (!check(confidence && iou && preserve && run && status,
+               "Remote workflow controls exist"))
+        return 1;
+    const auto predict = [&]() {
+        status->clear();
+        run->click();
+        const bool done = waitFor(
+                [&] { return status->text().contains(" annotations on "); },
+                35000);
+        if (!done)
+            std::fprintf(stderr, "Remote status: %s\n",
+                         status->text().toUtf8().constData());
+        return done;
+    };
+    auto* remoteModel = window->findChild<QComboBox*>("AnnotationRemoteModel");
+    if (!check(remoteModel &&
+                       waitFor([&] { return remoteModel->count() > 0; },
+                               5000) &&
+                       confidence->value() == .25 && iou->value() == .7 &&
+                       !preserve->isChecked(),
+               "Preload the original model controls and defaults"))
+        return 1;
+    const auto first = fixture.value("cases").toArray().first().toObject();
+    const QString warmup = work.filePath("remote-controls.jpg");
+    if (!check(QFile::copy(first.value("image").toString(), warmup),
+               "Stage the real metadata/control input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, warmup));
+    confidence->setValue(.61);
+    iou->setValue(.23);
+    preserve->setChecked(true);
+    if (!check(predict(), "Resolve the original server metadata")) return 1;
+    if (!check(confidence->value() == .61 && iou->value() == .23 &&
+                       preserve->isChecked(),
+               "Resolving the same metadata retains the user's control values"))
+        return 1;
+    auto* classes = window->findChild<QPushButton*>("AnnotationClassesFilter");
+    if (!check(classes && !classes->isHidden() && !iou->isHidden() &&
+                       !preserve->isHidden(),
+               "Show the server-declared class, IoU and preservation controls"))
+        return 1;
+    bool initialSelection = true;
+    const auto chooseClasses = [&](const QJsonValue& wanted, bool cancel) {
+        bool accepted = false;
+        QTimer::singleShot(0, window, [&]() {
+            auto* dialog = window->findChild<QDialog*>(
+                    "AnnotationClassesFilterDialog");
+            auto* list = dialog ? dialog->findChild<QListWidget*>(
+                                          "AnnotationFilterClasses")
+                                : nullptr;
+            auto* search = dialog ? dialog->findChild<QLineEdit*>(
+                                            "AnnotationClassSearch")
+                                  : nullptr;
+            auto* toggle = dialog ? dialog->findChild<QPushButton*>(
+                                            "AnnotationToggleClasses")
+                                  : nullptr;
+            auto* confirm = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationConfirmClasses")
+                                   : nullptr;
+            auto* dismiss = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationCancelClasses")
+                                   : nullptr;
+            if (!list || !search || !toggle || !confirm || !dismiss ||
+                list->count() != 80) {
+                if (dialog) dialog->reject();
+                return;
+            }
+            if (initialSelection) {
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->checkState() != Qt::Checked) {
+                        dialog->reject();
+                        return;
+                    }
+                initialSelection = false;
+            }
+            if (cancel) {
+                search->setText(QStringLiteral(" BUS "));
+                int visible = 0;
+                for (int i = 0; i < list->count(); ++i)
+                    visible += !list->item(i)->isHidden();
+                if (visible != 1) {
+                    dialog->reject();
+                    return;
+                }
+                toggle->click();
+                int checked = 0;
+                for (int i = 0; i < list->count(); ++i)
+                    checked += list->item(i)->checkState() == Qt::Checked;
+                if (checked != 79) {
+                    dialog->reject();
+                    return;
+                }
+                search->clear();
+                initialSelection = true;
+                dismiss->click();
+            } else {
+                const auto selected = wanted.toArray();
+                for (int i = 0; i < list->count(); ++i)
+                    list->item(i)->setCheckState(
+                            wanted.isNull() || selected.contains(
+                                                       list->item(i)->text())
+                                    ? Qt::Checked
+                                    : Qt::Unchecked);
+                confirm->click();
+            }
+            accepted = true;
+        });
+        classes->click();
+        return accepted;
+    };
+    if (!check(chooseClasses(QJsonValue::Null, true),
+               "Search case-insensitively, toggle only visible classes, and "
+               "cancel"))
+        return 1;
+    int checked = 0;
+    for (const auto& value : fixture.value("cases").toArray()) {
+        const auto item = value.toObject();
+        const auto params = item.value("params").toObject();
+        // The shared confidence spin box exposes two decimal places.
+        if (params.value("conf_threshold").toDouble() == .9999) continue;
+        const QString folder = work.filePath(
+                QString::fromUtf8("remote_\xe6\xa0\x87\xe6\xb3\xa8_") +
+                item.value("name").toString());
+        const QString source = item.value("image").toString();
+        const QString image =
+                QDir(folder).filePath(QFileInfo(source).fileName());
+        const QString sidecar = QDir(folder).filePath(
+                QFileInfo(source).completeBaseName() + ".json");
+        const QJsonObject manual{
+                {"label", "manual"},
+                {"shape_type", "rectangle"},
+                {"points", QJsonArray{QJsonArray{0, 0}, QJsonArray{1, 1}}},
+                {"fixture_extra", "untouched"}};
+        if (!check(QDir().mkpath(folder) && QFile::copy(source, image),
+                   "Stage the unchanged service input under a Unicode path"))
+            return 1;
+        QFile seed(sidecar);
+        if (!check(seed.open(QIODevice::WriteOnly) &&
+                           seed.write(QJsonDocument(
+                                              QJsonObject{{"imagePath",
+                                                           QFileInfo(image)
+                                                                   .fileName()},
+                                                          {"fixture_meta", 42},
+                                                          {"shapes",
+                                                           QJsonArray{manual}}})
+                                              .toJson()) > 0,
+                   "Seed an existing annotation with unknown fields"))
+            return 1;
+        seed.close();
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        if (!check(chooseClasses(item.value("filter_classes"), false),
+                   "Select actual service classes in the source-style list"))
+            return 1;
+        confidence->setValue(params.value("conf_threshold").toDouble());
+        iou->setValue(params.value("iou_threshold").toDouble());
+        const auto truth = item.value("expected").toArray();
+        for (int mode = 0; mode < 3; ++mode) {
+            preserve->setChecked(mode == 0);
+            if (!check(predict(),
+                       "Run the official service through the plugin"))
+                return 1;
+            const auto saved = readJson(sidecar);
+            const auto shapes = saved.value("shapes").toArray();
+            const int offset = mode == 0 ? 1 : 0;
+            if (!check(saved.value("fixture_meta").toInt() == 42 &&
+                               shapes.size() == truth.size() + offset,
+                       "Save replacement/preservation and unknown document "
+                       "fields"))
+                return 1;
+            if (offset &&
+                !check(shapes[0].toObject().value("fixture_extra") ==
+                               "untouched",
+                       "Preserve unknown fields of the existing manual shape"))
+                return 1;
+            for (int i = 0; i < truth.size(); ++i) {
+                const auto actual = shapes[i + offset].toObject();
+                const auto expected = truth[i].toObject();
+                if (!check(actual.value("label") == expected.value("label") &&
+                                   actual.value("shape_type") == "rectangle" &&
+                                   std::abs(actual.value("score").toDouble() -
+                                            expected.value("score")
+                                                    .toDouble()) <= 1e-5,
+                           "Save original-framework class, shape type and "
+                           "score"))
+                    return 1;
+                const auto points = actual.value("points").toArray();
+                const auto target = expected.value("points").toArray();
+                if (!check(points.size() == target.size(),
+                           "Save all box corners"))
+                    return 1;
+                for (int j = 0; j < points.size(); ++j)
+                    for (int axis = 0; axis < 2; ++axis)
+                        if (!check(std::abs(points[j]
+                                                    .toArray()[axis]
+                                                    .toDouble() -
+                                            target[j]
+                                                    .toArray()[axis]
+                                                    .toDouble()) <= 1e-4,
+                                   "Save independent original-framework "
+                                   "coordinates"))
+                            return 1;
+            }
+        }
+        ++checked;
+    }
+    if (!check(checked == 8,
+               "Exercise all representable service cases including class "
+               "selection"))
+        return 1;
+    const auto sourceCase = fixture.value("cases").toArray().first().toObject();
+    const QString source = sourceCase.value("image").toString();
+    const QJsonObject retained{
+            {"label", "retained"},
+            {"shape_type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{2, 2}, QJsonArray{8, 8}}},
+            {"unknown", 42}};
+    const QJsonObject seed{{"shapes", QJsonArray{retained}},
+                           {"unknown_document", "retain"}};
+    for (int change = 0; change < 3; ++change) {
+        const QString first =
+                work.filePath(QString("stale-%1.png").arg(change));
+        const QString next = work.filePath(QString("next-%1.png").arg(change));
+        for (const QString& path : {first, next}) {
+            if (!check(QFile::copy(source, path),
+                       "Stage the stale-request input"))
+                return 1;
+            QFile file(QFileInfo(path).path() + "/" +
+                       QFileInfo(path).completeBaseName() + ".json");
+            if (!file.open(QIODevice::WriteOnly) ||
+                file.write(QJsonDocument(seed).toJson()) <= 0)
+                return 1;
+        }
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, first));
+        run->click();
+        if (!check(status->text().startsWith("Resolving remote model"),
+                   "Start the actual service metadata request"))
+            return 1;
+        // Change identity before dispatching the pending network reply. No
+        // artificial server or timing delay is needed for this boundary.
+        if (change == 0)
+            QMetaObject::invokeMethod(window, "openImage",
+                                      Q_ARG(QString, next));
+        else if (change == 1) {
+            auto* models =
+                    window->findChild<QComboBox*>("AnnotationModelFamily");
+            if (!models || models->count() < 2) return 1;
+            models->setCurrentIndex(models->currentIndex() == 0 ? 1 : 0);
+        } else
+            window->close();
+        if (!check(waitFor(
+                           [&] {
+                               return status->text().contains("discarded") ||
+                                      status->text().contains(
+                                              " annotations on ");
+                           },
+                           35000) &&
+                           status->text().contains("discarded"),
+                   "Discard metadata after image/model/close identity changes"))
+            return 1;
+        for (const QString& path : {first, next})
+            if (!check(readJson(QFileInfo(path).path() + "/" +
+                                QFileInfo(path).completeBaseName() + ".json") ==
+                               seed,
+                       "Stale metadata must not change either annotation file"))
+                return 1;
+        window->show();
+        if (!selectModel(window, "Remote Server", "remote-server")) return 1;
+        confidence->setValue(.25);
+        iou->setValue(.7);
+        if (!check(predict(),
+                   "Restart remote inference after discarded metadata"))
+            return 1;
+    }
+    std::fprintf(stderr, "Official remote plugin workflow PASS\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QTemporaryDir settingsDir;
@@ -2930,9 +4306,17 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--yolo-world" &&
          QByteArray(argv[2]) != "--yolo-detect" &&
          QByteArray(argv[2]) != "--rtdetrv2" &&
+         QByteArray(argv[2]) != "--sam-negative" &&
+         QByteArray(argv[2]) != "--yolo-sam2" &&
+         QByteArray(argv[2]) != "--class-filter" &&
          QByteArray(argv[2]) != "--classifier"))
         return 2;
     const bool taggedV5 = argc >= 3 && QByteArray(argv[2]) == "--tagged-v5";
+    const bool remoteMarksOnly =
+            argc == 3 && QByteArray(argv[2]) == "--remote-marks";
+    const bool remoteControlsOnly =
+            argc == 3 && QByteArray(argv[2]) == "--remote-controls";
+    const bool remoteOnly = argc == 4 && QByteArray(argv[2]) == "--remote";
     const bool taggedOnly =
             taggedV5 || (argc >= 3 && QByteArray(argv[2]) == "--tagged");
     const bool classifierOnly =
@@ -2950,9 +4334,14 @@ int main(int argc, char** argv) {
     const bool groundingOnly =
             argc == 3 && QByteArray(argv[2]) == "--grounding";
     const bool groundingHQOnly =
-            argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
+            (argc == 3 || argc == 4) && QByteArray(argv[2]) == "--grounding-hq";
     const bool samNegativeOnly =
-            argc == 3 && QByteArray(argv[2]) == "--sam-negative";
+            (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--sam-negative";
+    const QString samFamily = samNegativeOnly && argc == 5
+                                      ? QString::fromLocal8Bit(argv[4])
+                                      : QStringLiteral("sam2.1_hiera_tiny");
+    const bool samAutomaticOnly =
+            argc == 3 && QByteArray(argv[2]) == "--sam-amg";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
     const bool yoloFaceCatalogOnly =
@@ -2963,6 +4352,10 @@ int main(int argc, char** argv) {
     const bool yoloObbOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-obb";
     const bool yoloDetectOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-detect";
+    const bool yoloSam2Only = argc == 5 && QByteArray(argv[2]) == "--yolo-sam2";
+    const auto* yoloSam2 =
+            yoloSam2Only ? aicore_yolo_sam2_pipeline_by_id(argv[4]) : nullptr;
+    if (yoloSam2Only && !yoloSam2) return 2;
     const bool yoloWorldOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-world";
     const bool yoloSegOnly =
@@ -2974,6 +4367,10 @@ int main(int argc, char** argv) {
     const QString rtdetrFamily =
             rtdetrOnly ? QString::fromLocal8Bit(argv[4]) : QString();
     const bool dfineSegOnly = argc == 3 && QByteArray(argv[2]) == "--dfine-seg";
+    const bool classFilterOnly =
+            argc == 5 && QByteArray(argv[2]) == "--class-filter";
+    const QString classFilterFile =
+            classFilterOnly ? QString::fromLocal8Bit(argv[4]) : QString();
     const bool scrfdOnly = argc == 3 && QByteArray(argv[2]) == "--scrfd";
     const bool rmbgOnly =
             (argc == 3 || argc == 4) && QByteArray(argv[2]) == "--rmbg";
@@ -2983,15 +4380,31 @@ int main(int argc, char** argv) {
     const bool explicitMode =
             taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
             wevisoneOnly || florenceOnly || groundingOnly || groundingHQOnly ||
-            samNegativeOnly || dfineSegOnly || rtdetrOnly || scrfdOnly ||
-            rmbgOnly || yoloSegOnly || yoloPoseOnly || yoloFaceOnly ||
-            yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
+            samNegativeOnly || samAutomaticOnly || classFilterOnly ||
+            dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
+            yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
+            yoloWorldOnly || yoloDetectOnly || remoteOnly ||
+            remoteControlsOnly || remoteMarksOnly || yoloSam2Only;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        settingsDir.path());
+    const auto remoteFixture =
+            remoteOnly ? readJson(QString::fromLocal8Bit(argv[3]))
+                       : QJsonObject();
+    if (remoteOnly) {
+        if (remoteFixture.isEmpty()) return 2;
+        QSettings settings;
+        settings.setValue("qAnyLabeling/remoteServerUrl",
+                          remoteFixture.value("url").toString());
+        settings.setValue("qAnyLabeling/remoteServerApiKey",
+                          remoteFixture.value("token").toString());
+        settings.setValue("qAnyLabeling/remoteServerModel",
+                          remoteFixture.value("model").toString());
+        settings.setValue("qAnyLabeling/autoSave", true);
+    }
 
     const QString root = dataRoot() + QStringLiteral("/extract/");
     const QString ramModel =
@@ -3001,10 +4414,20 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            rmbgOnly    ? QStringList{catalogWeight(rmbgFilename.constData(),
+            remoteOnly || remoteControlsOnly || remoteMarksOnly ? QStringList{}
+            : yoloSam2Only
+                    ? QStringList{catalogWeight(yoloSam2->detector_filename,
+                                                aicore_yolo_model_cache_dir,
+                                                aicore_yolo_free_buffer),
+                                  catalogWeight(yoloSam2->segmenter_filename,
+                                                aicore_sam3_model_cache_dir,
+                                                aicore_sam3_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
+            : rmbgOnly  ? QStringList{catalogWeight(rmbgFilename.constData(),
                                                     aicore_rmbg_model_cache_dir,
                                                     aicore_rmbg_free_buffer),
-                                   root + "objects_detection_data/images/"
+                                     root + "objects_detection_data/images/"
                                              "bus.jpg"}
             : scrfdOnly ? QStringList{catalogWeight(
                                               "scrfd_10g_bnkps-f32.gguf",
@@ -3039,6 +4462,20 @@ int main(int argc, char** argv) {
                                                     ecvTestDataRepository::Dataset::
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
+            : classFilterOnly
+                    ? QStringList{classFilterFile.startsWith("rfdetr-")
+                                          ? catalogWeight(
+                                                    classFilterFile.toUtf8()
+                                                            .constData(),
+                                                    aicore_rfdetr_model_cache_dir,
+                                                    aicore_rfdetr_free_buffer)
+                                          : catalogWeight(
+                                                    classFilterFile.toUtf8()
+                                                            .constData(),
+                                                    aicore_dfine_model_cache_dir,
+                                                    aicore_dfine_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : dfineSegOnly || rtdetrOnly
                     ? QStringList{catalogWeight(
                                           (rtdetrOnly
@@ -3057,10 +4494,14 @@ int main(int argc, char** argv) {
                                                     ecvTestDataRepository::Dataset::
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
-            : samNegativeOnly
-                    ? QStringList{catalogWeight("sam2.1_hiera_tiny_q8_0.gguf",
-                                                aicore_sam3_model_cache_dir,
-                                                aicore_sam3_free_buffer),
+            : samNegativeOnly || samAutomaticOnly
+                    ? QStringList{samNegativeOnly && argc == 5
+                                          ? QString::fromLocal8Bit(argv[3])
+                                          : catalogWeight(
+                                                    "sam2.1_hiera_tiny_q8_0."
+                                                    "gguf",
+                                                    aicore_sam3_model_cache_dir,
+                                                    aicore_sam3_free_buffer),
                                   root + "objects_detection_data/images/"
                                          "bus.jpg"}
             : groundingHQOnly
@@ -3150,20 +4591,24 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s: missing %s\n",
                          taggedOnly || classifierOnly || ocrOnly ||
                                          attributeOnly || wevisoneOnly ||
-                                         dfineSegOnly || rtdetrOnly ||
-                                         scrfdOnly || rmbgOnly || yoloSegOnly ||
-                                         yoloPoseOnly || yoloFaceOnly ||
-                                         yoloObbOnly || yoloWorldOnly ||
-                                         yoloDetectOnly || samNegativeOnly
+                                         classFilterOnly || dfineSegOnly ||
+                                         rtdetrOnly || scrfdOnly || rmbgOnly ||
+                                         yoloSegOnly || yoloPoseOnly ||
+                                         yoloFaceOnly || yoloObbOnly ||
+                                         yoloWorldOnly || yoloDetectOnly ||
+                                         samNegativeOnly || samAutomaticOnly ||
+                                         yoloSam2Only
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
             return taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
-                                   wevisoneOnly || dfineSegOnly || rtdetrOnly ||
-                                   scrfdOnly || rmbgOnly || yoloSegOnly ||
-                                   yoloPoseOnly || yoloFaceOnly ||
-                                   yoloObbOnly || yoloWorldOnly ||
-                                   yoloDetectOnly || samNegativeOnly
+                                   wevisoneOnly || classFilterOnly ||
+                                   dfineSegOnly || rtdetrOnly || scrfdOnly ||
+                                   rmbgOnly || yoloSegOnly || yoloPoseOnly ||
+                                   yoloFaceOnly || yoloObbOnly ||
+                                   yoloWorldOnly || yoloDetectOnly ||
+                                   samNegativeOnly || samAutomaticOnly ||
+                                   yoloSam2Only
                            ? 1
                            : 77;
         }
@@ -3210,6 +4655,9 @@ int main(int argc, char** argv) {
                        30000),
                "Deferred model and device catalogs are ready"))
         return 1;
+    if (remoteControlsOnly) return runRemoteControls(window);
+    if (remoteMarksOnly) return runRemoteMarks(window, workDir);
+    if (remoteOnly) return runRemote(window, workDir, remoteFixture);
     if (taggedOnly)
         return runTagged(window, workDir, root,
                          argc == 4 ? QString::fromLocal8Bit(argv[3])
@@ -3218,8 +4666,16 @@ int main(int argc, char** argv) {
     if (florenceOnly)
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
-    if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
-    if (samNegativeOnly) return runSamNegative(window, workDir, required);
+    if (groundingHQOnly)
+        return runGroundingHQ(
+                window, workDir, required,
+                argc == 4 ? QString::fromLocal8Bit(argv[3]) : QString());
+    if (samNegativeOnly)
+        return runSamNegative(window, workDir, required, samFamily, argc == 5);
+    if (samAutomaticOnly) return runSamAutomatic(window, workDir, required);
+    if (yoloSam2Only)
+        return runYoloSam2(window, workDir, required, *yoloSam2,
+                           QString::fromLocal8Bit(argv[3]));
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
                            QString::fromLocal8Bit(argv[3]),
@@ -3233,6 +4689,9 @@ int main(int argc, char** argv) {
     if (rtdetrOnly)
         return runDfineAnnotation(window, workDir, required, rtdetrFamily,
                                   QString::fromLocal8Bit(argv[3]));
+    if (classFilterOnly)
+        return runClassSelection(window, workDir, required, classFilterFile,
+                                 QString::fromLocal8Bit(argv[3]));
     if (dfineSegOnly) return runDfineAnnotation(window, workDir, required);
     if (scrfdOnly) return runScrfd(window, workDir, required);
     if (rmbgOnly) return runRmbg(window, workDir, required);

@@ -7,15 +7,90 @@
 
 #include "PpocrDocument.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QTemporaryDir>
 #include <algorithm>
+#include <cmath>
+#include <limits>
+
+#ifdef QANYLABELING_HAS_QTPDF
+#include <QPdfDocument>
+
+#include "QtCompat.h"
+#endif
 
 namespace PpocrDocument {
+QStringList ensurePdfPages(const QString& path, QString* error, bool force) {
+    if (error) error->clear();
+    const QFileInfo source(path);
+    const QDir pages(source.absolutePath() + "/__PDF_" +
+                     source.completeBaseName());
+    QStringList result;
+    for (const auto& name :
+         pages.entryList({"page_*.png"}, QDir::Files, QDir::Name))
+        result.append(pages.absoluteFilePath(name));
+#ifdef QANYLABELING_HAS_QTPDF
+    if (!force && !result.isEmpty()) return result;
+    result.clear();
+    QPdfDocument document(nullptr);
+    if (int(document.load(path)) != 0 || document.pageCount() < 1) {
+        if (error) *error = QStringLiteral("Failed to load PDF: %1").arg(path);
+        return {};
+    }
+    // Publish only a complete cache: failed renders must not leave a partial
+    // page list that a later preview or request could mistake for success.
+    QTemporaryDir rendered(pages.absolutePath() + ".XXXXXX");
+    if (!rendered.isValid()) {
+        if (error) *error = QStringLiteral("Could not create PDF page cache");
+        return {};
+    }
+    const auto pixels = [](double points) {
+        const double value = points * 2, low = std::floor(value);
+        if (!std::isfinite(value) || value < 0 ||
+            value > std::numeric_limits<int>::max())
+            return 0;
+        // Match Python round, including fractional page sizes and ties.
+        return qMax(1, int(low + (value - low > .5 ||
+                                  (value - low == .5 && std::fmod(low, 2.)))));
+    };
+    for (int page = 0; page < document.pageCount(); ++page) {
+        const auto points = qtCompatPdfPagePointSize(document, page);
+        const QSize size(pixels(points.width()), pixels(points.height()));
+        const auto image =
+                size.isEmpty() ? QImage() : document.render(page, size);
+        const QString name = QStringLiteral("page_%1.png")
+                                     .arg(page + 1, 3, 10, QLatin1Char('0'));
+        if (image.isNull() || !image.save(rendered.filePath(name), "PNG")) {
+            if (error)
+                *error = QStringLiteral("Failed to render PDF page %1: %2")
+                                 .arg(page + 1)
+                                 .arg(path);
+            return {};
+        }
+        result.append(pages.absoluteFilePath(name));
+    }
+    if ((pages.exists() && !QDir(pages).removeRecursively()) ||
+        !QDir().rename(rendered.path(), pages.absolutePath())) {
+        if (error) *error = QStringLiteral("Could not save PDF page cache");
+        return {};
+    }
+    rendered.setAutoRemove(false);
+    return result;
+#else
+    Q_UNUSED(force);
+    if (!result.isEmpty()) return result;
+    if (error) *error = QStringLiteral("QtPdf is not available in this build");
+    return {};
+#endif
+}
+
 QJsonObject parse(const QByteArray& input, QString* error) {
     if (error) error->clear();
     QVector<QJsonValue> records;

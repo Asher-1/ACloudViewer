@@ -66,23 +66,24 @@ public:
         LingbotMapLingboWorldVideo,  ///< lingbo_world_frames.mp4 (long model)
         RAM,             ///< Official Recognize Anything demo/evaluation data
         RelateAnything,  ///< Relation image and video demonstrations
-        /** MapAnything / VGGT official ETH3D benchmark scenes (qMapAnything;
-         *  multi-view reconstruction inputs). All 13 scene zips come from the
-         *  map_anything_vggt_test_data release and land UNDER the
-         *  "map_anything_test_data" group directory. */
-        MapAnythingCourtyard,     ///< courtyard scene (multi-view set)
-        MapAnythingDeliveryArea,  ///< delivery_area scene
-        MapAnythingElectro,       ///< electro scene
-        MapAnythingFacade,        ///< facade scene
-        MapAnythingKicker,        ///< kicker scene
-        MapAnythingMeadow,        ///< meadow scene
-        MapAnythingOffice,        ///< office scene
-        MapAnythingPipes,         ///< pipes scene
-        MapAnythingPlayground,    ///< playground scene
-        MapAnythingRelief,        ///< relief scene
-        MapAnythingRelief2,       ///< relief_2 scene
-        MapAnythingTerrace,       ///< terrace scene
-        MapAnythingTerrains,      ///< terrains scene
+        /** Official ETH3D benchmark scenes (qMultiViewRecon multi-view
+         *  reconstruction inputs; the sets published with the upstream
+         *  checkpoints). All 13 scene zips come from the
+         *  multi_view_recon_test_data release and land UNDER the
+         *  "multi_view_recon_test_data" group directory. */
+        MultiViewReconCourtyard,     ///< courtyard scene (multi-view set)
+        MultiViewReconDeliveryArea,  ///< delivery_area scene
+        MultiViewReconElectro,       ///< electro scene
+        MultiViewReconFacade,        ///< facade scene
+        MultiViewReconKicker,        ///< kicker scene
+        MultiViewReconMeadow,        ///< meadow scene
+        MultiViewReconOffice,        ///< office scene
+        MultiViewReconPipes,         ///< pipes scene
+        MultiViewReconPlayground,    ///< playground scene
+        MultiViewReconRelief,        ///< relief scene
+        MultiViewReconRelief2,       ///< relief_2 scene
+        MultiViewReconTerrace,       ///< terrace scene
+        MultiViewReconTerrains,      ///< terrains scene
         /** OpenPCDet detection samples (qOpenPCDet), v2 multi-frame bundle:
          *  selectable KITTI / nuScenes LiDAR frames under frames/<id>/, each
          *  with its PointRCNN pre-sampled variant (KITTI) and calibrated
@@ -118,13 +119,13 @@ public:
          *  weights. Appended last: existing enumerator values stay stable
          *  for plugins compiled against the previous layout. */
         WeVisOne,  ///< WeVisOne-VL official test images (qWeVisOne)
-        /** Pi4 official Space example videos (qMapAnything pi4 page): the
+        /** Pi4 official Space example videos (qMultiViewRecon pi4 page): the
          *  seven examples/ catalog clips of the yyfz233/Pi4 Space (pinned
          *  revision) shipped as pi4_examples.zip on the cloudViewer_downloads
-         *  release, landing UNDER the "map_anything_test_data" group
+         *  release, landing UNDER the "multi_view_recon_test_data" group
          *  directory. Appended last: existing enumerator values stay stable
          *  for plugins compiled against the previous layout. */
-        Pi4Examples  ///< Pi4 official Space example videos (qMapAnything)
+        Pi4Examples  ///< Pi4 official Space example videos (qMultiViewRecon)
     };
 
     /** Dataset metadata. */
@@ -313,13 +314,13 @@ public:
      */
     static QStringList getLingbotMapImages(const QString& bundleRoot);
 
-    /** @brief List the multi-view frames of a MapAnything scene bundle root
-     *  (recursive image scan, sorted case-insensitively — the WAI-format
+    /** @brief List the multi-view frames of a multi-view-recon scene bundle
+     *  root (recursive image scan, sorted case-insensitively — the WAI-format
      *  scene zips keep their images in an inner directory).
      * @param bundleRoot Path to the extracted dataset root
      * @return Sorted list of absolute image file paths
      */
-    static QStringList getMapAnythingSceneImages(const QString& bundleRoot);
+    static QStringList getMultiViewReconSceneImages(const QString& bundleRoot);
 
 signals:
     /** Emitted during download with progress (0-100). */

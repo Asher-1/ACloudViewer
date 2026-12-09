@@ -6,7 +6,7 @@
 // ----------------------------------------------------------------------------
 
 // AICore child-process methods: aicore.batch, yolo.track, sam3d.generate,
-// mapanything.reconstruct. Every child runs through runChildProcess().
+// multiviewrecon.reconstruct. Every child runs through runChildProcess().
 
 #include <QtCompat.h>
 
@@ -57,7 +57,7 @@ JsonRPCResult JsonRPCPlugin::rpcAICoreBatch(
                                             "INSTANTMESH_GENERATE",
                                             "LINGBOT_MAP_RECONSTRUCT",
                                             "ANYLABEL_INFER",
-                                            "MAP_ANYTHING_RECONSTRUCT",
+                                            "MULTI_VIEW_RECONSTRUCT",
                                             "QUERY_SPLAT",
                                             "VLXSEEK_RUN",
                                             "WEVISONE_RUN",
@@ -546,7 +546,7 @@ JsonRPCResult JsonRPCPlugin::rpcSam3dGenerate(
             });
 }
 
-JsonRPCResult JsonRPCPlugin::rpcMapAnythingReconstruct(
+JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
         const QMap<QString, QVariant>& params) {
     const QVariantList imageList = params.value("images").toList();
     const QString outputDir = params.value("output_dir").toString();
@@ -567,14 +567,14 @@ JsonRPCResult JsonRPCPlugin::rpcMapAnythingReconstruct(
     QString resultJson = params.value("result_json").toString().trimmed();
     if (resultJson.isEmpty()) {
         resultJson = QDir(outputDir).filePath(
-                QStringLiteral("_map_anything_result.json"));
+                QStringLiteral("_multi_view_recon_result.json"));
     }
     int timeoutMs = 0;
     JsonRPCResult invalid;
     if (!childTimeout(params, 3600000, &timeoutMs, &invalid)) return invalid;
 
     QStringList argList;
-    argList << "-SILENT" << "-NO_TIMESTAMP" << "-MAP_ANYTHING_RECONSTRUCT";
+    argList << "-SILENT" << "-NO_TIMESTAMP" << "-MULTI_VIEW_RECONSTRUCT";
     for (const QString& image : images) {
         argList << "IMAGE" << image;
     }
@@ -617,12 +617,12 @@ JsonRPCResult JsonRPCPlugin::rpcMapAnythingReconstruct(
                                                         QProcess& child) {
                 if (outcome == ChildOutcome::StartFailed) {
                     return JsonRPCResult::error(
-                            3, "Unable to start MapAnything child",
+                            3, "Unable to start MultiViewRecon child",
                             D("error", child.errorString()));
                 }
                 if (outcome == ChildOutcome::TimedOut) {
                     return JsonRPCResult::error(
-                            3, "MapAnything reconstruction timed out",
+                            3, "MultiViewRecon reconstruction timed out",
                             D("timeout_ms", timeoutMs, "images_count",
                               imagesCount));
                 }
@@ -658,7 +658,7 @@ JsonRPCResult JsonRPCPlugin::rpcMapAnythingReconstruct(
 
                 if (outcome == ChildOutcome::Failed) {
                     return JsonRPCResult::error(
-                            3, "MapAnything reconstruction failed",
+                            3, "MultiViewRecon reconstruction failed",
                             D("exit_code", child.exitCode(), "stderr",
                               result["stderr"].toString()));
                 }

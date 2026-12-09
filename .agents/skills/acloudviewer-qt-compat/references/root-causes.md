@@ -873,3 +873,68 @@ same cause. Receipt:
   Evidence: `build_app/Testing/parity-continuation/model-port-inspection/qt5-list-v855-fix/syntax-receipt.json`.
   Full target builds and the real CSL worker/source gate remain queued; the
   syntax result does not establish complete Qt or model acceptance.
+
+## 51. QtPdf page-size API renamed between Qt5 and Qt6 (2026-12-06)
+
+- **Symptom**: using the official Qt6 `QPdfDocument::pagePointSize()` call
+  directly does not compile with the Qt5 PDF interface.
+- **Essence**: Qt5 names the point-size query `pageSize(int)`; Qt6 names it
+  `pagePointSize(int)`. QtPdf is optional and must not become a dependency of
+  every consumer of the shared compatibility header.
+- **Fix owner**: `QtCompat.h` feature 31 uses a dependent template to select
+  the method without including or linking QtPdf. qAnyLabeling discovers and
+  links the optional component from its selected Qt prefix.
+- **Verification**: the current PDF document implementation passes syntax
+  checking against the official Qt 5.15.2 PDF headers and the installed Qt5
+  Core/Gui/Widgets headers. Qt5 plugin build and six focused CTests pass without
+  QtPdf; isolated current-source Qt6.4.2 PDF/UI CTest passes with QtPdf. The
+  actual plugin CMake configures with the expected definitions and links on
+  both majors. A Qt5 PDF runtime, complete Qt6 plugin build, and native
+  Windows/macOS execution remain unverified. Evidence:
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-08/`.
+
+## 52. Qt5 FreeType line metrics shift annotation attributes (2026-12-07)
+
+- **Symptom**: nine official canvas comparisons fail on Qt5, including small
+  and large attribute fonts, while the current Qt6 probe passes all 50 cases.
+  Matching the Arial file, DPI and fontconfig hinting rules does not fix Qt5.
+- **Essence**: Qt5 FreeType rounds face ascent/descent before layout; Qt6
+  `QFontEngine::initializeHeightMetrics()` derives scalable-font heights from
+  OpenType OS/2 or hhea design metrics. Using native Qt5 line heights changes
+  attribute-box bounds and text baselines even with identical glyph rendering.
+- **Fix owner**: `QtCompat.h` feature 32 reproduces the Qt6 vertical design
+  metrics on Qt5, retaining native metrics for bitmap or invalid fonts. The
+  existing annotation-attribute painter consumes that result; glyph widths
+  and rendering thresholds are unchanged. Qt6 keeps native `QFontMetrics`.
+- **Verification**: both current actual qAnyLabeling plugin targets build.
+  Both Qt5.15.2 and Qt6.4.2 official canvas comparisons pass 50/50, including
+  6–48 pt attributes. All 39 selected current CTests pass three repetitions on
+  each major, with capability checks enabled. The prior failing same-font
+  experiments and Qt source provenance remain beside the final reports in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-09/`.
+  Native Windows/macOS and a complete fresh Qt6 application remain unverified.
+
+## 53. Recursive wheel collection mixes Qt minor versions (2026-12-07)
+
+- **Symptom**: the CPU wheel builds but import first reports missing `Qt_5.15`,
+  then undefined `QWidget::screen()`. Installed Qt libraries include system
+  Qt 5.12 despite linking the extension against Qt 5.15.
+- **Essence**: recursively running `ldd` on each child changes the root ELF
+  resolution context. Running it on relocated Qt plugins also changes their
+  `$ORIGIN`; both paths can select old system Qt and overwrite correct files.
+- **Fix owner**: the existing Linux collector copies the root `ldd` closure,
+  resolving only missing extra-path dependencies separately. It gives the
+  selected staged runtime precedence on subsequent passes. The existing wheel
+  packager resolves Qt plugins from their original folders. CPU binding import
+  propagates its original loader error instead of continuing to a `NameError`.
+- **Verification**: compiled ELF negative control fails with the old collector;
+  both root-context and transitive-origin cases pass with the correction.
+  Canonically rebuilt/installed CPU r64 and repackaged CUDA r67/r68 import
+  without `LD_LIBRARY_PATH`, pass three flags/import-error tests, dependency
+  closure and real ReID tests on CPU/Vulkan. The CUDA distribution reuses its
+  matching compiled extensions; it is not a fresh CUDA compilation. Focused
+  Qt5/Qt6 crop checks pass; full native Qt6 application acceptance remains
+  separate. Evidence:
+  `build_aicore_wheel_cpu/Testing/open3d-api-ci-r21/pack-origin-r53/receipt.json`
+  and `current-cpu-r64/receipt.json`, `current-gates-r66/receipt.json`,
+  `current-cuda-r68/receipt.json`.

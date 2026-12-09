@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "aicore/attribute_capi.h"
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/runtime_capi.h"
 
 namespace {
@@ -92,12 +92,12 @@ int main() {
     }
     uint8_t* rgb = nullptr;
     int width = 0, height = 0;
-    if (aicore_map_anything_load_path_rgb(imagePath, &rgb, &width, &height) !=
-                0 ||
+    if (aicore_multi_view_recon_load_path_rgb(imagePath, &rgb, &width,
+                                              &height) != 0 ||
         !rgb)
         return 2;
     const std::vector<uint8_t> original(rgb, rgb + size_t(width) * height * 3);
-    aicore_map_anything_free_buffer(rgb);
+    aicore_multi_view_recon_free_buffer(rgb);
     const size_t stride = size_t(width) * 3 + 13;
     std::vector<uint8_t> padded(stride * height, 0x5a);
     for (int y = 0; y < height; ++y)

@@ -13,6 +13,14 @@ function(cloudviewer_set_bin_runtime_output_directory target)
         set_target_properties(${target} PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugin_test"
         )
+        if(APPLE)
+            # ggml discovers backend modules beside the loaded runtime. Prefer
+            # bin/, where AICore deploys both, over the inherited external/lib
+            # path, which contains the runtime without its backend modules.
+            get_property(_runtime_rpath TARGET ${target} PROPERTY BUILD_RPATH)
+            set_property(TARGET ${target} PROPERTY BUILD_RPATH
+                "@loader_path/..;${_runtime_rpath}")
+        endif()
     endif()
 endfunction()
 

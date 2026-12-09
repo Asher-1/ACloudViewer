@@ -6,6 +6,7 @@
         <file>resources/theme/dark.qss</file>
         <file>resources/theme/panels.json</file>
         <file>resources/training/worker.py</file>
+        <file>resources/ppocr/latex_preview.py</file>
         <file>images/panel-left.svg</file>
         <file>images/panel-right.svg</file>
         <file>images/panel-down.svg</file>
@@ -41,7 +42,7 @@
         <file>images/copy.svg</file>
         <file>images/copyright.svg</file>
         <file>images/cuboid.png</file>
-        <file>images/custom.png</file>
+        <file alias="images/custom.png">images/icon.png</file>
         <file>images/delete.png</file>
         <file>images/download.svg</file>
         <file>images/document.svg</file>

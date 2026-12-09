@@ -29,6 +29,8 @@ inline uint8_t image_channel(const Image& img, int x, int y, int c) {
     return pixel[img.bgr ? 2 - c : c];
 }
 
+}  // namespace
+
 std::vector<float> resize_bilinear_float(
         const float* src, int sw, int sh, int dw, int dh) {
     std::vector<float> dst((size_t)dw * dh);
@@ -64,8 +66,6 @@ std::vector<float> resize_bilinear_float(
     }
     return dst;
 }
-
-}  // namespace
 
 void letterbox_image(const Image& img,
                      int target_w,

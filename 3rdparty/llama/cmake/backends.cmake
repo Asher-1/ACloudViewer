@@ -75,11 +75,11 @@ if(GGML_USE_CUDA)
     list(APPEND GGML_CMAKE_ARGS -DGGML_CUDA_FORCE_MMQ=${GGML_CUDA_FORCE_MMQ})
     # FAST_MATH is synced from AICore_CUDA_FAST_MATH (default ON = pristine
     # ggml `-use_fast_math`, the numerics every external cpp_ggml reference
-    # except sam-3d-objects-ggml is built with; MapAnything CUDA bit-parity
-    # with map-anything-ggml requires it). OFF mirrors the sam3d upstream
-    # production build (see patches/sam3d_merged/0002 for the SiLU half of
-    # that contract, which stays precise regardless of this flag). In the ON
-    # build the sam3d_* nodes still get the OFF numerics through the
+    # except sam-3d-objects-ggml is built with; MultiViewRecon CUDA bit-parity
+    # with the pinned upstream reference requires it). OFF mirrors the sam3d
+    # upstream production build (see patches/sam3d_merged/0002 for the SiLU
+    # half of that contract, which stays precise regardless of this flag). In
+    # the ON build the sam3d_* nodes still get the OFF numerics through the
     # per-TU twins of patches/sam3d_merged/0005 (GGML_SAM3D_OPS=ON only).
     list(APPEND GGML_CMAKE_ARGS -DGGML_CUDA_FAST_MATH=${GGML_CUDA_FAST_MATH})
     # NOTE: the upstream sam-3d-objects-ggml production build replays CUDA
@@ -242,8 +242,9 @@ __host__ __device__ inline std::pair<std::uint64_t, std::uint64_t> unpack(
         -DGGML_SAM3D_CUTLASS_DIR=${_sam3d_cutlass_dir}
         -DGGML_SAM3D_SPCONV_DIR=${_LLAMA_RUNTIME_DIR}/sam3d/spconv)
     # GGML_CUDA_FAST_MATH is no longer forced OFF here: the sam3d upstream
-    # production build resolves it OFF, but map-anything-ggml (pristine ggml)
-    # resolves it ON. -use_fast_math is a per-translation-unit nvcc switch, so
+    # production build resolves it OFF, but the pinned upstream reference
+    # (pristine ggml) resolves it ON. -use_fast_math is a per-translation-unit
+    # nvcc switch, so
     # patches/sam3d_merged/0005 compiles the kernels sam3d reaches a second
     # time without it (namespace ggml_cuda_precise) and routes sam3d_* nodes
     # there; both contracts hold in one libggml-cuda.so and sam3d bit-parity

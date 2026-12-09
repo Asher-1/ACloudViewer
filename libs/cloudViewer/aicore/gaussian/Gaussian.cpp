@@ -83,6 +83,21 @@ GaussianResult GaussianSession::Infer(
     return result;
 }
 
+std::pair<std::vector<float>, float> GaussianResult::EstimatePoses(
+        float opacity_threshold) const {
+    if (views <= 0 || width <= 0 || height <= 0 || channels <= 0 ||
+        values.size() != static_cast<size_t>(views) * width * height * channels)
+        throw std::invalid_argument("invalid Gaussian result shape");
+    aicore_gaussian_geometry geometry{3, height, width, channels, sh_degree};
+    std::pair<std::vector<float>, float> result{
+            std::vector<float>(static_cast<size_t>(views) * 16), 0.0f};
+    if (aicore_gaussian_estimate_poses(&geometry, values.data(), views,
+                                       opacity_threshold, result.first.data(),
+                                       &result.second))
+        throw std::runtime_error("Gaussian camera pose estimation failed");
+    return result;
+}
+
 void GaussianResult::ExportPly(const std::string& path,
                                float opacity_threshold) const {
     if (views <= 0 || width <= 0 || height <= 0 || channels <= 0 ||

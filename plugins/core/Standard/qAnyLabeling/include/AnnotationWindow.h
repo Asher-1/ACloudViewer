@@ -255,14 +255,20 @@ private:
     void copyShapes();
     void pasteShapes();
     void editSelectedLabel();
+    void clearAutoLabelingMarks();
+    void finishAutoLabelingObject();
     void runDetection();
     void runBatch();
     void startBatchNext();
     void cancelBatch();
     void finishBatch(const QString& message);
     void startInference(const QString& modelPath);
+    void runPromptPreview();
     void onInference(const AnnotationInference& result);
     void openRemoteServerSettings();
+    void ensureRemoteClient();
+    void fetchRemoteModels(bool predict);
+    void updateRemoteControls();
     void startRemoteInference();
     // Upstream grounding_dino_api: the vendor cloud task through
     // GroundingDinoApiClient (no local weights).
@@ -311,6 +317,8 @@ private:
      */
     QJsonArray relationOverlay() const;
     void updateInstruction();
+    void updateModelControlsHeight();
+    void updatePromptButtonStyles();
     void applyTheme(const QString& mode);
     // Upstream label_widget.py _update_ui_density: derive the UI scale from
     // the window size, rescale the workspace font, the tool strip and the
@@ -341,11 +349,13 @@ private:
                             const QString& reviewStatus = {},
                             QString* reviewOut = nullptr,
                             const AnnotationLabelContext& context = {},
-                            AnnotationLabelContext* contextOut = nullptr);
+                            AnnotationLabelContext* contextOut = nullptr,
+                            bool centered = false);
     /** Upload template editors (source Upload menu). */
     void uploadLabelFlags();
     void uploadShapeAttributes();
     void uploadLabelClasses();
+    QString resetShapeAttributes(QString label, QJsonObject& extra);
     /** Edit the uploaded shape-attribute template on the selected shape. */
     void editShapeAttributes();
     /** Highlight a relation edge and select its subject box. */
@@ -385,6 +395,7 @@ private:
     // the instruction row and the canvas, matching the upstream workbench.
     // The object name stays "AIModel" as the visible/test handle.
     QWidget* m_modelPanel = nullptr;
+    QScrollArea* m_modelControlsScroll = nullptr;
     QListWidget* m_files = nullptr;
     QListWidget* m_objects = nullptr;
     QListWidget* m_labels = nullptr;
@@ -434,6 +445,9 @@ private:
     QPushButton* m_groundingCrop = nullptr;
     QSlider* m_maskFineness = nullptr;
     QLabel* m_maskFinenessLabel = nullptr;
+    QPushButton* m_automaticMasks = nullptr;
+    bool m_automaticMasksRequested = false;
+    bool m_automaticMasksConfirmed = false;
     QPushButton* m_replaceToggle = nullptr;
     QPushButton* m_classesFilterButton = nullptr;
     QStringList m_filterClasses;
@@ -455,6 +469,8 @@ private:
     AnnotationWorker* m_worker = nullptr;
     class RemoteServerClient* m_remoteClient = nullptr;
     class RemoteServerDialog* m_remoteDialog = nullptr;
+    QComboBox* m_remoteModel = nullptr;
+    QComboBox* m_remoteTask = nullptr;
     class GroundingDinoApiClient* m_groundingDinoClient = nullptr;
     class ChatServiceClient* m_vlmDescribeClient = nullptr;
     QAction* m_vlmDescribeAction = nullptr;
@@ -476,6 +492,9 @@ private:
     QString m_validateLabel;
     QString m_loggerLevel;
     bool m_remoteInferenceRunning = false;
+    bool m_skipRemotePrediction = false;
+    enum class RemoteModelRequest { None, Controls, Inference };
+    RemoteModelRequest m_remoteModelRequest = RemoteModelRequest::None;
     quint64 m_remoteGeneration = 0;
     quint64 m_remotePromptRevision = 0;
     QString m_remoteBatchMode;
@@ -571,7 +590,12 @@ private:
     // Upload menu: per-label flag names and attribute definitions with
     // their widget types (combobox/radiobutton/group_id/lineedit).
     QHash<QString, QStringList> m_labelFlags;
+    // Accepted label-dialog history survives the transient dialog widget.
+    QString m_lastLabel;
+    QVariant m_lastGroupId;
+    bool m_batchEditWarningShown = false;
     QHash<QString, QJsonObject> m_attributes;
+    QStringList m_attributeLabels;
     QHash<QString, QJsonObject> m_attributeWidgetTypes;
     bool m_dirty = false;
     // Match xanylabeling_config.yaml: edits are saved automatically unless
@@ -594,6 +618,8 @@ private:
     // model/threshold/prompt revisions used by the inference worker.
     quint64 m_sourceGeneration = 0;
     quint64 m_promptRevision = 0;
+    // One latest prompt intent; the canvas owns its image and marks.
+    quint64 m_pendingPromptGeneration = 0;
     quint64 m_downloadGeneration = 0;
     QString m_downloadImagePath;
     QString m_downloadFilename;

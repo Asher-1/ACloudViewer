@@ -19,6 +19,8 @@ def test_recipe_signature(ai, recipe):
                 "model_path": paths.pop(role),
                 "device": "cpu"
             })
+    check(ai.LomaDetectorSession.detect, {"image": None})
+    check(ai.LomaDescriptorSession.describe, {"image": None, "features": None})
     check_recipe_signature(ai, recipe, paths=paths, positional=2)
 
 

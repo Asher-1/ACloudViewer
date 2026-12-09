@@ -6,7 +6,10 @@
 // ----------------------------------------------------------------------------
 
 #include <QByteArray>
+#include <QIcon>
+#include <QPainter>
 #include <QString>
+#include <QSvgRenderer>
 
 #include "AnnotationChatConfig.h"
 
@@ -34,4 +37,25 @@ QString chatStyle(const char* name, bool dark) {
             return QString::fromUtf8(bytes);
         }
     return {};
+}
+
+QIcon annotationIcon(const QString& name, bool dark) {
+    const QString path =
+            QStringLiteral(":/CC/plugin/qAnyLabeling/images/") + name;
+    QFile svg(path + QStringLiteral(".svg"));
+    if (svg.open(QIODevice::ReadOnly)) {
+        QByteArray data = svg.readAll();
+        data.replace("currentColor",
+                     chatStyle("pointcloud_theme_text", dark).toUtf8());
+        QSvgRenderer renderer(data);
+        if (renderer.isValid()) {
+            QPixmap pixmap(96, 96);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            renderer.render(&painter);
+            painter.end();
+            return QIcon(pixmap);
+        }
+    }
+    return QIcon(path + QStringLiteral(".png"));
 }

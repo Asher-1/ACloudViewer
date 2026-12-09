@@ -1,12 +1,32 @@
 #pragma once
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 
 #include "aicore/pipeline_timing.h"
 
 namespace aicore::test {
+
+// Only validation probes read this variable; production options stay explicit.
+// Keep each standalone probe's prior default when no budget was requested.
+inline int validationThreads(int default_threads = 0) {
+    const char* text = std::getenv("AICORE_TEST_THREADS");
+    if (!text || !text[0]) return default_threads;
+    char* end = nullptr;
+    errno = 0;
+    const long count = std::strtol(text, &end, 10);
+    if (errno == ERANGE || end == text || *end || count < 0 ||
+        count > std::numeric_limits<int>::max()) {
+        std::fprintf(stderr,
+                     "AICORE_TEST_THREADS must be a nonnegative integer\n");
+        return -1;
+    }
+    return static_cast<int>(count);
+}
 
 inline uint64_t fnv1aAppend(uint64_t hash, const void* data, size_t size) {
     const auto* bytes = static_cast<const uint8_t*>(data);

@@ -98,12 +98,14 @@
 #include <functional>
 #include <limits>
 
+#include "AnnotationChatConfig.h"
 #include "AnnotationConfig.h"
 #include "AnnotationDocument.h"
 #include "AnnotationImageTags.h"
 #include "AnnotationLabelDialog.h"
 #include "AnnotationLogging.h"
 #include "AnnotationNavigator.h"
+#include "AnnotationOrderedJson.h"
 #include "AnnotationPopup.h"
 #include "AnnotationTagging.h"
 #include "AnnotationWindow.h"
@@ -160,6 +162,11 @@ bool jsonTruthy(const QJsonValue& value) {
     if (value.isString()) return !value.toString().isEmpty();
     if (value.isArray()) return !value.toArray().isEmpty();
     return !value.toObject().isEmpty();
+}
+bool isAutoLabelingMark(const QString& label) {
+    return label == QLatin1String("AUTOLABEL_OBJECT") ||
+           label == QLatin1String("AUTOLABEL_ADD") ||
+           label == QLatin1String("AUTOLABEL_REMOVE");
 }
 bool hasDuplicateNames(QStringList names) {
     return names.removeDuplicates() > 0;
@@ -1074,6 +1081,13 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
                                      : tr("Model download failed"));
                 if (!ok && m_batchRunning)
                     finishBatch(tr("Auto Run stopped: model download failed"));
+                if (ok && m_pendingPromptGeneration == m_generation &&
+                    m_pendingPromptGeneration != 0) {
+                    m_runAfterDownload = false;
+                    runPromptPreview();
+                    return;
+                }
+                if (!ok) m_pendingPromptGeneration = 0;
                 if (ok && m_runAfterDownload &&
                     m_downloadGeneration == m_generation &&
                     m_downloadImagePath == m_imagePath &&
@@ -1081,12 +1095,15 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
                     !m_image.isNull()) {
                     m_runAfterDownload = false;
                     runDetection();
+                    if (!m_inferenceRunning && !m_downloader->isBusy())
+                        m_automaticMasksRequested = false;
                     if (m_batchRunning && !m_inferenceRunning &&
                         !m_downloader->isBusy())
                         finishBatch(m_status->text());
                     return;
                 }
                 m_runAfterDownload = false;
+                m_automaticMasksRequested = false;
                 if (m_batchRunning && !m_inferenceRunning)
                     finishBatch(m_status->text());
             });
@@ -1110,6 +1127,7 @@ AnnotationWindow::~AnnotationWindow() {
     m_runAfterDownload = false;
     if (m_downloader && m_downloader->isBusy()) m_downloader->cancel();
     if (m_thread) {
+        if (m_worker) m_worker->cancel();
         m_thread->quit();
         m_thread->wait();
     }
@@ -1502,12 +1520,15 @@ void AnnotationWindow::createUi() {
     contentLayout->addLayout(statusRow);
     // Attribute overlay font size (upstream configurable overlay font).
     m_fontSizeSlider =
-            addAdjustment(tr("Attr Font"), 36,
+            addAdjustment(tr("Attr Font"), 48,
                           annotationConfig::jsonValue(
                                   QStringLiteral("canvas/attributes/font_size"))
                                   .toInt(8),
                           m_fontSizeValue);
+    m_fontSizeSlider->setRange(6, 48);
     m_fontSizeSlider->setObjectName(QStringLiteral("AnnotationAttrFont"));
+    m_fontSizeValue->setObjectName(QStringLiteral("AnnotationAttrFontValue"));
+    m_fontSizeValue->setText(QString::number(m_fontSizeSlider->value()));
     connect(m_fontSizeSlider, &QSlider::valueChanged, this, [this](int value) {
         m_fontSizeValue->setText(QString::number(value));
         m_canvas->setAttributeFontSize(value);
@@ -2041,10 +2062,26 @@ void AnnotationWindow::createUi() {
             [this](const QString& message) { m_status->setText(message); });
 
     auto* modelLayout = new QVBoxLayout(modelPanel);
-    modelLayout->setContentsMargins(6, 4, 6, 4);
-    auto* modelRow = new QHBoxLayout;
-    auto* promptRow = new QHBoxLayout;
-    auto* sliceRow = new QHBoxLayout;
+    modelLayout->setContentsMargins(0, 2, 2, 2);
+    modelLayout->setSpacing(5);
+    m_modelControlsScroll = new QScrollArea(modelPanel);
+    m_modelControlsScroll->setObjectName(
+            QStringLiteral("model_selection_scroll_area"));
+    m_modelControlsScroll->setFrameShape(QFrame::NoFrame);
+    m_modelControlsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_modelControlsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_modelControlsScroll->setWidgetResizable(true);
+    m_modelControlsScroll->setSizePolicy(QSizePolicy::Expanding,
+                                         QSizePolicy::Fixed);
+    auto* modelControls = new QWidget(m_modelControlsScroll);
+    auto* modelRow = new QHBoxLayout(modelControls);
+    modelRow->setContentsMargins(0, 0, 0, 0);
+    modelRow->setSpacing(6);
+    m_modelControlsScroll->setWidget(modelControls);
+    modelControls->installEventFilter(this);
+    connect(m_modelControlsScroll->horizontalScrollBar(),
+            &QScrollBar::rangeChanged, this,
+            &AnnotationWindow::updateModelControlsHeight);
     m_model = new QComboBox(modelPanel);
     m_model->setObjectName(QStringLiteral("AnnotationModelFamily"));
     auto* browseModels = new QPushButton(tr("Browse models..."), modelPanel);
@@ -2074,6 +2111,14 @@ void AnnotationWindow::createUi() {
         tree->setColumnWidth(2, 72);
         tree->setSelectionMode(QAbstractItemView::SingleSelection);
         tree->setUniformRowHeights(true);
+        auto* noResults = new QLabel(tr("No models found."), &dialog);
+        noResults->setObjectName(QStringLiteral("AnnotationModelEmpty"));
+        noResults->setAlignment(Qt::AlignCenter);
+        noResults->setStyleSheet(
+                QStringLiteral("color: %1; font-size: 14px; padding: 20px;")
+                        .arg(palette().color(QPalette::Window).lightness() < 128
+                                     ? "#aeaeb2"
+                                     : "#86868b"));
         const QStringList favorites =
                 QSettings()
                         .value(QStringLiteral(
@@ -2228,7 +2273,7 @@ void AnnotationWindow::createUi() {
         QString importedFilename;
         const auto selectedModel = [this, tree]() -> const Model* {
             const auto* item = tree->currentItem();
-            if (!item) return nullptr;
+            if (!item || item->isHidden()) return nullptr;
             const QString family = item->data(0, Qt::UserRole + 1).toString();
             const QString filename = item->data(0, Qt::UserRole).toString();
             for (const auto& model : m_models)
@@ -2241,6 +2286,7 @@ void AnnotationWindow::createUi() {
         layout->addWidget(search);
         layout->addWidget(favoritesOnly);
         layout->addWidget(tree, 1);
+        layout->addWidget(noResults, 1);
         layout->addWidget(help);
         layout->addLayout(files);
         layout->addWidget(buttons);
@@ -2251,7 +2297,8 @@ void AnnotationWindow::createUi() {
                                       selectedModel, importModel, openFolder,
                                       removeModel]() {
             buttons->button(QDialogButtonBox::Ok)
-                    ->setEnabled(isVariant(tree->currentItem()));
+                    ->setEnabled(isVariant(tree->currentItem()) &&
+                                 !tree->currentItem()->isHidden());
             const Model* model = selectedModel();
             const bool local =
                     model && model->filename.endsWith(QStringLiteral(".gguf"),
@@ -2402,15 +2449,13 @@ void AnnotationWindow::createUi() {
                         childVisible;
             bool visible = childVisible;
             if (variant) {
-                QString modelSearchText =
-                        item->data(0, Qt::UserRole + 1).toString();
-                modelSearchText += QLatin1Char(' ');
-                modelSearchText += item->data(0, Qt::UserRole + 2).toString();
-                modelSearchText += QLatin1Char(' ');
-                modelSearchText += item->text(0);
                 const bool matchesQuery =
-                        query.isEmpty() ||
-                        modelSearchText.contains(query, Qt::CaseInsensitive);
+                        AnnotationChatConfig::modelNameMatches(
+                                query,
+                                item->data(0, Qt::UserRole + 1).toString(),
+                                0.7) ||
+                        AnnotationChatConfig::modelNameMatches(
+                                query, item->text(0), 0.7);
                 const bool isFavorite = item->checkState(2) == Qt::Checked;
                 visible = matchesQuery && (!onlyFavorites || isFavorite);
             }
@@ -2418,10 +2463,15 @@ void AnnotationWindow::createUi() {
             return visible;
         };
         const auto applyFilter = [&]() {
-            const QString query = search->text().trimmed();
+            const QString query = search->text();
+            bool visible = false;
             for (int row = 0; row < tree->topLevelItemCount(); ++row)
-                filterItem(tree->topLevelItem(row), query,
-                           favoritesOnly->isChecked());
+                visible = filterItem(tree->topLevelItem(row), query,
+                                     favoritesOnly->isChecked()) ||
+                          visible;
+            tree->setVisible(visible);
+            noResults->setVisible(!visible);
+            updateSelection();
         };
         connect(search, &QLineEdit::textChanged, &dialog,
                 [applyFilter](const QString&) { applyFilter(); });
@@ -2574,9 +2624,6 @@ void AnnotationWindow::createUi() {
     m_groundingOutput = new QComboBox(modelPanel);
     m_groundingOutput->setObjectName(
             QStringLiteral("AnnotationGroundingOutput"));
-    m_groundingOutput->addItem(tr("Rectangle"), QStringLiteral("rectangle"));
-    m_groundingOutput->addItem(tr("Polygon"), QStringLiteral("polygon"));
-    m_groundingOutput->addItem(tr("Rotation"), QStringLiteral("rotation"));
     connect(m_groundingOutput,
             QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             [this] { ++m_promptRevision; });
@@ -2647,6 +2694,35 @@ void AnnotationWindow::createUi() {
                         QString::number(maskEpsilon(), 'f', 4));
             });
     m_maskFinenessLabel->setText(QString::number(maskEpsilon(), 'f', 4));
+    m_automaticMasks = new QPushButton(tr("AMG"), modelPanel);
+    m_automaticMasks->setObjectName(
+            QStringLiteral("AnnotationSegmentEverything"));
+    m_automaticMasks->setToolTip(
+            tr("Segment everything with a 32 x 32 point grid"));
+    m_automaticMasks->setVisible(false);
+    connect(m_automaticMasks, &QPushButton::clicked, this, [this] {
+        if (m_inferenceRunning) {
+            m_worker->cancel();
+            m_status->setText(tr("Cancelling automatic segmentation..."));
+            return;
+        }
+        if (m_image.isNull() || m_batchRunning || m_downloader->isBusy())
+            return;
+        if (!m_automaticMasksConfirmed) {
+            if (QMessageBox::warning(
+                        this, tr("AMG"),
+                        tr("AMG may take a long time to process the current "
+                           "image. Do you want to continue?"),
+                        QMessageBox::Yes | QMessageBox::No,
+                        QMessageBox::No) != QMessageBox::Yes)
+                return;
+            m_automaticMasksConfirmed = true;
+        }
+        m_automaticMasksRequested = true;
+        runDetection();
+        if (!m_inferenceRunning && !m_downloader->isBusy())
+            m_automaticMasksRequested = false;
+    });
     m_groundingCrop = new QPushButton(tr("Cropping"), modelPanel);
     m_groundingCrop->setObjectName(QStringLiteral("AnnotationGroundingCrop"));
     m_groundingCrop->setCheckable(true);
@@ -2670,38 +2746,172 @@ void AnnotationWindow::createUi() {
             QStringLiteral("AnnotationClassesFilter"));
     m_classesFilterButton->setVisible(false);
     connect(m_classesFilterButton, &QPushButton::clicked, this, [this]() {
-        QDialog dialog(this);
-        dialog.setObjectName(QStringLiteral("AnnotationClassesFilterDialog"));
-        dialog.setWindowTitle(tr("Filter model classes"));
-        auto* layout = new QVBoxLayout(&dialog);
-        auto* hint = new QLabel(
-                tr("Keep only these model class names, one per line. "
-                   "An empty list keeps every class."),
-                &dialog);
-        hint->setWordWrap(true);
-        layout->addWidget(hint);
-        auto* names = new QPlainTextEdit(&dialog);
-        names->setObjectName(QStringLiteral("AnnotationFilterClasses"));
-        names->setPlainText(m_filterClasses.join(QLatin1Char('\n')));
-        layout->addWidget(names);
-        auto* buttons = new QDialogButtonBox(
-                QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                &QDialog::reject);
-        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-            m_filterClasses.clear();
-            for (const auto& line :
-                 names->toPlainText().split(QLatin1Char('\n'))) {
-                const auto name = line.trimmed();
-                if (!name.isEmpty() && !m_filterClasses.contains(name))
-                    m_filterClasses.append(name);
+        const bool remote =
+                m_quant->currentData() == QStringLiteral("remote-server");
+        QStringList vocabulary;
+        QStringList selected;
+        if (remote) {
+            if (!m_remoteClient) return;
+            const auto info = m_remoteClient->modelInfo();
+            const auto classes = info.value(QStringLiteral("classes"));
+            if (classes.isArray()) {
+                for (const auto& value : classes.toArray())
+                    vocabulary.append(value.toString());
+            } else {
+                const auto object = classes.toObject();
+                for (auto it = object.constBegin(); it != object.constEnd();
+                     ++it)
+                    vocabulary.append(it.value().toString());
             }
+            if (vocabulary.isEmpty()) return;
+            const auto raw = m_remoteClient->filterClasses().toArray();
+            for (const auto& value : raw) {
+                if (value.isDouble() && classes.isArray()) {
+                    const int index = value.toInt(-1);
+                    if (index >= 0 && index < vocabulary.size())
+                        selected.append(vocabulary[index]);
+                } else
+                    selected.append(value.toString());
+            }
+        } else {
+            const auto model = std::find_if(
+                    m_models.cbegin(), m_models.cend(),
+                    [this](const Model& item) {
+                        return item.family == m_model->currentText() &&
+                               item.filename ==
+                                       m_quant->currentData().toString();
+                    });
+            if (model == m_models.cend()) return;
+            const QString path =
+                    model->localPath.isEmpty()
+                            ? QDir(modelCacheDirectory(model->task))
+                                      .filePath(model->filename)
+                            : model->localPath;
+            const auto readNames =
+                    model->task.startsWith(QLatin1String("dfine-"))
+                            ? aicore_dfine_model_class_names
+                    : model->task.startsWith(QLatin1String("rfdetr-"))
+                            ? aicore_rfdetr_model_class_names
+                            : aicore_yolo_model_class_names;
+            const int count = readNames(
+                    path.toUtf8().constData(),
+                    [](void* list, int32_t, const char* name) {
+                        if (*name)
+                            static_cast<QStringList*>(list)->append(
+                                    QString::fromUtf8(name));
+                    },
+                    &vocabulary);
+            if (count <= 0 || vocabulary.isEmpty()) {
+                m_status->setText(
+                        tr("Prepare the selected model before filtering "
+                           "its classes"));
+                return;
+            }
+            selected = m_filterClasses;
+        }
+        if (!vocabulary.isEmpty()) {
+            QDialog dialog(this);
+            dialog.setObjectName(
+                    QStringLiteral("AnnotationClassesFilterDialog"));
+            dialog.setWindowTitle(tr("Filter Classes"));
+            dialog.setMinimumSize(520, 400);
+            const bool dark =
+                    palette().color(QPalette::Window).lightness() < 128;
+            dialog.setStyleSheet(chatStyle("workspace_dialog", dark) +
+                                 chatStyle("classes_filter_list", dark));
+            auto* layout = new QVBoxLayout(&dialog);
+            layout->setContentsMargins(16, 16, 16, 16);
+            layout->setSpacing(10);
+            auto* search = new QLineEdit(&dialog);
+            search->setObjectName(QStringLiteral("AnnotationClassSearch"));
+            search->setPlaceholderText(tr("Search classes..."));
+            search->setFixedHeight(32);
+            search->setStyleSheet(chatStyle("classes_filter_search", dark));
+            auto* icon = new QLabel(search);
+            icon->setPixmap(newIcon(QStringLiteral("search")).pixmap(16, 16));
+            icon->setFixedSize(16, 16);
+            icon->move(10, 8);
+            icon->setStyleSheet(
+                    QStringLiteral("background-color: transparent;"));
+            layout->addWidget(search);
+            auto* list = new QListWidget(&dialog);
+            list->setObjectName(QStringLiteral("AnnotationFilterClasses"));
+            list->setUniformItemSizes(true);
+            list->setSelectionMode(QAbstractItemView::NoSelection);
+            for (const auto& name : vocabulary) {
+                auto* item = new QListWidgetItem(name, list);
+                item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+                item->setCheckState(selected.isEmpty() ||
+                                                    selected.contains(name)
+                                            ? Qt::Checked
+                                            : Qt::Unchecked);
+                item->setSizeHint(QSize(0, 28));
+            }
+            layout->addWidget(list);
+            auto* buttons = new QHBoxLayout;
+            buttons->setContentsMargins(0, 4, 0, 0);
+            buttons->setSpacing(8);
+            auto* toggle = new QPushButton(&dialog);
+            toggle->setObjectName(QStringLiteral("AnnotationToggleClasses"));
+            toggle->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+            const auto allVisibleChecked = [list] {
+                for (int i = 0; i < list->count(); ++i)
+                    if (!list->item(i)->isHidden() &&
+                        list->item(i)->checkState() != Qt::Checked)
+                        return false;
+                return true;
+            };
+            const auto updateToggle = [this, toggle, allVisibleChecked] {
+                toggle->setText(allVisibleChecked() ? tr("Deselect All")
+                                                    : tr("Select All"));
+            };
+            connect(list, &QListWidget::itemChanged, &dialog, updateToggle);
+            connect(toggle, &QPushButton::clicked, &dialog, [=] {
+                const auto state =
+                        allVisibleChecked() ? Qt::Unchecked : Qt::Checked;
+                const QSignalBlocker blocker(list);
+                for (int i = 0; i < list->count(); ++i)
+                    if (!list->item(i)->isHidden())
+                        list->item(i)->setCheckState(state);
+                updateToggle();
+            });
+            // The source refreshes this caption only on a checkbox change.
+            connect(search, &QLineEdit::textChanged, &dialog,
+                    [list](const QString& text) {
+                        const auto query = text.trimmed().toLower();
+                        for (int i = 0; i < list->count(); ++i)
+                            list->item(i)->setHidden(
+                                    !query.isEmpty() &&
+                                    !list->item(i)->text().toLower().contains(
+                                            query));
+                    });
+            buttons->addWidget(toggle);
+            buttons->addStretch();
+            auto* cancel = new QPushButton(tr("Cancel"), &dialog);
+            auto* confirm = new QPushButton(tr("Confirm"), &dialog);
+            cancel->setObjectName(QStringLiteral("AnnotationCancelClasses"));
+            confirm->setObjectName(QStringLiteral("AnnotationConfirmClasses"));
+            cancel->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+            confirm->setStyleSheet(chatStyle("workspace_ok_btn", dark));
+            buttons->addWidget(cancel);
+            buttons->addWidget(confirm);
+            layout->addLayout(buttons);
+            connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+            connect(confirm, &QPushButton::clicked, &dialog, &QDialog::accept);
+            updateToggle();
+            if (dialog.exec() != QDialog::Accepted) return;
+            selected.clear();
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->checkState() == Qt::Checked)
+                    selected.append(list->item(i)->text());
+            if (remote)
+                m_remoteClient->setFilterClasses(selected);
+            else
+                m_filterClasses = selected;
             ++m_promptRevision;
             ++m_generation;
-            dialog.accept();
-        });
-        dialog.exec();
+            return;
+        }
     });
     m_sliceMergeThreshold = new QDoubleSpinBox(modelPanel);
     m_sliceMergeThreshold->setRange(0.01, 1.0);
@@ -2716,6 +2926,10 @@ void AnnotationWindow::createUi() {
     runButton->setToolTip(
             tr("Selected boxes become SAM3 prompts when no point, box, or text "
                "prompt is set"));
+    m_remoteModel = new QComboBox(modelPanel);
+    m_remoteModel->setObjectName(QStringLiteral("AnnotationRemoteModel"));
+    m_remoteTask = new QComboBox(modelPanel);
+    m_remoteTask->setObjectName(QStringLiteral("AnnotationRemoteTask"));
     m_relateOptionsButton = new QPushButton(tr("Options..."), modelPanel);
     m_relateOptionsButton->setObjectName(
             QStringLiteral("AnnotationRelateOptions"));
@@ -2820,42 +3034,106 @@ void AnnotationWindow::createUi() {
     skipDetButton->setToolTip(
             tr("Re-recognize the selected text regions without re-running text "
                "detection"));
-    modelRow->addWidget(m_model, 3);
+    modelRow->addWidget(m_model);
     modelRow->addWidget(browseModels);
-    modelRow->addWidget(m_quant, 1);
-    modelRow->addWidget(m_backend, 1);
-    promptRow->addWidget(m_textModel, 2);
-    promptRow->addWidget(m_faceLandmark, 2);
-    promptRow->addWidget(m_wevisoneTask, 2);
-    promptRow->addWidget(m_florenceTask, 2);
-    promptRow->addWidget(m_groundingOutput, 2);
-    promptRow->addWidget(m_groundingKeywords, 2);
-    promptRow->addWidget(m_groundingCrop);
-    promptRow->addWidget(m_gdMode, 2);
-    promptRow->addWidget(m_gdTokenButton);
-    promptRow->addWidget(m_samText, 3);
-    promptRow->addWidget(m_gkdSupportButton);
-    promptRow->addWidget(m_confidence);
-    promptRow->addWidget(m_iou);
-    promptRow->addWidget(m_maskFineness);
-    promptRow->addWidget(m_maskFinenessLabel);
-    promptRow->addWidget(m_replaceToggle);
-    promptRow->addWidget(m_classesFilterButton);
-    promptRow->addWidget(m_slicedDetection);
-    promptRow->addWidget(m_relateOptionsButton);
-    promptRow->addWidget(m_objectTagger, 2);
-    promptRow->addWidget(m_ramOptionsButton);
-    promptRow->addWidget(m_ocrLayout, 2);
-    promptRow->addWidget(m_ocrAngleClassifier);
-    promptRow->addWidget(runButton);
-    promptRow->addWidget(skipDetButton);
-    sliceRow->addWidget(m_sliceWidth);
-    sliceRow->addWidget(m_sliceHeight);
-    sliceRow->addWidget(m_sliceOverlap);
-    sliceRow->addWidget(m_sliceMergeThreshold);
-    modelLayout->addLayout(modelRow);
-    modelLayout->addLayout(promptRow);
-    modelLayout->addLayout(sliceRow);
+    modelRow->addWidget(m_quant);
+    modelRow->addWidget(m_backend);
+    const auto addRemoteLabel = [&](const char* name, const char* text) {
+        auto* label = new QLabel(tr(text), modelControls);
+        label->setObjectName(QStringLiteral("AnnotationRemote_") + name);
+        label->setProperty("remoteWidget", name);
+        modelRow->addWidget(label);
+    };
+    addRemoteLabel("output_label", QT_TR_NOOP("Output"));
+    modelRow->addWidget(m_groundingOutput);
+    modelRow->addWidget(m_textModel);
+    modelRow->addWidget(m_faceLandmark);
+    modelRow->addWidget(m_wevisoneTask);
+    modelRow->addWidget(m_florenceTask);
+    modelRow->addWidget(m_gdMode);
+    modelRow->addWidget(m_remoteModel);
+    modelRow->addWidget(m_remoteTask);
+    auto* modelSeparator = new QFrame(modelControls);
+    modelSeparator->setFrameShape(QFrame::VLine);
+    modelRow->addWidget(modelSeparator);
+    modelRow->addWidget(runButton);
+    modelRow->addWidget(m_samText);
+    struct RemoteControl {
+        const char* name;
+        const char* text;
+        const char* tool;
+        bool deferred;
+    };
+    for (const auto& control :
+         {RemoteControl{"button_send", QT_TR_NOOP("Send"), "", false},
+          RemoteControl{"button_add_point", QT_TR_NOOP("Point (q)"),
+                        "sam_point", false},
+          RemoteControl{"button_remove_point", QT_TR_NOOP("Point (e)"),
+                        "sam_negative_point", false},
+          RemoteControl{"button_add_rect", QT_TR_NOOP("+Rect"),
+                        "sam_positive_boxes", false},
+          RemoteControl{"add_pos_rect", QT_TR_NOOP("+Rect"),
+                        "sam_positive_boxes", true},
+          RemoteControl{"add_neg_rect", QT_TR_NOOP("-Rect"),
+                        "sam_negative_boxes", true},
+          RemoteControl{"button_clear", QT_TR_NOOP("Clear (b)"), "", false},
+          RemoteControl{"button_run_rect", QT_TR_NOOP("Run Rect"), "", false},
+          RemoteControl{"button_finish_object", QT_TR_NOOP("Finish (f)"), "",
+                        false}}) {
+        auto* button = new QPushButton(tr(control.text), modelPanel);
+        const QString name = QString::fromLatin1(control.name);
+        const QString tool = QString::fromLatin1(control.tool);
+        button->setObjectName(QStringLiteral("AnnotationRemote_") + name);
+        button->setProperty("remoteWidget", name);
+        button->hide();
+        modelRow->addWidget(button);
+        if (name == QLatin1String("button_send")) {
+            addRemoteLabel("input_conf", QT_TR_NOOP("Confidence"));
+            modelRow->addWidget(m_confidence);
+            addRemoteLabel("input_iou", QT_TR_NOOP("IoU"));
+            modelRow->addWidget(m_iou);
+        }
+        connect(button, &QPushButton::clicked, this,
+                [this, name, tool, deferred = control.deferred] {
+                    if (name == QLatin1String("button_clear"))
+                        clearAutoLabelingMarks();
+                    else if (name == QLatin1String("button_finish_object"))
+                        finishAutoLabelingObject();
+                    else if (tool.isEmpty())
+                        runDetection();
+                    else {
+                        const bool deselect =
+                                deferred && m_canvas->tool() == tool;
+                        m_skipRemotePrediction = deferred && !deselect;
+                        m_canvas->setTool(deselect ? QStringLiteral("edit")
+                                                   : tool);
+                        updateInstruction();
+                    }
+                });
+    }
+    modelRow->addWidget(m_automaticMasks);
+    modelRow->addWidget(skipDetButton);
+    modelRow->addWidget(m_groundingKeywords);
+    modelRow->addWidget(m_groundingCrop);
+    modelRow->addWidget(m_gdTokenButton);
+    modelRow->addWidget(m_gkdSupportButton);
+    modelRow->addWidget(m_slicedDetection);
+    modelRow->addWidget(m_sliceWidth);
+    modelRow->addWidget(m_sliceHeight);
+    modelRow->addWidget(m_sliceOverlap);
+    modelRow->addWidget(m_sliceMergeThreshold);
+    modelRow->addWidget(m_relateOptionsButton);
+    modelRow->addWidget(m_objectTagger);
+    modelRow->addWidget(m_ramOptionsButton);
+    modelRow->addWidget(m_ocrLayout);
+    modelRow->addWidget(m_ocrAngleClassifier);
+    modelRow->addWidget(m_replaceToggle);
+    modelRow->addWidget(m_classesFilterButton);
+    modelRow->addWidget(m_maskFineness);
+    modelRow->addWidget(m_maskFinenessLabel);
+    modelLayout->addWidget(m_modelControlsScroll);
+    connect(m_canvas, &AnnotationCanvas::toolChanged, this,
+            &AnnotationWindow::updatePromptButtonStyles);
     // The upstream workbench embeds the auto-labeling controls directly
     // between the instruction row and the canvas as a plain child widget:
     // no dock chrome, no floating, no title bar.  The "AIModel" object name
@@ -2991,6 +3269,8 @@ void AnnotationWindow::createUi() {
     connect(m_canvas, &AnnotationCanvas::promptChanged, this, [this]() {
         ++m_promptRevision;
         ++m_generation;
+        m_pendingPromptGeneration = m_generation;
+        runPromptPreview();
     });
     connect(m_canvas, &AnnotationCanvas::viewChanged, this,
             &AnnotationWindow::updateNavigator);
@@ -3071,6 +3351,8 @@ void AnnotationWindow::createUi() {
                 if (accepted && !label.isEmpty() && index >= 0 &&
                     index < m_canvas->shapes().size()) {
                     QVector<AnnotationShape> shapes = m_canvas->shapes();
+                    label = resetShapeAttributes(label, shapes[index].extra);
+                    m_lastLabel = label;
                     shapes[index].label = label;
                     if (!chosenFlags.isEmpty())
                         shapes[index].extra.insert(QStringLiteral("flags"),
@@ -3179,6 +3461,25 @@ void AnnotationWindow::createUi() {
     });
     connect(runButton, &QPushButton::clicked, this,
             &AnnotationWindow::runDetection);
+    connect(m_remoteModel, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this]() {
+                ++m_generation;
+                ++m_promptRevision;
+                m_remoteModelId = m_remoteModel->currentData().toString();
+                m_remoteTaskId.clear();
+                m_skipRemotePrediction = false;
+                clearAutoLabelingMarks();
+                m_canvas->setTool(QStringLiteral("edit"));
+                updateInstruction();
+                updateRemoteControls();
+            });
+    connect(m_remoteTask, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this]() {
+                ++m_generation;
+                ++m_promptRevision;
+                m_remoteTaskId = m_remoteTask->currentData().toString();
+                updateRemoteControls();
+            });
     connect(skipDetButton, &QPushButton::clicked, this, [this]() {
         if (m_inferenceRunning || (m_downloader && m_downloader->isBusy()))
             return;
@@ -5690,28 +5991,8 @@ void AnnotationWindow::openSettings(int page) {
 }
 
 QIcon AnnotationWindow::newIcon(const QString& name) const {
-    // Upstream utils/qt.py:new_icon -- toolbar glyphs ship as currentColor
-    // SVGs; substitute the active theme text color so dark mode stays
-    // legible, and fall back to the raster when no SVG ships for the name.
-    QFile svg(iconPath(name + QStringLiteral(".svg")));
-    if (svg.open(QIODevice::ReadOnly)) {
-        QByteArray data = svg.readAll();
-        data.replace("currentColor",
-                     palette().color(QPalette::WindowText).name().toUtf8());
-        // Upstream utils/qt.py:new_icon rasterizes the SVG into a 96x96
-        // transparent pixmap so QIcon downsamples a crisp, uniformly sized
-        // glyph instead of the SVG's intrinsic (often tiny) dimensions.
-        QSvgRenderer renderer(data);
-        if (renderer.isValid()) {
-            QPixmap pixmap(96, 96);
-            pixmap.fill(Qt::transparent);
-            QPainter painter(&pixmap);
-            renderer.render(&painter);
-            painter.end();
-            return QIcon(pixmap);
-        }
-    }
-    return QIcon(iconPath(name + QStringLiteral(".png")));
+    return annotationIcon(name,
+                          palette().color(QPalette::Window).lightness() < 128);
 }
 
 void AnnotationWindow::resizeEvent(QResizeEvent* event) {
@@ -5822,6 +6103,28 @@ void AnnotationWindow::applyTheme(const QString& mode) {
     setStyleSheet(QString());
     setPalette(palette);
     setStyleSheet(stylesheet);
+    for (auto* combo : {m_remoteModel, m_remoteTask})
+        if (combo)
+            combo->setStyleSheet(chatStyle("workspace_settings_combo", dark));
+    if (m_modelControlsScroll) {
+        m_modelControlsScroll->setStyleSheet(
+                chatStyle("workspace_model_selection_scroll_area", dark));
+        for (auto* combo : m_modelPanel->findChildren<QComboBox*>())
+            combo->setStyleSheet(chatStyle("workspace_settings_combo", dark));
+        for (auto* spin : {m_confidence, m_iou})
+            spin->setStyleSheet(chatStyle("workspace_double_spinbox", dark));
+        m_samText->setStyleSheet(chatStyle("workspace_lineedit", dark));
+        for (auto* button :
+             {findChild<QPushButton*>(QStringLiteral("AnnotationRunModel")),
+              findChild<QPushButton*>(QStringLiteral("AnnotationModelBrowse")),
+              m_classesFilterButton})
+            button->setStyleSheet(chatStyle(
+                    button->objectName() == QLatin1String("AnnotationRunModel")
+                            ? "workspace_highlight_button"
+                            : "workspace_normal_button",
+                    dark));
+        updatePromptButtonStyles();
+    }
     // The source applies additional per-widget styles after its application
     // stylesheet. Keep both light and dark forms embedded and scoped here.
     QFile panelResource(QStringLiteral(
@@ -5966,6 +6269,48 @@ void AnnotationWindow::applyTheme(const QString& mode) {
     }
 }
 
+void AnnotationWindow::updateModelControlsHeight() {
+    if (!m_modelControlsScroll || !m_modelControlsScroll->widget()) return;
+    auto* content = m_modelControlsScroll->widget();
+    auto* bar = m_modelControlsScroll->horizontalScrollBar();
+    const int barHeight =
+            bar->maximum() > bar->minimum() ? bar->sizeHint().height() : 0;
+    m_modelControlsScroll->setFixedHeight(content->sizeHint().height() +
+                                          barHeight);
+    if (auto* layout = content->layout()) {
+        layout->invalidate();
+        layout->activate();
+        layout->setGeometry(content->rect());
+    }
+}
+
+void AnnotationWindow::updatePromptButtonStyles() {
+    if (!m_modelPanel || !m_canvas) return;
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const QString tool = m_canvas->tool();
+    for (auto* button : m_modelPanel->findChildren<QPushButton*>()) {
+        const QString name = button->property("remoteWidget").toString();
+        if (name.isEmpty()) continue;
+        const bool positive = (name == QLatin1String("button_add_point") &&
+                               tool == QLatin1String("sam_point")) ||
+                              ((name == QLatin1String("button_add_rect") ||
+                                name == QLatin1String("add_pos_rect")) &&
+                               tool == QLatin1String("sam_positive_boxes"));
+        const bool negative = (name == QLatin1String("button_remove_point") &&
+                               tool == QLatin1String("sam_negative_point")) ||
+                              (name == QLatin1String("add_neg_rect") &&
+                               tool == QLatin1String("sam_negative_boxes"));
+        const bool highlight = name == QLatin1String("button_send") ||
+                               name == QLatin1String("button_run_rect");
+        button->setStyleSheet(chatStyle(positive   ? "workspace_toggle_positive"
+                                        : negative ? "workspace_toggle_negative"
+                                        : highlight
+                                                ? "workspace_highlight_button"
+                                                : "workspace_normal_button",
+                                        dark));
+    }
+}
+
 void AnnotationWindow::updateInstruction() {
     if (!m_instruction || !m_canvas) return;
     const auto shortcut = [this](const QString& id) {
@@ -6045,11 +6390,62 @@ void AnnotationWindow::createActions() {
         action->setCheckable(true);
         action->setChecked(savedTheme == id);
         themeGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, id]() {
+        connect(action, &QAction::triggered, this, [this, id, themeGroup]() {
             QSettings settings;
-            settings.setValue(QStringLiteral("qAnyLabeling/theme"), id);
-            applyTheme(id);
-            m_status->setText(tr("Theme applied: %1").arg(id));
+            const QString previous =
+                    settings.value(QStringLiteral("qAnyLabeling/theme"),
+                                   annotationConfig::value("theme"))
+                            .toString();
+            if (previous == id) return;
+            const bool dark =
+                    palette().color(QPalette::Window).lightness() < 128;
+            QDialog dialog(this);
+            dialog.setObjectName(QStringLiteral("AnnotationThemeDialog"));
+            dialog.setWindowTitle(tr("Theme"));
+            dialog.setFixedWidth(360);
+            dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+            dialog.setStyleSheet(chatStyle("workspace_dialog", dark));
+            auto* layout = new QVBoxLayout(&dialog);
+            layout->setContentsMargins(20, 20, 20, 20);
+            layout->setSpacing(16);
+            auto* label = new QLabel(
+                    tr("The new theme will take effect after restarting the "
+                       "application. Apply this setting now?"),
+                    &dialog);
+            label->setWordWrap(true);
+            layout->addWidget(label);
+            auto* buttons = new QHBoxLayout;
+            buttons->setSpacing(8);
+            buttons->addStretch();
+            auto* cancel = new QPushButton(tr("Cancel"), &dialog);
+            auto* ok = new QPushButton(tr("OK"), &dialog);
+            cancel->setFixedWidth(100);
+            ok->setFixedWidth(100);
+            cancel->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+            ok->setStyleSheet(chatStyle("workspace_ok_btn", dark));
+            buttons->addWidget(cancel);
+            buttons->addWidget(ok);
+            layout->addLayout(buttons);
+            connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+            connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
+            if (dialog.exec() == QDialog::Accepted) {
+                settings.setValue(QStringLiteral("qAnyLabeling/theme"), id);
+                auto* popup = findChild<AnnotationPopup*>(
+                        QStringLiteral("AnnotationThemePopup"));
+                if (!popup) {
+                    popup = new AnnotationPopup(this, false);
+                    popup->setObjectName(
+                            QStringLiteral("AnnotationThemePopup"));
+                }
+                popup->showMessage(
+                        tr("Please restart the application to apply changes."),
+                        3000, true);
+            } else {
+                for (auto* item : themeGroup->actions())
+                    if (item->objectName() ==
+                        QStringLiteral("AnnotationTheme_") + previous)
+                        item->setChecked(true);
+            }
         });
     };
     addTheme(QStringLiteral("auto"), tr("Auto"));
@@ -7276,15 +7672,18 @@ void AnnotationWindow::createActions() {
     addShortcutAction(viewMenu, tr("Add SAM point"),
                       QStringLiteral("auto_labeling_add_point"),
                       QKeySequence(Qt::Key_Q), tr("AI"), [this]() {
+                          m_skipRemotePrediction = false;
                           m_canvas->setTool(QStringLiteral("sam_point"));
                           updateInstruction();
                       });
-    addShortcutAction(viewMenu, tr("Remove SAM point"),
-                      QStringLiteral("auto_labeling_remove_point"),
-                      QKeySequence(Qt::Key_E), tr("AI"), [this]() {
-                          m_canvas->removeLastPromptPoint(true);
-                          updateInstruction();
-                      });
+    addShortcutAction(
+            viewMenu, tr("Remove SAM point"),
+            QStringLiteral("auto_labeling_remove_point"),
+            QKeySequence(Qt::Key_E), tr("AI"), [this]() {
+                m_skipRemotePrediction = false;
+                m_canvas->setTool(QStringLiteral("sam_negative_point"));
+                updateInstruction();
+            });
     addShortcutAction(viewMenu, tr("Run auto labeling"),
                       QStringLiteral("auto_labeling_run"),
                       QKeySequence(Qt::Key_I), tr("AI"),
@@ -7292,13 +7691,11 @@ void AnnotationWindow::createActions() {
     addShortcutAction(viewMenu, tr("Clear auto labeling prompts"),
                       QStringLiteral("auto_labeling_clear"),
                       QKeySequence(Qt::Key_B), tr("AI"),
-                      [this]() { m_canvas->clearPrompt(); });
+                      [this]() { clearAutoLabelingMarks(); });
     addShortcutAction(viewMenu, tr("Finish auto labeling object"),
                       QStringLiteral("auto_labeling_finish_object"),
-                      QKeySequence(Qt::Key_F), tr("AI"), [this]() {
-                          runDetection();
-                          m_canvas->clearPrompt();
-                      });
+                      QKeySequence(Qt::Key_F), tr("AI"),
+                      [this]() { finishAutoLabelingObject(); });
     // Entries whose upstream features have no AICore contract yet keep their
     // official source names and icons, but are explicitly disabled instead of
     // exposing a fake behavior.
@@ -7514,8 +7911,8 @@ void AnnotationWindow::createActions() {
     clearPrompt->setProperty("qAnyToolbarId", QStringLiteral("clear_prompt"));
     toolbarActions.insert(QStringLiteral("clear_prompt"), clearPrompt);
     clearPrompt->setToolTip(tr("Clear SAM prompts"));
-    connect(clearPrompt, &QAction::triggered, m_canvas,
-            &AnnotationCanvas::clearPrompt);
+    connect(clearPrompt, &QAction::triggered, this,
+            &AnnotationWindow::clearAutoLabelingMarks);
     QAction* brush = new QAction(newIcon(QStringLiteral("brush")),
                                  tr("Brush edit"), this);
     brush->setProperty("qAnyToolbarId", QStringLiteral("edit_brush_mode"));
@@ -8234,6 +8631,9 @@ void AnnotationWindow::updateActionState() {
     // behavior: commands start disabled and become available once an image
     // (or the required context) exists.
     const bool imageLoaded = !m_imagePath.isEmpty();
+    if (auto* finish = findChild<QAction*>(
+                QStringLiteral("qAnyShortcut_auto_labeling_finish_object")))
+        finish->setEnabled(imageLoaded && !m_inferenceRunning);
 #ifdef HAS_OPENCV_FACE_CAPTURE
     if (auto* action = findChild<QAction*>(
                 QStringLiteral("AnnotationVisualizationVideoAction")))
@@ -8685,6 +9085,26 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         m_model->addItem(model.family);
     }
+    for (int index = 0; index < aicore_yolo_sam2_pipeline_count(); ++index) {
+        const auto* pipeline = aicore_yolo_sam2_pipeline_at(index);
+        const auto detector = std::find_if(
+                m_models.cbegin(), m_models.cend(),
+                [pipeline](const Model& model) {
+                    return model.filename ==
+                           QString::fromUtf8(pipeline->detector_filename);
+                });
+        if (detector == m_models.cend()) continue;
+        Model model = *detector;
+        model.family = QString::fromUtf8(pipeline->display_name);
+        model.task = QString::fromUtf8(pipeline->id);
+        model.segmenterFilename =
+                QString::fromUtf8(pipeline->segmenter_filename);
+        model.groundingOutputDefault = QStringLiteral("polygon");
+        model.confDefault = pipeline->confidence_threshold;
+        model.iouDefault = pipeline->iou_threshold;
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
     // Converted local recipes are useful before weights are published. They
     // never invent a URL; runDetection names the exact missing local file.
     for (int i = 0; i < aicore_ocr_preset_count(); ++i) {
@@ -8821,6 +9241,13 @@ void AnnotationWindow::refreshQuantizations() {
     // Apply the catalog interaction default for the selected model (the
     // upstream yaml conf per detector); the user can still override it via
     // the spinbox afterwards.
+    if (m_remoteClient) m_remoteClient->cancelModelFetch();
+    if (m_remoteModelRequest == RemoteModelRequest::Inference) {
+        m_remoteInferenceRunning = false;
+        m_status->setText(tr("Remote request discarded after input changed"));
+    }
+    m_remoteModelRequest = RemoteModelRequest::None;
+    m_filterClasses.clear();
     m_quant->clear();
     const QString family = m_model->currentText();
     const auto selected = std::find_if(
@@ -8860,20 +9287,48 @@ void AnnotationWindow::refreshQuantizations() {
             selected != m_models.cend() &&
             (selected->task == QStringLiteral("grounding-sam2") ||
              selected->task == QStringLiteral("grounding-sam"));
+    const bool yoloSam2 =
+            selected != m_models.cend() &&
+            selected->task.startsWith(QStringLiteral("yolov8-sam2-"));
     const bool dfineSeg = selected != m_models.cend() &&
                           selected->task == QStringLiteral("dfine-segment");
-    m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg);
-    const int rotation =
-            m_groundingOutput->findData(QStringLiteral("rotation"));
-    if (dfineSeg && rotation >= 0)
-        m_groundingOutput->removeItem(rotation);
-    else if (!dfineSeg && rotation < 0)
-        m_groundingOutput->addItem(tr("Rotation"), QStringLiteral("rotation"));
-    if (openvision || groundingSam || dfineSeg)
-        m_groundingOutput->setCurrentIndex(
-                m_groundingOutput->findData(selected->groundingOutputDefault));
+    const bool rfdetrSeg = selected != m_models.cend() &&
+                           selected->task == QStringLiteral("rfdetr-segment");
+    const bool sam = selected != m_models.cend() &&
+                     selected->task == QStringLiteral("sam3-pvs");
+    const bool sam2 =
+            sam && selected->filename.startsWith(QStringLiteral("sam2"));
+    const bool remote = selected != m_models.cend() &&
+                        selected->task == QStringLiteral("remote-server");
+    m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg ||
+                                  yoloSam2 || sam);
+    {
+        const QSignalBlocker blocker(m_groundingOutput);
+        m_groundingOutput->clear();
+        if (!remote &&
+            (groundingSam || dfineSeg || rfdetrSeg || yoloSam2 || sam))
+            m_groundingOutput->addItem(tr("Polygon"),
+                                       QStringLiteral("polygon"));
+        m_groundingOutput->addItem(tr("Rectangle"),
+                                   QStringLiteral("rectangle"));
+        if (openvision)
+            m_groundingOutput->addItem(tr("Polygon"),
+                                       QStringLiteral("polygon"));
+        if (openvision || groundingSam || yoloSam2 || sam)
+            m_groundingOutput->addItem(tr("Rotation"),
+                                       QStringLiteral("rotation"));
+        if (sam2)
+            m_groundingOutput->addItem(tr("Contour"),
+                                       QStringLiteral("contour"));
+        m_groundingOutput->setCurrentIndex(m_groundingOutput->findData(
+                sam || rfdetrSeg ? QStringLiteral("polygon")
+                : selected != m_models.cend() &&
+                                !selected->groundingOutputDefault.isEmpty()
+                        ? selected->groundingOutputDefault
+                        : QStringLiteral("rectangle")));
+    }
     m_groundingKeywords->setVisible(openvision);
-    m_groundingCrop->setVisible(groundingSam);
+    m_groundingCrop->setVisible(groundingSam || sam2);
     m_groundingCrop->setChecked(false);
     m_iou->setToolTip(grounding || groundingSam ? tr("Text token threshold")
                                                 : tr("IoU threshold"));
@@ -8976,18 +9431,16 @@ void AnnotationWindow::refreshQuantizations() {
             hasModel &&
             annotationHasReplaceToggle(selected->task, selected->filename));
     m_classesFilterButton->setVisible(
-            hasModel &&
-            (selected->task == QStringLiteral("detect") ||
-             selected->task == QStringLiteral("segment") ||
-             selected->task == QStringLiteral("dfine-obb") ||
-             selected->filename.startsWith(QStringLiteral("damo_yolo_")) ||
-             selected->filename.startsWith(QStringLiteral("yolox_")) ||
-             selected->filename.startsWith(QStringLiteral("yolo_nas_")) ||
-             selected->filename.startsWith(QStringLiteral("rtdetr_")) ||
-             selected->filename.startsWith(QStringLiteral("doclayout_yolo-"))));
+            hasModel && (selected->task == QStringLiteral("detect") ||
+                         selected->task == QStringLiteral("segment") ||
+                         selected->task.startsWith(QStringLiteral("dfine-")) ||
+                         selected->task.startsWith(QStringLiteral("rfdetr-"))));
     const bool fineness = hasModel && annotationHasMaskFineness(selected->task);
     m_maskFineness->setVisible(fineness);
     m_maskFinenessLabel->setVisible(fineness);
+    m_automaticMasks->setVisible(
+            hasModel && selected->task == QStringLiteral("sam3-pvs") &&
+            selected->filename.startsWith(QStringLiteral("sam2")));
     int recommended = 0;
     for (const Model& model : m_models) {
         if (model.family != family) continue;
@@ -9000,6 +9453,33 @@ void AnnotationWindow::refreshQuantizations() {
         if (model.quant == preferred) recommended = m_quant->count() - 1;
     }
     m_quant->setCurrentIndex(recommended);
+    findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))->show();
+    m_remoteModel->setVisible(remote);
+    m_remoteTask->setVisible(remote && m_remoteTask->count() > 0);
+    m_quant->setVisible(!remote);
+    m_backend->setVisible(!remote);
+    for (auto* control : m_modelPanel->findChildren<QWidget*>())
+        if (control->property("remoteWidget").isValid()) control->hide();
+    if (!remote) {
+        for (const auto& pair :
+             std::initializer_list<QPair<const char*, QWidget*>>{
+                     {"input_conf", m_confidence},
+                     {"input_iou", m_iou},
+                     {"output_label", m_groundingOutput}})
+            m_modelPanel
+                    ->findChild<QLabel*>(QStringLiteral("AnnotationRemote_") +
+                                         pair.first)
+                    ->setVisible(!pair.second->isHidden());
+    }
+    m_confidence->setSingleStep(remote ? 0.01 : 0.05);
+    m_iou->setSingleStep(remote ? 0.01 : 0.05);
+    m_skipRemotePrediction = false;
+    if (remote) {
+        // Re-entering the service loads its defaults again, while a metadata
+        // refresh during inference preserves the current interaction state.
+        if (m_remoteClient) m_remoteClient->setModelId({}, {});
+        fetchRemoteModels(false);
+    }
 }
 
 double AnnotationWindow::maskEpsilon() const {
@@ -9401,6 +9881,11 @@ void AnnotationWindow::dropEvent(QDropEvent* event) {
 }
 
 bool AnnotationWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (m_modelControlsScroll && watched == m_modelControlsScroll->widget() &&
+        event &&
+        (event->type() == QEvent::LayoutRequest ||
+         event->type() == QEvent::Show))
+        updateModelControlsHeight();
     if (watched == m_thumbnailLabel && event) {
         if (event->type() == QEvent::Resize) updateThumbnailPixmap();
         if (event->type() == QEvent::MouseButtonPress) {
@@ -9795,7 +10280,7 @@ bool AnnotationWindow::saveDocumentTo(const QString& sidecar) {
     document.insert(QStringLiteral("imageWidth"), m_image.width());
     QJsonArray shapes;
     for (const AnnotationShape& shape : m_canvas->shapes())
-        shapes.append(shape.toJson());
+        if (!isAutoLabelingMark(shape.label)) shapes.append(shape.toJson());
     document.insert(QStringLiteral("shapes"), shapes);
     QSaveFile output(sidecar);
     if (!output.open(QIODevice::WriteOnly) ||
@@ -12885,7 +13370,8 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
                                           const QString& reviewStatus,
                                           QString* reviewOut,
                                           const AnnotationLabelContext& context,
-                                          AnnotationLabelContext* contextOut) {
+                                          AnnotationLabelContext* contextOut,
+                                          bool centered) {
     QStringList labels;
     for (int i = 0; i < m_labels->count(); ++i)
         labels.append(m_labels->item(i)->text());
@@ -12923,7 +13409,7 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
     if (screen) {
         const QRect bounds = screen->geometry();
         QRect frame = dialog.frameGeometry();
-        if (m_moveMode == QStringLiteral("center")) {
+        if (centered || m_moveMode == QStringLiteral("center")) {
             frame.moveCenter(bounds.center());
         } else {
             frame.moveTopLeft(QCursor::pos());
@@ -12941,7 +13427,108 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
                                                : QString();
     if (contextOut && code == QDialog::Accepted)
         *contextOut = dialog.labelContext();
+    if (code == QDialog::Accepted && !dialog.selectedLabel().isEmpty()) {
+        m_lastLabel = dialog.selectedLabel();
+        m_lastGroupId = dialog.labelContext().groupId;
+    }
     return code == QDialog::Accepted ? dialog.selectedLabel() : QString();
+}
+
+void AnnotationWindow::clearAutoLabelingMarks() {
+    QVector<AnnotationShape> shapes = m_canvas->shapes();
+    shapes.erase(std::remove_if(shapes.begin(), shapes.end(),
+                                [](const AnnotationShape& shape) {
+                                    return isAutoLabelingMark(shape.label);
+                                }),
+                 shapes.end());
+    m_canvas->clearPrompt();
+    for (int i = m_labels->count() - 1; i >= 0; --i)
+        if (isAutoLabelingMark(m_labels->item(i)->text()))
+            delete m_labels->takeItem(i);
+    if (shapes.size() == m_canvas->shapes().size()) return;
+    snapshot();
+    m_canvas->setShapes(shapes);
+    updateObjects();
+    setDirty(true);
+}
+
+void AnnotationWindow::finishAutoLabelingObject() {
+    if (m_inferenceRunning || (m_downloader && m_downloader->isBusy())) return;
+    QVector<AnnotationShape> shapes = m_canvas->shapes();
+    const auto pending = std::find_if(
+            shapes.begin(), shapes.end(), [](const AnnotationShape& shape) {
+                return shape.label == QLatin1String("AUTOLABEL_OBJECT");
+            });
+    if (pending == shapes.end()) return;
+    QString lastLabel = m_lastLabel;
+    const int selected = m_canvas->selectedIndex();
+    if (lastLabel.isEmpty() && selected >= 0 && selected < shapes.size())
+        lastLabel = shapes[selected].label;
+    if (lastLabel.isEmpty() || isAutoLabelingMark(lastLabel)) {
+        lastLabel.clear();
+        for (auto it = shapes.crbegin(); it != shapes.crend(); ++it)
+            if (!isAutoLabelingMark(it->label)) {
+                lastLabel = it->label;
+                break;
+            }
+    }
+    AnnotationLabelContext context;
+    if (QSettings()
+                .value(QStringLiteral("qAnyLabeling/autoUseLastGid"), false)
+                .toBool()) {
+        context.groupId = m_lastGroupId;
+        if (!context.groupId.isValid())
+            for (auto it = shapes.crbegin(); it != shapes.crend(); ++it)
+                if (!isAutoLabelingMark(it->label) &&
+                    it->extra.value(QStringLiteral("group_id")).isDouble()) {
+                    context.groupId =
+                            it->extra.value(QStringLiteral("group_id")).toInt();
+                    break;
+                }
+    }
+    QString label;
+    QJsonObject flags;
+    QString review = QStringLiteral("pending");
+    if (m_autoUseLastLabel && !lastLabel.isEmpty()) {
+        label = lastLabel;
+    } else if (pending->extra.value(QStringLiteral("cache_label")).isString()) {
+        label = pending->extra.value(QStringLiteral("cache_label")).toString();
+        context.groupId.clear();
+        context.description =
+                pending->extra.value(QStringLiteral("cache_description"))
+                        .toString();
+    } else {
+        bool accepted = false;
+        label = openLabelDialog(lastLabel, &accepted, &flags, {}, review,
+                                &review, context, &context);
+        if (!accepted || label.isEmpty()) return;
+    }
+    if (!validateLabel(label)) {
+        QMessageBox::warning(this, tr("Invalid label"),
+                             tr("Invalid label '%1'").arg(label));
+        return;
+    }
+    // The source initializes the first pending object before relabeling all.
+    label = resetShapeAttributes(label, pending->extra);
+    snapshot();
+    for (auto& shape : shapes)
+        if (shape.label == QLatin1String("AUTOLABEL_OBJECT")) {
+            shape.label = label;
+            shape.extra.insert(QStringLiteral("flags"), flags);
+            shape.extra.insert(QStringLiteral("review_status"), review);
+            applyLabelContext(shape.extra, context);
+        }
+    m_lastLabel = label;
+    m_lastGroupId = context.groupId;
+    shapes.erase(std::remove_if(shapes.begin(), shapes.end(),
+                                [](const AnnotationShape& shape) {
+                                    return isAutoLabelingMark(shape.label);
+                                }),
+                 shapes.end());
+    m_canvas->setShapes(shapes);
+    clearAutoLabelingMarks();
+    updateObjects();
+    setDirty(true);
 }
 
 void AnnotationWindow::uploadLabelFlags() {
@@ -13007,9 +13594,9 @@ void AnnotationWindow::uploadShapeAttributes() {
         QMessageBox::warning(this, tr("Attributes"), file.errorString());
         return;
     }
+    const QByteArray raw = file.readAll().trimmed();
     QJsonParseError parseError;
-    const QJsonDocument parsed =
-            QJsonDocument::fromJson(file.readAll(), &parseError);
+    const QJsonDocument parsed = QJsonDocument::fromJson(raw, &parseError);
     const auto invalid = [this](const QString& detail) {
         QMessageBox::warning(
                 this, tr("Attributes"),
@@ -13106,13 +13693,17 @@ void AnnotationWindow::uploadShapeAttributes() {
                 }
             }
         }
-        // Attribute labels join the label list like the source upload.
-        bool exists = false;
-        for (int i = 0; i < m_labels->count(); ++i)
-            exists |= m_labels->item(i)->text() == labelIt.key();
-        if (!exists) m_labels->addItem(labelIt.key());
     }
     m_attributes = attributes;
+    m_attributeLabels.clear();
+    for (const auto& member : AnnotationOrderedJson::members(raw))
+        if (m_attributes.contains(member.first)) {
+            m_attributeLabels.append(member.first);
+            bool exists = false;
+            for (int i = 0; i < m_labels->count(); ++i)
+                exists |= m_labels->item(i)->text() == member.first;
+            if (!exists) m_labels->addItem(member.first);
+        }
     m_attributeWidgetTypes.clear();
     for (auto it = widgetTypes.constBegin(); it != widgetTypes.constEnd(); ++it)
         m_attributeWidgetTypes.insert(it.key(), it.value().toObject());
@@ -13151,6 +13742,40 @@ void AnnotationWindow::uploadLabelClasses() {
     m_labels->addItems(labels);
     m_canvas->setLabelOrder(labels);
     m_status->setText(tr("Successfully loaded %1 labels!").arg(labels.size()));
+}
+
+QString AnnotationWindow::resetShapeAttributes(QString label,
+                                               QJsonObject& extra) {
+    if (m_attributes.isEmpty() || isAutoLabelingMark(label)) return label;
+    if (!m_attributes.contains(label)) {
+        QString closest = m_attributeLabels.first();
+        double best = 0;
+        for (const QString& candidate : m_attributeLabels) {
+            const double similarity =
+                    AnnotationChatConfig::modelNameSimilarity(label, candidate);
+            if (similarity > best) {
+                closest = candidate;
+                best = similarity;
+            }
+        }
+        QMessageBox::warning(
+                this, tr("Invalid label"),
+                tr("Invalid label '%1' with validation type: %2!\n"
+                   "Reset the label as %3.")
+                        .arg(label,
+                             m_attributeLabels.join(QStringLiteral(", ")),
+                             closest));
+        label = closest;
+    }
+    QJsonObject defaults;
+    const QJsonObject definitions = m_attributes.value(label);
+    for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it)
+        defaults.insert(it.key(),
+                        it.value().isArray() && !it.value().toArray().isEmpty()
+                                ? it.value().toArray().first()
+                                : it.value());
+    extra.insert(QStringLiteral("attributes"), defaults);
+    return label;
 }
 
 void AnnotationWindow::editShapeAttributes() {
@@ -13408,10 +14033,25 @@ void AnnotationWindow::pasteShapes() {
 
 void AnnotationWindow::editSelectedLabel() {
     int index = m_canvas->selectedIndex();
-    const QList<QListWidgetItem*> selected = m_objects->selectedItems();
-    if (!selected.isEmpty()) index = m_objects->row(selected.first());
+    QVector<int> selected;
+    for (int row = 0; row < m_objects->count(); ++row)
+        if (m_objects->item(row)->isSelected()) selected.append(row);
+    if (!selected.isEmpty()) index = selected.first();
     if (index < 0 || index >= m_canvas->shapes().size()) return;
-
+    if (selected.isEmpty()) selected.append(index);
+    const bool batch = selected.size() > 1;
+    if (batch && !m_batchEditWarningShown) {
+        if (QMessageBox::question(
+                    this, tr("Batch Edit"),
+                    tr("You are about to edit multiple shapes in batch mode. "
+                       "This operation cannot be undone.\n\n"
+                       "This warning will only be shown once. Do you want to "
+                       "continue?"),
+                    QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::No) != QMessageBox::Yes)
+            return;
+        m_batchEditWarningShown = true;
+    }
     const AnnotationShape current = m_canvas->shapes().at(index);
     bool accepted = false;
     QJsonObject chosenFlags;
@@ -13424,12 +14064,18 @@ void AnnotationWindow::editSelectedLabel() {
     const AnnotationLabelContext currentContext =
             labelContextFromExtra(current.extra);
     AnnotationLabelContext chosenContext;
-    const QString label = openLabelDialog(
+    QString label = openLabelDialog(
             current.label, &accepted, &chosenFlags,
             current.extra.value(QStringLiteral("flags")).toObject(),
-            previousReview, &reviewStatus, currentContext, &chosenContext);
+            previousReview, &reviewStatus, currentContext, &chosenContext,
+            batch);
     if (!accepted || label.isEmpty()) return;
-    if (label == current.label &&
+    if (!validateLabel(label)) {
+        QMessageBox::warning(this, tr("Invalid label"),
+                             tr("Invalid label '%1'").arg(label));
+        return;
+    }
+    if (!batch && label == current.label &&
         chosenFlags ==
                 current.extra.value(QStringLiteral("flags")).toObject() &&
         reviewStatus == previousReview &&
@@ -13439,20 +14085,25 @@ void AnnotationWindow::editSelectedLabel() {
         chosenContext.kieLinking == currentContext.kieLinking)
         return;
 
-    snapshot();
+    if (!batch) snapshot();
     QVector<AnnotationShape> shapes = m_canvas->shapes();
-    if (label != current.label) shapes[index].label = label;
-    if (!chosenFlags.isEmpty() ||
-        shapes[index].extra.contains(QStringLiteral("flags")))
-        shapes[index].extra.insert(QStringLiteral("flags"), chosenFlags);
-    // Upstream 02c8bd91: the review state lives in the shape's other_data
-    // and therefore persists with the sidecar JSON unchanged.
-    if (!reviewStatus.isEmpty() && reviewStatus != previousReview)
-        shapes[index].extra.insert(QStringLiteral("review_status"),
-                                   reviewStatus);
-    applyLabelContext(shapes[index].extra, chosenContext);
+    for (int row : selected) {
+        if (label != shapes[row].label)
+            label = resetShapeAttributes(label, shapes[row].extra);
+        shapes[row].label = label;
+        if (batch || !chosenFlags.isEmpty() ||
+            shapes[row].extra.contains(QStringLiteral("flags")))
+            shapes[row].extra.insert(QStringLiteral("flags"), chosenFlags);
+        // The source batch popup applies its review state to every shape.
+        if (!reviewStatus.isEmpty() &&
+            (batch || reviewStatus != previousReview))
+            shapes[row].extra.insert(QStringLiteral("review_status"),
+                                     reviewStatus);
+        applyLabelContext(shapes[row].extra, chosenContext);
+    }
+    m_lastLabel = label;
     m_canvas->setShapes(shapes);
-    m_canvas->selectShape(index);
+    m_canvas->setSelectedShapes(selected);
     updateObjects();
     setDirty(true);
 }
@@ -13556,9 +14207,7 @@ void AnnotationWindow::startGroundingDinoInference() {
             float(m_iou->value()), m_gdMode->currentData().toString());
 }
 
-void AnnotationWindow::startRemoteInference() {
-    if (m_image.isNull() || m_remoteInferenceRunning || m_remoteVideoRunning)
-        return;
+void AnnotationWindow::ensureRemoteClient() {
     if (!m_remoteClient) {
         m_remoteClient = new RemoteServerClient(this);
         connect(m_remoteClient, &RemoteServerClient::predictResult, this,
@@ -13569,6 +14218,13 @@ void AnnotationWindow::startRemoteInference() {
                     const bool stale =
                             m_generation != m_remoteGeneration ||
                             m_promptRevision != m_remotePromptRevision;
+                    if (stale) {
+                        m_status->setText(
+                                tr("Remote request discarded after input "
+                                   "changed"));
+                        runPromptPreview();
+                        return;
+                    }
                     updateThumbnailDisplay();
                     if (!error.isEmpty()) {
                         qany_log::log(
@@ -13577,7 +14233,6 @@ void AnnotationWindow::startRemoteInference() {
                         m_status->setText(error);
                         return;
                     }
-                    if (stale) return;
                     AnnotationInference result;
                     result.generation = m_generation;
                     result.promptRevision = m_promptRevision;
@@ -13587,11 +14242,11 @@ void AnnotationWindow::startRemoteInference() {
                     result.shapes = remoteShapes(
                             data.value(QStringLiteral("shapes")).toArray(),
                             m_image.size());
-                    // Upstream: an explicit response "replace" wins, else the
+                    // Upstream: None and a missing "replace" both use the
                     // model's state, which the panel toggle drives.
-                    if (data.contains(QStringLiteral("replace")))
-                        result.replaceShapes = jsonTruthy(
-                                data.value(QStringLiteral("replace")));
+                    const auto replace = data.value(QStringLiteral("replace"));
+                    if (!replace.isNull() && !replace.isUndefined())
+                        result.replaceShapes = jsonTruthy(replace);
                     else
                         result.replaceShapes = !m_replaceToggle->isChecked();
                     if (data.contains(QStringLiteral("description"))) {
@@ -13620,13 +14275,33 @@ void AnnotationWindow::startRemoteInference() {
                            remote.timeoutSec)
                     .toInt();
     m_remoteClient->applySettings(remote);
-    if (remote.serverUrl.isEmpty() || m_remoteModelId.isEmpty()) {
+}
+
+void AnnotationWindow::startRemoteInference() {
+    if (m_image.isNull() || m_remoteInferenceRunning || m_remoteVideoRunning)
+        return;
+    ensureRemoteClient();
+    if (m_remoteClient->settings().serverUrl.isEmpty() ||
+        m_remoteModelId.isEmpty()) {
+        m_remoteClient->cancelModelFetch();
+        m_remoteModelRequest = RemoteModelRequest::None;
         openRemoteServerSettings();
         return;
     }
-    m_remoteInferenceRunning = true;
-    m_remoteGeneration = m_generation;
-    m_remotePromptRevision = m_promptRevision;
+    fetchRemoteModels(true);
+}
+
+void AnnotationWindow::fetchRemoteModels(bool predict) {
+    ensureRemoteClient();
+    if (m_remoteModelRequest == RemoteModelRequest::Inference)
+        m_remoteInferenceRunning = false;
+    m_remoteModelRequest = predict ? RemoteModelRequest::Inference
+                                   : RemoteModelRequest::Controls;
+    if (predict) {
+        m_remoteInferenceRunning = true;
+        m_remoteGeneration = m_generation;
+        m_remotePromptRevision = m_promptRevision;
+    }
     // The batch mode is a server-side contract declared in /v1/models
     // (upstream get_batch_processing_mode parity), so every run starts with
     // a cheap probe that routes between the plain predict and the
@@ -13638,18 +14313,66 @@ void AnnotationWindow::startRemoteInference() {
 
 void AnnotationWindow::onRemoteModelsFetched(const QJsonObject& data,
                                              const QString& error) {
-    m_remoteInferenceRunning = false;
+    const bool predict = m_remoteModelRequest == RemoteModelRequest::Inference;
+    m_remoteModelRequest = RemoteModelRequest::None;
+    if (predict) m_remoteInferenceRunning = false;
+    if (predict && (m_generation != m_remoteGeneration ||
+                    m_promptRevision != m_remotePromptRevision)) {
+        m_status->setText(tr("Remote request discarded after input changed"));
+        runPromptPreview();
+        return;
+    }
+    {
+        const QSignalBlocker blocker(m_remoteModel);
+        m_remoteModel->clear();
+        for (const auto& id : m_remoteClient->annotationModelIds(data)) {
+            const auto model = data.value(id).toObject();
+            m_remoteModel->addItem(
+                    model.value(QStringLiteral("display_name")).toString(id),
+                    id);
+            const int row = m_remoteModel->count() - 1;
+            m_remoteModel->setItemData(row, model, Qt::UserRole + 1);
+            m_remoteModel->setItemData(row, m_remoteModel->itemText(row),
+                                       Qt::ToolTipRole);
+        }
+        const int restore = m_remoteModel->findData(m_remoteModelId);
+        m_remoteModel->setCurrentIndex(restore < 0 ? 0 : restore);
+    }
+    m_remoteModelId = m_remoteModel->currentData().toString();
+    updateRemoteControls();
     if (!error.isEmpty()) {
         qany_log::log(
                 QStringLiteral("[Error] Remote model list: %1").arg(error));
         m_status->setText(error);
         return;
     }
+    if (m_remoteModelId.isEmpty()) {
+        m_status->setText(tr("No remote annotation models available"));
+        return;
+    }
+    if (!predict) {
+        m_status->setText(tr("Remote models ready"));
+        return;
+    }
+    if (m_remoteBatchMode == QLatin1String("video")) {
+        startRemoteVideoFlow();
+        return;
+    }
+    runRemotePredict();
+}
+
+void AnnotationWindow::updateRemoteControls() {
+    m_remoteModel->setToolTip(m_remoteModel->currentText());
+    const QJsonObject model =
+            m_remoteModel->currentData(Qt::UserRole + 1).toJsonObject();
     // Upstream set_model_id + set_task before get_batch_processing_mode: a
     // persisted task the server no longer declares falls back to the first
     // available task (update_task_mode_ui selects index 0).
-    const QJsonObject model = data.value(m_remoteModelId).toObject();
-    m_remoteClient->setModelId(m_remoteModelId, model);
+    // Resolving metadata before each frame must not reset the user's class
+    // selection. setModelId owns defaults when the model/metadata changes.
+    const bool modelChanged = m_remoteClient->modelId() != m_remoteModelId ||
+                              m_remoteClient->modelInfo() != model;
+    if (modelChanged) m_remoteClient->setModelId(m_remoteModelId, model);
     QString taskId = m_remoteTaskId;
     const QJsonArray tasks =
             model.value(QStringLiteral("available_tasks")).toArray();
@@ -13661,13 +14384,93 @@ void AnnotationWindow::onRemoteModelsFetched(const QJsonObject& data,
     }
     if (taskId.isEmpty() && !tasks.isEmpty())
         taskId = tasks.at(0).toObject().value(QStringLiteral("id")).toString();
-    m_remoteClient->setTask(taskId);
-    m_remoteBatchMode = m_remoteClient->batchProcessingMode();
-    if (m_remoteBatchMode == QLatin1String("video")) {
-        startRemoteVideoFlow();
-        return;
+    {
+        const QSignalBlocker blocker(m_remoteTask);
+        m_remoteTask->clear();
+        for (const auto& value : tasks) {
+            const auto task = value.toObject();
+            const QString id = task.value(QStringLiteral("id")).toString();
+            m_remoteTask->addItem(
+                    task.value(QStringLiteral("name")).toString(id), id);
+            m_remoteTask->setItemData(
+                    m_remoteTask->count() - 1,
+                    m_remoteTask->itemText(m_remoteTask->count() - 1),
+                    Qt::ToolTipRole);
+        }
+        m_remoteTask->setCurrentIndex(m_remoteTask->findData(taskId));
     }
-    runRemotePredict();
+    m_remoteTask->setVisible(!tasks.isEmpty());
+    m_remoteTask->setToolTip(m_remoteTask->currentText());
+    m_remoteTaskId = taskId;
+    QSettings settings;
+    settings.setValue(QStringLiteral("qAnyLabeling/remoteServerModel"),
+                      m_remoteModelId);
+    settings.setValue(QStringLiteral("qAnyLabeling/remoteServerTask"),
+                      m_remoteTaskId);
+    m_remoteClient->setTask(taskId);
+    QJsonObject active;
+    if (tasks.isEmpty()) {
+        for (const auto& value :
+             model.value(QStringLiteral("widgets")).toArray()) {
+            const auto widget = value.toObject();
+            active.insert(widget.value(QStringLiteral("name")).toString(),
+                          widget);
+        }
+    } else {
+        for (const auto& value : tasks) {
+            const auto task = value.toObject();
+            if (task.value(QStringLiteral("id")) == taskId)
+                active =
+                        task.value(QStringLiteral("active_widgets")).toObject();
+        }
+    }
+    QHash<QString, QWidget*> controls{
+            {QStringLiteral("button_run"),
+             findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))},
+            {QStringLiteral("edit_conf"), m_confidence},
+            {QStringLiteral("edit_iou"), m_iou},
+            {QStringLiteral("edit_text"), m_samText},
+            {QStringLiteral("button_classes_filter"), m_classesFilterButton},
+            {QStringLiteral("toggle_preserve_existing_annotations"),
+             m_replaceToggle},
+            {QStringLiteral("mask_fineness_slider"), m_maskFineness},
+            {QStringLiteral("mask_fineness_value_label"), m_maskFinenessLabel},
+            {QStringLiteral("output_select_combobox"), m_groundingOutput}};
+    for (auto* control : m_modelPanel->findChildren<QWidget*>()) {
+        const QString name = control->property("remoteWidget").toString();
+        if (!name.isEmpty()) controls.insert(name, control);
+    }
+    if (modelChanged) {
+        for (const auto& item :
+             model.value(QStringLiteral("widgets")).toArray()) {
+            const auto widget = item.toObject();
+            const auto value = widget.value(QStringLiteral("value"));
+            auto* control = controls.value(
+                    widget.value(QStringLiteral("name")).toString());
+            if (!control || value.isNull() || value.isUndefined()) continue;
+            if (control == m_confidence || control == m_iou ||
+                control == m_maskFineness)
+                control->setProperty("value", value.toVariant());
+            else if (control == m_replaceToggle)
+                m_replaceToggle->setChecked(jsonTruthy(value));
+            else if (control == m_samText)
+                m_samText->setText(value.toVariant().toString());
+            else if (auto* label = qobject_cast<QLabel*>(control))
+                label->setText(value.toVariant().toString());
+        }
+    }
+    for (auto it = controls.constBegin(); it != controls.constEnd(); ++it) {
+        it.value()->setVisible(active.contains(it.key()));
+        const auto widget = active.value(it.key()).toObject();
+        if (widget.contains(QStringLiteral("tooltip")))
+            it.value()->setToolTip(
+                    widget.value(QStringLiteral("tooltip")).toString());
+    }
+    const auto text = active.value(QStringLiteral("edit_text")).toObject();
+    if (text.contains(QStringLiteral("placeholder")))
+        m_samText->setPlaceholderText(
+                text.value(QStringLiteral("placeholder")).toString());
+    m_remoteBatchMode = m_remoteClient->batchProcessingMode();
 }
 
 void AnnotationWindow::runRemotePredict() {
@@ -13681,6 +14484,19 @@ void AnnotationWindow::runRemotePredict() {
     const QString textPrompt = m_samText->text().trimmed();
     if (!textPrompt.isEmpty())
         params.insert(QStringLiteral("text_prompt"), textPrompt);
+    QVariantList marks;
+    for (const auto& mark : m_canvas->promptMarks()) {
+        QVariantList coordinates{int(mark.points[0].x()),
+                                 int(mark.points[0].y())};
+        if (mark.type == QLatin1String("rectangle"))
+            coordinates << int(mark.points[2].x()) << int(mark.points[2].y());
+        marks.append(QVariantMap{
+                {QStringLiteral("type"), mark.type},
+                {QStringLiteral("data"), coordinates},
+                {QStringLiteral("label"),
+                 mark.label == QLatin1String("AUTOLABEL_ADD") ? 1 : 0}});
+    }
+    if (!marks.isEmpty()) params.insert(QStringLiteral("marks"), marks);
     // current_task / filter_classes and the prompt rule are owned by the
     // client (setModelId / setTask), exactly as upstream predict_shapes.
     m_status->setText(
@@ -13927,6 +14743,10 @@ void AnnotationWindow::openRemoteServerSettings() {
                               m_remoteModelId);
             settings.setValue(QStringLiteral("qAnyLabeling/remoteServerTask"),
                               m_remoteTaskId);
+            if (m_remoteClient) m_remoteClient->setModelId({}, {});
+            ++m_generation;
+            ++m_promptRevision;
+            fetchRemoteModels(false);
         });
     }
     QSettings settings;
@@ -13961,9 +14781,49 @@ bool AnnotationWindow::validateLabel(const QString& label) const {
     return false;
 }
 
+void AnnotationWindow::runPromptPreview() {
+    if (m_pendingPromptGeneration != m_generation) return;
+    const auto prompt = m_canvas->prompt();
+    const QString filename = m_quant->currentData().toString();
+    const auto model = std::find_if(
+            m_models.cbegin(), m_models.cend(), [&](const Model& entry) {
+                return entry.family == m_model->currentText() &&
+                       entry.filename == filename;
+            });
+    if (model != m_models.cend() &&
+        model->task == QStringLiteral("remote-server")) {
+        if (!isVisible() || m_image.isNull() || m_skipRemotePrediction ||
+            m_canvas->promptMarks().isEmpty()) {
+            m_pendingPromptGeneration = 0;
+            return;
+        }
+        if (m_remoteInferenceRunning || m_remoteVideoRunning) return;
+        m_pendingPromptGeneration = 0;
+        startRemoteInference();
+        return;
+    }
+    if (!isVisible() || m_image.isNull() || m_batchRunning ||
+        m_automaticMasksRequested || model == m_models.cend() ||
+        (model->task != QStringLiteral("sam3-pvs") &&
+         model->task != QStringLiteral("grounding-sam") &&
+         model->task != QStringLiteral("grounding-sam2") &&
+         model->task != QStringLiteral("openvision")) ||
+        (prompt.positive.isEmpty() && prompt.negative.isEmpty() &&
+         !prompt.useBox)) {
+        m_pendingPromptGeneration = 0;
+        return;
+    }
+    // A running request completes once. Subsequent mark edits replace this
+    // intent instead of queueing images or inference jobs.
+    if (m_inferenceRunning || m_downloader->isBusy()) return;
+    m_pendingPromptGeneration = 0;
+    runDetection();
+}
+
 void AnnotationWindow::runDetection() {
     if (m_image.isNull() || m_inferenceRunning || m_downloader->isBusy())
         return;
+    m_pendingPromptGeneration = 0;
     const QString filename = m_quant->currentData().toString();
     const auto found =
             std::find_if(m_models.cbegin(), m_models.cend(),
@@ -13987,12 +14847,13 @@ void AnnotationWindow::runDetection() {
     const bool aliked = found->task == QStringLiteral("aliked");
     const bool textPrompt = sam && found->supportsText &&
                             !m_samText->text().trimmed().isEmpty();
-    const bool samSelectedBoxes = sam && !m_batchRunning && !textPrompt &&
+    const bool samSelectedBoxes = sam && !m_automaticMasksRequested &&
+                                  !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
                                   m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
-    if (sam && !textPrompt && !samSelectedBoxes &&
+    if (sam && !m_automaticMasksRequested && !textPrompt && !samSelectedBoxes &&
         m_canvas->prompt().positive.isEmpty() &&
         m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
@@ -14429,13 +15290,15 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                             model->supportsText &&
                             !m_samText->text().trimmed().isEmpty();
     const bool samSelectedBoxes = model->task == QStringLiteral("sam3-pvs") &&
+                                  !m_automaticMasksRequested &&
                                   !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
                                   m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
-    if (model->task == QStringLiteral("sam3-pvs") && !textPrompt &&
-        !samSelectedBoxes && m_canvas->prompt().positive.isEmpty() &&
+    if (model->task == QStringLiteral("sam3-pvs") &&
+        !m_automaticMasksRequested && !textPrompt && !samSelectedBoxes &&
+        m_canvas->prompt().positive.isEmpty() &&
         m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
@@ -14469,6 +15332,25 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     }
     const QString directory = modelCacheDirectory(model->task);
     AnnotationPrompt prompt = m_canvas->prompt();
+    prompt.automaticMasks = m_automaticMasksRequested;
+    m_automaticMasksRequested = false;
+    if (prompt.automaticMasks) {
+        prompt.positive.clear();
+        prompt.negative.clear();
+        prompt.useBox = false;
+        prompt.rois.clear();
+        prompt.roiSourceIndices.clear();
+        prompt.roiLabels.clear();
+        prompt.text.clear();
+    }
+    if (model->task == QStringLiteral("sam3-pvs")) {
+        prompt.groundingOutput = m_groundingOutput->currentData().toString();
+        prompt.groundingCrop = filename.startsWith(QStringLiteral("sam2")) &&
+                               m_groundingCrop->isChecked();
+        if (!m_batchRunning && !prompt.automaticMasks && !textPrompt &&
+            !samSelectedBoxes)
+            prompt.label = QStringLiteral("AUTOLABEL_OBJECT");
+    }
     prompt.catalogModelFilename = filename;
     if (!m_classesFilterButton->isHidden())
         prompt.filterClasses = m_filterClasses;
@@ -14669,7 +15551,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         prompt.sliceMergeThreshold = m_sliceMergeThreshold->value();
     }
     const bool openvision = model->task == QStringLiteral("openvision");
-    if (model->task == QStringLiteral("dfine-segment"))
+    if (model->task == QStringLiteral("dfine-segment") ||
+        model->task.startsWith(QStringLiteral("yolov8-sam2-")))
         prompt.groundingOutput = m_groundingOutput->currentData().toString();
     const bool groundingSam =
             (model->task == QStringLiteral("grounding-sam2") ||
@@ -14781,7 +15664,7 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                         .filePath(m_objectTagger->currentData().toString());
     }
     const QString task =
-            textPrompt ? QStringLiteral("sam3-pcs")
+            textPrompt && !prompt.automaticMasks ? QStringLiteral("sam3-pcs")
             : model->task == QStringLiteral("facedetect") &&
                             !m_faceLandmark->currentData().toString().isEmpty()
                     ? QStringLiteral("facedetect-dense")
@@ -14828,6 +15711,11 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     prompt.iouThreshold = m_iou->value();
     const QString device = m_backend->currentData().toString();
     m_inferenceRunning = true;
+    updateActionState();
+    m_worker->resetCancellation();
+    m_automaticMasks->setText(prompt.automaticMasks ? tr("Cancel AMG")
+                                                    : tr("AMG"));
+    m_automaticMasks->setEnabled(prompt.automaticMasks);
     m_status->setText(tr("Running %1...").arg(task));
     emit inferenceRequested(modelPath, metricModelPath, device, task,
                             m_imagePath, m_image, m_generation,
@@ -14836,9 +15724,17 @@ void AnnotationWindow::startInference(const QString& modelPath) {
 
 void AnnotationWindow::onInference(const AnnotationInference& result) {
     m_inferenceRunning = false;
+    updateActionState();
+    m_automaticMasks->setText(tr("AMG"));
+    m_automaticMasks->setEnabled(true);
     if (m_batchCancelRequested) {
         finishBatch(tr("Auto Run cancelled (%1 images completed)")
                             .arg(m_batchIndex));
+        return;
+    }
+    if (m_pendingPromptGeneration != 0 &&
+        m_pendingPromptGeneration == m_generation) {
+        runPromptPreview();
         return;
     }
     const QString filename = m_quant->currentData().toString();
@@ -15020,6 +15916,11 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
     // Upstream new_shapes_from_auto_labeling resets every result rotation
     // box before it reaches the canvas (replace and append alike).
     QVector<AnnotationShape> resultShapes = result.shapes;
+    if (result.task == QStringLiteral("sam3-pvs") &&
+        !m_quant->currentData().toString().startsWith(QLatin1String("sam3-")))
+        for (auto& shape : resultShapes)
+            if (shape.label == QLatin1String("AUTOLABEL_OBJECT"))
+                shape.extra.remove(QStringLiteral("score"));
     if (m_resetOutOfBoundsRotation) {
         const QImage& image = m_canvas->image();
         for (AnnotationShape& shape : resultShapes)
@@ -15037,10 +15938,21 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         // Auto Run replaces each sidecar's generated annotations. This keeps
         // reruns deterministic and matches the source batch workflow.
         snapshot();
-        m_canvas->setShapes(resultShapes);
+        QVector<AnnotationShape> shapes;
+        for (const auto& shape : m_canvas->shapes())
+            if (shape.locked) shapes.append(shape);
+        shapes += resultShapes;
+        relateShapeOffset = shapes.size() - resultShapes.size();
+        m_canvas->setShapes(shapes);
         updateObjects();
         setDirty(true);
-    } else if (!result.shapes.isEmpty()) {
+    } else if (!result.shapes.isEmpty() ||
+               std::any_of(m_canvas->shapes().cbegin(),
+                           m_canvas->shapes().cend(),
+                           [](const AnnotationShape& shape) {
+                               return shape.label ==
+                                      QLatin1String("AUTOLABEL_OBJECT");
+                           })) {
         snapshot();
         QVector<AnnotationShape> shapes = m_canvas->shapes();
         relateShapeOffset = shapes.size();
@@ -15060,6 +15972,14 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
             shapes[index].extra.insert(QStringLiteral("group_id"), groupId);
             roiGroups.append(groupId);
         }
+        shapes.erase(
+                std::remove_if(shapes.begin(), shapes.end(),
+                               [](const AnnotationShape& shape) {
+                                   return shape.label ==
+                                          QLatin1String("AUTOLABEL_OBJECT");
+                               }),
+                shapes.end());
+        relateShapeOffset = shapes.size();
         QHash<int, int> groups;
         for (AnnotationShape shape : resultShapes) {
             const QJsonValue source =
@@ -15095,9 +16015,6 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         updateFlags();
         setDirty(true);
     }
-    if (result.task == QStringLiteral("sam3-pvs") && !result.shapes.isEmpty())
-        m_canvas->clearPrompt();
-
     // RAM: image-level tags replace the sidecar "tags" array, matching
     // upstream new_shapes_from_auto_labeling (tags are never object shapes).
     if (result.hasTags) {
@@ -15193,6 +16110,17 @@ void AnnotationWindow::closeEvent(QCloseEvent* event) {
 
 void AnnotationWindow::hideEvent(QHideEvent* event) {
     // Shared preparation may continue, but a hidden consumer must not refill.
+    ++m_generation;
+    m_pendingPromptGeneration = 0;
+    m_runAfterDownload = false;
+    m_automaticMasksRequested = false;
+    if (m_remoteClient) m_remoteClient->cancelModelFetch();
+    if (m_remoteModelRequest == RemoteModelRequest::Inference) {
+        m_remoteInferenceRunning = false;
+        m_status->setText(tr("Remote request discarded after input changed"));
+    }
+    m_remoteModelRequest = RemoteModelRequest::None;
+    if (m_worker) m_worker->cancel();
     m_testDataPreparation = false;
     m_testDataAction->setEnabled(true);
     m_testDataButton->setEnabled(true);

@@ -8,7 +8,7 @@
 // QuerySplat C API: multi-view image-to-3DGS prediction over the in-tree
 // ggml port in core/AICore/src/tasks/querysplat/ (upstream querysplat-ggml
 // cpp_ggml). The chain delegates the VGGT-Omega encoder to the in-tree
-// map_anything task (same builder, same published GGUFs) and runs this
+// multi_view_recon task (same builder, same published GGUFs) and runs this
 // project's decoder graph + host activation heads + the gsplat-semantics
 // CPU rasterizer + optional TTO (test-time optimization of the decoder KV
 // memory against the input views' own pixels).
@@ -25,8 +25,8 @@
 //
 // GGUF models: decoder family + LPIPS metric weights published at
 //   https://huggingface.co/Asher-1/querysplat_vggto
-// encoder (VGGT-Omega 1B/512) shared with map_anything at
-//   https://huggingface.co/Asher-1/map_anything_vggt
+// encoder (VGGT-Omega 1B/512) shared with multi_view_recon at
+//   https://huggingface.co/Asher-1/multi_view_recon
 // (see the model catalog entry points below and aicore/asset_digests.h).
 
 #pragma once
@@ -64,10 +64,11 @@ AICORE_CAPI void aicore_querysplat_options_set_device(
 /** CPU thread count; <= 0 picks the backend default. */
 AICORE_CAPI void aicore_querysplat_options_set_threads(
         aicore_querysplat_options* opts, int n_threads);
-/** GPU f32-accuracy profile (default 1, torch parity): exact-F32 attention
- *  on CUDA, dequantized legacy-quant Linear weights on CPU/CUDA, and the
- *  Vulkan f32-accuracy instance profile. 0 opts into the fast (drift-prone)
- *  kernels; the choice is reported through the info JSON. */
+/** Session-local f32-accuracy profile (default 1): exact-F32 GPU attention,
+ *  dequantized legacy-quant Linear weights on CPU/CUDA, and CPU vector-dot
+ *  reductions for non-aligned TTO contractions. Does not change shared
+ *  backend policy. 0 permits faster kernels with different rounding;
+ *  the choice is reported through the info JSON. */
 AICORE_CAPI void aicore_querysplat_options_set_f32_accuracy(
         aicore_querysplat_options* opts, int enable);
 /** Preprocess target resolution before inference. 0,0 (the default) uses
@@ -112,13 +113,13 @@ AICORE_CAPI void aicore_querysplat_options_set_tto_snapshot_dir(
 AICORE_CAPI void aicore_querysplat_options_set_log_level(
         aicore_querysplat_options* opts, int log_level);
 /** Debug: dump parity stage tensors as raw f32 files into this directory
- *  after every run call (effective only in MAP_ANYTHING_ENABLE_DUMP builds;
- *  also routes the map_anything encoder dump). Empty (default) disables. */
+ *  after every run call (effective only in MULTI_VIEW_RECON_ENABLE_DUMP builds;
+ *  also routes the multi_view_recon encoder dump). Empty (default) disables. */
 AICORE_CAPI void aicore_querysplat_options_set_dump_dir(
         aicore_querysplat_options* opts, const char* dir);
 
 /** Load the dual-graph chain. Either path may be NULL or empty to resolve
- *  the catalog default (encoder: map_anything's vggt-omega-1b-512-q8_0,
+ *  the catalog default (encoder: multi_view_recon's vggt-omega-1b-512-q8_0,
  *  decoder: querysplat-paper-q8_0). Returns a context whose is_ready() may
  *  still be 0 (device admission failure); inspect
  *  aicore_querysplat_last_error(). NULL only on invalid input or
@@ -336,7 +337,7 @@ AICORE_CAPI char* aicore_querysplat_info_json(const aicore_querysplat_ctx* ctx);
  *
  *  The decoder-family + LPIPS models (published at
  *  https://huggingface.co/Asher-1/querysplat_vggto). The VGGT-Omega
- *  encoder entries are NOT duplicated here: they live in the map_anything
+ *  encoder entries are NOT duplicated here: they live in the multi_view_recon
  *  catalog (single source of truth for the shared GGUFs). */
 
 typedef struct aicore_querysplat_model_entry {
@@ -354,7 +355,7 @@ AICORE_CAPI int32_t aicore_querysplat_model_count(void);
 AICORE_CAPI const aicore_querysplat_model_entry* aicore_querysplat_model_at(
         int32_t index);
 /** Catalog default for a role ("decoder" | "encoder" | "lpips"); the
- *  encoder default delegates to the map_anything catalog. NULL on an
+ *  encoder default delegates to the multi_view_recon catalog. NULL on an
  *  unknown role. */
 AICORE_CAPI const char* aicore_querysplat_model_default(const char* role);
 /** Resolves a catalog filename into its cache path under the shared data

@@ -25,6 +25,7 @@
 #include <QUrl>
 
 #include "AnnotationLogging.h"
+#include "AnnotationOrderedJson.h"
 
 namespace {
 
@@ -85,6 +86,8 @@ RemoteServerClient::Settings RemoteServerClient::settings() const {
 }
 
 void RemoteServerClient::fetchModels() {
+    cancelModelFetch();
+    m_modelIds.clear();
     if (m_settings.serverUrl.isEmpty()) {
         emit modelsFetched({}, QStringLiteral("Remote server URL is empty"));
         return;
@@ -100,24 +103,36 @@ void RemoteServerClient::fetchModels() {
     // Qt 5.12 has no QNetworkReply::setTransferTimeout; a one-shot timer
     // aborts the reply on the configured budget instead.
     QNetworkReply* reply = m_nam.get(request);
+    m_modelsReply = reply;
     QTimer* timeout = new QTimer(reply);
     timeout->setSingleShot(true);
     QObject::connect(timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
     timeout->start(m_settings.timeoutSec * 1000);
     QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_modelsReply.clear();
         reply->deleteLater();
         QString error;
         if (reply->error() != QNetworkReply::NoError)
             error = QStringLiteral("Model list request failed: %1")
                             .arg(reply->errorString());
         QJsonObject body;
-        if (error.isEmpty()) body = parseJsonObject(reply->readAll(), error);
+        const QByteArray raw = reply->readAll().trimmed();
+        if (error.isEmpty()) body = parseJsonObject(raw, error);
         if (error.isEmpty()) {
             const QJsonObject data =
                     body.value(QStringLiteral("data")).toObject();
             if (data.isEmpty()) {
                 error = QStringLiteral("Remote server returned no models");
             } else {
+                // Python preserves the server's insertion order. QJsonObject
+                // sorts its keys, which can change the selected default model.
+                QStringList modelIds;
+                for (const auto& member : AnnotationOrderedJson::members(raw))
+                    if (member.first == QLatin1String("data"))
+                        for (const auto& model :
+                             AnnotationOrderedJson::members(member.second))
+                            modelIds.append(model.first);
+                m_modelIds = modelIds;
                 emit modelsFetched(data, QString());
                 return;
             }
@@ -126,6 +141,42 @@ void RemoteServerClient::fetchModels() {
                               .arg(error));
         emit modelsFetched({}, error);
     });
+}
+
+void RemoteServerClient::cancelModelFetch() {
+    if (!m_modelsReply) return;
+    auto* reply = m_modelsReply.data();
+    m_modelsReply.clear();
+    disconnect(reply, nullptr, this, nullptr);
+    reply->abort();
+    reply->deleteLater();
+}
+
+QStringList RemoteServerClient::annotationModelIds(
+        const QJsonObject& models) const {
+    QStringList ids;
+    for (const auto& id : m_modelIds) {
+        const auto capability =
+                models.value(id)
+                        .toObject()
+                        .value(QStringLiteral("capabilities"))
+                        .toObject()
+                        .value(QStringLiteral("ppocr_pipeline"));
+        bool document = capability.toBool();
+        if (capability.isObject()) {
+            const auto enabled =
+                    capability.toObject().value(QStringLiteral("enabled"));
+            document = !enabled.isBool() || enabled.toBool();
+        } else if (capability.isString()) {
+            const QString value = capability.toString().toCaseFolded();
+            document = QStringList{QStringLiteral("1"), QStringLiteral("true"),
+                                   QStringLiteral("yes"),
+                                   QStringLiteral("enabled")}
+                               .contains(value);
+        }
+        if (!document) ids.append(id);
+    }
+    return ids;
 }
 
 QString RemoteServerClient::dataUri(const QImage& image,
@@ -164,17 +215,20 @@ void RemoteServerClient::predict(const QImage& image,
                                  const QString& imagePath,
                                  const QString& modelId,
                                  const QVariantMap& extraParams) {
-    if (m_settings.serverUrl.isEmpty()) {
-        emit predictFinished({}, QStringLiteral("Remote server URL is empty"));
-        return;
+    QString error;
+    QString imageUri;
+    if (m_settings.serverUrl.isEmpty())
+        error = QStringLiteral("Remote server URL is empty");
+    else if (modelId.isEmpty())
+        error = QStringLiteral("No remote model selected");
+    else {
+        imageUri = dataUri(image, imagePath);
+        if (imageUri.endsWith(QLatin1String("base64,")))
+            error = QStringLiteral("Failed to encode the image");
     }
-    if (modelId.isEmpty()) {
-        emit predictFinished({}, QStringLiteral("No remote model selected"));
-        return;
-    }
-    const QString imageUri = dataUri(image, imagePath);
-    if (imageUri.size() <= QStringLiteral("data:;base64,").size()) {
-        emit predictFinished({}, QStringLiteral("Failed to encode the image"));
+    if (!error.isEmpty()) {
+        emit predictResult({}, error);
+        emit predictFinished({}, error);
         return;
     }
     QJsonObject params;
@@ -215,8 +269,14 @@ void RemoteServerClient::predict(const QImage& image,
     timeout->setSingleShot(true);
     QObject::connect(timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
     timeout->start(m_settings.timeoutSec * 1000);
+    // The selection can change before this asynchronous response arrives.
+    // Both an exported artifact and an empty result belong to the request.
+    const QString previewKey = modelId + QLatin1Char('|') + m_taskId +
+                               QLatin1Char('|') +
+                               QFileInfo(imagePath).absoluteFilePath();
     QObject::connect(
-            reply, &QNetworkReply::finished, this, [this, reply, imagePath]() {
+            reply, &QNetworkReply::finished, this,
+            [this, reply, imagePath, previewKey]() {
                 reply->deleteLater();
                 QString error;
                 if (reply->error() != QNetworkReply::NoError)
@@ -239,10 +299,7 @@ void RemoteServerClient::predict(const QImage& image,
                 // artifacts exports a new one. An export failure is a
                 // prediction error (upstream raises inside predict_shapes).
                 if (error.isEmpty()) {
-                    const QString key = m_modelId + QLatin1Char('|') +
-                                        m_taskId + QLatin1Char('|') +
-                                        QFileInfo(imagePath).absoluteFilePath();
-                    m_previewPaths.remove(key);
+                    m_previewPaths.remove(previewKey);
                     const auto artifacts =
                             data.value(QStringLiteral("artifacts"));
                     // Python truthiness: an empty list means no export.
@@ -253,7 +310,7 @@ void RemoteServerClient::predict(const QImage& image,
                             error = QStringLiteral(
                                     "Invalid remote image artifacts");
                         else
-                            m_previewPaths.insert(key, preview);
+                            m_previewPaths.insert(previewKey, preview);
                     }
                 }
                 if (!error.isEmpty())
@@ -270,6 +327,15 @@ void RemoteServerClient::setModelId(const QString& modelId,
     m_modelId = modelId;
     m_modelInfo = modelInfo;
     m_filterClasses = modelInfo.value(QStringLiteral("filter_classes"));
+}
+
+void RemoteServerClient::setFilterClasses(const QStringList& names) {
+    const QJsonValue classes = m_modelInfo.value(QStringLiteral("classes"));
+    const int count = classes.isArray() ? classes.toArray().size()
+                                        : classes.toObject().size();
+    // Upstream treats an empty selection and the full vocabulary as all.
+    m_filterClasses = names.size() == count ? QJsonArray()
+                                            : QJsonArray::fromStringList(names);
 }
 
 void RemoteServerClient::setTask(const QString& taskId) { m_taskId = taskId; }

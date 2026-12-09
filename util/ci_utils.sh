@@ -383,7 +383,7 @@ install_python_dependencies() {
 # same compiler bytes: keep full digests so a miss can be attributed honestly.
 print_ccache_key_inputs() {
     local compiler developer_dir digest metadata tool
-    local -a stat_fmt tools sha256 sha256
+    local -a stat_fmt tools sha256
     if [[ "$(uname -s)" == Darwin ]]; then
         developer_dir="${DEVELOPER_DIR:-$(xcode-select -p)}"
         if [[ -d "$developer_dir/Contents/Developer" ]]; then
@@ -392,7 +392,6 @@ print_ccache_key_inputs() {
         developer_dir="$(cd "$developer_dir" && pwd -P)" || return 1
         export DEVELOPER_DIR="$developer_dir"
         stat_fmt=(-L -f 'mtime=%m size=%z')
-        sha256=(shasum -a 256)
         sha256=(shasum -a 256)
         tools=(cc c++)
     else
@@ -434,6 +433,8 @@ build_mac_wheel() {
         # the build system of the main repo expects a main branch. make sure main exists
         git -C "${CLOUDVIEWER_ML_ROOT}" checkout -b main || true
         BUNDLE_CLOUDVIEWER_ML=ON
+        # The packaging import guard loads the bundled ML modules as well.
+        python -m pip install -r "${CLOUDVIEWER_ML_ROOT}/requirements.txt" || return
     else
         echo "CloudViewer-ML not available."
         BUNDLE_CLOUDVIEWER_ML=OFF
@@ -740,7 +741,7 @@ build_gui_app() {
                 "-DPLUGIN_STANDARD_QANYLABELING=ON"
                 "-DBUILD_SPIRULA=ON"
                 "-DPLUGIN_STANDARD_QSPIRULA=ON"
-                "-DPLUGIN_STANDARD_QMAPANYTHING=ON"
+                "-DPLUGIN_STANDARD_QMULTIVIEWRECON=ON"
                 "-DPLUGIN_STANDARD_QOPENPCDET=ON"
                 "-DPLUGIN_STANDARD_QINSTANTMESH=ON"
                 "-DPLUGIN_STANDARD_QVLXSEEK=ON"
@@ -789,6 +790,8 @@ build_pip_package() {
         # the build system of the main repo expects a main branch. make sure main exists
         git -C "${CLOUDVIEWER_ML_ROOT}" checkout -b main || true
         BUNDLE_CLOUDVIEWER_ML=ON
+        # The packaging import guard loads the bundled ML modules as well.
+        python -m pip install -r "${CLOUDVIEWER_ML_ROOT}/requirements.txt" || return
     else
         echo "CloudViewer-ML not available."
         BUNDLE_CLOUDVIEWER_ML=OFF
@@ -1010,11 +1013,24 @@ PY
     print('CUDA available: ', cloudViewer.core.cuda.is_available())
 PY
     run_python -X faulthandler -W default <<'PY'
-    import cloudViewer as cv
+    import sys, cloudViewer as cv
     enabled = cv._build_config.get('AICore_ENABLED', False)
     devices = cv.aicore.devices() if enabled else []
     ids = {d['id'] for d in devices}
-    assert not enabled or (cv.aicore.is_device_available('cpu') and 'cpu' in ids and 'blas' not in ids)
+    cpu_available = cv.aicore.is_device_available('cpu') if enabled else False
+    if enabled and 'cpu' not in ids and sys.platform == 'darwin':
+        import ctypes
+        dyld = ctypes.CDLL(None)
+        dyld._dyld_image_count.restype = ctypes.c_uint32
+        dyld._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+        dyld._dyld_get_image_name.restype = ctypes.c_char_p
+        for index in range(dyld._dyld_image_count()):
+            name = dyld._dyld_get_image_name(index).decode()
+            if any(part in name for part in ('libggml', 'libAICore', 'pybind')):
+                print('Loaded AICore runtime image:', name, flush=True)
+    assert not enabled or (cpu_available and 'cpu' in ids and 'blas' not in ids), (
+        f'AICore device contract failed: enabled={enabled}, '
+        f'cpu_available={cpu_available}, devices={devices}')
     assert not enabled or (callable(cv.aicore.prepare_examples) and callable(cv.aicore.run_examples))
     print('AICore devices:', devices)
 PY

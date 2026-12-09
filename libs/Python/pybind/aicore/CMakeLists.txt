@@ -26,7 +26,7 @@ target_sources(pybind PRIVATE
     lingbot/lingbot.cpp
     llm/llm.cpp
     loma/loma.cpp
-    map_anything/map_anything.cpp
+    multi_view_recon/multi_view_recon.cpp
     ocr/ocr.cpp
     openpcdet/open_pc_det.cpp
     querysplat/query_splat.cpp

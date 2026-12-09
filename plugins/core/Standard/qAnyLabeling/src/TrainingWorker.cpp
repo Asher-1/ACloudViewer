@@ -48,8 +48,9 @@ TrainingWorker::TrainingWorker(const QString& action, QObject* parent)
     m_timeoutTimer->setSingleShot(true);
     connect(m_timeoutTimer, &QTimer::timeout, this, [this]() {
         if (!m_running) return;
-        m_terminalSeen = true;
         terminateTree();
+        if (m_terminalSeen) return;
+        m_terminalSeen = true;
         emitError(tr("Environment detection timed out after %1 seconds")
                           .arg(m_timeoutMs / 1000),
                   QStringLiteral("probe_timeout"));
@@ -174,12 +175,15 @@ bool TrainingWorker::start(const QJsonObject& args,
     m_diagnostics.clear();
     m_stopping = false;
     m_terminalSeen = false;
+    m_pendingResult = {};
     if (m_process) {
         m_process->deleteLater();
         m_process = nullptr;
     }
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::MergedChannels);
+    if (m_action == QLatin1String("export"))
+        m_process->setWorkingDirectory(QFileInfo(script).absolutePath());
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
     env.insert(
@@ -197,8 +201,8 @@ bool TrainingWorker::start(const QJsonObject& args,
     });
     connect(m_process,
             QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this](int exitCode, QProcess::ExitStatus) {
-                handleFinished(exitCode);
+            [this](int exitCode, QProcess::ExitStatus status) {
+                handleFinished(exitCode, status == QProcess::NormalExit);
             });
     connect(m_process, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError processError) {
@@ -219,7 +223,9 @@ bool TrainingWorker::start(const QJsonObject& args,
     // Upstream start_new_session=True: own process group so stop() can
     // signal the whole training tree, not just the interpreter.
     qtCompatProcessStartNewSession(
-            m_process, python, {QStringLiteral("-u"), script, m_payloadPath});
+            m_process, python,
+            {QStringLiteral("-u"), QFileInfo(script).absoluteFilePath(),
+             m_payloadPath});
     if (m_timeoutMs > 0) m_timeoutTimer->start(m_timeoutMs);
     return true;
 }
@@ -227,9 +233,11 @@ bool TrainingWorker::start(const QJsonObject& args,
 void TrainingWorker::stop() {
     if (!m_running) return;
     m_stopping = true;
-    m_terminalSeen = true;
-    emit eventReceived(eventPrefix(m_action) + QStringLiteral("_stopped"),
-                       QJsonObject{});
+    if (!m_terminalSeen) {
+        m_terminalSeen = true;
+        emit eventReceived(eventPrefix(m_action) + QStringLiteral("_stopped"),
+                           QJsonObject{});
+    }
     terminateTree();
 }
 
@@ -259,6 +267,7 @@ void TrainingWorker::handleLine(const QByteArray& line) {
     }
     QJsonObject payload = parsed.object();
     if (payload.value(QStringLiteral("version")).toInt() != 1) {
+        if (m_terminalSeen || m_stopping) return;
         m_terminalSeen = true;
         emitError(tr("Unsupported worker protocol"),
                   QStringLiteral("protocol_error"));
@@ -268,14 +277,24 @@ void TrainingWorker::handleLine(const QByteArray& line) {
     payload.remove(QStringLiteral("event"));
     payload.remove(QStringLiteral("version"));
     if (type.isEmpty()) return;
-    if (type == QLatin1String("environment_detected") ||
-        type.endsWith(QLatin1String("_completed")) ||
-        type.endsWith(QLatin1String("_error")))
-        m_terminalSeen = true;
+    const bool success = type == QLatin1String("environment_detected") ||
+                         type.endsWith(QLatin1String("_completed"));
+    const bool failure = type.endsWith(QLatin1String("_error"));
+    if ((success || failure) && (m_terminalSeen || m_stopping)) return;
+    // A native runtime can fail during teardown after writing its result.
+    // The owning process must exit normally before the UI reports success.
+    if (success) {
+        if (m_pendingResult.isEmpty()) {
+            m_pendingResult = payload;
+            m_pendingResult.insert(QStringLiteral("event"), type);
+        }
+        return;
+    }
+    if (failure) m_terminalSeen = true;
     emit eventReceived(type, payload);
 }
 
-void TrainingWorker::handleFinished(int exitCode) {
+void TrainingWorker::handleFinished(int exitCode, bool normalExit) {
     if (!m_buffer.trimmed().isEmpty()) handleLine(m_buffer);
     m_buffer.clear();
     m_timeoutTimer->stop();
@@ -285,8 +304,16 @@ void TrainingWorker::handleFinished(int exitCode) {
         m_payloadPath.clear();
     }
     if (m_terminalSeen || m_stopping) return;
+    m_terminalSeen = true;
+    if (normalExit && exitCode == 0 && !m_pendingResult.isEmpty()) {
+        QJsonObject result = m_pendingResult;
+        m_pendingResult = {};
+        const QString type = result.take(QStringLiteral("event")).toString();
+        emit eventReceived(type, result);
+        return;
+    }
     // Upstream fallbacks when the child died without a terminal event.
-    if (m_action == QLatin1String("train") && exitCode == 0) {
+    if (m_action == QLatin1String("train") && normalExit && exitCode == 0) {
         emit eventReceived(
                 QStringLiteral("training_completed"),
                 QJsonObject{{QStringLiteral("results"), tr("Training completed "
@@ -298,7 +325,7 @@ void TrainingWorker::handleFinished(int exitCode) {
                     ? tr("Environment")
                     : (m_action == QLatin1String("export") ? tr("Export")
                                                            : tr("Training"));
-    if (exitCode != 0) {
+    if (!normalExit || exitCode != 0) {
         QJsonObject data{
                 {QStringLiteral("error"), tr("%1 process exited with code %2")
                                                   .arg(subject)

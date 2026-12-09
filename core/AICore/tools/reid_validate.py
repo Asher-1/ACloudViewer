@@ -52,6 +52,7 @@ def torch_baseline(pt_path, img, boxes, imgsz):
     (1280-dim), matching the GGML graph's embed export point."""
     import torch
     from ultralytics import YOLO
+    from ultralytics.utils.plotting import save_one_box
 
     yolo = YOLO(pt_path)
     model = yolo.model
@@ -61,14 +62,8 @@ def torch_baseline(pt_path, img, boxes, imgsz):
     head = seq[-1]  # Classify head
 
     def prep(b):
-        w, hh = b[2] - b[0], b[3] - b[1]
-        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        nw, nh = w * 1.02 + 20, hh * 1.02 + 20  # pad=10 per side, total +20
-        x1 = int(np.clip(int(cx - nw / 2), 0, img.shape[1]))
-        y1 = int(np.clip(int(cy - nh / 2), 0, img.shape[0]))
-        x2 = int(np.clip(int(cx + nw / 2), 0, img.shape[1]))
-        y2 = int(np.clip(int(cy + nh / 2), 0, img.shape[0]))
-        crop = img[y1:y2, x1:x2]
+        # The synthetic image is already RGB; keep its channel order.
+        crop = save_one_box(torch.as_tensor(b), img, BGR=True, save=False)
         t = crop.transpose(2, 0, 1)[None].astype(np.float32) / 255
         if t.shape[2] != imgsz or t.shape[3] != imgsz:
             t = torch.nn.functional.interpolate(
@@ -94,6 +89,7 @@ def ort_baseline(pt_path, img, boxes, imgsz):
     import io
     import torch
     from ultralytics import YOLO
+    from ultralytics.utils.plotting import save_one_box
 
     m = YOLO(pt_path).model
     m.eval()
@@ -134,14 +130,7 @@ def ort_baseline(pt_path, img, boxes, imgsz):
 
     rows = []
     for b in boxes:
-        w, hh = b[2] - b[0], b[3] - b[1]
-        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        nw, nh = w * 1.02 + 20, hh * 1.02 + 20
-        x1 = int(np.clip(int(cx - nw / 2), 0, img.shape[1]))
-        y1 = int(np.clip(int(cy - nh / 2), 0, img.shape[0]))
-        x2 = int(np.clip(int(cx + nw / 2), 0, img.shape[1]))
-        y2 = int(np.clip(int(cy + nh / 2), 0, img.shape[0]))
-        crop = img[y1:y2, x1:x2]
+        crop = save_one_box(torch.as_tensor(b), img, BGR=True, save=False)
         t = crop.transpose(2, 0, 1)[None].astype(np.float32) / 255
         if t.shape[2] != imgsz or t.shape[3] != imgsz:
             import torch

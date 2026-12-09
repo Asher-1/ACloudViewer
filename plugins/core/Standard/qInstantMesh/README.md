@@ -404,7 +404,7 @@ These results do not validate the final latents or generated views.
 new authenticated noise input gate, original component limits, shared RMBG
 precisions and short lifecycle cases. `automation-broad-v4.xml` records 222
 build-directory L1/L2/L5 and native schema checks passing. The v1 broad configure
-FAIL remains preserved: qMapAnything linked a nonexistent Eigen target when
+FAIL remains preserved: qMultiViewRecon linked a nonexistent Eigen target when
 using vendored Eigen; both consumers now use the existing `3rdparty_eigen3`
 provider. No consumer was disabled to pass the broad gate.
 

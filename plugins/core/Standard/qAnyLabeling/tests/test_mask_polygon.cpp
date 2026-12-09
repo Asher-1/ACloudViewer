@@ -66,6 +66,17 @@ TEST(MaskPolygon, RefinedContourKeepsSourceOrderAndFiltersSmallFragments) {
     EXPECT_EQ(points, (QVector<QPointF>{QPointF(20, 12), QPointF(20, 18),
                                         QPointF(26, 18), QPointF(26, 12),
                                         QPointF(20, 12)}));
+    const auto contours =
+            refinedMaskPolygons(mask.data(), width, height, width, .005);
+    ASSERT_EQ(contours.size(), 2);
+    EXPECT_EQ(contours.first(), points.mid(0, points.size() - 1));
+    EXPECT_EQ(contours.last(),
+              (QVector<QPointF>{QPointF(1, 1), QPointF(1, 10), QPointF(10, 10),
+                                QPointF(10, 1)}));
+    EXPECT_EQ(approximateMaskContour(largestExternalMaskContour(
+                                             mask.data(), width, height, width),
+                                     .005),
+              contours.last());
 }
 
 TEST(MaskPolygon, SelectsLargestExternalContourWithoutFillingHole) {
@@ -104,6 +115,23 @@ TEST(MaskPolygon, RejectsInvalidMaskViews) {
     EXPECT_TRUE(largestMaskPolygon(mask.data(), width, height, 2).isEmpty());
     EXPECT_TRUE(externalMaskContours(nullptr, width, height, stride).isEmpty());
     EXPECT_TRUE(externalMaskContours(mask.data(), width, height, 2).isEmpty());
+    EXPECT_TRUE(largestExternalMaskContour(nullptr, width, height, stride)
+                        .isEmpty());
+}
+
+TEST(MaskPolygon, AutomaticMasksFilterContourAreaBeforeApproximation) {
+    constexpr int width = 12, height = 10, stride = 16;
+    std::vector<uint8_t> mask(stride * height);
+    for (int y = 1; y <= 4; ++y)
+        for (int x = 1; x <= 4; ++x) mask[y * stride + x] = 255;
+    mask[8 * stride + 10] = 255;
+    EXPECT_EQ(externalMaskContours(mask.data(), width, height, stride).size(),
+              2);
+    EXPECT_EQ(
+            externalMaskContours(mask.data(), width, height, stride, 9).size(),
+            1);
+    EXPECT_TRUE(externalMaskContours(mask.data(), width, height, stride, 10)
+                        .isEmpty());
 }
 
 TEST(MaskPolygon, ExternalContoursKeepDiagonalConnectivityAndDiscoveryOrder) {

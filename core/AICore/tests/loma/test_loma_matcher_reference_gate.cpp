@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "aicore/loma_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -63,7 +64,11 @@ bool LoadReference(const char* path, Reference* reference) {
         !Read(stream, &reference->n1) || !Read(stream, &reference->dimension) ||
         !Read(stream, &reference->width) || !Read(stream, &reference->height) ||
         !Read(stream, &count) || version != 1 || reference->n0 == 0 ||
-        reference->n1 == 0 || reference->dimension == 0 || count == 0) {
+        reference->n1 == 0 || reference->n0 > 2048 || reference->n1 > 2048 ||
+        (reference->dimension != 128 && reference->dimension != 256) ||
+        reference->width == 0 || reference->height == 0 ||
+        reference->width > 4096 || reference->height > 4096 || count == 0 ||
+        count > reference->n0) {
         return false;
     }
     if (!ReadFloats(stream, &reference->pixels0, 2 * reference->n0) ||
@@ -87,7 +92,9 @@ bool LoadReference(const char* path, Reference* reference) {
             !std::isfinite(score)) {
             return false;
         }
-        reference->matches[{index0, index1}] = score;
+        if (!reference->matches.emplace(std::make_pair(index0, index1), score)
+                     .second)
+            return false;
     }
     return stream.peek() == std::ifstream::traits_type::eof();
 }
@@ -115,6 +122,12 @@ int main() {
     }
     if (device == nullptr || device[0] == '\0') device = "cpu";
 
+    const char* thread_text = std::getenv("AICORE_TEST_THREADS");
+    const int threads = thread_text ? std::atoi(thread_text) : 4;
+    if (threads <= 0) {
+        std::fprintf(stderr, "AICORE_TEST_THREADS must be positive\n");
+        return 1;
+    }
     Reference reference;
     if (!LoadReference(fixture, &reference)) {
         std::fprintf(stderr, "invalid LoMa ONNX-reference fixture\n");
@@ -138,6 +151,7 @@ int main() {
             static_cast<int32_t>(reference.height)};
     aicore_loma_matcher_options* options = aicore_loma_matcher_options_new();
     aicore_loma_matcher_options_set_device(options, device);
+    aicore_loma_matcher_options_set_threads(options, threads);
     aicore_loma_matcher_options_set_min_score(options, 0.1);
     aicore_loma_matcher_ctx* context = aicore_loma_matcher_load(model, options);
     aicore_loma_matcher_options_free(options);
@@ -151,10 +165,19 @@ int main() {
     int32_t count = 0;
     const int rc = aicore_loma_matcher_run(context, &image0, &image1,
                                            &raw_matches, &count);
+    if (rc != 0 || count < 0 || (count && raw_matches == nullptr)) {
+        std::fprintf(stderr, "LoMa matcher failed: %s\n",
+                     aicore_loma_matcher_last_error(context));
+        aicore_loma_free_matches(raw_matches);
+        aicore_loma_matcher_free(context);
+        return 1;
+    }
     std::set<std::pair<int32_t, int32_t>> predicted;
     std::map<std::pair<int32_t, int32_t>, float> predicted_scores;
     for (int32_t index = 0; index < count; ++index) {
         if (raw_matches[index].idx0 < 0 || raw_matches[index].idx1 < 0 ||
+            raw_matches[index].idx0 >= static_cast<int32_t>(reference.n0) ||
+            raw_matches[index].idx1 >= static_cast<int32_t>(reference.n1) ||
             !std::isfinite(raw_matches[index].score)) {
             std::fprintf(stderr, "LoMa returned an invalid match\n");
             aicore_loma_free_matches(raw_matches);
@@ -163,9 +186,20 @@ int main() {
         }
         const auto pair = std::make_pair(raw_matches[index].idx0,
                                          raw_matches[index].idx1);
-        predicted.insert(pair);
+        if (!predicted.insert(pair).second) {
+            std::fprintf(stderr, "LoMa returned a duplicate match\n");
+            aicore_loma_free_matches(raw_matches);
+            aicore_loma_matcher_free(context);
+            return 1;
+        }
         predicted_scores[pair] = raw_matches[index].score;
     }
+    const uint64_t hash = aicore::test::fnv1a(
+            raw_matches, static_cast<size_t>(count) * sizeof(*raw_matches));
+    aicore_pipeline_timings timing{};
+    aicore_loma_matcher_last_pipeline_timings(context, &timing);
+    aicore::test::printValidationResult("loma-matcher-reference", device, hash,
+                                        &timing);
     aicore_loma_free_matches(raw_matches);
     const std::set<std::pair<int32_t, int32_t>> expected = [&] {
         std::set<std::pair<int32_t, int32_t>> output;

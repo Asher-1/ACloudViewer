@@ -4,20 +4,50 @@
 # Copyright (c) 2018-2024 www.cloudViewer.org
 # SPDX-License-Identifier: MIT
 # ----------------------------------------------------------------------------
-"""Run table recipes, local inputs or batches through the public API."""
+"""Compose OCR and table structure models into cells, text and HTML."""
 
-from pathlib import Path
-import sys
+import cloudViewer as cv
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from task import task_main
+    from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
-    from .task import task_main
+    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
 def main(argv=None):
-    return task_main("table", argv)
+    parser = parser_for("table", __doc__)
+    parser.add_argument("--use-layout-regions", action="store_true")
+    parser.add_argument("--layout-model")
+    parser.add_argument("--minimum-region-score", type=float, default=0)
+    parser.add_argument("--fallback-region-mask", type=int, default=0)
+    parser.add_argument("--cell-join-mode", type=int, default=0)
+    args = parser.parse_args(argv)
+    recipe = select_recipe(parser, args, "table")
+    if recipe is None:
+        return 0
+    model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
+                                         args.data_root)
+    paths = input_paths(args, recipe)
+    models = recipe["models"]
+    detector = cv.aicore.prepare_model(models["detector"], args.data_root)
+    recognizer = cv.aicore.prepare_model(models["recognizer"], args.data_root)
+    if args.use_layout_regions and not args.layout_model:
+        parser.error("--use-layout-regions requires --layout-model")
+    layout = cv.aicore.prepare_model(
+        args.layout_model, args.data_root) if args.layout_model else ""
+    with cv.aicore.OcrSession(detector, recognizer, device=args.device, threads=args.threads,
+                               layout_path=layout) as ocr, \
+         cv.aicore.TableSession(model_path, device=args.device, threads=args.threads) as table:
+        for path in paths:
+            image = read_image(path)
+            result = table.infer(image,
+                                 ocr=ocr,
+                                 use_layout_regions=args.use_layout_regions,
+                                 minimum_region_score=args.minimum_region_score,
+                                 fallback_region_mask=args.fallback_region_mask,
+                                 cell_join_mode=args.cell_join_mode)
+            show_result(args, recipe, result, [path], [image])
+    return 0
 
 
 if __name__ == "__main__":

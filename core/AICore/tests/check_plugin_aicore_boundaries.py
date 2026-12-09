@@ -22,9 +22,14 @@ FORBIDDEN_INCLUDE = re.compile(
 FORBIDDEN_ENV = re.compile(r"\b(?:getenv|std::getenv|qEnvironmentVariable)\s*\(")
 # A drive-letter path must be a real path prefix.  ``db://`` and prose such
 # as ``error:\n`` otherwise look like ``b:/`` and ``r:\n`` to a broad regex.
+# UNC prefixes have two backslashes in a raw string and four in an escaped
+# C++ string. Matching either complete form avoids mistaking regex escapes
+# (for example, \\r\\n) for a server/share pair.
 ABSOLUTE_PATH = re.compile(
     r"(?:(?<![A-Za-z0-9_./~\-])/(?:home|Users|tmp|mnt|opt|data)/|"
-    r"(?<![A-Za-z])[A-Za-z]:[\\/](?![nrt])|\\\\[^\\]+\\[^\\]+)")
+    r"(?<![A-Za-z])[A-Za-z]:[\\/](?![nrt])|"
+    r"(?<!\\)(?:\\\\[A-Za-z0-9_.-]+\\|"
+    r"\\\\\\\\[A-Za-z0-9_.-]+\\\\)[A-Za-z0-9_.$ -]+)")
 PRIVATE_MODEL_OWNER = re.compile(
     r"(?:aicore/asset_digests\.h|QNetworkAccessManager|QNetworkReply|"
     r"cloudViewer_downloads/releases/download|huggingface\.co/.*/resolve/)",

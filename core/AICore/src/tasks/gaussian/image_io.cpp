@@ -11,6 +11,7 @@
 
 #include <QImage>
 #include <QImageReader>
+#include <QPainter>
 #include <algorithm>
 #include <cstring>
 
@@ -22,6 +23,12 @@ bool append_qimage_chw(const QImage& image_in,
                        std::vector<float>& out,
                        std::string& err) {
     QImage img = image_in.convertToFormat(QImage::Format_RGB888);
+    if (image_in.hasAlphaChannel()) {
+        // Match the object model's upstream white-background compositing.
+        img.fill(Qt::white);
+        QPainter painter(&img);
+        painter.drawImage(0, 0, image_in);
+    }
 
     // Center-crop to square
     const int w = img.width();

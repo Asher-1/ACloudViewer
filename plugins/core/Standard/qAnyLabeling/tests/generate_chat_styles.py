@@ -269,12 +269,29 @@ for path in pointcloud_sources:
                 pointcloud_module)
 # The lifted theme helpers read module state; the explicit hook wins.
 pointcloud_module["get_theme"] = lambda: pointcloud_module["THEME"]
+for name, arguments in (
+        ("dialog", ()), ("ok_btn", ()), ("cancel_btn", ()),
+        ("settings_combo", ()), ("normal_button", ()),
+        ("highlight_button", ()), ("double_spinbox", ()),
+        ("lineedit", ()), ("model_selection_scroll_area", ()),
+        ("toggle_positive", ("#90EE90",)),
+        ("toggle_negative", ("#FFB6C1",))):
+    values = []
+    for mode in ("LIGHT", "DARK"):
+        pointcloud_module["THEME"] = constants[mode]
+        pointcloud_module["_active_mode"] = mode.lower()
+        function = "toggle_button" if name.startswith("toggle_") else name
+        values.append(emit_style_text(
+            pointcloud_module["get_" + function + "_style"](*arguments).replace(
+                ":/images/images/", ":/CC/plugin/qAnyLabeling/images/")))
+    style_rows.append('{"workspace_%s", %s, %s},' % (name, *values))
 for path in pointcloud_sources:
     lines.append("// %s SHA-256 %s" % (path.relative_to(
         args.upstream), hashlib.sha256(path.read_bytes()).hexdigest()))
 values = []
 for mode in ("LIGHT", "DARK"):
     pointcloud_module["THEME"] = constants[mode]
+    pointcloud_module["_active_mode"] = mode.lower()
     value = pointcloud_module["get_pointcloud_style"]()
     assert ")chatstyle\"" not in value
     value = value.replace(":/images/images/",
@@ -290,6 +307,36 @@ for key in ("text", "text_secondary", "background", "background_secondary",
     values = [emit_style_text(constants[mode][key])
               for mode in ("LIGHT", "DARK")]
     style_rows.append('{"pointcloud_theme_%s", %s, %s},' % (key, *values))
+# Remote class filtering uses the same source list and SearchBar styles.
+filter_source = base / "widgets/classes_filter_dialog.py"
+search_source = base / "widgets/searchable_model_dropdown.py"
+filter_function = next(node for node in ast.parse(filter_source.read_text()).body
+                       if isinstance(node, ast.FunctionDef)
+                       and node.name == "_list_widget_style")
+exec(compile(ast.Module(body=[filter_function], type_ignores=[]),
+             str(filter_source), "exec"), namespace)
+search_class = next(node for node in ast.parse(search_source.read_text()).body
+                    if isinstance(node, ast.ClassDef) and node.name == "SearchBar")
+search_init = next(node for node in search_class.body
+                   if isinstance(node, ast.FunctionDef) and node.name == "__init__")
+search_expression = next(node.args[0] for node in ast.walk(search_init)
+                         if isinstance(node, ast.Call)
+                         and isinstance(node.func, ast.Attribute)
+                         and node.func.attr == "setStyleSheet")
+for name in ("list", "search"):
+    values = []
+    for mode in ("LIGHT", "DARK"):
+        namespace["THEME"] = constants[mode]
+        namespace["t"] = constants[mode]
+        value = (namespace["_list_widget_style"]() if name == "list" else
+                 eval(compile(ast.Expression(search_expression),
+                              str(search_source), "eval"), namespace))
+        values.append(emit_style_text(value.replace(
+            ":/images/images/", ":/CC/plugin/qAnyLabeling/images/")))
+    style_rows.append('{"classes_filter_%s", %s, %s},' % (name, *values))
+for path in (filter_source, search_source):
+    lines.append("// %s SHA-256 %s" % (path.relative_to(args.upstream),
+                 hashlib.sha256(path.read_bytes()).hexdigest()))
 lines.append("static const Style styles[] = {")
 lines.extend(style_rows)
 lines.append("};")

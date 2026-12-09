@@ -14,10 +14,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1896,6 +1899,126 @@ AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_seg_image(
     return image_from_view(image, &input) ? run_segment(ctx, input) : nullptr;
 }
 
+AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_sam2_segment_image(
+        aicore_yolo_ctx* ctx,
+        aicore_sam3_ctx* segmenter,
+        const aicore_image_view* image) {
+    if (!ctx) return nullptr;
+    ctx->has_timings = false;
+    const auto start = yolo::Clock::now();
+    try {
+        auto require = [](bool condition, const char* message) {
+            if (!condition)
+                throw std::runtime_error(
+                        message && *message ? message
+                                            : "YOLO/SAM2 operation failed");
+        };
+        require(aicore_yolo_is_ready(ctx) && image && segmenter,
+                "invalid YOLO/SAM2 context or image");
+        require(aicore_sam3_context_model_type(segmenter) ==
+                                AICORE_SAM3_MODEL_SAM2 &&
+                        aicore_sam3_context_sam2_profile(segmenter) ==
+                                AICORE_SAM2_PROFILE_XANYLABELING,
+                "YOLO/SAM2 requires the SAM2 X-AnyLabeling profile");
+        require(!aicore_cancel_requested(), "cancelled");
+        std::vector<uint8_t> packed;
+        require(aicore::capi::image_view_to_packed_rgb(*image, packed),
+                "invalid YOLO/SAM2 image view/stride/format");
+        const aicore_image_view rgb{packed.data(), image->width, image->height,
+                                    size_t(image->width) * 3,
+                                    AICORE_IMAGE_RGB8};
+        const double preparation_ms = yolo::ms_since(start);
+        // Detection replaces last_error; read it only after the call returns.
+        if (aicore_yolo_detect_image(ctx, &rgb) != 0)
+            throw std::runtime_error(ctx->last_error);
+        auto timing = ctx->timings;
+        timing.preprocess_ms += preparation_ms;
+        auto result = std::make_unique<aicore_yolo_segment_result>();
+        result->dets = ctx->last_detections;
+        result->class_names = effective_class_names(ctx);
+        result->masks.reserve(result->dets.size());
+        for (const auto& detection : result->dets) {
+            require(!aicore_cancel_requested(), "cancelled");
+            for (float value :
+                 {detection.x1, detection.y1, detection.x2, detection.y2})
+                require(std::isfinite(value) &&
+                                double(value) >=
+                                        std::numeric_limits<int>::min() &&
+                                double(value) <=
+                                        std::numeric_limits<int>::max(),
+                        "invalid YOLO box coordinate");
+            aicore_sam3_pvs_prompt prompt{};
+            prompt.use_box = 1;
+            prompt.multimask = 1;
+            prompt.box = {float(int(detection.x1)), float(int(detection.y1)),
+                          float(int(detection.x2)), float(int(detection.y2))};
+            std::unique_ptr<aicore_sam3_seg_result,
+                            decltype(&aicore_sam3_seg_result_free)>
+                    masks(aicore_sam3_segment_pvs_image_view(segmenter, &prompt,
+                                                             &rgb),
+                          aicore_sam3_seg_result_free);
+            require(bool(masks), aicore_sam3_last_error(segmenter));
+            require(!aicore_cancel_requested(), "cancelled");
+            aicore_pipeline_timings child{};
+            require(aicore_sam3_last_pipeline_timings(segmenter, &child) == 0,
+                    "SAM2 returned no pipeline timing");
+            const uint32_t stages =
+                    AICORE_TIMING_PREPROCESS | AICORE_TIMING_INFERENCE;
+            require((child.valid_fields & stages) == stages &&
+                            std::isfinite(child.preprocess_ms) &&
+                            child.preprocess_ms >= 0 &&
+                            std::isfinite(child.inference_ms) &&
+                            child.inference_ms >= 0,
+                    "SAM2 returned invalid pipeline timing");
+            timing.preprocess_ms += child.preprocess_ms;
+            timing.inference_ms += child.inference_ms;
+            int best = -1;
+            for (int index = 0; index < aicore_sam3_seg_det_count(masks.get());
+                 ++index) {
+                const float score =
+                        aicore_sam3_seg_det_iou_at(masks.get(), index);
+                require(std::isfinite(score), "non-finite SAM2 mask score");
+                if (best < 0 ||
+                    score > aicore_sam3_seg_det_iou_at(masks.get(), best))
+                    best = index;
+            }
+            require(best >= 0, "SAM2 returned no masks");
+            const auto mask = aicore_sam3_seg_mask_at(masks.get(), best);
+            require(mask.data && mask.width == image->width &&
+                            mask.height == image->height &&
+                            mask.row_stride_bytes >= size_t(mask.width),
+                    "invalid SAM2 source-image mask");
+            yolo::SegMask owned;
+            owned.w = mask.width;
+            owned.h = mask.height;
+            owned.bits.resize(size_t(mask.width) * mask.height);
+            for (int row = 0; row < mask.height; ++row) {
+                const auto* source = static_cast<const uint8_t*>(mask.data) +
+                                     size_t(row) * mask.row_stride_bytes;
+                std::transform(
+                        source, source + mask.width,
+                        owned.bits.data() + size_t(row) * mask.width,
+                        [](uint8_t value) { return uint8_t(value != 0); });
+            }
+            result->masks.push_back(std::move(owned));
+        }
+        timing.e2e_ms = yolo::ms_since(start);
+        timing.postprocess_ms =
+                timing.e2e_ms - timing.preprocess_ms - timing.inference_ms;
+        timing.json_ms = 0;
+        ctx->timings = timing;
+        ctx->has_timings = true;
+        ctx->last_error.clear();
+        return result.release();
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+    } catch (...) {
+        ctx->last_error = "unknown YOLO/SAM2 composition error";
+    }
+    ctx->has_timings = false;
+    return nullptr;
+}
+
 AICORE_CAPI int aicore_yolo_seg_det_count(
         const aicore_yolo_segment_result* res) {
     return res != nullptr ? (int)res->dets.size() : 0;
@@ -2337,6 +2460,12 @@ AICORE_CAPI int aicore_yolo_context_has_text_input(const aicore_yolo_ctx* ctx) {
             ctx->engine->model.has_text_input)
                    ? 1
                    : 0;
+}
+
+AICORE_CAPI int aicore_yolo_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user) {
+    return aicore::capi::model_class_names(path, "yolo.class_names", receive,
+                                           user);
 }
 
 AICORE_CAPI const char* aicore_yolo_context_model_name(aicore_yolo_ctx* ctx) {

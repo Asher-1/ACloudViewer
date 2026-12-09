@@ -7,7 +7,7 @@ NAME_LINES={
  'DA3':('DA3',),'DeepLSD':('DeepLSD',),'FaceDetect':('Face','Detect'),
  'FreeSplatter':('Free','Splatter'),'GKD':('qGKD',),'InstantMesh':('Instant','Mesh'),
  'LightGlue':('Light','Glue'),'LingBot-Map':('LingBot-','Map'),
- 'MapAnything':('MAP','ANYTHING'),'OCR':('OCR',),'OpenPCDet':('Open','PCDet'),
+ 'MultiViewRecon':('MULTI·VIEW','RECON'),'OCR':('OCR',),'OpenPCDet':('Open','PCDet'),
  'QuerySplat':('QUERY','SPLAT'),'RAM++':('RAM++',),'RF-DETR':('RF-DETR',),
  'RMBG':('RMBG',),'RelateAnything':('Relate','Anything'),'SAM3':('SAM3',),
  'SAM3D':('Sam3D',),'TRELLIS.2':('TRELLIS.2',),'VLX-Seek':('VLX-Seek',),
@@ -16,7 +16,7 @@ NAME_LINES={
 SOURCE_CAPTIONS={
  'DA3':('Depth',),'DeepLSD':('Deep LSD',),'FreeSplatter':('FS',),
  'LightGlue':('LG',),'LingBot-Map':('qLingbotMap',),
- 'MapAnything':('VGGT','MAP·3D'),'QuerySplat':('VGGT','3DGS'),
+ 'MultiViewRecon':('VGGT','MAP·3D'),'QuerySplat':('VGGT','3DGS'),
  'RelateAnything':('SCENE RELATIONS',),'TRELLIS.2':('qTrellis',),'YOLO':('DEP',),
 }
 
@@ -28,7 +28,7 @@ FAMILY={
 'FaceDetect':('identity','#F2ECE4','#9A846A'),'FreeSplatter':('splats','#E9EFE8','#73896C'),
 'GKD':('keypoints','#F1EEE3','#968D68'),'InstantMesh':('mesh','#E7EDF1','#758C9A'),
 'LightGlue':('matching','#EBEEF5','#7987A5'),'LingBot-Map':('trajectory','#E8F0EE','#6B8D83'),
-'MapAnything':('mapping','#E8EDF1','#6D899C'),'OCR':('text','#F1EEE5','#96896E'),
+'MultiViewRecon':('mapping','#E8EDF1','#6D899C'),'OCR':('text','#F1EEE5','#96896E'),
 'OpenPCDet':('boxes','#EDF0E5','#81916A'),'QuerySplat':('query','#EDEAF2','#8E809B'),
 'RAM++':('tags','#ECEEE5','#8B916B'),'RF-DETR':('detect','#E7EEEF','#6A8B91'),
 'RMBG':('matte','#EEEEEC','#888B85'),'RelateAnything':('relations','#F1EDE6','#998B73'),
@@ -117,7 +117,7 @@ def build(name):
   marks=''.join(P.line(*left[a],*right[b],P.GREY_MID,.55) for a,b in links)+_ptcloud(left,P.BLUE_STRONG,.78)+_ptcloud(right,P.GREEN,.78)
  elif name=='LingBot-Map':
   marks=P.stroke('M 4 7 C 7 3 17 3 20 8 C 22 12 18 18 12 18 C 7 18 4 14 6 10 C 8 7 13 7 15 10',colour=P.BLUE_STRONG,sw=1.1)+_camera(1,2,.48)+_camera(17,14,.48)+P.circle(12,10,1.5,P.YELLOW)
- elif name=='MapAnything':
+ elif name=='MultiViewRecon':
   marks=_camera(1,6,.58)+_camera(17,6,.58)+P.arrow(7,11,11,11,P.GREEN,head=1.2,sw=.8)+P.poly([(4,18),(12,14),(21,17),(13,21)],P.BLUE_PALE)+P.stroke('M 4 18 L 13 21 L 21 17 M 13 21 V 17',sw=.55)
  elif name=='OCR':
   marks=_label_doc()+P.circle(17,16,3.1,'none',outline=P.GREEN)+P.line(19.3,18.3,22,21,P.BLUE_STRONG,1.1)
@@ -156,7 +156,7 @@ def badge(text):
 NAMES={
 'qDA3':'DA3','qDeepLSD':'DeepLSD','qFaceDetect':'FaceDetect','qFreeSplatter':'FreeSplatter',
 'qGKD':'GKD','qInstantMesh':'InstantMesh','qLightGlue':'LightGlue','qLingbotMap':'LingBot-Map',
-'qMapAnything':'MapAnything','qOCR':'OCR','qOpenPCDet':'OpenPCDet','qQuerySplat':'QuerySplat',
+'qMultiViewRecon':'MultiViewRecon','qOCR':'OCR','qOpenPCDet':'OpenPCDet','qQuerySplat':'QuerySplat',
 'qRAM':'RAM++','qRFDetr':'RF-DETR','qRMBG':'RMBG','qRelateAnything':'RelateAnything',
 'qSAM3':'SAM3','qSAM3D':'SAM3D','qTrellis':'TRELLIS.2','qVLXSeek':'VLX-Seek',
 'qWeVisOne':'WeVisOne','qYOLO':'YOLO'}

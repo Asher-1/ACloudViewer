@@ -118,15 +118,14 @@ void source_affine_norm(ggml_tensor *dst,
                 result[c] = result[c] * scale[c] + bias[c];
             continue;
         }
-        float mean = 0.f;
-        if (kind == 2) {
-            for (int c = 0; c < columns; ++c) mean += values[c];
-            mean /= columns;
-        } else {
-            double sum = 0.;
-            for (int c = 0; c < columns; ++c) sum += values[c];
-            mean = float(sum / columns);
+        if (kind != 2) {
+            aicore::source_math::affine_normalize(values, result, scale, bias,
+                                                  columns, 1e-5f);
+            continue;
         }
+        float mean = 0.f;
+        for (int c = 0; c < columns; ++c) mean += values[c];
+        mean /= columns;
         float square[8] = {};
         for (int c = 0; c < columns; ++c) {
             const float value = values[c] - mean;
@@ -138,8 +137,7 @@ void source_affine_norm(ggml_tensor *dst,
         const float inverse = 1.f / std::sqrt(variance / columns + 1e-5f);
         for (int c = 0; c < columns; ++c) {
             const float normalized = (values[c] - mean) * inverse;
-            result[c] = kind == 2 ? normalized * scale[c] + bias[c]
-                                  : std::fma(normalized, scale[c], bias[c]);
+            result[c] = normalized * scale[c] + bias[c];
         }
     }
 }

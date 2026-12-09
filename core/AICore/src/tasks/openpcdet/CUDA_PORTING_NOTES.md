@@ -78,7 +78,7 @@ Sparse execution (23ms) and GPU rulebook generation (4ms) match upstream.
 5. **Node-name deconv opt-in**: upstream globally dispatches
    `conv2d_transpose_gemm_path`; this repository follows 0021/0022 node-name
    opt-in (`opcpd_deconv`). Only OpenPCDet F32 deblock changes; f16 (SAM3),
-   pristine mapany and other tasks keep their routes.
+   pristine parity and other tasks keep their routes.
 6. **Do not port `ggml_conv_2d_direct_packed` (evidence veto)**: upstream
    `bev_backbone.cpp` limits packed kernels to quantized weights. All 50 f32
    centerpoint conv nodes measured by `OPCPD_CONVDBG` use wino/f16-s2/fast-b4,

@@ -3,6 +3,186 @@ ACloudViewer Version History
 
 v3.9.5-Beta (Asher) - 08/04/2026
 --------------------------------
+- qMultiViewRecon naming (plugin, AICore task, C ABI, assets):
+    - Plugin `qMultiViewRecon`, CMake option
+      `PLUGIN_STANDARD_QMULTIVIEWRECON`, target `QMULTIVIEWRECON_PLUGIN`,
+      class prefix `MultiViewRecon*`, headless keyword
+      `-MULTI_VIEW_RECONSTRUCT`, JSON-RPC method `multiviewrecon.reconstruct`.
+    - AICore task `core/AICore/src/tasks/multi_view_recon/` and public header
+      `aicore/multi_view_recon_capi.h`.
+    - BREAKING C ABI: the symbols are `aicore_multi_view_recon_*` and
+      `aicore_multi_view_recon_abi_version()` returns 3. The Python session
+      class is `MultiViewReconSession`.
+    - Models: Hugging Face repository `Asher-1/multi_view_recon`. Every
+      catalog row publishes only its canonical URL (verified 2026-12-07: all
+      25 rows answer `200` at the pinned revision) and the pinned digest gates
+      the final bytes. The model cache is `extract/multi_view_recon_models/`.
+    - Test data: the GitHub release tag is `multi_view_recon_test_data` (the
+      same 13 scene zips, same names and digests) and the group directory is
+      `extract/multi_view_recon_test_data/`.
+    - The ggml patch owner directory is now `multi_view_recon_merged/` and its
+      patch file is `0001-multi-view-recon-ggml-parity.patch`. Every `.patch`
+      under the owner directory is SHA-256'd into the ExternalProject patch
+      signature, so the move discards the fetched source tree and replays the
+      whole chain from pristine; all six manifests (CPU, CUDA, Vulkan,
+      CUDA+Vulkan, Metal, llama-root) replay clean.
+    - Upstream-parity identifiers renamed `mapany*` -> `parity*`: the
+      `ggml_cuda_parity` namespace, the `parity_*` flash-attention and refiner
+      node-name prefixes, the `parity/` CUDA twin directory and the `PARITY_*`
+      macros. They are a two-sided contract — the graph sets the name and the
+      patch gates on `strncmp(name, "parity_", 7)` — so the rename is one
+      synchronized edit across the AICore graph builder, the six ggml patches
+      that create or match those names (0002, 0005, 0015, 0026, 0038 and the
+      `multi_view_recon_merged` owner copy) and the CUDA + Vulkan kernels.
+      Both spellings are six characters, so no length constant moved; the
+      bit-exact CUDA and Vulkan upstream-frames gates re-run against the
+      renamed chain.
+    - Identifier pass over the plugin/task-owned names:
+      `ecvTestDataRepository::Dataset::MultiViewRecon*` (13 scene enums),
+      `getMultiViewReconSceneImages()`, the `MultiViewReconScene` /
+      `kMultiViewReconScenes` / `kMultiViewReconTestGroupDir` /
+      `kMultiViewReconDownloadBase` helpers and their scene display labels;
+      the plugin's own `multiViewReconPi4Examples()` and the
+      `multiViewReconModelList` / `multiViewReconRefImages` /
+      `multiViewReconPanel` Qt object names (QSS selector included); the
+      DB-image staging temp file is `multi-view-recon-<uuid>.png`. Strings
+      that name an EXTERNAL pinned asset keep their published bytes: the zip
+      file names, the `mapanything-*.gguf` files and their digests, and the
+      `multi_view_recon_ggml` reference token. The `mapanything` architecture
+      key is the GGUF `general.architecture` value — the model family name —
+      and is unchanged.
+    - Fix: `cloudViewer.aicore` example selection still matched a removed
+      session class, so `MultiViewReconSession` recipes fell through to
+      the strict input-count check and rejected a custom `input_paths` list
+      whose length differs from the recipe's declared inputs.
+    - Rebase onto `43b3bb652f` resolved four conflicts by taking the union of
+      upstream's additions and the rename (AICore tests CMakeLists, the pi4
+      capi-load probe, the pybind module and the Python examples README), and
+      fixed the residues that merge exposed: `test_querysplat_lpips` still
+      called the task's removed backend-init entry point, and the
+      `multi_view_recon` sample catalog entry still pointed `default_model`
+      at the old cache directory.
+    - Upstream parity: `multi_view_recon-upstream-frames` is bit-exact
+      (`max_diff 0.0`) on CUDA; `frames-pi4` passes on CPU (0.222) and on CUDA
+      (q8_0 0.597, f16 0.550); `frames-pi4-tracking` passes on CPU (0.668) and
+      on CUDA through its authoritative gate
+      (`tests/check_pi4_tracking_upstream.py` on the kart fixture the bounds
+      were calibrated on: 0.390 CUDA / 0.191 CPU, `failures` empty).
+      `is_island_weight` was aligned to upstream's exact list
+      (371 staged island weights, was 373). See the plugin README.
+    - Fix: the manifest row `multi_view_recon-upstream-frames-tracking`
+      reported 1.382 on CUDA because it applied the kart 8-frame `tracks_3d`
+      ceilings to the sacre_coeur 3-view pair. `tracks_3d` is a metric
+      world-space tensor, so its disagreement is a RELATIVE quantity — 0.65 %
+      of the reference magnitude on the calibration row and 0.77 % on
+      sacre_coeur — and an absolute ceiling therefore changes meaning with
+      the scene scale: the pair feed's median `|reference|` is 4.57x the
+      calibration row's 1.7886553. The comparator now scales the `tracks_3d`
+      mean-abs ceiling and within-tolerance `atol` by `median|reference|`
+      over that calibration magnitude, so the kart row keeps its bounds
+      byte-for-byte (scale 1.0) and both rows pass: 0.230 kart / 0.303
+      sacre_coeur on CUDA, `within_tolerance` 0.977 / 0.947. The one-sided-NaN
+      ceiling ran after the file loop and so read the last file's stats; it
+      is now applied per file.
+    - The `images` upstream-parity gate had thresholds but no driver: nothing in
+      the repository could execute it. Both halves exist now —
+      `tests/test_multi_view_recon_upstream_images.cpp` (borrowed
+      `aicore_image_view` values through `aicore_multi_view_recon_run_images`,
+      the typed hot path) and
+      `run_multi_view_recon_upstream_parity.py --input-mode images`, which hands
+      `vggt-cli --images` the candidate's own effective patch-floored image size
+      and accepts only the calibrated (`vggt-omega-1b-512-q8_0`, `cuda`) row.
+      Measured on CUDA: a 512x512 lossless PNG pair is **bit-identical**
+      (`max_abs 0` on pose / depth / depth_conf), while the ETH3D courtyard pair
+      at native 6205x4135 lands 2.4x / 3.2x / 2.6x over the profile because that
+      profile bounds the stb-vs-Catmull-Rom resampler disagreement and the
+      disagreement grows with the downscale ratio. The bounds are deliberately
+      not widened.
+- Fix: the CUDA/Vulkan tier of qMultiViewRecon was silently disabled.
+  `aicore::runtime::canonical_device_id` normalizes the backend lease identity
+  to a lowercase family id (`cuda` / `vulkan` / `cpu`), but 17 gates in
+  `multi_view_recon_graph.cpp` still matched `be.name.rfind("CUDA", 0)` /
+  `rfind("Vulkan", 0)` and therefore matched nothing. On CUDA this turned off
+  the pi4 F16 activation islands (upstream lev8 `dec16` / lev9 `ph16` /
+  `enc16` and the lev22 load-time F16 weight staging), the device refiner
+  index build, the fused pool / submconv kernels and the quantized dequant
+  staging. Every gate now goes through `ggml_common::to_lower(be.name)`,
+  matching the 20 sites that were already correct. `frames` stays bit-exact
+  and the CPU rows are unchanged.
+- `validate_all.py` can now actually produce a verdict for `multi_view_recon`.
+  Two pre-existing properties kept the task from ever running: every scenario was
+  `for_each_model`, so `minimal_tier_narrow` had no default-tier candidate and the
+  task collapsed to zero scenarios (`selected validation scope expanded to zero
+  scenarios` under `--tasks`); and for a selected task the model-cache preflight
+  narrows only through that task's declared `light_globs`, so a default-tier run
+  would otherwise verify the whole family. The new bundle row
+  `multi_view_recon-upstream-frames-light` pins the task's own light checkpoint,
+  carries the same structured upstream contract
+  (`bound_ratio <= 1.0`, `raw_files_compared >= 3`) and declares `light_globs`,
+  which takes the preflight from 25 models to 1. `validate_all.py --build
+  build_app --backend cuda --tasks multi_view_recon --model-budget-mib 2048
+  --reference multi_view_recon_ggml=<checkout>` now selects, prefetches and
+  executes that row. Requiring a reference in the default tier is the
+  established pattern
+  (202 of the 250 default-tier candidates already do, and `querysplat` / `sam3` /
+  `florence2` / `grounding` have no other candidate). `--full --tasks
+  multi_view_recon` is still refused by
+  `release_manifest_accuracy_contract_failures` because the task's own probe row
+  is `probe_invariant`; that preflight was not relaxed and no numeric threshold
+  was invented for a structural-invariant row. The plugin README's release-matrix
+  invocation, which claimed otherwise, is corrected.
+- Fix: a manifest argument that addressed the model cache literally
+  (`{assets}/multi_view_recon_models/...`) bypassed the prefetch destination,
+  so the probe failed with `failed to open GGUF`. `resolve_token` gained
+  `{model_asset:REL}`, which resolves one catalog relative path exactly like
+  the prefetch destination; all five such arguments (the bundle row above plus
+  QuerySplat's four `--encoder` rows) now use it. `{assets}` stays literal on
+  purpose: it also addresses input fixtures, which are not catalog rows.
+  Measured: `validate_all.py --build build_app --backend cuda --tasks
+  multi_view_recon --model-budget-mib 2048 --reference
+  multi_view_recon_ggml=<pristine checkout>` now reports `verdict: PASS` with
+  `max_diff 0.0` / `bound_ratio 0.0` / `raw_files_compared 3` against a freshly
+  built pristine `multi_view_recon_ggml@aae92dc` (ggml `456172ec` plus the
+  pinned patch, `ggml_diff_sha256 46f0572b…`). That reference build must pass
+  `-DMAP_GGML_CUDA=ON`, not only `-DGGML_CUDA=ON`: without it `MAP_USE_CUDA`
+  stays undefined, `vggt-cli` silently resolves `CPU`, and the gate refuses the
+  row with `reference resolved backend 'CPU', requested 'CUDA0'` — the gate
+  working, not a candidate defect. It also needs
+  `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed`, because ggml registers a
+  backend through static initializers and the default `--as-needed` drops
+  `libggml-cuda.so` from the executable, with the same silent CPU fallback.
+  Check `ldd vggt-cli | grep ggml-cuda` before running a gate.
+- The canonical Hugging Face repository is verified rather than asserted: a
+  cold-cache `validate_all` run against an empty assets root downloads the
+  light checkpoint from `Asher-1/multi_view_recon`, verifies the pinned
+  SHA-256 and reaches `verdict: PASS` with `max_diff 0.0`. The catalog was
+  re-counted against the live repository instead of from memory: 25 rows over
+  9 variants (2-3 published quantizations each), all 25 answering `200` at the
+  pinned revision.
+- Optional bundle-adjustment post-processing for qMultiViewRecon (off by
+  default; dialog toggle "Bundle-adjust the result", headless `BA 1`, needs
+  `BUILD_RECONSTRUCTION=ON`):
+    - The stage reuses the repository's COLMAP adjuster
+      (`colmap::CreateDefaultBundleAdjuster`, Caspar-first with a Ceres
+      fallback) instead of adding an optimizer, and runs inside the shared
+      Qt-free scene driver, so the GUI worker and `-MULTI_VIEW_RECONSTRUCT`
+      execute the identical code.
+    - Intrinsics: published (vggt-family FoV) or fitted from each view's own
+      camera-frame points; a non-pinhole camera frame refuses the stage.
+      Tracks: geometric depth-consistency links over a confidence-gated grid,
+      or pi4's own tracking head. DUSt3R publishes no pose and fails closed.
+    - Poses and points are refined; the focal is NOT refined by default
+      (focal / depth coupling). The refined cameras are mapped back into the
+      scene's own frame and unit with one robust Horn Sim3 and every dense
+      output is re-lifted through them, so the reference anchor, the 2 cm
+      conf-priority voxel and the documented output frame are unchanged.
+    - Fails closed on a diverged solve (non-finite cameras, Sim3 scale outside
+      [0.5, 2], or a reprojection error that did not improve) and keeps the
+      model's own solution. The guards run per backend, so a refused or
+      rejected Caspar solution rebuilds the problem from the model's own
+      solution and retries on Ceres. RESULT_JSON gains a `ba` object.
+    - New hermetic ctest `test_qmultiviewrecon_ba` (synthetic ray-cast
+      pinhole scene; no model, images or GPU).
 - CUDA deployment: ggml-cuda backend uses FORCE_MMQ + cudart_static on Linux
     - libAICore.so has zero dynamic dependency on libcudart.so.* / libcublas.so.*
     - GPU inference works on any host with only the NVIDIA driver (no CUDA toolkit)

@@ -130,7 +130,8 @@ AICORE_CAPI int aicore_deeplsd_extract_segments_image_view(
 AICORE_CAPI int aicore_deeplsd_last_pipeline_timings(
         const aicore_deeplsd_ctx* ctx, aicore_pipeline_timings* out);
 
-/** Quantize conv weights in F32 GGUF to f16 or q8_0. */
+/** Quantize conv weights in F32 GGUF to f16 or q8_0.
+ * Q8 retains the sensitive first encoder block in F32. */
 AICORE_CAPI int aicore_deeplsd_quantize(const char* input_gguf,
                                         const char* output_gguf,
                                         const char* type);

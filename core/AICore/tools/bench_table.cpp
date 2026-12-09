@@ -20,7 +20,7 @@
 //                    [--warmups n] [--list <file>] [images...]
 //
 // Without --det/--rec the tables carry structure only (TEDS-S). The image
-// is decoded through the public aicore_map_anything_load_path_rgb helper.
+// is decoded through the public aicore_multi_view_recon_load_path_rgb helper.
 
 #include <algorithm>
 #include <chrono>
@@ -31,7 +31,7 @@
 #include <thread>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/ocr_capi.h"
 #include "aicore/table_capi.h"
 
@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
         const std::string& path = images[idx];
         uint8_t* rgb = nullptr;
         int32_t w = 0, h = 0;
-        if (aicore_map_anything_load_path_rgb(path.c_str(), &rgb, &w, &h) !=
+        if (aicore_multi_view_recon_load_path_rgb(path.c_str(), &rgb, &w, &h) !=
                     0 ||
             !rgb) {
             std::fprintf(stderr, "bench_table: failed to decode %s\n",
@@ -283,7 +283,7 @@ int main(int argc, char** argv) {
             aicore_table_result_release(result);
             aicore_ocr_result_release(ocrResult);
         }
-        aicore_map_anything_free_buffer(rgb);
+        aicore_multi_view_recon_free_buffer(rgb);
     }
     if (auditHoldMs)
         std::this_thread::sleep_for(std::chrono::milliseconds(auditHoldMs));

@@ -15,29 +15,27 @@
 
 #include "AnnotationCanvas.h"
 #include "WeVisOneLabeling.h"
+#include "aicore/runtime_capi.h"
 
 // Upstream Meta.widgets membership, by plugin task id: the models declaring
 // toggle_preserve_existing_annotations (they return replace=self.replace, so
 // Replace (On) overwrites the canvas) and the mask fineness slider.
 inline bool annotationHasReplaceToggle(const QString& task,
                                        const QString& catalogFilename = {}) {
-    return (task == QStringLiteral("dfine-detect") &&
-            (catalogFilename.startsWith(QStringLiteral("damo_yolo_")) ||
-             catalogFilename.startsWith(QStringLiteral("yolox_")) ||
-             catalogFilename.startsWith(QStringLiteral("yolo_nas_")) ||
-             catalogFilename.startsWith(QStringLiteral("rtdetr_")))) ||
+    return task.startsWith(QStringLiteral("dfine-")) ||
            task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
            task == QStringLiteral("detect") ||
            task == QStringLiteral("segment") ||
+           task.startsWith(QStringLiteral("yolov8-sam2-")) ||
            task == QStringLiteral("semantic") ||
            task == QStringLiteral("pose") || task == QStringLiteral("obb") ||
            task == QStringLiteral("remote-server") ||
            task == QStringLiteral("grounding_dino_api") ||
            task == QStringLiteral("groundingdino") ||
-           task == QStringLiteral("dfine-segment") ||
-           task == QStringLiteral("dfine-obb") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
-           task.startsWith(QStringLiteral("sam3-")) ||
+           (task.startsWith(QStringLiteral("sam3-")) &&
+            (catalogFilename.isEmpty() ||
+             catalogFilename.startsWith(QStringLiteral("sam3-")))) ||
            task.startsWith(QStringLiteral("facedetect")) ||
            task.startsWith(WeVisOneLabeling::prefix());
 }
@@ -101,6 +99,9 @@ class AnnotationWorker final : public QObject {
     Q_OBJECT
 public:
     ~AnnotationWorker() override;
+    // Only these token operations may be called from the UI thread.
+    void resetCancellation() { aicore_cancel_token_reset(m_cancelToken); }
+    void cancel() { aicore_cancel_token_request(m_cancelToken); }
 
 public slots:
     void infer(const QString& modelPath,
@@ -118,6 +119,7 @@ signals:
     void finished(const AnnotationInference& result);
 
 private:
+    aicore_cancel_token* m_cancelToken = aicore_cancel_token_new();
     enum class ModelKind {
         Yolo,
         RFDetr,

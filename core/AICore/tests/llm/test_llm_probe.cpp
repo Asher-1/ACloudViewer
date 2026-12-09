@@ -39,6 +39,7 @@
 
 #include "aicore/llm_capi.h"
 #include "aicore/runtime_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -191,6 +192,8 @@ std::string run_upstream(const Args& a,
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     Args a;
+    a.threads = aicore::test::validationThreads();
+    if (a.threads < 0) return 1;
     for (int i = 1; i < argc; ++i) {
         const std::string k = argv[i];
         auto next = [&]() -> std::string {

@@ -48,6 +48,8 @@ int main(int argc, char** argv) {
                 item.value(QStringLiteral("show_scores")).toBool(true));
         canvas.setShowMasks(
                 item.value(QStringLiteral("show_masks")).toBool(true));
+        canvas.setAttributeFontSize(
+                item.value(QStringLiteral("attribute_font_size")).toInt(8));
         QVector<AnnotationShape> shapes;
         for (const QJsonValue& shape :
              item.value(QStringLiteral("shapes")).toArray())
@@ -65,15 +67,16 @@ int main(int argc, char** argv) {
     // Record the real font protocol so label-rule errors can be told apart from
     // offscreen DPI differences between SDKs.
     QJsonArray fonts;
-    for (int size : {8, 10}) {
-        const QFont font(QStringLiteral("Arial"), size,
-                         size == 10 ? QFont::Bold : QFont::Normal);
+    for (int size : {6, 8, 10, 16, 36, 48}) {
+        const QFont font(QStringLiteral("Arial"), size, QFont::Normal);
         const QFontMetrics metrics(font);
         fonts.append(QJsonObject{
                 {"point_size", size},
                 {"pixel_size", QFontInfo(font).pixelSize()},
                 {"family", QFontInfo(font).family()},
                 {"height", metrics.height()},
+                {"ascent", metrics.ascent()},
+                {"advance_width", metrics.horizontalAdvance("occluded: True")},
                 {"text_width",
                  metrics.tightBoundingRect("occluded: True").width()}});
     }

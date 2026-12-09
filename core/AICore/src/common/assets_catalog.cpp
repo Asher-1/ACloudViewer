@@ -33,8 +33,8 @@
 #include "aicore/lingbot_capi.h"
 #include "aicore/llm_capi.h"
 #include "aicore/loma_capi.h"
-#include "aicore/map_anything_capi.h"
 #include "aicore/model_catalog_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/ocr_capi.h"
 #include "aicore/openpcdet_capi.h"
 #include "aicore/querysplat_capi.h"
@@ -289,12 +289,12 @@ struct CatalogBuilder {
                           e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
-        for (int i = 0; i < aicore_map_anything_model_count(); ++i) {
-            const aicore_map_anything_model_entry* e =
-                    aicore_map_anything_model_at(i);
+        for (int i = 0; i < aicore_multi_view_recon_model_count(); ++i) {
+            const aicore_multi_view_recon_model_entry* e =
+                    aicore_multi_view_recon_model_at(i);
             if (e)
-                emitAsset("map_anything", "map_anything_models", e->filename,
-                          e->download_url,
+                emitAsset("multi_view_recon", "multi_view_recon_models",
+                          e->filename, e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
         for (int i = 0; i < aicore_querysplat_model_count(); ++i) {
@@ -305,12 +305,6 @@ struct CatalogBuilder {
                           e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
-        emitAsset("querysplat", "map_anything_models",
-                  "vggt-omega-1b-512-f32.gguf",
-                  "https://huggingface.co/Asher-1/map_anything_vggt/resolve/"
-                  "a54f959a7eea99d0030a7ad0787781e3674c16e8/"
-                  "vggt-omega-1b-512-f32.gguf",
-                  4575356288LL);
     }
 };
 
@@ -514,6 +508,9 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     throw std::runtime_error("invalid example model selector");
                 const auto groups = selector.namedCaptureGroups();
                 int default_index = -1;
+                bool explicit_default_found = false;
+                const bool default_enabled =
+                        source.value("default_enabled").toBool(true);
                 const QString explicit_default =
                         source.value("default_model").toString();
                 QJsonArray expanded;
@@ -532,8 +529,21 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                             variables.insert(name, match.captured(name));
                     auto recipe =
                             resolveExampleValue(source, variables).toObject();
+                    const QString label_set =
+                            recipe.take("label_set").toString();
+                    if (!label_set.isEmpty()) {
+                        const auto names = document.value("label_sets")
+                                                   .toObject()
+                                                   .value(label_set)
+                                                   .toObject();
+                        if (names.isEmpty())
+                            throw std::runtime_error(
+                                    "unknown example label set");
+                        recipe.insert("class_names", names);
+                    }
                     recipe.remove("selector");
                     recipe.remove("default_model");
+                    recipe.remove("default_enabled");
                     recipe.insert("primary_model", model);
                     recipe.insert("id", QString(source.value("id").toString() +
                                                 "/" + model.section('/', -1)));
@@ -556,17 +566,21 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     }
                     recipe.insert("default", false);
                     expanded.append(recipe);
-                    if (model == explicit_default)
-                        default_index = expanded.size() - 1;
+                    if (model == explicit_default) {
+                        explicit_default_found = true;
+                        if (default_enabled)
+                            default_index = expanded.size() - 1;
+                    }
                 }
                 if (expanded.isEmpty())
                     throw std::runtime_error(
                             "example selector has no native model");
-                if (!explicit_default.isEmpty() && default_index < 0)
+                if (!explicit_default.isEmpty() && !explicit_default_found)
                     throw std::runtime_error("unknown default example model");
                 // Select the first catalog row unless the recipe names a
                 // default.
-                if (explicit_default.isEmpty() && !expanded.isEmpty())
+                if (default_enabled && explicit_default.isEmpty() &&
+                    !expanded.isEmpty())
                     default_index = 0;
                 for (int i = 0; i < expanded.size(); ++i) {
                     auto recipe = expanded[i].toObject();

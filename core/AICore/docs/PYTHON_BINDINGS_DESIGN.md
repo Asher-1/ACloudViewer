@@ -794,7 +794,7 @@ legacy JSON/path alias. Source headers determine exact operation names.
 | `sam3d` | `sam3d_capi.h` | qSAM3D | Mask/prompt-conditioned generation, multi-object composition, Gaussian/mesh/PBR results and supported exports |
 | `trellis` | `trellis_capi.h` | qTrellis, qSAM3D | Exact preset components, geometry generation, texture/bake operations and preview where supported |
 | `yolo` | `yolo_capi.h` | qYOLO, qAnyLabeling, qGKD | Detection, segmentation, pose, OBB, classification, text classes/features, promoted tracking pipelines |
-| `map_anything` | `map_anything_capi.h` | qMapAnything, qQuerySplat | Multi-image/frames reconstruction, depth/confidence, camera and geometric outputs; supported model families |
+| `multi_view_recon` | `multi_view_recon_capi.h` | qMultiViewRecon, qQuerySplat | Multi-image/frames reconstruction, depth/confidence, camera and geometric outputs; supported model families |
 | `lingbot` | `lingbot_capi.h` | qLingbotMap | Ordered streaming, reset, sky masks, correct pose conversion and shared window stitching |
 | `reid` | `reid_capi.h` | qYOLO | Embeddings and selected tracking dependency; preserve embedding normalization |
 | `ocr` | `ocr_capi.h` | qOCR, qAnyLabeling, qVLXSeek | Detection, recognition, orientation/layout and their supported combinations; reserved KIE must remain unsupported |

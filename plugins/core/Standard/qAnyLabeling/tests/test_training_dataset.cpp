@@ -18,6 +18,9 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
+#include <cstdio>
+#include <cstring>
 
 #include "AnnotationYaml.h"
 #include "TrainingDataset.h"
@@ -427,4 +430,106 @@ TEST_F(TrainingDatasetTest, ProbePayloadAcceptedByVendoredWorker) {
             << message.toStdString();
 }
 
+// A real child process reports success before teardown, then exits normally,
+// fails, repeats its result, or remains alive until the parent cancels it.
+// This tests process ownership, not training or export accuracy.
+TEST_F(TrainingDatasetTest, CompletionRequiresNormalExitAndOccursOnce) {
+    for (const QString& mode :
+         {QStringLiteral("normal"), QStringLiteral("failed"),
+          QStringLiteral("duplicate"), QStringLiteral("cancel")}) {
+        SCOPED_TRACE(mode.toStdString());
+        QTemporaryDir dir;
+        ASSERT_TRUE(dir.isValid());
+        TrainingWorker worker(QStringLiteral("export"));
+        worker.setPythonExecutable(QCoreApplication::applicationFilePath());
+        worker.setDataDirectory(dir.path());
+        QStringList terminals;
+        bool premature = false;
+        QObject::connect(
+                &worker, &TrainingWorker::eventReceived, &worker,
+                [&](const QString& type, const QJsonObject& data) {
+                    if (type == "export_completed")
+                        premature |= worker.isRunning();
+                    if (type == "export_completed" || type == "export_error" ||
+                        type == "export_stopped")
+                        terminals.append(type);
+                    if (mode == "cancel" && type == "export_log" &&
+                        data.value("message") == "fixture-result-flushed")
+                        worker.stop();
+                });
+        QString error;
+        ASSERT_TRUE(worker.start({{"format", mode}}, {}, &error))
+                << error.toStdString();
+        QElapsedTimer time;
+        time.start();
+        while (worker.isRunning() && time.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        EXPECT_FALSE(worker.isRunning());
+        EXPECT_FALSE(premature);
+        const QString expected = mode == "failed"   ? "export_error"
+                                 : mode == "cancel" ? "export_stopped"
+                                                    : "export_completed";
+        EXPECT_EQ(terminals, QStringList{expected});
+    }
+}
+
+TEST_F(TrainingDatasetTest, ProbeErrorRemainsSingleAtProcessDeadline) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    TrainingWorker worker(QStringLiteral("probe"));
+    worker.setPythonExecutable(QCoreApplication::applicationFilePath());
+    worker.setDataDirectory(dir.path());
+    worker.setTimeout(500);
+    QStringList errors;
+    QObject::connect(&worker, &TrainingWorker::eventReceived, &worker,
+                     [&](const QString& type, const QJsonObject& data) {
+                         if (type == "environment_error")
+                             errors.append(data.value("error").toString());
+                     });
+    QString error;
+    ASSERT_TRUE(worker.start({{"format", "probe-error"}}, {}, &error))
+            << error.toStdString();
+    QElapsedTimer time;
+    time.start();
+    while (worker.isRunning() && time.elapsed() < 5000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    EXPECT_FALSE(worker.isRunning());
+    EXPECT_EQ(errors, QStringList{"fixture error"});
+}
+
 }  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "-u") == 0) {
+        QFile payload(QString::fromLocal8Bit(argv[3]));
+        if (!payload.open(QIODevice::ReadOnly)) return 90;
+        const QString mode = QJsonDocument::fromJson(payload.readAll())
+                                     .object()
+                                     .value("args")
+                                     .toObject()
+                                     .value("format")
+                                     .toString();
+        if (mode == "probe-error") {
+            std::fputs(
+                    "__XANYLABELING_WORKER_EVENT__="
+                    "{\"version\":1,\"event\":\"environment_error\","
+                    "\"error\":\"fixture error\"}\n",
+                    stdout);
+            std::fflush(stdout);
+            QThread::msleep(10000);
+            return 1;
+        }
+        const char* result =
+                "__XANYLABELING_WORKER_EVENT__="
+                "{\"version\":1,\"event\":\"export_completed\","
+                "\"exported_path\":\"process-fixture\"}\n";
+        std::fputs(result, stdout);
+        if (mode == "duplicate") std::fputs(result, stdout);
+        std::fputs("fixture-result-flushed\n", stdout);
+        std::fflush(stdout);
+        QThread::msleep(mode == "cancel" ? 10000 : 150);
+        return mode == "failed" ? 7 : 0;
+    }
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

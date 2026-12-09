@@ -125,7 +125,7 @@ Monolithic native AI inference runtime (``libAICore``, ``core/AICore/``):
 
 **AI Plugins (23)**: qDA3, qDeepLSD, qLightGlue, qFaceDetect, qOCR, qYOLO, qSAM3,
 qRFDetr, qRMBG, qRAM, qRelateAnything, qGKD, qVLXSeek, qWeVisOne, qFreeSplatter, qTrellis,
-qInstantMesh, qSAM3D, qQuerySplat, qMapAnything, qLingbotMap, qOpenPCDet,
+qInstantMesh, qSAM3D, qQuerySplat, qMultiViewRecon, qLingbotMap, qOpenPCDet,
 qAnyLabeling — see :doc:`plugins` for the full catalog with tasks, models and
 CMake flags, and :doc:`../guides/plugins/README` for the user guides.
 
@@ -158,7 +158,7 @@ ACloudViewer includes many standard plugins:
 - **QPoisson_Recon**: Poisson surface reconstruction
 - **QCSF**: Cloth Simulation Filtering for ground extraction
 - **QAnimation**: Animation and video export
-- **AICore AI plugins (23)**: qDA3, qYOLO, qSAM3, qTrellis, qFreeSplatter, qRFDetr, qRMBG, qLightGlue, qDeepLSD, qFaceDetect, qOCR, qGKD, qRAM, qRelateAnything, qVLXSeek, qWeVisOne, qInstantMesh, qSAM3D, qQuerySplat, qMapAnything, qLingbotMap, qOpenPCDet, qAnyLabeling — native GGUF inference via ``libAICore`` (full catalog in :doc:`plugins`)
+- **AICore AI plugins (23)**: qDA3, qYOLO, qSAM3, qTrellis, qFreeSplatter, qRFDetr, qRMBG, qLightGlue, qDeepLSD, qFaceDetect, qOCR, qGKD, qRAM, qRelateAnything, qVLXSeek, qWeVisOne, qInstantMesh, qSAM3D, qQuerySplat, qMultiViewRecon, qLingbotMap, qOpenPCDet, qAnyLabeling — native GGUF inference via ``libAICore`` (full catalog in :doc:`plugins`)
 - And 20+ more...
 
 Application Layer

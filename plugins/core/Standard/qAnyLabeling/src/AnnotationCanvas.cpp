@@ -199,6 +199,7 @@ void drawAnnotationLabels(QPainter& painter,
                           const QVector<AnnotationShape>& shapes,
                           const AnnotationCanvas::VisualizationOptions& options,
                           const QRect& bounds,
+                          double lineWidth,
                           int excludedIndex = -1) {
     if (!options.showLabels && !options.showTexts) return;
     struct Label {
@@ -207,6 +208,8 @@ void drawAnnotationLabels(QPainter& painter,
         QPoint textPosition;
         QString text;
         QPolygonF leader;
+        QTransform transform;
+        bool rectangular = false;
     };
     QVector<Label> labels;
     labels.reserve(shapes.size());
@@ -253,7 +256,18 @@ void drawAnnotationLabels(QPainter& painter,
         if (shape.type == QStringLiteral("rectangle") ||
             shape.type == QStringLiteral("rotation")) {
             QPointF point = transform.map(shapeBounds(shape).topLeft());
-            if (shape.type == QStringLiteral("rectangle")) point.ry() -= height;
+            if (shape.type == QStringLiteral("rotation") &&
+                shape.points.size() == 4) {
+                const QPointF start = transform.map(shape.points[0]);
+                const QPointF end = transform.map(shape.points[1]);
+                label.transform.translate(start.x(), start.y());
+                label.transform.rotate(
+                        std::atan2(end.y() - start.y(), end.x() - start.x()) *
+                        180.0 / 3.14159265358979323846);
+                point = QPointF();
+            }
+            point -= QPointF(lineWidth / 2, height - lineWidth / 2);
+            label.rectangular = true;
             label.box = QRect(int(point.x()), int(point.y()), width, height);
             label.textPosition =
                     QPoint(int(point.x() + 4),
@@ -313,12 +327,23 @@ void drawAnnotationLabels(QPainter& painter,
     }
     painter.setPen(Qt::NoPen);
     for (const auto& label : labels) {
+        painter.save();
+        painter.setTransform(label.transform, true);
         painter.setBrush(label.color);
         painter.drawRoundedRect(QRectF(label.box), 4.0, 4.0);
+        if (label.rectangular)
+            painter.fillRect(QRect(label.box.left(), label.box.bottom() - 3,
+                                   label.box.width(), 4),
+                             label.color);
+        painter.restore();
     }
     painter.setPen(QPen(Qt::black, 8, Qt::SolidLine));
-    for (const auto& label : labels)
+    for (const auto& label : labels) {
+        painter.save();
+        painter.setTransform(label.transform, true);
         painter.drawText(label.textPosition, label.text);
+        painter.restore();
+    }
     painter.restore();
 }
 
@@ -343,6 +368,7 @@ void drawAnnotationAttributes(QPainter& painter,
     painter.setFont(
             QFont(QStringLiteral("Arial"), fontSize > 0 ? fontSize : 8));
     const QFontMetrics metrics(painter.font());
+    const auto verticalMetrics = qtCompatFontHeightMetrics(painter.font());
     QStringList lines;
     for (auto it = attributes.constBegin(); it != attributes.constEnd(); ++it) {
         QString value = it.value().toVariant().toString();
@@ -357,7 +383,7 @@ void drawAnnotationAttributes(QPainter& painter,
     for (const QString& line : lines)
         width = std::max(width, QTCOMPAT_FONTMETRICS_WIDTH(metrics, line));
     width += 2 * paddingX;
-    const int height = lines.size() * metrics.height() + 2 * paddingY;
+    const int height = lines.size() * verticalMetrics.height + 2 * paddingY;
     const QRectF bbox = attributeTransform.mapRect(shapeBounds(shape));
     double left = bbox.right() + 6;
     if (left + width > bounds.right() + 1) left = bbox.left() - 6 - width;
@@ -374,10 +400,10 @@ void drawAnnotationAttributes(QPainter& painter,
     painter.drawRoundedRect(box, 4.0, 4.0);
     painter.setPen(annotationConfig::color("canvas/attributes/text_color"));
     for (int i = 0; i < lines.size(); ++i)
-        painter.drawText(
-                QPointF(left + paddingX, top + paddingY + metrics.ascent() +
-                                                 i * metrics.height()),
-                lines[i]);
+        painter.drawText(QPointF(left + paddingX,
+                                 top + paddingY + verticalMetrics.ascent +
+                                         i * verticalMetrics.height),
+                         lines[i]);
     painter.restore();
 }
 
@@ -962,7 +988,7 @@ void AnnotationCanvas::setGridOptions(bool enabled,
 }
 
 void AnnotationCanvas::setAttributeFontSize(int size) {
-    m_attributeFontSize = std::clamp(size, 5, 36);
+    m_attributeFontSize = std::clamp(size, 6, 48);
     update();
 }
 
@@ -1396,7 +1422,8 @@ QImage AnnotationCanvas::renderVisualizationImage(
             drawRotationDirection(painter, shape, 1.0, m_shapePointSize,
                                   options.showDegrees);
     }
-    drawAnnotationLabels(painter, *this, shapes, options, result.rect());
+    drawAnnotationLabels(painter, *this, shapes, options, result.rect(),
+                         m_shapeLineWidth);
     if (options.showAttributes)
         for (const auto& shape : shapes)
             if (shape.visible)
@@ -1447,6 +1474,7 @@ void AnnotationCanvas::setTool(const QString& type) {
     if (m_brushEditing) setBrushEditing(false);
     if (m_creating) cancelShape();
     clearMagicWand();
+    m_promptBoxDragging = false;
     m_tool = type;
     // Upstream set_editing leaves brush polygon mode with the edit tool.
     if (type == QStringLiteral("edit")) setBrushPolygonMode(false);
@@ -1457,13 +1485,23 @@ void AnnotationCanvas::setTool(const QString& type) {
 }
 
 AnnotationPrompt AnnotationCanvas::prompt() const {
-    AnnotationPrompt result = m_prompt;
+    AnnotationPrompt result;
+    for (const auto& mark : m_promptMarks) {
+        const bool positive = mark.label == QLatin1String("AUTOLABEL_ADD");
+        if (mark.type == QLatin1String("point"))
+            (positive ? result.positive : result.negative)
+                    .append(mark.points[0]);
+        else if (positive) {
+            result.box = QRectF(mark.points[0], mark.points[2]).normalized();
+            result.useBox = true;
+        }
+    }
     result.label = m_label.isEmpty() ? tr("object") : m_label;
     return result;
 }
 
 void AnnotationCanvas::clearPrompt() {
-    m_prompt = AnnotationPrompt();
+    m_promptMarks.clear();
     m_promptBoxDragging = false;
     emit promptChanged();
     update();
@@ -1542,8 +1580,15 @@ void AnnotationCanvas::removeSelectedPoint() {
 }
 
 void AnnotationCanvas::removeLastPromptPoint(bool negative) {
-    auto& points = negative ? m_prompt.negative : m_prompt.positive;
-    if (!points.isEmpty()) points.removeLast();
+    const QString label = negative ? QStringLiteral("AUTOLABEL_REMOVE")
+                                   : QStringLiteral("AUTOLABEL_ADD");
+    for (int i = m_promptMarks.size() - 1; i >= 0; --i) {
+        if (m_promptMarks[i].type == QLatin1String("point") &&
+            m_promptMarks[i].label == label) {
+            m_promptMarks.removeAt(i);
+            break;
+        }
+    }
     emit promptChanged();
     update();
 }
@@ -2594,7 +2639,8 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
     QRect labelBounds = visibleRegion().boundingRect();
     if (labelBounds.isEmpty()) labelBounds = rect();
     drawAnnotationLabels(painter, *this, m_shapes, visualizationOptions(),
-                         labelBounds, m_brushEditing ? m_brushTarget : -1);
+                         labelBounds, m_shapeLineWidth,
+                         m_brushEditing ? m_brushTarget : -1);
     if (m_showAttributes)
         for (int index = 0; index < m_shapes.size(); ++index)
             if (m_shapes[index].visible &&
@@ -2691,20 +2737,27 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
         painter.setBrush(magicColor);
         painter.drawPolygon(polygon);
     }
-    if (m_prompt.useBox) {
+    if (m_promptBoxDragging) {
         painter.setPen(QPen(QColor(0, 210, 245), 2.0 / m_scale, Qt::DashLine));
         painter.setBrush(QColor(0, 210, 245, 35));
-        painter.drawRect(m_prompt.box);
+        painter.drawRect(m_promptBox);
     }
-    for (const QPointF& point : m_prompt.positive) {
-        painter.setPen(QPen(Qt::white, 1.5 / m_scale));
-        painter.setBrush(QColor(0, 200, 90));
-        painter.drawEllipse(point, 5.0 / m_scale, 5.0 / m_scale);
-    }
-    for (const QPointF& point : m_prompt.negative) {
-        painter.setPen(QPen(Qt::white, 1.5 / m_scale));
-        painter.setBrush(QColor(235, 70, 65));
-        painter.drawEllipse(point, 5.0 / m_scale, 5.0 / m_scale);
+    for (const auto& mark : m_promptMarks) {
+        const bool positive = mark.label == QLatin1String("AUTOLABEL_ADD");
+        if (mark.type == QLatin1String("point")) {
+            painter.setPen(QPen(Qt::white, 1.5 / m_scale));
+            painter.setBrush(positive ? QColor(0, 200, 90)
+                                      : QColor(235, 70, 65));
+            painter.drawEllipse(mark.points[0], 5.0 / m_scale, 5.0 / m_scale);
+        } else {
+            const QColor color =
+                    positive ? QColor(0, 210, 245) : QColor(235, 70, 65);
+            painter.setPen(QPen(color, 2.0 / m_scale, Qt::DashLine));
+            QColor fill = color;
+            fill.setAlpha(35);
+            painter.setBrush(fill);
+            painter.drawRect(QRectF(mark.points[0], mark.points[2]));
+        }
     }
     if (m_brushEditing) {
         painter.setBrush(Qt::NoBrush);
@@ -3502,25 +3555,32 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent* event) {
     }
     const QPointF rawPoint = toImage(screenPoint);
     const QPointF point = clamp(rawPoint);
-    if (m_tool == QStringLiteral("sam_point") &&
+    if ((m_tool == QStringLiteral("sam_point") ||
+         m_tool == QStringLiteral("sam_negative_point")) &&
         (event->button() == Qt::LeftButton ||
          event->button() == Qt::RightButton)) {
         if (!QRectF(QPointF(), m_image.size()).contains(rawPoint)) return;
-        if (event->button() == Qt::LeftButton)
-            m_prompt.positive.append(point);
-        else
-            m_prompt.negative.append(point);
+        AnnotationShape mark;
+        mark.type = QStringLiteral("point");
+        mark.label =
+                event->button() == Qt::RightButton ||
+                                m_tool == QStringLiteral("sam_negative_point")
+                        ? QStringLiteral("AUTOLABEL_REMOVE")
+                        : QStringLiteral("AUTOLABEL_ADD");
+        mark.points = {point};
+        m_promptMarks.append(mark);
         emit promptChanged();
         update();
         return;
     }
-    if (m_tool == QStringLiteral("sam_box") &&
+    if ((m_tool == QStringLiteral("sam_box") ||
+         m_tool == QStringLiteral("sam_positive_boxes") ||
+         m_tool == QStringLiteral("sam_negative_boxes")) &&
         event->button() == Qt::LeftButton) {
         if (!QRectF(QPointF(), m_image.size()).contains(rawPoint)) return;
         m_promptBoxDragging = true;
         m_promptBoxStart = point;
-        m_prompt.box = QRectF(point, point);
-        m_prompt.useBox = true;
+        m_promptBox = QRectF(point, point);
         update();
         return;
     }
@@ -3828,7 +3888,7 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent* event) {
         m_hoverVertex = -1;
     }
     if (m_promptBoxDragging) {
-        m_prompt.box = QRectF(m_promptBoxStart, point).normalized();
+        m_promptBox = QRectF(m_promptBoxStart, point).normalized();
         update();
         return;
     }
@@ -3951,12 +4011,33 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent* event) {
 void AnnotationCanvas::mouseReleaseEvent(QMouseEvent* event) {
     if (m_promptBoxDragging && event->button() == Qt::LeftButton) {
         updateTransform();
-        m_prompt.box = QRectF(m_promptBoxStart,
-                              clamp(toImage(qtCompatMouseEventPos(event))))
-                               .normalized();
+        m_promptBox = QRectF(m_promptBoxStart,
+                             clamp(toImage(qtCompatMouseEventPos(event))))
+                              .normalized();
         m_promptBoxDragging = false;
-        if (m_prompt.box.width() < 2 || m_prompt.box.height() < 2)
-            m_prompt.useBox = false;
+        // The existing local single-box tool replaces its previous box. The
+        // explicit multi-box modes retain ordered positive/negative marks.
+        if (m_tool == QStringLiteral("sam_box"))
+            m_promptMarks.erase(
+                    std::remove_if(
+                            m_promptMarks.begin(), m_promptMarks.end(),
+                            [](const AnnotationShape& mark) {
+                                return mark.type ==
+                                               QLatin1String("rectangle") &&
+                                       mark.label ==
+                                               QLatin1String("AUTOLABEL_ADD");
+                            }),
+                    m_promptMarks.end());
+        if (m_promptBox.width() >= 2 && m_promptBox.height() >= 2) {
+            AnnotationShape mark;
+            mark.type = QStringLiteral("rectangle");
+            mark.label = m_tool == QStringLiteral("sam_negative_boxes")
+                                 ? QStringLiteral("AUTOLABEL_REMOVE")
+                                 : QStringLiteral("AUTOLABEL_ADD");
+            mark.points = {m_promptBox.topLeft(), m_promptBox.topRight(),
+                           m_promptBox.bottomRight(), m_promptBox.bottomLeft()};
+            m_promptMarks.append(mark);
+        }
         emit promptChanged();
         update();
         return;

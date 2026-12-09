@@ -44,6 +44,7 @@ class InventoryTests(unittest.TestCase):
                 'raise RuntimeError("Extraction must not execute upstream code")\n'
                 'TASK_MAPPING = {"caption": "<CAPTION>", "ocr": "<OCR>"}\n'),
             "anylabeling/services/auto_labeling/ppocr_v6.py": 'class PPOCRv6: pass\n',
+            "anylabeling/services/auto_labeling/configs/ppocr/dict.txt": '字\ntext\n',
             "anylabeling/services/auto_labeling/custom.py": 'class Custom: pass\n',
         }
 
@@ -249,9 +250,12 @@ class InventoryTests(unittest.TestCase):
 
     def test_exact_source_dependencies_are_declarations_not_execution_evidence(self):
         declared, errors = self.derive(self.manifest())
-        self.assertEqual(declared["anylabeling/tiny-ocr"]["declared_consumer"], "manifest:tiny-pipeline")
+        self.assertIsNone(declared["anylabeling/tiny-ocr"]["declared_consumer"])
         self.assertEqual(declared["anylabeling/tiny-ocr"]["binding"]["unverified_local_roles"],
                          ["rec_char_dict_path"])
+        self.assertEqual(declared["anylabeling/tiny-ocr"]["binding"]["scenarios"], [])
+        self.assertEqual(declared["anylabeling/tiny-ocr"]["binding"]["partial_scenarios"],
+                         ["tiny-pipeline"])
         # A Hugging Face repository id has no pinned revision or digest here.
         self.assertIsNone(declared["anylabeling/florence-large"]["consumer"])
         self.assertCountEqual(errors, ["missing inference consumer: anylabeling/florence-large",
@@ -261,6 +265,43 @@ class InventoryTests(unittest.TestCase):
         declared, errors = self.derive(self.manifest())
         self.assertIsNone(declared["anylabeling/tiny-ocr"]["consumer"])
         self.assertIn("missing inference consumer: anylabeling/tiny-ocr", errors)
+
+    def test_bundled_dictionary_requires_exact_source_bytes_and_scenario_input(self):
+        rows = self.rows()
+        path = "anylabeling/services/auto_labeling/configs/ppocr/dict.txt"
+        digest = hashlib.sha256(self.anylabeling_sources()[path].encode()).hexdigest()
+        source = {"path": path, "sha256": digest,
+                  "url": "https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/" +
+                         self.inventory.ANYLABELING_REVISION + "/" + path}
+        self.assertEqual(rows[1]["bundled_assets"], {"rec_char_dict_path": source})
+        manifest = self.manifest()
+        manifest["input_assets"].append({"id": "dictionary", "url": source["url"],
+                                          "sha256": digest})
+        for mutation in ("valid", "wrong_digest", "wrong_revision", "unused"):
+            with self.subTest(mutation=mutation):
+                candidate = copy.deepcopy(manifest)
+                if mutation == "wrong_digest":
+                    candidate["input_assets"][-1]["sha256"] = "f" * 64
+                elif mutation == "wrong_revision":
+                    candidate["input_assets"][-1]["url"] = source["url"].replace(
+                        self.inventory.ANYLABELING_REVISION, "main")
+                if mutation != "unused":
+                    candidate["scenarios"][0]["input_ids"].append("dictionary")
+                declared = self.inventory.derive_manifest_coverage(rows, candidate)[1]
+                self.assertIsNone(declared["consumer"])
+                self.assertEqual(declared["declared_consumer"],
+                                 "manifest:tiny-pipeline" if mutation == "valid" else None)
+
+    def test_bundled_dictionary_path_cannot_escape_the_source_package(self):
+        for value in ("../dict.txt", "/dict.txt"):
+            with self.subTest(value=value):
+                sources = self.anylabeling_sources()
+                path = "anylabeling/configs/auto_labeling/tiny.yaml"
+                sources[path] = sources[path].replace("dict.txt", value)
+                rows = self.inventory.extract_anylabeling(sources.__getitem__)["models"]
+                declared = self.inventory.derive_manifest_coverage(rows, self.manifest())[1]
+                self.assertIsNone(declared["declared_consumer"])
+                self.assertIn("rec_char_dict_path", declared["binding"]["unverified_local_roles"])
 
     def test_alias_digest_claim_without_local_bytes_is_not_bound(self):
         manifest = self.manifest(det_url="https://example.org/v3/det.onnx")
@@ -374,6 +415,8 @@ class InventoryTests(unittest.TestCase):
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             manifest = self.manifest(det_url="https://example.org/v3/det.onnx", det_sha=digest)
             rows = self.rows()
+            # This test isolates checkpoint aliases from unresolved local assets.
+            rows[1]["assets"].pop("rec_char_dict_path")
             alias = {"url": "https://example.org/det.onnx", "sha256": digest,
                      "verified_file": str(path), "bytes": 21}
             declared = {row["id"]: row for row in

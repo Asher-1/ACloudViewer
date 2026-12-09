@@ -38,7 +38,9 @@ void pybind_aicore_ocr_Ocr(pybind11::module& ai) {
             .def_readonly("labels", &aicore::OcrResult::labels)
             .def_readonly("timings", &aicore::OcrResult::timings);
 
-    auto ocrsession = py::class_<aicore::OcrSession>(ai, "OcrSession");
+    auto ocrsession = py::class_<aicore::OcrSession>(
+            ai, "OcrSession",
+            "Reusable text detection and recognition pipeline.");
 
     ocrsession.def(py::init<const std::string&, const std::string&,
                             const std::string&, int, const std::string&,
@@ -47,6 +49,9 @@ void pybind_aicore_ocr_Ocr(pybind11::module& ai) {
                    "threads"_a = 0, "layout_path"_a = "",
                    "classifier_path"_a = "", "maximum_side"_a = 0,
                    "limit_type"_a = 0, "recognition_batch"_a = 0,
+                   "Load local detector/recognizer and optional layout and "
+                   "orientation classifier weights. Zero sizing and batch "
+                   "options retain native defaults; no assets are downloaded.",
                    py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(ocrsession);
@@ -58,7 +63,10 @@ void pybind_aicore_ocr_Ocr(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Infer(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Recognize text in a uint8 gray/RGB/RGBA image. Return an owned "
+            "OcrResult with pixel quadrilaterals, text/confidence, optional "
+            "orientation and layout regions, class labels and stage timings.");
 }
 
 }  // namespace cloudViewer

@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     int32_t img_w = 0;
     int32_t img_h = 0;
     const std::vector<uint8_t> rgb = decodeImage(image_path, &img_w, &img_h);
@@ -78,7 +80,7 @@ int main(int argc, char** argv) {
     aicore_gkd_options* opts = aicore_gkd_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_gkd_options_set_device(opts, device);
-    aicore_gkd_options_set_threads(opts, 0);
+    aicore_gkd_options_set_threads(opts, threads);
     aicore_gkd_ctx* ctx = aicore_gkd_load_opts(gguf, opts);
     aicore_gkd_options_free(opts);
     AICORE_CHECK(ctx != nullptr);

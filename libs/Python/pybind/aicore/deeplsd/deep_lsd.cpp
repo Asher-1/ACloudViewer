@@ -28,10 +28,12 @@ void pybind_aicore_deeplsd_DeepLsd(pybind11::module& ai) {
                 return planeArray(r.angle, r.height, r.width);
             });
 
-    auto deeplsd = py::class_<aicore::DeepLsdSession>(ai, "DeepLsdSession");
+    auto deeplsd = py::class_<aicore::DeepLsdSession>(
+            ai, "DeepLsdSession", "Reusable DeepLSD line extraction session.");
 
     deeplsd.def(py::init<const std::string&, const std::string&, int>(),
                 "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+                "Load existing local GGUF weights without downloading assets.",
                 py::call_guard<py::gil_scoped_release>());
 
     deeplsd.def(
@@ -41,7 +43,10 @@ void pybind_aicore_deeplsd_DeepLsd(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Extract(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Extract line segments from a uint8 gray/RGB/RGBA image. Returns "
+            "an owned LineResult containing segments, distance and angle "
+            "fields, and stage timings.");
 
     bindSessionLifetime(deeplsd);
 }

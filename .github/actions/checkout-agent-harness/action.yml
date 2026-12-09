@@ -9,7 +9,7 @@ runs:
         # Pair with this source revision's native commands. Advance this pin
         # alongside command changes; registry, installed schema and catalog
         # gates must pass together before adopting a new harness revision.
-        ref: 5cf48acce8eb89620039f628e61d313232750341
+        ref: a24406819483cefb594d68622d2a93685ba3c515
         path: _cli-anything
         sparse-checkout: |
           acloudviewer/agent-harness

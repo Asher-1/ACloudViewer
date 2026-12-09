@@ -37,7 +37,9 @@ public:
                       const std::string& device = "auto",
                       int threads = 0,
                       bool f32_accuracy = true,
-                      const std::string& lpips_path = "");
+                      const std::string& lpips_path = "",
+                      double tto_lr = 5e-3,
+                      double tto_lpips_weight = 0.05);
     ~QuerySplatSession();
     MultiViewResult Infer(const std::vector<aicore_image_view>& images);
     std::vector<float> Render(int view);

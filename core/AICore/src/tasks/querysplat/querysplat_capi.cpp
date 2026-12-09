@@ -6,11 +6,11 @@
 // ----------------------------------------------------------------------------
 //
 // QuerySplat C API implementation over the in-tree port. Mirrors the
-// map_anything capi contract: options snapshots, a context-owned result
+// multi_view_recon capi contract: options snapshots, a context-owned result
 // store handed out as borrowed views, last_error on the context, common
 // pipeline timings, cancellation checks, and the backend lease held across
 // the whole encoder -> camera math -> decoder -> rasterizer scope. The
-// encoder is the in-tree map_anything VGGT-Omega builder through the
+// encoder is the in-tree multi_view_recon VGGT-Omega builder through the
 // EncoderRuntime facade (trellis -> rmbg delegation pattern); no second
 // encoder implementation exists in this tree.
 #include "aicore/querysplat_capi.h"
@@ -25,13 +25,13 @@
 #include <string>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/runtime_capi.h"
 #include "common/capi_utils.hpp"
 #include "common/ggml_backend_utils.hpp"
 #include "common/model_cache.hpp"
-#include "tasks/map_anything/map_anything_encoder_runtime.hpp"
-#include "tasks/map_anything/map_anything_gguf_loader.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_encoder_runtime.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_gguf_loader.hpp"
 #include "tasks/querysplat/querysplat_camera_math.hpp"
 #include "tasks/querysplat/querysplat_graph.hpp"
 #include "tasks/querysplat/querysplat_log.hpp"
@@ -45,13 +45,13 @@
 namespace {
 
 // Thread-local log tag guard for the public C entries: the shared
-// map-anything encoder runtime and gguf loader log through
-// map_anything::log_*, and every line emitted while a querysplat context
+// multi-view-recon encoder runtime and gguf loader log through
+// multi_view_recon::log_*, and every line emitted while a querysplat context
 // is loading/running must carry the [querysplat] identity, not the
 // runtime's default tag. RAII restores the default on every exit path.
 struct ScopedTaskLogTag {
-    ScopedTaskLogTag() { map_anything::set_log_tag("[querysplat] "); }
-    ~ScopedTaskLogTag() { map_anything::set_log_tag(nullptr); }
+    ScopedTaskLogTag() { multi_view_recon::set_log_tag("[querysplat] "); }
+    ~ScopedTaskLogTag() { multi_view_recon::set_log_tag(nullptr); }
     ScopedTaskLogTag(const ScopedTaskLogTag&) = delete;
     ScopedTaskLogTag& operator=(const ScopedTaskLogTag&) = delete;
 };
@@ -86,7 +86,7 @@ struct aicore_querysplat_options {
 // store. The BackendLease lives inside the EncoderRuntime's Backend; the
 // decoder graph and rasterizer run on the same physical handle.
 struct aicore_querysplat_ctx {
-    map_anything::EncoderRuntime enc;
+    multi_view_recon::EncoderRuntime enc;
     std::unique_ptr<qs::QuerySplatDecoder> dec;
     qs::DecoderConfig meta_cfg;  // decoder GGUF metadata (resolution, layout)
 
@@ -120,11 +120,11 @@ struct aicore_querysplat_ctx {
     // makes the optimizer chase an unreachable image (observed: L1 rising
     // 0.75 -> 0.91, negative SSIM).
     std::vector<float> r_frames_01;
-    std::vector<float> r_plucker;       // (S,6,H,W)
-    qs::CameraData r_cams;              // w2c / c2w / intrinsics
-    std::vector<float> r_pose_store;    // (S,9) copy of the encoder output
-    map_anything::VGGTOutputs enc_out;  // depth / depth_conf / tokens
-    qs::DecoderOutputs dec_out;         // gaussians
+    std::vector<float> r_plucker;           // (S,6,H,W)
+    qs::CameraData r_cams;                  // w2c / c2w / intrinsics
+    std::vector<float> r_pose_store;        // (S,9) copy of the encoder output
+    multi_view_recon::VGGTOutputs enc_out;  // depth / depth_conf / tokens
+    qs::DecoderOutputs dec_out;             // gaussians
     // render store (most recent aicore_querysplat_render_views / TTO output)
     qs::RenderedViews render_out;
     std::vector<unsigned char> render_rgb8;
@@ -208,7 +208,7 @@ int run_common(aicore_querysplat_ctx* ctx,
     std::string err;
     if (!ctx->enc.ensure_geometry(n, h, w, &err)) {
         ctx->last_error = err.empty() ? "encoder runtime build failed (see the "
-                                        "[MapAnything] log lines)"
+                                        "[multi_view_recon] log lines)"
                                       : err;
         return ctx->enc.backend().valid() ? -2 : kRunOutOfMemory;
     }
@@ -561,8 +561,8 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
     ctx->tto_snapshot_steps = o.tto_snapshot_steps;
     ctx->tto_snapshot_dir = o.tto_snapshot_dir;
 
-    map_anything::set_log_level(
-            (map_anything::LogLevel)std::min(3, std::max(0, o.log_level)));
+    multi_view_recon::set_log_level(
+            (multi_view_recon::LogLevel)std::min(3, std::max(0, o.log_level)));
 
     // decoder metadata first: the model resolution + gaussian layout are
     // needed before anything else (the official options.yaml reads)
@@ -571,7 +571,7 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
         return ctx;  // not ready; last_error carries the reason
     }
 
-    map_anything::EncoderRuntime::Config ecfg;
+    multi_view_recon::EncoderRuntime::Config ecfg;
     ecfg.encoder_gguf = enc_path;
     ecfg.device = o.common.device;
     ecfg.n_threads = o.common.threads;
@@ -581,7 +581,7 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
         std::string err;
         if (!ctx->enc.load(ecfg, &err)) {
             ctx->last_error = err.empty() ? "encoder load failed (see the "
-                                            "[MapAnything] log lines)"
+                                            "[multi_view_recon] log lines)"
                                           : err;
             return ctx;  // not ready
         }
@@ -1156,7 +1156,7 @@ AICORE_CAPI char* aicore_querysplat_info_json(
 
 namespace {
 
-// Download base mirrors the map_anything catalog convention (HF resolve
+// Download base mirrors the multi_view_recon catalog convention (HF resolve
 // main; ecvModelDownloader follows the 302 automatically).
 constexpr const char* kQuerySplatDownloadBase =
         "https://huggingface.co/Asher-1/querysplat_vggto/resolve/main/";
@@ -1182,11 +1182,6 @@ constexpr QuerySplatModelRow kQuerySplatModels[] = {
          "QuerySplat Apache-2.0; VGGT-Omega lineage: verify the upstream "
          "VGGT license before commercial use",
          "paper", 2302209056},
-        {"querysplat-paper-f32.gguf", "QuerySplat paper decoder", "decoder",
-         "F32 - parity reference",
-         "QuerySplat Apache-2.0; VGGT-Omega lineage: verify the upstream "
-         "VGGT license before commercial use",
-         "paper", 4467002400},
         {"lpips-vgg-f32.gguf", "LPIPS-VGG metric (TTO)", "lpips",
          "F32 - metric graph", "LPIPS VGG: see the upstream license notes",
          "lpips", 58866656},
@@ -1236,13 +1231,13 @@ AICORE_CAPI const char* aicore_querysplat_model_default(const char* role) {
     if (role == nullptr) return nullptr;
     static std::string encoder_default;
     if (std::strcmp(role, "encoder") == 0) {
-        // delegate to the map_anything catalog: the VGGT-Omega 1B/512 q8_0
+        // delegate to the multi_view_recon catalog: the VGGT-Omega 1B/512 q8_0
         // file is the shared encoder (single source of truth)
-        const int idx = aicore_map_anything_model_default_index();
-        const auto* e = aicore_map_anything_model_at(idx);
+        const int idx = aicore_multi_view_recon_model_default_index();
+        const auto* e = aicore_multi_view_recon_model_at(idx);
         if (!e) return nullptr;
         static std::string path;
-        path = aicore::map_anything_model_cache_dir() + "/" + e->filename;
+        path = aicore::multi_view_recon_model_cache_dir() + "/" + e->filename;
         return path.c_str();
     }
     if (std::strcmp(role, "decoder") == 0) {
@@ -1268,10 +1263,10 @@ AICORE_CAPI char* aicore_querysplat_model_resolve_cache_path(
                             filename);
         }
     }
-    // encoder files resolve through the map_anything cache root
+    // encoder files resolve through the multi_view_recon cache root
     if (aicore::AssetDigestForFile(filename) != nullptr &&
         std::strstr(filename, "vggt-omega") == filename) {
-        return dup_cstr(aicore::map_anything_model_cache_dir() + "/" +
+        return dup_cstr(aicore::multi_view_recon_model_cache_dir() + "/" +
                         filename);
     }
     return nullptr;

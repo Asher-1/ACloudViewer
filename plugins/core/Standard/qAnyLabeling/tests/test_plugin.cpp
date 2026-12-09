@@ -244,6 +244,471 @@ bool mmgdImportRoundTrip(QMainWindow* window) {
     return true;
 }
 
+bool pendingAutoLabelingRoundTrip(QMainWindow* window) {
+    const auto action = [window](const char* id) -> QAction* {
+        for (auto* item : window->findChildren<QAction*>())
+            if (item->property("qAnyShortcutId").toString() ==
+                QLatin1String(id))
+                return item;
+        return nullptr;
+    };
+    auto* finish = action("auto_labeling_finish_object");
+    auto* clear = action("auto_labeling_clear");
+    auto* undo = action("undo");
+    auto* redo = action("redo");
+    auto* save = action("save");
+    auto* reuse = action("toggle_auto_use_last_label");
+    if (!finish || !clear || !undo || !redo || !save || !reuse) return false;
+    reuse->setChecked(false);
+    QTemporaryDir directory;
+    const QString imagePath = directory.filePath("pending.png");
+    const QString sidecarPath = directory.filePath("pending.json");
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    if (!directory.isValid() || !image.save(imagePath)) return false;
+    QJsonArray shapes;
+    for (const auto* label :
+         {"retained", "AUTOLABEL_OBJECT", "AUTOLABEL_OBJECT", "AUTOLABEL_ADD",
+          "AUTOLABEL_REMOVE"})
+        shapes.append(QJsonObject{
+                {"label", label},
+                {"shape_type", "rectangle"},
+                {"points", QJsonArray{QJsonArray{2, 3}, QJsonArray{20, 30}}},
+                {"fixture_unknown", 42}});
+    {
+        QFile file(sidecarPath);
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(QJsonDocument(QJsonObject{{"imagePath", "pending.png"},
+                                                 {"shapes", shapes}})
+                               .toJson()) <= 0)
+            return false;
+    }
+    if (!QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, imagePath)))
+        return false;
+    const auto read = [&]() {
+        save->trigger();
+        QFile file(sidecarPath);
+        if (!file.open(QIODevice::ReadOnly)) return QJsonArray();
+        return QJsonDocument::fromJson(file.readAll())
+                .object()
+                .value("shapes")
+                .toArray();
+    };
+    const QJsonArray original = read();
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!objects || objects->count() != 5 || original.size() != 1) return false;
+    bool canceled = false;
+    QTimer::singleShot(0, window, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        canceled = dialog && dialog->objectName() == "LabelDialog";
+        if (dialog) dialog->reject();
+    });
+    finish->trigger();
+    if (!canceled || read() != original || objects->count() != 5) return false;
+    bool accepted = false;
+    QTimer::singleShot(0, window, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog || dialog->objectName() != "LabelDialog") return;
+        QLineEdit* label = nullptr;
+        QLineEdit* group = nullptr;
+        for (auto* edit : dialog->findChildren<QLineEdit*>()) {
+            if (edit->placeholderText() == "Enter object label") label = edit;
+            if (edit->placeholderText() == "Group ID") group = edit;
+        }
+        auto* description = dialog->findChild<QTextEdit*>();
+        if (!label || !group || !description) {
+            dialog->reject();
+            return;
+        }
+        label->setText("retained");
+        group->setText("9");
+        description->setPlainText("committed together");
+        for (auto* button : dialog->findChildren<QRadioButton*>())
+            if (button->text() == "Missed") button->setChecked(true);
+        accepted = true;
+        dialog->accept();
+    });
+    finish->trigger();
+    const QJsonArray committed = read();
+    if (!accepted || committed.size() != 3 || committed[0] != original[0])
+        return false;
+    for (int i = 1; i < committed.size(); ++i) {
+        const auto shape = committed[i].toObject();
+        if (shape["label"] != "retained" || shape["group_id"] != 9 ||
+            shape["description"] != "committed together" ||
+            shape["review_status"] != "missed" ||
+            shape["fixture_unknown"] != 42)
+            return false;
+    }
+    undo->trigger();
+    if (read() != original || objects->count() != 5) return false;
+    redo->trigger();
+    if (read() != committed) return false;
+    undo->trigger();
+    clear->trigger();
+    if (read() != original || objects->count() != 1) return false;
+    undo->trigger();
+    if (read() != original || objects->count() != 5) return false;
+    QSettings().setValue("qAnyLabeling/autoUseLastGid", true);
+    reuse->setChecked(true);
+    finish->trigger();
+    const QJsonArray reused = read();
+    if (reused.size() != 3) return false;
+    for (int i = 1; i < reused.size(); ++i) {
+        const auto shape = reused[i].toObject();
+        if (shape["label"] != "retained" || shape["group_id"] != 9 ||
+            shape["review_status"] != "pending" ||
+            !shape["description"].toString().isEmpty())
+            return false;
+    }
+    reuse->setChecked(false);
+    finish->trigger();
+    if (read() != reused) return false;
+    const QString cachedImage = directory.filePath("cached.png");
+    const QString cachedSidecar = directory.filePath("cached.json");
+    QJsonArray cachedShapes = shapes;
+    for (int i = 0; i < cachedShapes.size(); ++i) {
+        auto shape = cachedShapes[i].toObject();
+        if (shape["label"] != "AUTOLABEL_OBJECT") continue;
+        shape.insert("cache_label", "cached");
+        shape.insert("cache_description", "cached description");
+        cachedShapes[i] = shape;
+    }
+    {
+        QFile file(cachedSidecar);
+        if (!image.save(cachedImage) || !file.open(QIODevice::WriteOnly) ||
+            file.write(QJsonDocument(QJsonObject{{"imagePath", "cached.png"},
+                                                 {"shapes", cachedShapes}})
+                               .toJson()) <= 0)
+            return false;
+    }
+    if (!QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, cachedImage)))
+        return false;
+    finish->trigger();
+    save->trigger();
+    QFile cachedFile(cachedSidecar);
+    if (!cachedFile.open(QIODevice::ReadOnly)) return false;
+    const auto cached = QJsonDocument::fromJson(cachedFile.readAll())
+                                .object()["shapes"]
+                                .toArray();
+    if (cached.size() != 3) return false;
+    for (int i = 1; i < cached.size(); ++i) {
+        const auto shape = cached[i].toObject();
+        if (shape["label"] != "cached" || !shape["group_id"].isNull() ||
+            shape["description"] != "cached description")
+            return false;
+    }
+    QSettings().setValue("qAnyLabeling/autoUseLastGid", false);
+    std::puts(
+            "Pending auto-label finish/cancel/clear, context, undo/redo and "
+            "reuse/cache: PASS");
+    return true;
+}
+
+bool attributeDefaultsRoundTrip(QMainWindow* window) {
+    const auto action = [window](const char* id) -> QAction* {
+        for (auto* item : window->findChildren<QAction*>())
+            if (item->property("qAnyShortcutId").toString() ==
+                QLatin1String(id))
+                return item;
+        return nullptr;
+    };
+    auto* upload = window->findChild<QAction*>("AnnotationUploadAttributes");
+    auto* finish = action("auto_labeling_finish_object");
+    auto* edit = action("edit_label");
+    auto* save = action("save");
+    auto* undo = action("undo");
+    auto* redo = action("redo");
+    auto* rectangle = action("create_rectangle");
+    QAction* originalSize = nullptr;
+    for (auto* item : window->findChildren<QAction*>())
+        if (item->text() == "Original Size") originalSize = item;
+    if (!upload || !finish || !edit || !save || !undo || !redo || !rectangle ||
+        !originalSize)
+        return false;
+    QTemporaryDir directory;
+    const QString imagePath = directory.filePath("attributes.png");
+    const QString sidecarPath = directory.filePath("attributes.json");
+    const QString templatePath = directory.filePath("template.json");
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) &&
+               file.write(bytes) == bytes.size();
+    };
+    // Deliberately oppose QJsonObject's sorted order. "x" has zero similarity
+    // with both labels: frozen upstream chooses the first template member.
+    if (!directory.isValid() ||
+        !write(templatePath,
+               R"({"zebra":{"state":["new","old"],"note":"default","track":[]},"alpha":{"state":["alpha-default"]},"__widget_types__":{"zebra":{"note":"lineedit","track":"group_id"}}})"))
+        return false;
+    QImage image(400, 400, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    const QJsonObject oldAttributes{{"legacy", "keep"}, {"state", "custom"}};
+    QJsonArray input;
+    for (const auto* label : {"alpha", "AUTOLABEL_OBJECT", "AUTOLABEL_OBJECT"})
+        input.append(QJsonObject{
+                {"label", label},
+                {"shape_type", "rectangle"},
+                {"points", QJsonArray{QJsonArray{20, 20}, QJsonArray{60, 60}}},
+                {"attributes", oldAttributes},
+                {"unknown_attribute_fixture", 42}});
+    if (!image.save(imagePath) ||
+        !write(sidecarPath,
+               QJsonDocument(QJsonObject{{"shapes", input}}).toJson()) ||
+        !QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, imagePath)))
+        return false;
+    bool uploaded = false;
+    QTimer::singleShot(0, window, [&]() {
+        auto* dialog =
+                qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        uploaded = dialog;
+        if (dialog) qtCompatFileDialogSelectAndAccept(dialog, templatePath);
+    });
+    upload->trigger();
+    if (!uploaded) return false;
+    const auto read = [&]() {
+        save->trigger();
+        QFile file(sidecarPath);
+        return file.open(QIODevice::ReadOnly)
+                       ? QJsonDocument::fromJson(file.readAll())
+                                 .object()["shapes"]
+                                 .toArray()
+                       : QJsonArray();
+    };
+    bool accepted = false;
+    const auto chooseLabel = [&](const QString& text) {
+        accepted = false;
+        QTimer::singleShot(0, window, [&, text]() {
+            auto* dialog =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "LabelDialog") return;
+            for (auto* line : dialog->findChildren<QLineEdit*>()) {
+                if (line->placeholderText() == "Enter object label") {
+                    line->setText(text);
+                    accepted = true;
+                }
+                if (line->placeholderText() == "Group ID") line->setText("7");
+            }
+            dialog->accept();
+        });
+    };
+    int warnings = 0;
+    QTimer warningCloser;
+    QObject::connect(&warningCloser, &QTimer::timeout, window, [&]() {
+        if (auto* warning = qobject_cast<QMessageBox*>(
+                    QApplication::activeModalWidget())) {
+            ++warnings;
+            warning->accept();
+        }
+    });
+    warningCloser.start(10);
+    chooseLabel("x");
+    finish->trigger();
+    const QJsonObject zebraDefaults{
+            {"state", "new"}, {"note", "default"}, {"track", QJsonArray{}}};
+    const QJsonArray finished = read();
+    if (!accepted || warnings != 1 || finished.size() != 3 ||
+        finished[0].toObject()["attributes"] != oldAttributes ||
+        finished[1].toObject()["label"] != "zebra" ||
+        finished[1].toObject()["attributes"] != zebraDefaults ||
+        finished[2].toObject()["attributes"] != oldAttributes) {
+        std::fprintf(
+                stderr,
+                "Attribute defaults: source-ordered pending finish mismatch\n");
+        return false;
+    }
+    undo->trigger();
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!objects || objects->count() != 3) return false;
+    objects->setCurrentRow(0);
+    chooseLabel("alpha");
+    edit->trigger();
+    if (!accepted || read().first().toObject()["attributes"] != oldAttributes)
+        return false;
+    chooseLabel("zebra");
+    edit->trigger();
+    const auto changed = read().first().toObject();
+    if (!accepted || changed["label"] != "zebra" ||
+        changed["attributes"] != zebraDefaults ||
+        changed["unknown_attribute_fixture"] != 42)
+        return false;
+    undo->trigger();
+    if (read().first().toObject()["attributes"] != oldAttributes) return false;
+    redo->trigger();
+    if (read().first().toObject() != changed) return false;
+    rectangle->trigger();
+    originalSize->trigger();
+    QCoreApplication::processEvents();
+    QWidget* canvas = nullptr;
+    for (auto* widget : window->findChildren<QWidget*>())
+        if (widget->inherits("AnnotationCanvas")) canvas = widget;
+    if (!canvas) return false;
+    const QPointF origin((canvas->width() - 400) / 2.0,
+                         (canvas->height() - 400) / 2.0);
+    const auto mouse = [&](QEvent::Type type, const QPointF& point) {
+        QMouseEvent event(type, origin + point, Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                             : Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    mouse(QEvent::MouseButtonPress, QPointF(150, 150));
+    mouse(QEvent::MouseMove, QPointF(250, 250));
+    chooseLabel("alpha");
+    mouse(QEvent::MouseButtonRelease, QPointF(250, 250));
+    const auto created = read();
+    if (!accepted || created.size() != 2 ||
+        created.last().toObject()["label"] != "alpha" ||
+        created.last().toObject()["attributes"] !=
+                QJsonObject{{"state", "alpha-default"}}) {
+        std::fprintf(stderr,
+                     "Attribute defaults: rectangle creation mismatch\n");
+        return false;
+    }
+    std::puts(
+            "Shape attribute defaults: creation, label edits, pending finish, "
+            "source order and history PASS");
+    return true;
+}
+
+bool batchLabelRoundTrip(QMainWindow* window) {
+    QAction* edit = nullptr;
+    QAction* save = nullptr;
+    for (auto* action : window->findChildren<QAction*>()) {
+        const auto id = action->property("qAnyShortcutId").toString();
+        if (id == "edit_label") edit = action;
+        if (id == "save") save = action;
+    }
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!edit || !save || !objects) return false;
+    QTemporaryDir directory;
+    const QString imagePath = directory.filePath("batch-label.png");
+    const QString sidecarPath = directory.filePath("batch-label.json");
+    QImage image(128, 96, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    const QJsonObject customAttributes{{"state", "custom"}, {"unknown", 42}};
+    QJsonArray seed;
+    for (int i = 0; i < 2; ++i)
+        seed.append(
+                QJsonObject{{"label", i == 0 ? "zebra" : "alpha"},
+                            {"shape_type", "rectangle"},
+                            {"points", QJsonArray{QJsonArray{5 + i * 30, 10},
+                                                  QJsonArray{25 + i * 30, 40}}},
+                            {"attributes", customAttributes},
+                            {"fixture_extra", i},
+                            {"flags", QJsonObject{{"old", true}}}});
+    QFile file(sidecarPath);
+    if (!directory.isValid() || !image.save(imagePath) ||
+        !file.open(QIODevice::WriteOnly) ||
+        file.write(QJsonDocument(QJsonObject{{"shapes", seed}}).toJson()) <= 0)
+        return false;
+    file.close();
+    if (!QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, imagePath)))
+        return false;
+    const auto read = [&]() {
+        save->trigger();
+        QFile saved(sidecarPath);
+        return saved.open(QIODevice::ReadOnly)
+                       ? QJsonDocument::fromJson(saved.readAll())
+                                 .object()["shapes"]
+                                 .toArray()
+                       : QJsonArray();
+    };
+    const auto original = read();
+    const auto selectBoth = [&]() {
+        objects->setCurrentRow(0);
+        objects->item(0)->setSelected(true);
+        objects->item(1)->setSelected(true);
+    };
+    int warnings = 0, dialogs = 0;
+    int mode = 0;
+    QPointer<QWidget> handled;
+    QTimer responder;
+    QObject::connect(&responder, &QTimer::timeout, window, [&]() {
+        auto* modal = QApplication::activeModalWidget();
+        if (!modal || handled == modal) return;
+        handled = modal;
+        if (auto* question = qobject_cast<QMessageBox*>(modal)) {
+            ++warnings;
+            if (auto* button = question->button(mode == 0 ? QMessageBox::No
+                                                          : QMessageBox::Yes))
+                button->click();
+        } else if (auto* dialog = qobject_cast<QDialog*>(modal)) {
+            if (dialog->objectName() != "LabelDialog") return;
+            ++dialogs;
+            if (mode == 1) {
+                dialog->reject();
+                return;
+            }
+            for (auto* line : dialog->findChildren<QLineEdit*>()) {
+                if (line->placeholderText() == "Enter object label")
+                    line->setText("zebra");
+                if (line->placeholderText() == "Group ID") line->setText("9");
+            }
+            auto* description = dialog->findChild<QTextEdit*>();
+            if (description) description->setPlainText("batch context");
+            for (auto* button : dialog->findChildren<QRadioButton*>())
+                if (button->text() == "Missed") button->setChecked(true);
+            dialog->accept();
+        }
+    });
+    responder.start(10);
+    selectBoth();
+    edit->trigger();
+    if (warnings != 1 || dialogs || read() != original) {
+        std::fprintf(stderr, "Batch decline mismatch: warnings=%d dialogs=%d\n",
+                     warnings, dialogs);
+        return false;
+    }
+    mode = 1;
+    selectBoth();
+    edit->trigger();
+    if (warnings != 2 || dialogs != 1 || read() != original) {
+        std::fprintf(stderr,
+                     "Batch popup cancel mismatch: warnings=%d dialogs=%d\n",
+                     warnings, dialogs);
+        return false;
+    }
+    mode = 2;
+    selectBoth();
+    edit->trigger();
+    const auto changed = read();
+    if (warnings != 2 || dialogs != 2 || changed.size() != 2) {
+        std::fprintf(
+                stderr,
+                "Batch accept mismatch: warnings=%d dialogs=%d shapes=%d\n",
+                warnings, dialogs, int(changed.size()));
+        return false;
+    }
+    for (int i = 0; i < changed.size(); ++i) {
+        const auto shape = changed[i].toObject();
+        if (shape["label"] != "zebra" || shape["group_id"] != 9 ||
+            shape["description"] != "batch context" ||
+            shape["review_status"] != "missed" || shape["fixture_extra"] != i ||
+            shape["points"] != original[i].toObject()["points"])
+            return false;
+    }
+    if (changed[0].toObject()["attributes"] != customAttributes ||
+        changed[1].toObject()["attributes"] !=
+                QJsonObject{{"state", "new"},
+                            {"note", "default"},
+                            {"track", QJsonArray{}}})
+        return false;
+    selectBoth();
+    edit->trigger();
+    if (warnings != 2 || dialogs != 3 || read() != changed) return false;
+    std::puts(
+            "Batch label edit: warning, cancel, context, attributes and "
+            "unknown fields PASS");
+    return true;
+}
+
 bool reviewStatusRoundTrip(QMainWindow* window) {
     const auto action = [window](const char* id) -> QAction* {
         for (auto* item : window->findChildren<QAction*>())
@@ -656,11 +1121,17 @@ int main(int argc, char** argv) {
     }
     // v4.3.1 alignment: the new canvas-panel controls and the jump commands
     // must exist with their pinned object names / texts.
+    auto* attributeFont =
+            window->findChild<QSlider*>(QStringLiteral("AnnotationAttrFont"));
+    auto* attributeFontValue = window->findChild<QLabel*>(
+            QStringLiteral("AnnotationAttrFontValue"));
     if (!window->findChild<QWidget*>(QStringLiteral("AnnotationCheckPass")) ||
         !window->findChild<QWidget*>(QStringLiteral("AnnotationCheckFail")) ||
         !window->findChild<QWidget*>(
                 QStringLiteral("AnnotationCheckPending")) ||
-        !window->findChild<QSlider*>(QStringLiteral("AnnotationAttrFont")) ||
+        !attributeFont || attributeFont->minimum() != 6 ||
+        attributeFont->maximum() != 48 || !attributeFontValue ||
+        attributeFontValue->text() != QString::number(attributeFont->value()) ||
         !window->findChild<QCheckBox*>(QStringLiteral("AnnotationGridCheck"))) {
         std::fprintf(stderr, "v4.3.1 canvas-panel controls missing\n");
         return 1;
@@ -989,6 +1460,8 @@ int main(int argc, char** argv) {
             return 1;
     }
     bool pickerSearchPassed = false;
+    bool pickerFuzzySearchPassed = false;
+    bool pickerEmptySearchPassed = false;
     bool pickerCatalogShapePassed = false;
     bool pickerCachePassed = false;
     QTimer::singleShot(0, [&]() {
@@ -1062,6 +1535,40 @@ int main(int argc, char** argv) {
                     QStringLiteral("florence2-large-ft-f16.gguf"),
                     Qt::MatchExactly | Qt::MatchRecursive, 0);
             if (matches.size() == 1) {
+                tree->setCurrentItem(matches.front());
+                search->setText(QStringLiteral("__no_catalog_model_734961__"));
+                QCoreApplication::processEvents();
+                auto* empty = dialog->findChild<QLabel*>(
+                        QStringLiteral("AnnotationModelEmpty"));
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                auto* importButton = dialog->findChild<QPushButton*>(
+                        QStringLiteral("AnnotationModelImport"));
+                pickerEmptySearchPassed =
+                        empty && empty->isVisible() &&
+                        empty->text() == QStringLiteral("No models found.") &&
+                        tree->isHidden() && buttons &&
+                        !buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
+                        importButton && !importButton->isEnabled();
+                search->clear();
+                QCoreApplication::processEvents();
+                pickerEmptySearchPassed &=
+                        empty && empty->isHidden() && tree->isVisible() &&
+                        buttons &&
+                        buttons->button(QDialogButtonBox::Ok)->isEnabled();
+                pickerFuzzySearchPassed = true;
+                for (const auto& query :
+                     QStringList{"florence2-lagre-ft-f16.gguf",
+                                 "FLORENCE2-LAGRE-FT-F16.GGUF", "flrxzc2-ff16",
+                                 " "}) {
+                    search->setText(query);
+                    QCoreApplication::processEvents();
+                    const bool expected =
+                            query.contains("LAGRE", Qt::CaseInsensitive);
+                    pickerFuzzySearchPassed &=
+                            !matches.front()->isHidden() == expected;
+                }
+                search->setText(QStringLiteral("florence2-large-ft-f16.gguf"));
+                QCoreApplication::processEvents();
                 auto* family = matches.front()->parent();
                 auto* task = family ? family->parent() : nullptr;
                 pickerSearchPassed = !matches.front()->isHidden() && family &&
@@ -1079,14 +1586,18 @@ int main(int argc, char** argv) {
     qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
     browseModels->click();
     restoreDataRoot();
-    if (!pickerSearchPassed || !pickerCatalogShapePassed ||
+    if (!pickerSearchPassed || !pickerFuzzySearchPassed ||
+        !pickerEmptySearchPassed || !pickerCatalogShapePassed ||
         !pickerCachePassed) {
-        std::fprintf(stderr,
-                     "AICore model browser catalog failed: searchable=%d "
-                     "GGUF-only/no-ambiguous-family-selection/two-services=%d "
-                     "per-file-cache=%d\n",
-                     pickerSearchPassed, pickerCatalogShapePassed,
-                     pickerCachePassed);
+        std::fprintf(
+                stderr,
+                "AICore model browser catalog failed: searchable=%d fuzzy=%d "
+                "empty=%d "
+                "GGUF-only/no-ambiguous-family-selection/two-services=%d "
+                "per-file-cache=%d\n",
+                pickerSearchPassed, pickerFuzzySearchPassed,
+                pickerEmptySearchPassed, pickerCatalogShapePassed,
+                pickerCachePassed);
         return 1;
     }
     if (models->currentText() != QStringLiteral("Florence-2-large-ft") ||
@@ -1365,6 +1876,44 @@ int main(int argc, char** argv) {
     }
     models->setCurrentText(QStringLiteral("sam3"));
     if (ocrDirection->isVisible()) return 1;
+    auto* samOutput = window->findChild<QComboBox*>(
+            QStringLiteral("AnnotationGroundingOutput"));
+    auto* samCrop = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationGroundingCrop"));
+    if (!samOutput || !samCrop) return 1;
+    for (const QString& family :
+         {QStringLiteral("sam3"), QStringLiteral("sam-hq-vit-l-source-q8"),
+          QStringLiteral("sam2.1_hiera_tiny"),
+          QStringLiteral("D-FINE-Seg-N (COCO-80)"),
+          QStringLiteral("rfdetr-seg-preview-xanylabeling"),
+          QStringLiteral("Remote Server"), QStringLiteral("sam3")}) {
+        models->setCurrentText(family);
+        const bool sam2 = family.startsWith(QStringLiteral("sam2"));
+        const bool remote = family == QStringLiteral("Remote Server");
+        const bool dfine = family.startsWith(QStringLiteral("D-FINE-Seg"));
+        const bool rfdetr = family.startsWith(QStringLiteral("rfdetr-seg"));
+        QStringList expectedModes{"rectangle"};
+        if (!remote) expectedModes.prepend("polygon");
+        if (!remote && !dfine && !rfdetr) expectedModes.append("rotation");
+        if (sam2) expectedModes.append("contour");
+        QStringList actualModes;
+        for (int i = 0; i < samOutput->count(); ++i)
+            actualModes.append(samOutput->itemData(i).toString());
+        if (samOutput->isVisible() != (!remote && !rfdetr) ||
+            actualModes != expectedModes ||
+            samOutput->currentData() != (remote ? QStringLiteral("rectangle")
+                                                : QStringLiteral("polygon")) ||
+            samOutput->findData(QStringLiteral("rectangle")) < 0 ||
+            (samOutput->findData(QStringLiteral("rotation")) >= 0) !=
+                    (!remote && !dfine && !rfdetr) ||
+            (samOutput->findData(QStringLiteral("contour")) >= 0) != sam2 ||
+            samCrop->isVisible() != sam2) {
+            std::fprintf(stderr, "Output modes differ for %s\n",
+                         qPrintable(family));
+            return 1;
+        }
+    }
+    models->setCurrentText(QStringLiteral("sam3"));
     if (!samText->isVisible()) {
         std::fprintf(stderr, "SAM 3 text prompt is hidden\n");
         return 1;
@@ -4491,6 +5040,9 @@ int main(int argc, char** argv) {
         loop.exec();
     }
     if (!mmgdImportRoundTrip(window)) return 1;
+    if (!pendingAutoLabelingRoundTrip(window)) return 1;
+    if (!attributeDefaultsRoundTrip(window)) return 1;
+    if (!batchLabelRoundTrip(window)) return 1;
     window->close();
     QCoreApplication::processEvents();
     // Reopen reuse: closing hides the workspace; a second trigger must

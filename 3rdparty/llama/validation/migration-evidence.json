@@ -43,8 +43,6 @@
   "local_vlm_model_inference_executed": false,
   "all_task_model_regression_executed": false,
   "cuda_vulkan_metal_candidate_kernels_validated": false,
-  "catalog_identity": "47725354e1bf7ba2ef2907e8a109b227ab4b5ecb223de2c8761c1ee5cadd854e",
-  "manifest_sha256": "c289a1594a02f10196506b14d2fb2d62d1447d3a1aace05359b0031552172555",
   "model_scope": {
     "tasks": 22,
     "catalog_rows": 556,

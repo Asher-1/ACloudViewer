@@ -32,6 +32,7 @@
 
 #include "common/gguf_file_io.hpp"
 #include "tasks/lightglue/backend.hpp"
+#include "tasks/loma/graph_ops.hpp"
 
 namespace aicore {
 namespace loma {
@@ -158,18 +159,11 @@ struct GraphBuilder {
         ggml_tensor* weight = model->Require("loma." + prefix + ".weight");
         ggml_tensor* bias = model->Require("loma." + prefix + ".bias");
         if (weight == nullptr || bias == nullptr) return nullptr;
-        // CUDA's F32 direct-convolution IGEMM path is not numerically stable
-        // for LoMa's learned filters. The portable im2col + matmul lowering is
-        // already used by the device DPT path and agrees with CPU here. Keep
-        // CPU direct convolution and device depthwise convolution unchanged.
         ggml_tensor* output =
                 depthwise ? ggml_conv_2d_dw_direct(context, weight, input, 1, 1,
                                                    padding, padding, 1, 1)
-                : use_accelerator_convolution
-                        ? ggml_conv_2d(context, weight, input, 1, 1, padding,
-                                       padding, 1, 1)
-                        : ggml_conv_2d_direct(context, weight, input, 1, 1,
-                                              padding, padding, 1, 1);
+                          : Conv2d(context, weight, input, padding,
+                                   use_accelerator_convolution);
         return AddBias(context, output, bias);
     }
 

@@ -16,14 +16,14 @@
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml.h"
-#include "tasks/map_anything/map_anything_common.hpp"
-#include "tasks/map_anything/map_anything_gguf_loader.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_common.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_gguf_loader.hpp"
 #include "tasks/querysplat/querysplat_log.hpp"
 
 namespace qs {
 
 // Task-identity logging (see querysplat_log.hpp): querysplat messages must
-// not carry the shared runtime's [map_anything] tag.
+// not carry the shared runtime's [multi_view_recon] tag.
 using qs::log_error;
 using qs::log_info;
 
@@ -38,14 +38,21 @@ constexpr int kTapAfter[5] = {1, 3, 6, 9, 12};
 constexpr float kShift[3] = {-.030f, -.088f, -.188f};
 constexpr float kScale[3] = {.458f, .448f, .450f};
 
+struct LpipsHost {
+    std::vector<float> w[13], b[13];  // conv: {OC,IC,3,3} + {OC}
+    std::vector<float> lin[5];        // {C}
+    int cout[13];
+};
+
 }  // namespace
 
 struct LpipsVgg::Impl {
-    map_anything::Backend be;
-    std::unique_ptr<map_anything::GGUFModel> model;
+    multi_view_recon::Backend be;
+    std::unique_ptr<multi_view_recon::GGUFModel> model;
     ggml_context* wctx = nullptr;
     ggml_backend_buffer_t wbuf = nullptr;
     std::map<std::string, ggml_tensor*> wt;
+    std::unique_ptr<LpipsHost> host;
 
     // graph for one (H, W) pair batch
     int H = 0, W = 0;
@@ -187,10 +194,11 @@ struct LpipsVgg::Impl {
     }
 };
 
-LpipsVgg::LpipsVgg(const std::string& gguf_path, map_anything::Backend backend)
+LpipsVgg::LpipsVgg(const std::string& gguf_path,
+                   multi_view_recon::Backend backend)
     : impl_(new Impl()) {
     impl_->be = backend;
-    impl_->model = map_anything::load_gguf(gguf_path);
+    impl_->model = multi_view_recon::load_gguf(gguf_path);
     if (!impl_->model || !impl_->stage_weights()) {
         impl_.reset();
         return;
@@ -217,12 +225,6 @@ bool LpipsVgg::valid() const { return impl_ != nullptr; }
 // transposed convolutions (the fused_ssim lesson, see tto_loss.cpp).
 
 namespace {
-
-struct LpipsHost {
-    std::vector<float> w[13], b[13];  // conv: {OC,IC,3,3} + {OC}
-    std::vector<float> lin[5];        // {C}
-    int cout[13];
-};
 
 // 3x3 stride-1 pad-1 conv + bias + ReLU, CHW in/out
 void host_conv_relu(const float* in,
@@ -309,9 +311,8 @@ bool LpipsVgg::value_and_grad(const float* prediction,
                               std::vector<float>* grad_prediction) {
     if (!impl_) return false;
     Impl& m = *impl_;
-    static LpipsHost hw;
-    static bool hw_ready = false;
-    if (!hw_ready) {
+    if (!m.host) {
+        auto host = std::make_unique<LpipsHost>();
         auto bytes_to_f32 = [](const std::vector<unsigned char>& bytes) {
             std::vector<float> out(bytes.size() / 4);
             std::memcpy(out.data(), bytes.data(), out.size() * 4);
@@ -322,16 +323,17 @@ bool LpipsVgg::value_and_grad(const float* prediction,
                     m.model->tensors.at("conv" + std::to_string(i) + ".weight");
             const auto& hb_t =
                     m.model->tensors.at("conv" + std::to_string(i) + ".bias");
-            hw.cout[i] = (int)hw_t.ne[3];
-            hw.w[i] = bytes_to_f32(hw_t.data);
-            hw.b[i] = bytes_to_f32(hb_t.data);
+            host->cout[i] = (int)hw_t.ne[3];
+            host->w[i] = bytes_to_f32(hw_t.data);
+            host->b[i] = bytes_to_f32(hb_t.data);
         }
         for (int l = 0; l < 5; l++)
-            hw.lin[l] = bytes_to_f32(
+            host->lin[l] = bytes_to_f32(
                     m.model->tensors.at("lin" + std::to_string(l) + ".weight")
                             .data);
-        hw_ready = true;
+        m.host = std::move(host);
     }
+    const LpipsHost& hw = *m.host;
     // torchvision vgg16 features channels for convs 0..12
     // (VGG_CONV_INDICES = features {0,2,5,7,10,12,14,17,19,21,24,26,28})
     static const int kCh[13] = {64,  64,  128, 128, 256, 256, 256,

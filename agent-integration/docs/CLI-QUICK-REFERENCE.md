@@ -67,7 +67,7 @@ takes `--option VIDEO=...`, not `--image`); native parsers reject unknown
 keys. JSON literals preserve booleans, numbers, and arrays. The current-source 25
 registered tasks cover RMBG, DeepLSD, RF-DETR, YOLO prediction/tracking, DA3,
 FaceDetect, GKD, OCR, SAM3, LightGlue, FreeSplatter, TRELLIS, LingbotMap,
-AnyLabeling, LLM/VLM generation, MapAnything, SAM3D, and OpenPCDet, plus
+AnyLabeling, LLM/VLM generation, MultiViewRecon, SAM3D, and OpenPCDet, plus
 QuerySplat, VLX-Seek, WeVisOne-VL perception, RAM/RAM++ tagging, and
 RelateAnything scene relations.
 
@@ -431,9 +431,9 @@ cli-anything-acloudviewer reconstruct create-database new.db
 cli-anything-acloudviewer reconstruct hierarchical-sparse --database db.db --image-path images/ -o sparse/
 ```
 
-### Feed-Forward Multi-View Reconstruction (qMapAnything, no GUI)
+### Feed-Forward Multi-View Reconstruction (qMultiViewRecon, no GUI)
 
-Headless MapAnything-family reconstruction (VGGT-Omega / VGGT / Pi3 / Pi3X /
+Headless MultiViewRecon-family reconstruction (VGGT-Omega / VGGT / Pi3 / Pi3X /
 MapAnything / DUSt3R) — one child process, one model load, >= 2 views
 (single forward up to `MAX_FRAMES_PER_PASS`, default 64; larger sets stream
 Sim3-aligned overlap-2 chunks through the same driver as the GUI, and a pass
@@ -441,7 +441,7 @@ the device cannot hold is halved automatically — `frames_per_pass` in the
 RESULT_JSON records what ran), merged world-frame colored PLY + RESULT_JSON. `RAW_OUTPUT_DIR` exports the
 unfiltered inference tensors and camera-to-world matrices for upstream parity;
 `GT_META` supplies benchmark camera centers so metric-frame alignment and the
-2 cm voxel stage use valid units (the frame of the upstream map-anything-ggml
+2 cm voxel stage use valid units (the frame of the upstream reference
 e2e PLYs; the GUI applies it automatically for `<scene>/images` inputs next
 to `<scene>/scene_meta.json`, headless only when `GT_META` is given).
 `REF_IMAGES_PATH` + `REF_IS_GPS` place your own images in a real-world frame
@@ -453,13 +453,14 @@ line, `0` keeps cartesian X Y Z; large coordinates make the PLY xyz double). Bat
 [COMMAND-MAPPING.md](COMMAND-MAPPING.md).
 
 ```bash
-ACloudViewer -SILENT -NO_TIMESTAMP -MAP_ANYTHING_RECONSTRUCT \
+ACloudViewer -SILENT -NO_TIMESTAMP -MULTI_VIEW_RECONSTRUCT \
     IMAGE img1.jpg IMAGE img2.jpg \          # repeat IMAGE (>= 2)
     OUT_DIR /tmp/map_out \                   # output directory
     MODEL vggt-omega-1b-512-q8_0.gguf \      # path OR published catalog name
     DEVICE cuda \                            # auto|cpu|cuda|vulkan
     IMAGE_SIZE 512 RESIZE_MODE balanced \    # balanced|max_size|square (default: catalog)
     MAX_FRAMES_PER_PASS 64 \                 # views per forward (>= 2)
+    BA 1 \                                  # optional COLMAP bundle adjustment
     MIN_CONF 0.5 \                           # default: catalog entry
     RAW_OUTPUT_DIR raw \                     # pose/depth/conf/c2w parity data
     STAGE_DUMP_DIR stages \                  # debug build: intermediate tensors
@@ -472,7 +473,16 @@ For your own images replace `GT_META` with, e.g.,
 exclusive).
 
 Headless runs do NOT trigger model downloads — pre-fetch through the GUI or
-place the GGUF in `~/cloudViewer_data/extract/map_anything_models/`.
+place the GGUF in `~/cloudViewer_data/extract/multi_view_recon_models/`.
+
+`BA 1` adds an optional bundle-adjustment post-processing stage (off by
+default; needs `BUILD_RECONSTRUCTION=ON`, otherwise the command fails with the
+reason). It refines the predicted camera poses with the repository's COLMAP
+adjuster (Caspar-first, Ceres fallback) over tracks built from the dense
+points, then re-lifts the cloud through the refined cameras — the output frame
+and unit are unchanged. DUSt3R publishes no pose, so the stage refuses it. The
+RESULT_JSON `ba` object records the verdict, backend, track / observation
+counts, initial and final reprojection RMSE and the elapsed time.
 
 ### Step-by-Step (Advanced)
 

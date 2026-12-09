@@ -347,7 +347,7 @@ static.
 | qSAM3D / sam3d | bench_sam3d_backend_acceptance (q4_k, seed 42) | SLat25 316.9s -> SLat12 189.0s (1.68x); finite/stable; coords IoU 0.9646 vs CPU at the same schedule; runner scenario sam3d-e2e-q4k-slat12 PASS |
 | qLingbotMap / lingbot | test_lingbot_capi_load (metal) + dump_lingbot_frames A/B vs upstream lingbot-map-cli rebuilt on this host | exit 0 after the context-owned readback fix; output_hash ae3f7f6dcc396308 unchanged; capi ctest 2/2. Metal tracks the engine CPU path (same drift signature); the engine itself drifts from the pinned upstream goldens in depth/conf on BOTH backends — see §3.9 |
 | qVLXSeek / vlx | test_vlx_probe (q8_0 vision+llm, detection) | PASS; e2e p50 1.60s; Metal vs CPU token_hash BIT-EXACT equal (2a9522e8...) and identical answer; CPU p50 27.3s -> Metal 17.1x |
-| qMapAnything / map_anything | test_map_anything_upstream_frames (vggt-omega q8_0, courtyard pair, 3 views) + upstream vggt-cli reference built on this host | AICore CPU vs upstream CPU BIT-EXACT (max_abs 0 on depth/conf/pose); Metal vs upstream Metal max_rel 4.6e-4 (passes the official images-profile tolerances, fails the atol-0 frames profile); Metal e2e 1.25s vs upstream Metal 45.9s |
+| qMultiViewRecon / multi_view_recon | test_multi_view_recon_upstream_frames (vggt-omega q8_0, courtyard pair, 3 views) + upstream vggt-cli reference built on this host | AICore CPU vs upstream CPU BIT-EXACT (max_abs 0 on depth/conf/pose); Metal vs upstream Metal max_rel 4.6e-4 (passes the official images-profile tolerances, fails the atol-0 frames profile); Metal e2e 1.25s vs upstream Metal 45.9s |
 
 CUDA/Vulkan cannot execute on this macOS host; cross-backend alignment is
 evidenced against the CPU reference at identical schedules plus the op-level
@@ -366,18 +366,20 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 - qVLXSeek: Metal and CPU produce the BIT-EXACT same token_hash
   (2a9522e8...) and identical detection answer on the pinned demo image;
   Metal p50 1.60s vs CPU 27.3s (17.1x). Closed.
-- qMapAnything (`map-anything-ggml@774f3c8d`, ggml v0.24.0 + the two published
-  CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT (max_abs 0
-  on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore Metal vs
-  upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs, pose
+- qMultiViewRecon (`multi_view_recon_ggml@774f3c8d`, ggml v0.24.0 + the two
+  published CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT
+  (max_abs 0 on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore
+  Metal vs upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs,
+  pose
   1.2e-7 abs) — passes the official `images`-profile tolerances, fails the
   atol-0 `frames` profile. The residual is ggml-lineage kernel noise (AICore
   carries the llama.cpp-embedded ggml, the reference v0.24.0); closing it to
   bit-exact would need a Metal kernel twin vendored like the CUDA
-  `map_anything_merged` one. Speed: AICore Metal e2e 1.25s vs upstream Metal
-  45.9s. Note: the pinned ggml working-tree diff sha256 (8e87111a...) is not
-  reproducible from the published patches on a fresh checkout (measured
-  be4f9914...); both patches touch CUDA-only translation units and are inert
+  `multi_view_recon_merged` one. Speed: AICore Metal e2e 1.25s vs upstream
+  Metal 45.9s. Note: the pinned ggml
+  working-tree diff sha256 (8e87111a...) is not reproducible from the
+  published patches on a fresh checkout (measured be4f9914...); both patches
+  touch CUDA-only translation units and are inert
   in the CPU/Metal reference builds, so the manifest row stays fail-closed
   until re-calibration while this manual comparison remains valid evidence.
   The upstream-frames probe also needed a Metal family-name fix: ggml reports
@@ -399,15 +401,15 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
   lineage on the calibration host (or a stage-bisect proving the delta is
   benign reduction-order noise), not a Metal kernel change.
 
-### 3.10 map_anything Metal residual closed by same-lineage upstream rebuild
+### 3.10 multi_view_recon Metal residual closed by same-lineage upstream rebuild
 
-The §3.9 map_anything residual (max_rel 4.6e-4 vs the pinned v0.24.0-lineage
+The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the pinned v0.24.0-lineage
 upstream Metal reference) is now attributed and closed WITHOUT any AICore code
 change or kernel-twin vendoring:
 
-- Method: rebuild the upstream `map-anything-ggml@774f3c8d` CLI against the
-  repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV Metal
-  patches included) under `build_app/references/mapany-samelineage/`
+- Method: rebuild the upstream `multi_view_recon_ggml@774f3c8d` CLI against
+  the repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV
+  Metal patches included) under `build_app/references/parity-samelineage/`
   (disposable). All 93 ggml API symbols the upstream uses exist unchanged in
   the current headers — zero upstream source edits. The two published upstream
   ggml patches touch CUDA-only translation units (inert on Metal), so omitting
@@ -415,12 +417,12 @@ change or kernel-twin vendoring:
 - Gate: AICore Metal candidate vs same-lineage upstream Metal (identical
   frames.bin, q8_0, 3 views, courtyard pair) is BIT-EXACT — max_abs 0 on
   depth/depth_conf/pose, official `frames` profile (atol 0) PASS
-  (`compare_map_anything_parity.py --profile frames`).
+  (`compare_multi_view_recon_parity.py --profile frames`).
 - Attribution: the two upstream Metal builds themselves (same-lineage vs
   pinned v0.24.0 lineage, AICore not involved) differ by depth max_abs
   1.448e-4, depth_conf 3.936e-3, pose 1.192e-7 — the entire §3.9 residual
   lives between the ggml lineages, not in the AICore graph or dtype path.
-- Conclusion: the AICore map_anything Metal path is numerically exact against
+- Conclusion: the AICore multi_view_recon Metal path is numerically exact against
   same-lineage upstream truth; the atol-0 gap vs the pinned old-lineage
   reference is pure ggml kernel-lineage drift. The manifest row stays
   fail-closed against the pinned reference until re-calibration (unchanged);
@@ -437,7 +439,7 @@ regression remains:
 | sam3d | production bench (q4_k, SS25/SLat12, seed 42) | 910080 gaussians / 529478 verts, geometry_sha12 bf194e79c226 unchanged, finite/stable, e2e 192.9s, no SIGSEGV |
 | lingbot | test_lingbot_capi_load (metal) | f16 exit 0, output_hash ae3f7f6dcc396308 unchanged; q8 exit 0, hash 0519adf2089eee80 stable; no exit-time residency assert |
 | vlx | test_vlx_probe (q8_0 vision+llm) | PASS, token_hash 2a9522e8... unchanged, p50 1.45s |
-| map_anything | test_map_anything_capi_load (q8_0, courtyard pair) | exit 0, output_hash db6032ede6c61d4c unchanged, e2e 1.07s |
+| multi_view_recon | test_multi_view_recon_capi_load (q8_0, courtyard pair) | exit 0, output_hash db6032ede6c61d4c unchanged, e2e 1.07s |
 
 The pool-exhaustion audit found no further fixed-32MB `GraphContext` sites
 with scene-scaled object counts: the SS flow latent is fixed (64^3), the SLat

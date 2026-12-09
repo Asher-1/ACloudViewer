@@ -36,9 +36,9 @@ AICORE_CAPI int aicore_aliked_abi_version(void);
 typedef struct aicore_aliked_ctx aicore_aliked_ctx;
 typedef struct aicore_aliked_options aicore_aliked_options;
 
-/** Creates a default options struct. Fields default to device "auto",
- *  threads 0 (backend default), max_keypoints 0 (model default) and
- *  resize_long_edge 0 (no resize). Release with
+/** Creates a default options struct. Fields default to device "cpu",
+ *  threads 0 (backend default), max_keypoints 1024 and
+ *  resize_long_edge 1024. Release with
  *  aicore_aliked_options_free. */
 AICORE_CAPI aicore_aliked_options* aicore_aliked_options_new(void);
 /** Releases an options struct created by aicore_aliked_options_new. */
@@ -50,8 +50,8 @@ AICORE_CAPI void aicore_aliked_options_set_device(aicore_aliked_options* opts,
 /** CPU thread count; <= 0 picks the backend default. */
 AICORE_CAPI void aicore_aliked_options_set_threads(aicore_aliked_options* opts,
                                                    int n_threads);
-/** Maximum number of keypoints returned by the extractor; <= 0 keeps the
- *  model default. */
+/** Maximum number of keypoints returned by the extractor; <= 0 selects
+ *  threshold-based detection with the native safety limit of 20000. */
 AICORE_CAPI void aicore_aliked_options_set_max_keypoints(
         aicore_aliked_options* opts, int32_t max_keypoints);
 /** Resizes the input so its long edge is `px` pixels before extraction

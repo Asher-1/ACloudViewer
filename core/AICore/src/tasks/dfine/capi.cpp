@@ -276,6 +276,12 @@ AICORE_CAPI const char* const* aicore_dfine_context_class_names(
     return ctx->class_name_ptrs.data();
 }
 
+AICORE_CAPI int aicore_dfine_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user) {
+    return aicore::capi::model_class_names(path, "dfine.class_names", receive,
+                                           user);
+}
+
 AICORE_CAPI const char* aicore_dfine_context_device(aicore_dfine_ctx* ctx) {
     static const char kEmpty[] = "";
     if (ctx == nullptr || !ctx->session.ready) return kEmpty;

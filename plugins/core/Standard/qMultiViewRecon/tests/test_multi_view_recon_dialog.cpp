@@ -1,0 +1,946 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
+// qMultiViewRecon dialog contract of the Pi4 page's official-example flow:
+//   - the cached archive fills the selected example video with its catalog
+//     preset (Video input, tracking on, query frame 0, 150 frames, stride);
+//   - the shared "Use test data" row fills that example with Pi4 settings
+//     (fill only — the explicit Run is what starts inference);
+//   - a cache miss starts the shared repository preparation without an Error
+//     log, a transport failure settles once and releases the consumer, and a
+//     closed window never consumes a late result;
+//   - a missing member is restored from the retained ZIP without a second
+//     download.
+// The offline cases run on a synthetic member set under a temporary data
+// root; `--sample-cache ROOT` is the explicit real cold-download validation
+// (absent root, one real release ZIP download, retained archive + member
+// digests, extracted-member autofill) and is excluded from CTest.
+
+#include <gtest/gtest.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QNetworkProxy>
+#include <QPushButton>
+#include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <cstdio>
+
+#include "CVLog.h"
+#include "MultiViewReconDialog.h"
+
+class ConsoleCapture final : public CVLog {
+public:
+    QStringList messages;
+    void logMessage(const QString& message, int) override {
+        messages.append(message);
+    }
+};
+
+namespace {
+
+using Repository = ecvTestDataRepository;
+// C++17: a using-declaration cannot import a scoped-enum TYPE name.
+using Dataset = Repository::Dataset;
+using Dialog = MultiViewReconDialog;
+using Settings = Dialog::Settings;
+
+constexpr Dataset kKind = Dataset::Pi4Examples;
+
+// Release asset `pi4-examples-test-data` of the validation manifest.
+constexpr qint64 kZipBytes = 20394651;
+const char* const kZipSha =
+        "d5c4648e2af4af53523c50c37e7e7d15ba5c7ae11a5a6c9922610537ece03c80";
+// The default demo member (kart.mp4, the official tracking-parity clip).
+constexpr qint64 kKartBytes = 2295280;
+const char* const kKartSha =
+        "9852d936955b5dadbcdcceedd8d1b419f060f04bf2e901932eb7a5ebb935eb60";
+
+// Every member the dialog offers (the repository completeness set).
+QStringList members() {
+    return {"catalog.json",          "bmx_pump_track.mp4",
+            "figure_skating.mp4",    "kart.mp4",
+            "cycling.mp4",           "modern_home.mp4",
+            "waterfall_surfing.mp4", "rooftop_pursuit.mp4"};
+}
+
+QString sha256(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return QString();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file)) return QString();
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+// The completeness check is existence-based, so placeholder bytes make a
+// valid offline cache; only the real cold run sees genuine media bytes.
+bool writeMembers(const QString& dir, const QStringList& names) {
+    if (!QDir().mkpath(dir)) return false;
+    for (const QString& name : names) {
+        QFile file(dir + QStringLiteral("/") + name);
+        if (!file.open(QIODevice::WriteOnly)) return false;
+        file.write(QByteArray("synthetic ") + name.toUtf8());
+    }
+    return true;
+}
+
+QListWidget* modelList(const Dialog& dialog) {
+    return dialog.findChild<QListWidget*>(
+            QStringLiteral("multiViewReconModelList"));
+}
+
+// The pi4 page widgets carry per-panel objectName suffixes; the prefixes are
+// unique within the dialog (the RPC-automation handles).
+template <typename T>
+T* pi4Widget(const Dialog& dialog, const char* prefix) {
+    for (auto* widget : dialog.findChildren<T*>()) {
+        if (widget->objectName().startsWith(QLatin1String(prefix))) {
+            return widget;
+        }
+    }
+    return nullptr;
+}
+
+QComboBox* exampleCombo(const Dialog& dialog) {
+    return pi4Widget<QComboBox>(dialog, "mapPi4Example");
+}
+QLineEdit* videoEdit(const Dialog& dialog) {
+    return pi4Widget<QLineEdit>(dialog, "mapPi4Video");
+}
+QComboBox* inputTypeCombo(const Dialog& dialog) {
+    return pi4Widget<QComboBox>(dialog, "mapPi4InputType");
+}
+QCheckBox* trackingCheck(const Dialog& dialog) {
+    return pi4Widget<QCheckBox>(dialog, "mapPi4Tracking");
+}
+QSpinBox* strideSpin(const Dialog& dialog) {
+    return pi4Widget<QSpinBox>(dialog, "mapPi4Stride");
+}
+QSpinBox* maxFramesSpin(const Dialog& dialog) {
+    return pi4Widget<QSpinBox>(dialog, "mapPi4MaxFrames");
+}
+QSpinBox* queryFrameSpin(const Dialog& dialog) {
+    return pi4Widget<QSpinBox>(dialog, "mapPi4QueryFrame");
+}
+
+// The pi4 page is the stacked-widget page containing the example combo (the
+// combo itself is parented to its own row widget); its unnamed combo / line
+// edit are the checkpoint row (Custom GGUF).
+QWidget* pi4Page(const Dialog& dialog) {
+    auto* combo = exampleCombo(dialog);
+    if (combo == nullptr) return nullptr;
+    for (auto* stack : dialog.findChildren<QStackedWidget*>()) {
+        for (int i = 0; i < stack->count(); ++i) {
+            QWidget* page = stack->widget(i);
+            if (page->isAncestorOf(combo)) return page;
+        }
+    }
+    return nullptr;
+}
+QComboBox* modelCombo(const Dialog& dialog) {
+    auto* page = pi4Page(dialog);
+    if (page == nullptr) return nullptr;
+    for (auto* combo : page->findChildren<QComboBox*>()) {
+        if (combo->objectName().isEmpty()) return combo;
+    }
+    return nullptr;
+}
+QLineEdit* customModelEdit(const Dialog& dialog) {
+    auto* page = pi4Page(dialog);
+    if (page == nullptr) return nullptr;
+    for (auto* edit : page->findChildren<QLineEdit*>()) {
+        if (edit->objectName().isEmpty()) return edit;
+    }
+    return nullptr;
+}
+
+QPushButton* sampleButton(const Dialog& dialog) {
+    for (auto* button : dialog.findChildren<QPushButton*>()) {
+        if (button->property("ecvRole").toString() ==
+            QStringLiteral("sample-data")) {
+            return button;
+        }
+    }
+    return nullptr;
+}
+
+// The shared Use-test-data scene combo is the one whose last row is the
+// official Pi4 example bundle.
+QComboBox* sceneCombo(const Dialog& dialog) {
+    for (auto* combo : dialog.findChildren<QComboBox*>()) {
+        if (combo->count() > 0 &&
+            combo->itemText(combo->count() - 1) ==
+                    QStringLiteral("Pi4 example videos (official)")) {
+            return combo;
+        }
+    }
+    return nullptr;
+}
+
+// Shows the pi4 page exactly as the user navigates to it (the model-list row
+// drives the stacked page, which every fill targets).
+bool showPi4Page(Dialog& dialog) {
+    auto* list = modelList(dialog);
+    if (list == nullptr) return false;
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text() == QStringLiteral("pi4")) {
+            list->setCurrentRow(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+// The plugin populates every page's checkpoint combo when the dialog opens
+// (qMultiViewRecon.cpp -> refreshModelList); the run path then needs a model,
+// so the offline tests select "Custom path..." with an existing file.
+bool prepare(Dialog& dialog, const QString& modelFile) {
+    dialog.refreshModelList();
+    if (!showPi4Page(dialog)) return false;
+    auto* combo = modelCombo(dialog);
+    auto* custom = customModelEdit(dialog);
+    if (combo == nullptr || custom == nullptr || combo->count() == 0) {
+        return false;
+    }
+    combo->setCurrentIndex(combo->count() - 1);
+    custom->setText(modelFile);
+    return true;
+}
+
+struct Pi4State {
+    QString video;
+    int inputType = -1;
+    bool tracking = false;
+    int stride = 0;
+    int maxFrames = 0;
+    int queryFrame = -1;
+    int example = -1;
+};
+
+Pi4State state(const Dialog& dialog) {
+    Pi4State s;
+    s.video = videoEdit(dialog)->text();
+    s.inputType = inputTypeCombo(dialog)->currentIndex();
+    s.tracking = trackingCheck(dialog)->isChecked();
+    s.stride = strideSpin(dialog)->value();
+    s.maxFrames = maxFramesSpin(dialog)->value();
+    s.queryFrame = queryFrameSpin(dialog)->value();
+    s.example = exampleCombo(dialog)->currentIndex();
+    return s;
+}
+
+// Official load_example: Video input, tracking on, query frame 0, the catalog
+// stride and the 150-frame limit, with the cached clip path.
+bool presetMatches(const Pi4State& s, int index, const QString& extract) {
+    const auto& example = multiViewReconPi4Examples()[index];
+    return s.example == index && s.inputType == 0 && s.tracking &&
+           s.queryFrame == 0 && s.maxFrames == 150 &&
+           s.stride == example.stride &&
+           s.video == extract + QStringLiteral("/") +
+                              QString::fromLatin1(example.file);
+}
+
+bool hasError(const QStringList& messages) {
+    for (const QString& message : messages) {
+        if (message.startsWith(QStringLiteral("[Error]"))) return true;
+    }
+    return false;
+}
+
+// Runs the event loop until the repository settles one preparation of the
+// Pi4 bundle (or the deadline); returns whether it settled at all.
+bool waitReady(bool* success, int timeoutMs) {
+    auto& repo = Repository::instance();
+    QEventLoop loop;
+    bool settled = false;
+    QObject::connect(&repo, &Repository::datasetReady, &loop,
+                     [&](bool ok, Dataset kind) {
+                         if (kind != kKind) return;
+                         *success = ok;
+                         settled = true;
+                         loop.quit();
+                     });
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, [&] {
+        repo.cancelDownload();
+        loop.quit();
+    });
+    deadline.start(timeoutMs);
+    if (!settled) loop.exec();
+    deadline.stop();
+    return settled;
+}
+
+// Real cold-download validation; see the file comment.
+int testRealSampleCache(const QString& root, ConsoleCapture& console) {
+    if (root.isEmpty() || QDir(root).exists()) {
+        std::fprintf(stderr,
+                     "Real cold-cache validation requires a data root that "
+                     "does not exist yet\n");
+        return 1;
+    }
+    qputenv("CLOUDVIEWER_DATA_ROOT", root.toUtf8());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       QDir(root).filePath("settings"));
+    auto& repo = Repository::instance();
+    int failures = 0;
+    const auto check = [&](bool ok, const char* reason) {
+        if (!ok) {
+            std::fprintf(stderr, "FAIL: %s\n", reason);
+            ++failures;
+        }
+    };
+    const QString extract = Repository::extractPath(kKind);
+    const QString archive = Repository::zipPath(kKind);
+    check(!repo.isDatasetAvailable(kKind) && !QFileInfo::exists(archive) &&
+                  !QDir(extract).exists(),
+          "The cold data root must contain neither the example members nor "
+          "the ZIP");
+    if (!QDir().mkpath(root)) return 1;
+    // The run path needs a checkpoint; a placeholder stands in (the signal is
+    // captured, nothing is inferred).
+    const QString placeholder = QDir(root).filePath("model_placeholder.gguf");
+    {
+        QFile file(placeholder);
+        check(file.open(QIODevice::WriteOnly),
+              "Failed to write the checkpoint placeholder");
+        file.write("GGUF placeholder");
+    }
+    int ready = 0, downloads = 0, runs = 0;
+    bool success = false;
+    Settings requested;
+    QEventLoop loop;
+    QObject::connect(&repo, &Repository::downloadFinished, &loop,
+                     [&](bool ok, Dataset kind) {
+                         if (kind == kKind && ok) ++downloads;
+                     });
+    QObject::connect(&repo, &Repository::downloadLogMessage, &loop,
+                     [](const QString& message) {
+                         std::fprintf(stderr, "%s\n",
+                                      message.toUtf8().constData());
+                     });
+    QObject::connect(&repo, &Repository::datasetReady, &loop,
+                     [&](bool ok, Dataset kind) {
+                         if (kind != kKind) return;
+                         ++ready;
+                         success = ok;
+                         loop.quit();
+                     });
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, [&] {
+        repo.cancelDownload();
+        loop.quit();
+    });
+    // The public link may be slow; the deadline only bounds a stall.
+    deadline.start(90 * 60 * 1000);
+    Dialog dialog;
+    check(prepare(dialog, placeholder), "Failed to prepare the pi4 page");
+    check(videoEdit(dialog)->text().isEmpty(),
+          "Old settings must not autofill a video path into a cold root");
+    exampleCombo(dialog)->setCurrentIndex(2);  // kart.mp4 (default demo)
+    QPushButton* sample = sampleButton(dialog);
+    const int messagesBefore = console.messages.size();
+    check(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                    Qt::DirectConnection),
+          "Invoke the real example Load widget path");
+    check(videoEdit(dialog)->text().isEmpty(),
+          "A cache miss must not fill a path before the download settles");
+    check(!hasError(console.messages.mid(messagesBefore)),
+          "A recoverable cache miss must start the shared preparation "
+          "without an Error log");
+    check(sample != nullptr && !sample->isEnabled(),
+          "The sample action must be disabled while its download runs");
+    if (ready == 0) loop.exec();
+    deadline.stop();
+    check(success && ready == 1 && downloads == 1,
+          "One real cold download must settle once through datasetReady");
+    if (!success) return 1;
+    check(QFileInfo(archive).size() == kZipBytes &&
+                  sha256(archive) == QString::fromLatin1(kZipSha),
+          "Retain the release ZIP with its pinned size and digest");
+    for (const QString& member : members()) {
+        const QString path = Repository::findDatasetFile(kKind, member);
+        check(!path.isEmpty() && QFileInfo(path).size() > 0,
+              "Every catalog member must be extracted and resolvable");
+    }
+    const QString kart =
+            Repository::findDatasetFile(kKind, QStringLiteral("kart.mp4"));
+    check(QFileInfo(kart).size() == kKartBytes &&
+                  sha256(kart) == QString::fromLatin1(kKartSha),
+          "The extracted demo member must match the independently pinned "
+          "manifest digest");
+    // catalog.json inside the archive pins the per-example stride presets the
+    // dialog carries (the official Space catalog).
+    {
+        QFile file(Repository::findDatasetFile(kKind,
+                                               QStringLiteral("catalog.json")));
+        QJsonParseError error{};
+        const QJsonDocument doc =
+                file.open(QIODevice::ReadOnly)
+                        ? QJsonDocument::fromJson(file.readAll(), &error)
+                        : QJsonDocument();
+        check(!doc.isNull() && doc.isArray(),
+              "The extracted catalog.json must parse as the official "
+              "catalog array");
+        const QJsonArray catalog = doc.array();
+        const auto& examples = multiViewReconPi4Examples();
+        check(catalog.size() == examples.size(),
+              "The dialog must expose every official example");
+        for (int i = 0; i < examples.size() && i < catalog.size(); ++i) {
+            const QJsonObject row = catalog.at(i).toObject();
+            check(row.value(QStringLiteral("file")).toString() ==
+                                  QString::fromLatin1(examples[i].file) &&
+                          row.value(QStringLiteral("stride")).toInt() ==
+                                  examples[i].stride,
+                  "The dialog preset must match the official catalog "
+                  "stride");
+        }
+    }
+    check(presetMatches(state(dialog), 2, extract) && QFileInfo::exists(kart),
+          "Autofill the real demo clip with its preset after the cold "
+          "download");
+    check(sample != nullptr && sample->isEnabled(),
+          "The sample action must be re-enabled after the preparation");
+    // Warm reuse: another example fills synchronously from the cache.
+    exampleCombo(dialog)->setCurrentIndex(4);  // modern_home.mp4
+    check(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                    Qt::DirectConnection) &&
+                  presetMatches(state(dialog), 4, extract) && ready == 1 &&
+                  downloads == 1 && !repo.isDownloadInProgress(),
+          "Warm-cache reuse must fill synchronously without a second "
+          "download");
+    // One-click run: the Use-test-data row runs the selected example with
+    // Pi4 settings.
+    QObject::connect(&dialog, &Dialog::runRequested, &loop,
+                     [&](const Settings& settings) {
+                         ++runs;
+                         requested = settings;
+                     });
+    auto* scenes = sceneCombo(dialog);
+    check(scenes != nullptr, "Missing the Use-test-data scene combo");
+    if (scenes != nullptr) scenes->setCurrentIndex(scenes->count() - 1);
+    exampleCombo(dialog)->setCurrentIndex(2);
+    check(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                    Qt::DirectConnection),
+          "Invoke the real Use test data widget path");
+    check(runs == 1 && requested.pi4Input && requested.inputType == 0 &&
+                  requested.tracking && requested.queryFrame == 0 &&
+                  requested.stride == 2 && requested.maxFrames == 150 &&
+                  requested.videoPath == kart &&
+                  requested.modelPath == placeholder,
+          "Use test data must run the official example with the Pi4 "
+          "sampling and tracking settings");
+    check(ready == 1 && downloads == 1,
+          "A one-click run from the cache must not download again");
+    // A missing member is restored from the retained ZIP, offline (the
+    // verified ZIP keeps the dataset "available" for preparation; only the
+    // extracted set is incomplete).
+    check(QFile::remove(kart) &&
+                  Repository::findDatasetFile(kKind, QStringLiteral("kart.mp4"))
+                          .isEmpty() &&
+                  repo.isDatasetAvailable(kKind),
+          "Removing a member must make the extracted set incomplete while the "
+          "retained ZIP stays available");
+    check(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                    Qt::DirectConnection),
+          "Re-invoke the example Load path on a damaged cache");
+    check(presetMatches(state(dialog), 2, extract) && QFileInfo::exists(kart) &&
+                  QFileInfo(kart).size() == kKartBytes &&
+                  sha256(kart) == QString::fromLatin1(kKartSha) && ready == 2 &&
+                  downloads == 1 && !repo.isDownloadInProgress(),
+          "The retained ZIP must restore a missing member offline and "
+          "autofill it again");
+    dialog.show();
+    check(modelList(dialog)->currentItem() != nullptr &&
+                  modelList(dialog)->currentItem()->text() ==
+                          QStringLiteral("pi4") &&
+                  videoEdit(dialog)->text() == kart,
+          "The pi4 page must be the one showing the filled example");
+    dialog.close();
+    std::puts(QJsonDocument(
+                      QJsonObject{
+                              {"kind",
+                               "real-qt-pi4-sample-cache-not-"
+                               "native-material"},
+                              {"qpa_platform", QGuiApplication::platformName()},
+                              {"qt_version", QString::fromLatin1(qVersion())},
+                              {"data_root", root},
+                              {"video", kart},
+                              {"zip_sha256", QString::fromLatin1(kZipSha)},
+                              {"kart_sha256", QString::fromLatin1(kKartSha)},
+                              {"ready_count", ready},
+                              {"downloads", downloads},
+                              {"runs", runs},
+                              {"failures", failures}})
+                      .toJson(QJsonDocument::Compact)
+                      .constData());
+    return failures ? 1 : 0;
+}
+
+class MultiViewReconDialogPi4Test : public ::testing::Test {
+protected:
+    QTemporaryDir tmp;
+    ConsoleCapture console;
+    QString extract;
+    QString modelFile;
+    static QNetworkProxy savedProxy;
+    static bool proxySaved;
+
+    void SetUp() override {
+        ASSERT_TRUE(tmp.isValid());
+        CVLog::RegisterInstance(&console);
+        qputenv("CLOUDVIEWER_DATA_ROOT", tmp.path().toUtf8());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           tmp.filePath("settings"));
+        if (!proxySaved) {
+            savedProxy = QNetworkProxy::applicationProxy();
+            proxySaved = true;
+        }
+        extract = Repository::extractPath(kKind);
+        ASSERT_TRUE(writeMembers(extract, members()));
+        modelFile = tmp.filePath("model.gguf");
+        QFile file(modelFile);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("GGUF placeholder");
+    }
+    void TearDown() override {
+        QNetworkProxy::setApplicationProxy(savedProxy);
+        CVLog::RegisterInstance(nullptr);
+    }
+    // Loopback discard port: no external connection is attempted.
+    void blockTransport() {
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(
+                QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), 9));
+    }
+};
+
+QNetworkProxy MultiViewReconDialogPi4Test::savedProxy;
+bool MultiViewReconDialogPi4Test::proxySaved = false;
+
+TEST_F(MultiViewReconDialogPi4Test,
+       LoadExampleFillsCachedVideoAndCatalogPreset) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    auto* examples = exampleCombo(dialog);
+    ASSERT_NE(examples, nullptr);
+    EXPECT_EQ(examples->count(),
+              static_cast<int>(multiViewReconPi4Examples().size()));
+    EXPECT_TRUE(videoEdit(dialog)->text().isEmpty())
+            << "Nothing is loaded before an example is chosen";
+    const auto& catalog = multiViewReconPi4Examples();
+    // examples/catalog.json cover_frame column (official Space catalog).
+    const int coverFrames[] = {30, 30, 30, 30, 30, 30, 210};
+    ASSERT_EQ(catalog.size(), 7);
+    for (int i = 0; i < catalog.size(); ++i) {
+        examples->setCurrentIndex(i);
+        ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                              Qt::DirectConnection));
+        EXPECT_TRUE(presetMatches(state(dialog), i, extract))
+                << "Example " << catalog[i].file
+                << " must fill its cached "
+                   "clip with the official preset";
+        EXPECT_EQ(catalog[i].coverFrame, coverFrames[i]);
+    }
+    EXPECT_FALSE(Repository::instance().isDownloadInProgress())
+            << "A complete cache must never start a download";
+    EXPECT_FALSE(hasError(console.messages))
+            << "A cached load must not log an Error: "
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+    EXPECT_NE(modelList(dialog)->currentItem(), nullptr);
+    EXPECT_EQ(modelList(dialog)->currentItem()->text(), QStringLiteral("pi4"));
+}
+
+// The one-click chrome toggle lives on the pi4 page (never in the render
+// window): live from construction (a pre-run click records the wanted
+// state), forwards user clicks as pi4ChromeVisibilityRequested, and syncs
+// back without re-emitting.
+TEST_F(MultiViewReconDialogPi4Test, Pi4ChromeToggleForwardsAndSyncs) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    auto* toggle =
+            dialog.findChild<QPushButton*>(QStringLiteral("pi4ChromeToggle"));
+    ASSERT_NE(toggle, nullptr);
+    EXPECT_TRUE(toggle->isCheckable());
+    EXPECT_TRUE(toggle->isEnabled())
+            << "A disabled toggle reads as a missing control before a run";
+    EXPECT_TRUE(dialog.pi4ChromeWanted());
+
+    int emissions = 0;
+    bool lastVisible = true;
+    QObject::connect(&dialog, &Dialog::pi4ChromeVisibilityRequested,
+                     [&](bool visible) {
+                         ++emissions;
+                         lastVisible = visible;
+                     });
+
+    toggle->click();  // pre-run: the choice is remembered for the studio
+    EXPECT_EQ(emissions, 1);
+    EXPECT_FALSE(lastVisible);
+    EXPECT_FALSE(dialog.pi4ChromeWanted());
+    EXPECT_EQ(toggle->text(), QStringLiteral("Show Pi4 UI"));
+
+    dialog.setPi4ChromeVisible(true);  // the plugin's first studio sync
+    EXPECT_TRUE(toggle->isChecked());
+    EXPECT_EQ(toggle->text(), QStringLiteral("Hide Pi4 UI"));
+    EXPECT_EQ(emissions, 1) << "Programmatic sync must not loop back";
+
+    toggle->click();  // the user hides the chrome from the pi4 page
+    EXPECT_EQ(emissions, 2);
+    EXPECT_FALSE(lastVisible);
+
+    dialog.setPi4ChromeVisible(false);
+    EXPECT_FALSE(toggle->isChecked());
+    EXPECT_EQ(toggle->text(), QStringLiteral("Show Pi4 UI"));
+    EXPECT_EQ(emissions, 2) << "blockSignals guard: no echo emission";
+
+    dialog.setPi4ChromeVisible(true);
+    EXPECT_TRUE(toggle->isChecked());
+    EXPECT_EQ(toggle->text(), QStringLiteral("Hide Pi4 UI"));
+    EXPECT_EQ(emissions, 2);
+}
+
+// The sampling hint spans both form columns and keeps its wrapped height:
+// at a narrow dialog the wrapped lines must not collide with the next row.
+TEST_F(MultiViewReconDialogPi4Test, Pi4SamplingHintSpansAndNeverCollides) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    dialog.resize(760, 720);
+    dialog.show();
+    QApplication::processEvents();
+    QApplication::processEvents();
+    QLabel* hint = nullptr;
+    QComboBox* example = nullptr;
+    for (QLabel* l : dialog.findChildren<QLabel*>()) {
+        if (l->objectName().startsWith(QStringLiteral("mapPi4SamplingHint")))
+            hint = l;
+    }
+    for (QComboBox* c : dialog.findChildren<QComboBox*>()) {
+        if (c->objectName().startsWith(QStringLiteral("mapPi4Example")))
+            example = c;
+    }
+    ASSERT_NE(hint, nullptr);
+    ASSERT_NE(example, nullptr);
+    ASSERT_GT(hint->width(), 0);
+    EXPECT_GT(hint->width(), hint->parentWidget()->width() / 2)
+            << "The hint must span the form, not sit in the field column";
+    EXPECT_GE(hint->height(), hint->heightForWidth(hint->width()))
+            << "Wrapped hint height must cover every wrapped line";
+    QWidget* page = hint->parentWidget();
+    const int nextRowTop = example->mapTo(page, QPoint(0, 0)).y();
+    EXPECT_LT(hint->geometry().bottom(), nextRowTop)
+            << "The wrapped hint must not overlap the official-example row";
+    dialog.hide();
+}
+
+TEST_F(MultiViewReconDialogPi4Test,
+       UseTestDataRowFillsTheExampleAndRunIsExplicit) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    exampleCombo(dialog)->setCurrentIndex(2);  // kart.mp4
+    auto* scenes = sceneCombo(dialog);
+    ASSERT_NE(scenes, nullptr);
+    ASSERT_EQ(scenes->count(), 14);
+    scenes->setCurrentIndex(scenes->count() - 1);
+    int runs = 0;
+    Settings requested;
+    QObject::connect(&dialog, &Dialog::runRequested, &dialog,
+                     [&](const Settings& settings) {
+                         ++runs;
+                         requested = settings;
+                     });
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                          Qt::DirectConnection));
+    // Filling the sample prepares the data + preview only; inference is a
+    // separate, explicit Run (the reported defect: the sample row ran the
+    // model immediately).
+    EXPECT_EQ(runs, 0);
+    EXPECT_TRUE(presetMatches(state(dialog), 2, extract));
+    EXPECT_EQ(videoEdit(dialog)->text(), extract + QStringLiteral("/kart.mp4"));
+    EXPECT_FALSE(Repository::instance().isDownloadInProgress());
+    // The explicit Run consumes the filled pi4 preset.
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    EXPECT_EQ(runs, 1);
+    EXPECT_TRUE(requested.pi4Input && requested.inputType == 0);
+    EXPECT_EQ(requested.videoPath, extract + QStringLiteral("/kart.mp4"));
+    EXPECT_EQ(requested.stride, 2);
+    EXPECT_EQ(requested.maxFrames, 150);
+    EXPECT_TRUE(requested.tracking);
+    EXPECT_EQ(requested.queryFrame, 0);
+    EXPECT_EQ(requested.imageSize, MultiViewReconWorker::kPi4ImageSize);
+    EXPECT_EQ(requested.resizeMode,
+              QString::fromLatin1(MultiViewReconWorker::kPi4ResizeMode));
+    EXPECT_EQ(requested.modelPath, modelFile);
+    EXPECT_TRUE(requested.imagePaths.isEmpty())
+            << "Video input ignores the shared image list";
+    // A different preset on the same row fills that example from the cache,
+    // still without running.
+    exampleCombo(dialog)->setCurrentIndex(6);  // rooftop_pursuit.mp4
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                          Qt::DirectConnection));
+    EXPECT_EQ(runs, 1);
+    EXPECT_TRUE(presetMatches(state(dialog), 6, extract));
+    EXPECT_EQ(videoEdit(dialog)->text(),
+              extract + QStringLiteral("/rooftop_pursuit.mp4"));
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    EXPECT_EQ(runs, 2);
+    EXPECT_EQ(requested.stride, 2);
+    EXPECT_EQ(requested.videoPath,
+              extract + QStringLiteral("/rooftop_pursuit.mp4"));
+}
+
+TEST_F(MultiViewReconDialogPi4Test,
+       CacheMissStartsPreparationAndFailureReleasesConsumer) {
+    auto& repo = Repository::instance();
+    ASSERT_TRUE(QFile::remove(extract + QStringLiteral("/kart.mp4")));
+    EXPECT_FALSE(repo.isDatasetAvailable(kKind))
+            << "One missing clip must make the bundle incomplete";
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    exampleCombo(dialog)->setCurrentIndex(2);
+    QPushButton* sample = sampleButton(dialog);
+    ASSERT_NE(sample, nullptr);
+    ASSERT_TRUE(sample->isEnabled());
+    int readyCalls = 0;
+    bool settled = false;
+    QObject::connect(&repo, &Repository::datasetReady, &dialog,
+                     [&](bool ok, Dataset kind) {
+                         if (kind != kKind) return;
+                         ++readyCalls;
+                         settled = ok;
+                     });
+    blockTransport();
+    console.messages.clear();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    EXPECT_TRUE(videoEdit(dialog)->text().isEmpty())
+            << "A cache miss must not fill a path";
+    EXPECT_TRUE(repo.isDownloadInProgress())
+            << "The miss must start the shared repository preparation";
+    EXPECT_FALSE(sample->isEnabled())
+            << "The sample action is disabled while its download runs";
+    EXPECT_FALSE(hasError(console.messages))
+            << "A recoverable cache miss must not log an Error: "
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+    // A repeated click while busy is rejected without a second request.
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    EXPECT_TRUE(repo.isDownloadInProgress());
+    // The shared downloader climbs its real retry ladder before it reports
+    // a transport failure (~1 minute of backoff on this host); the deadline
+    // only bounds a stall.
+    ASSERT_TRUE(waitReady(&settled, 180000));
+    EXPECT_FALSE(settled) << "The loopback transport must fail";
+    EXPECT_EQ(readyCalls, 1) << "Exactly one settlement per accepted call";
+    EXPECT_TRUE(videoEdit(dialog)->text().isEmpty());
+    EXPECT_TRUE(sample->isEnabled())
+            << "A failed preparation must release the sample action";
+    EXPECT_TRUE(
+            console.messages.join(QStringLiteral("\n"))
+                    .contains(QStringLiteral("[Error] Test-data preparation "
+                                             "failed")))
+            << "A real transport failure keeps the genuine Error path";
+    QNetworkProxy::setApplicationProxy(savedProxy);
+    // Retry once the member is back: fills synchronously, no download.
+    ASSERT_TRUE(writeMembers(extract, {QStringLiteral("kart.mp4")}));
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    EXPECT_TRUE(presetMatches(state(dialog), 2, extract));
+    EXPECT_TRUE(readyCalls == 1 && !repo.isDownloadInProgress());
+}
+
+TEST_F(MultiViewReconDialogPi4Test, ClosedWindowIgnoresLatePreparation) {
+    auto& repo = Repository::instance();
+    ASSERT_TRUE(QFile::remove(extract + QStringLiteral("/kart.mp4")));
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    exampleCombo(dialog)->setCurrentIndex(2);
+    dialog.show();
+    QApplication::processEvents();
+    blockTransport();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    ASSERT_TRUE(repo.isDownloadInProgress());
+    dialog.close();  // detaches the sample consumer
+    // The bundle becomes complete while the closed window would have been
+    // the consumer: nothing may be filled into the closed window.
+    ASSERT_TRUE(writeMembers(extract, {QStringLiteral("kart.mp4")}));
+    bool settled = true;
+    QObject::connect(&repo, &Repository::datasetReady, &dialog,
+                     [&](bool ok, Dataset) { settled = ok; });
+    repo.ensureDatasetReady(kKind);
+    EXPECT_TRUE(settled);
+    EXPECT_TRUE(videoEdit(dialog)->text().isEmpty())
+            << "A window closed during preparation must not consume the "
+               "late result";
+    repo.cancelDownload();
+    EXPECT_FALSE(repo.isDownloadInProgress());
+    EXPECT_TRUE(videoEdit(dialog)->text().isEmpty());
+    // Reopening restores the action and a fresh click fills from the cache.
+    dialog.show();
+    QApplication::processEvents();
+    QPushButton* sample = sampleButton(dialog);
+    ASSERT_NE(sample, nullptr);
+    EXPECT_TRUE(sample->isEnabled())
+            << "Reopening must restore the sample action";
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    EXPECT_TRUE(presetMatches(state(dialog), 2, extract));
+    dialog.close();
+}
+
+// The shared scene combo follows the active page: entering pi4 selects
+// the official example-video row (one click then prepares the official
+// clip), leaving pi4 restores the user's last image scene.
+TEST_F(MultiViewReconDialogPi4Test,
+       SceneComboFollowsPageAndRestoresImageScene) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));  // shows the pi4 page
+    auto* scenes = sceneCombo(dialog);
+    ASSERT_NE(scenes, nullptr);
+    EXPECT_EQ(scenes->currentIndex(), scenes->count() - 1)
+            << "Entering pi4 must select the official example-video row";
+    auto* list = modelList(dialog);
+    ASSERT_NE(list, nullptr);
+    list->setCurrentRow(0);  // back to the first image-family page
+    EXPECT_EQ(scenes->currentIndex(), 0)
+            << "Leaving pi4 must restore the previous image scene";
+    scenes->setCurrentIndex(3);  // a deliberate user pick (facade)
+    ASSERT_TRUE(showPi4Page(dialog));
+    EXPECT_EQ(scenes->currentIndex(), scenes->count() - 1);
+    list->setCurrentRow(0);
+    EXPECT_EQ(scenes->currentIndex(), 3)
+            << "The user's last image scene must survive a pi4 visit";
+    EXPECT_FALSE(hasError(console.messages));
+    EXPECT_FALSE(Repository::instance().isDownloadInProgress());
+}
+
+// An ETH3D image scene filled while the pi4 page is active becomes the
+// input: Input type switches to Images and Run consumes the shared list
+// (the reported defect: Video mode ignored the fill and Run errored with
+// "Upload a video or select an example first").
+TEST_F(MultiViewReconDialogPi4Test, ImageSceneOnPi4SwitchesInputTypeAndRuns) {
+    const QString sceneExtract =
+            Repository::extractPath(Dataset::MultiViewReconCourtyard);
+    ASSERT_TRUE(writeMembers(sceneExtract + QStringLiteral("/courtyard/images"),
+                             {"DSC_0001.jpg", "DSC_0002.jpg", "DSC_0003.jpg"}));
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    auto* scenes = sceneCombo(dialog);
+    ASSERT_NE(scenes, nullptr);
+    scenes->setCurrentIndex(0);  // courtyard, a deliberate image-scene pick
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                          Qt::DirectConnection));
+    EXPECT_EQ(inputTypeCombo(dialog)->currentIndex(), 1)
+            << "Filling an image scene on pi4 must switch Input type to "
+               "Images";
+    int runs = 0;
+    Settings requested;
+    QObject::connect(&dialog, &Dialog::runRequested, &dialog,
+                     [&](const Settings& settings) {
+                         ++runs;
+                         requested = settings;
+                     });
+    console.messages.clear();
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    EXPECT_EQ(runs, 1);
+    EXPECT_TRUE(requested.pi4Input);
+    EXPECT_EQ(requested.inputType, 1);
+    EXPECT_EQ(requested.imagePaths.size(), 3);
+    EXPECT_TRUE(requested.videoPath.isEmpty());
+    EXPECT_EQ(requested.modelPath, modelFile);
+    EXPECT_FALSE(hasError(console.messages))
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+    EXPECT_FALSE(Repository::instance().isDownloadInProgress());
+}
+
+#ifdef HAS_OPENCV_FACE_CAPTURE
+// Filling the official example on the pi4 Video page must surface the shared
+// playback widget (draggable seek slider + playback), not the empty image
+// transport; switching to Images restores the image preview.
+TEST_F(MultiViewReconDialogPi4Test, VideoFillShowsScrubbablePlaybackPreview) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    dialog.show();
+    QApplication::processEvents();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    QApplication::processEvents();
+    QWidget* preview =
+            dialog.findChild<QWidget*>(QStringLiteral("mapPi4VideoPreview"));
+    ASSERT_NE(preview, nullptr);
+    EXPECT_TRUE(preview->isVisible())
+            << "A filled pi4 video must show the playback preview";
+    EXPECT_FALSE(videoEdit(dialog)->text().isEmpty());
+    EXPECT_NE(preview->findChild<QSlider*>(), nullptr)
+            << "The playback preview must expose a draggable seek slider";
+    EXPECT_NE(preview->findChild<QPushButton*>(
+                      QStringLiteral("videoBasePlayPause")),
+              nullptr)
+            << "The shared playback preview must expose the Play/Pause "
+               "button (fills park on the first frame; playback is an "
+               "explicit user click)";
+    inputTypeCombo(dialog)->setCurrentIndex(1);
+    QApplication::processEvents();
+    EXPECT_FALSE(preview->isVisible())
+            << "Images mode must hide the video playback preview";
+    EXPECT_FALSE(hasError(console.messages));
+    dialog.close();
+}
+#endif
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("MultiViewReconContract"));
+    app.setApplicationName(QStringLiteral("Dialog"));
+    if (argc == 3 && QString::fromLocal8Bit(argv[1]) == "--sample-cache") {
+        ConsoleCapture console;
+        CVLog::RegisterInstance(&console);
+        const int result =
+                testRealSampleCache(QString::fromLocal8Bit(argv[2]), console);
+        CVLog::RegisterInstance(nullptr);
+        return result;
+    }
+    ::testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+    std::puts(QJsonDocument(
+                      QJsonObject{
+                              {"kind",
+                               "dialog-pi4-sample-workflow-not-native-"
+                               "material"},
+                              {"qpa_platform", QGuiApplication::platformName()},
+                              {"qt_version", QString::fromLatin1(qVersion())},
+                              {"failures", ::testing::UnitTest::GetInstance()
+                                                   ->failed_test_count()}})
+                      .toJson(QJsonDocument::Compact)
+                      .constData());
+    return result;
+}

@@ -220,7 +220,7 @@ README for each plugin is under ``plugins/core/Standard/``.
 * **qInstantMesh**: InstantMesh GGUF (14 files) — Zero123++ 6-view diffusion to FlexiCubes mesh + UV atlas (GLB/OBJ). CMake: ``PLUGIN_STANDARD_QINSTANTMESH``. Guide: :doc:`../guides/plugins/qInstantMesh`.
 * **qSAM3D**: SAM 3D Objects GGUF — single image to Gaussian splat PLY + optional FlexiCubes mesh. CMake: ``PLUGIN_STANDARD_QSAM3D``. Guide: :doc:`../guides/plugins/qSAM3D`.
 * **qQuerySplat**: QuerySplat + VGGT-Omega GGUF — 2–16 unposed photos to a 3DGS scene (524 288 gaussians), optional test-time optimization. CMake: ``PLUGIN_STANDARD_QQUERYSPLAT``. Guide: :doc:`../guides/plugins/qQuerySplat`.
-* **qMapAnything**: VGGT-Omega / MapAnything / Pi3 / Pi3X / VGGT-1B / DUSt3R GGUF — feed-forward metric multi-view reconstruction, ETH3D benchmark anchoring. CMake: ``PLUGIN_STANDARD_QMAPANYTHING``. Guide: :doc:`../guides/plugins/qMapAnything`.
+* **qMultiViewRecon**: VGGT-Omega / MapAnything / Pi3 / Pi3X / VGGT-1B / DUSt3R GGUF — feed-forward metric multi-view reconstruction, ETH3D benchmark anchoring. CMake: ``PLUGIN_STANDARD_QMULTIVIEWRECON``. Guide: :doc:`../guides/plugins/qMultiViewRecon`.
 * **qLingbotMap**: LingBot-Map GCT GGUF — streaming RGB-D reconstruction from image folders / video with live per-frame map, frustums and sky masking. CMake: ``PLUGIN_STANDARD_QLINGBOTMAP``. Guide: :doc:`../guides/plugins/qLingbotMap`.
 * **qOpenPCDet**: OpenPCDet GGUF (54 models) — PointPillars / SECOND / PV-RCNN LiDAR 3D detection on KITTI + nuScenes, wireframe boxes + CSV export. CMake: ``PLUGIN_STANDARD_QOPENPCDET``. Guide: :doc:`../guides/plugins/qOpenPCDet`.
 
@@ -597,7 +597,7 @@ The catalog and build index is at ``plugins/README.md`` in the repository root.
    ../guides/plugins/qGKD
    ../guides/plugins/qInstantMesh
    ../guides/plugins/qLingbotMap
-   ../guides/plugins/qMapAnything
+   ../guides/plugins/qMultiViewRecon
    ../guides/plugins/qOCR
    ../guides/plugins/qOpenPCDet
    ../guides/plugins/qQuerySplat
@@ -620,7 +620,7 @@ The catalog and build index is at ``plugins/README.md`` in the repository root.
    ../plugins/qGKD/README
    ../plugins/qInstantMesh/README
    ../plugins/qLingbotMap/README
-   ../plugins/qMapAnything/README
+   ../plugins/qMultiViewRecon/README
    ../plugins/qOCR/README
    ../plugins/qOpenPCDet/README
    ../plugins/qQuerySplat/README

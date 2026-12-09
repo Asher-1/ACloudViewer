@@ -745,18 +745,11 @@ void PpocrServiceClient::probeNext() {
                 if (QFileInfo(m_remotePath)
                             .suffix()
                             .compare("pdf", Qt::CaseInsensitive) == 0) {
-                    // Use the workspace's existing page cache; never send PDF
-                    // bytes as PNG.
-                    const QDir pages(
-                            QFileInfo(m_remotePath).absolutePath() + "/__PDF_" +
-                            QFileInfo(m_remotePath).completeBaseName());
-                    for (const auto& name : pages.entryList(
-                                 {"page_*.png"}, QDir::Files, QDir::Name))
-                        m_remotePages.append(pages.absoluteFilePath(name));
+                    QString error;
+                    m_remotePages = PpocrDocument::ensurePdfPages(
+                            m_remotePath, &error, /*force=*/true);
                     if (m_remotePages.isEmpty()) {
-                        finish({},
-                               tr("PDF page images are unavailable. Render the "
-                                  "PDF pages before remote inference."));
+                        finish({}, error);
                         return;
                     }
                 } else

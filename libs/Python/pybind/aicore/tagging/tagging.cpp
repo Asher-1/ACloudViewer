@@ -29,11 +29,17 @@ void pybind_aicore_tagging_Tagging(pybind11::module& ai) {
             .def_readonly("caption", &aicore::TaggingResult::caption)
             .def_readonly("timings", &aicore::TaggingResult::timings);
 
-    auto tagging = py::class_<aicore::TaggingSession>(ai, "TaggingSession");
+    auto tagging = py::class_<aicore::TaggingSession>(
+            ai, "TaggingSession",
+            "Reusable RAM/RAM++/Tag2Text image tagging session.");
 
     tagging.def(py::init<const std::string&, const std::string&, int, bool>(),
                 "model_path"_a, "device"_a = "auto", "threads"_a = 0,
                 "generate_caption"_a = false,
+                "Load a local RAM, RAM++ or Tag2Text GGUF without downloading. "
+                "device='auto' permits fallback; explicit unavailable devices "
+                "raise. threads=0 uses the native default. generate_caption "
+                "enables caption generation when supported by the model.",
                 py::call_guard<py::gil_scoped_release>());
 
     tagging.def(
@@ -47,7 +53,12 @@ void pybind_aicore_tagging_Tagging(pybind11::module& ai) {
                                      epsilon, opencv_resize);
             },
             "image"_a, "threshold"_a = -1, "specified_tags"_a = "",
-            "threshold_epsilon"_a = 0, "opencv_resize"_a = false);
+            "threshold_epsilon"_a = 0, "opencv_resize"_a = false,
+            "Tag a uint8 gray/RGB/RGBA image. Return a TaggingResult with "
+            "per-tag logits, probabilities, thresholds and selection flags, "
+            "plus a caption when enabled and supported. threshold<0 retains "
+            "native per-label thresholds; opencv_resize selects the existing "
+            "OpenCV compatibility preprocessing path.");
 
     bindSessionLifetime(tagging);
 }

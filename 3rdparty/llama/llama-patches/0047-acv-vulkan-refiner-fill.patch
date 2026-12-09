@@ -307,7 +307,7 @@ index 0000000..ae74b81
 +// device — bottleneck condition gather. The device twin of
 +//     ref_cond[t] = slot_c[4][t] + Wp * slot_r[4][t]      (t < n_alive[4])
 +//     ref_cond[t] = 0                                     (padding tail)
-+// of fill_refiner_indices (Pi4Impl, map_anything_graph.cpp): the level-4
++// of fill_refiner_indices (Pi4Impl, multi_view_recon_graph.cpp): the level-4
 +// slot's column on the (Hp, Wp) bottleneck grid, the get_rows index into
 +// b_cond.
 +//
@@ -348,7 +348,7 @@ index 0000000..1eeb892
 +// device — feature matrix. The device twin of
 +//     ref_feat[3*n + 0] = rays_x[n];  [3*n + 1] = rays_y[n];
 +//     ref_feat[3*n + 2] = log_depth[n]
-+// of fill_refiner_indices (Pi4Impl, map_anything_graph.cpp): b_feat is
++// of fill_refiner_indices (Pi4Impl, multi_view_recon_graph.cpp): b_feat is
 +// {3, N0} ne0-fast, so each pixel's 3-vector is contiguous (a plane-major
 +// upload would scramble every slot's feature vector). rays_x / rays_y are
 +// planes 0 / 1 of the point head output a_rays_ld {W, H, 3} (ne0 = W fastest,
@@ -392,7 +392,7 @@ index 0000000..9cf5e4b
 +
 +// ACV 0047 (upstream 0019, lev14 Gap1 S4): pi4 sparse-refiner index FILL on
 +// device — gather pass. The device twin of the two find_slot loops of
-+// fill_refiner_indices (Pi4Impl, map_anything_graph.cpp):
++// fill_refiner_indices (Pi4Impl, multi_view_recon_graph.cpp):
 +//   conv (levels 1..4): ref_conv[l][t*27 + k] = find_slot(l, r+k0, c+k1, z+k2)
 +//                       or gb_caps[l]           (k = (k0+1)*9+(k1+1)*3+(k2+1))
 +//   up   (i = 0..3):    ref_up[i][t]            = find_slot(lt+1, r>>1, c>>1, z>>1)

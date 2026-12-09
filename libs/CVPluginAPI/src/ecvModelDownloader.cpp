@@ -182,11 +182,6 @@ void ecvModelDownloader::download(const Request& request) {
 
     if (startNativeRequest(request)) return;
 
-    if (request.url.isEmpty()) {
-        emit finished(false, request.destPath);
-        return;
-    }
-
     const QFileInfo destination(request.destPath);
     if (!QDir().mkpath(destination.absolutePath())) {
         emit logMessage(tr("[Download] Cannot create destination directory: %1")
@@ -214,6 +209,14 @@ void ecvModelDownloader::download(const Request& request) {
     m_destinationLock = std::move(destinationLock);
     m_destPath = request.destPath;
     m_request = request;
+    if (request.url.isEmpty()) {
+        const bool verified = ecvAssetIntegrity::isVerified(
+                request.destPath, request.contentAnchor, request.minBytes,
+                request.requireGgufMagic, ecvAssetIntegrity::OnMiss::DeepVerify,
+                request.ingestExactSize);
+        finishRequest(verified);
+        return;
+    }
     // URL candidate list: the primary endpoint first, then mirrors. For
     // github.com release assets, append well-known prefix-style proxies
     // (the release CDN is unreachable on some networks while github.com

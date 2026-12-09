@@ -1,0 +1,42 @@
+diff --git a/include/ggml.h b/include/ggml.h
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -465,6 +465,8 @@
+         // rounding) without changing kernel routing; backends without TF32
+         // ignore the hint.
+         GGML_HINT_F32_NO_TF32      = 5,
++        // CPU F32 operands: use the existing vector-dot reduction, not SGEMM.
++        GGML_HINT_CPU_F32_VEC_DOT  = 6,
+     };
+ 
+     // model file types
+diff --git a/src/ggml-cpu/ggml-cpu.c b/src/ggml-cpu/ggml-cpu.c
+--- a/src/ggml-cpu/ggml-cpu.c
++++ b/src/ggml-cpu/ggml-cpu.c
+@@ -1304,6 +1304,8 @@
+     const int64_t r3 = ne13 / ne03;
+ 
+     const bool src1_cont = ggml_is_contiguous(src1);
++    const bool vector_f32 = hint == GGML_HINT_CPU_F32_VEC_DOT;
++    GGML_ASSERT(!vector_f32 || (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32));
+ 
+     /* rfdetr.cpp patch: merge per-broadcast llamafile_sgemm calls when src0
+      * is unbroadcasted along a dim and src1/dst pack that dim contiguously.
+@@ -1315,7 +1317,7 @@
+      * thread utilization on small N strictly dominate the actual FMA work.
+      * Folding the 16 windows into a single N=1616 call gives 4-5x speedup on
+      * those shapes (see git log for measurements). */
+-    if (!params->use_ref && src1_cont && strcmp(dst->name, "relateanything_matmul") != 0 &&
++    if (!params->use_ref && !vector_f32 && src1_cont && strcmp(dst->name, "relateanything_matmul") != 0 &&
+         strncmp(dst->name, "instantmesh_cpu_matmul_", sizeof("instantmesh_cpu_matmul_") - 1) != 0) {
+         const size_t ts_src0 = ggml_type_size(src0->type);
+         const size_t ts_src1 = ggml_type_size(src1->type);
+@@ -1455,7 +1457,7 @@
+     ggml_barrier(params->threadpool);
+ 
+ #if GGML_USE_LLAMAFILE
+-    if (!params->use_ref && src1->type != vec_dot_type && strcmp(dst->name, "relateanything_matmul") != 0 &&
++    if (!params->use_ref && !vector_f32 && src1->type != vec_dot_type && strcmp(dst->name, "relateanything_matmul") != 0 &&
+         strncmp(dst->name, "instantmesh_cpu_matmul_", sizeof("instantmesh_cpu_matmul_") - 1) != 0) {
+         const void* wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+         const size_t row_size = ggml_row_size(vec_dot_type, ne10);

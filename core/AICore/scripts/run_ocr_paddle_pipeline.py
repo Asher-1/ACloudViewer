@@ -321,7 +321,9 @@ def main():
     parser.add_argument("--backend", choices=("cpu", "cuda", "vulkan"), required=True)
     parser.add_argument("--language", choices=("ch", "en"), required=True)
     parser.add_argument("--quant", choices=("f32", "f16", "q8_0"), required=True)
-    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--threads",
+                        type=int,
+                        default=os.getenv("AICORE_TEST_THREADS", "4"))
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--ground-truth", type=Path, required=True)
     parser.add_argument("--ground-truth-sha256", required=True)

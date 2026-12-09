@@ -18,15 +18,15 @@ index 5d3effb..74b8b58 100644
              break;
          case GGML_OP_CUSTOM:
 +            // pi4 DepthRefiner fused kernels (name-tagged, rmbg pattern).
-+            if (ggml_cuda_is_mapany_submconv_tc(dst)) {
++            if (ggml_cuda_is_parity_submconv_tc(dst)) {
 +                ggml_cuda_submconv_tc(ctx, dst);
 +                break;
 +            }
-+            if (ggml_cuda_is_mapany_submconv(dst)) {
++            if (ggml_cuda_is_parity_submconv(dst)) {
 +                ggml_cuda_submconv(ctx, dst);
 +                break;
 +            }
-+            if (ggml_cuda_is_mapany_refiner_pool(dst)) {
++            if (ggml_cuda_is_parity_refiner_pool(dst)) {
 +                ggml_cuda_refiner_pool(ctx, dst);
 +                break;
 +            }
@@ -42,7 +42,7 @@ index 5d3effb..74b8b58 100644
 +            // {Ci,N+1} (sentinel zero row), w F16 and an optional src[3]
 +            // F32 bias, and needs Ampere+; the fused pool takes x F16/F32
 +            // {C,cap+1} plus 8 x I32 {n_out} index inputs.
-+            if (ggml_cuda_is_mapany_submconv_tc(op)) {
++            if (ggml_cuda_is_parity_submconv_tc(op)) {
 +                const int cc = ggml_cuda_info().devices[dev_ctx->device].cc;
 +                return cc >= GGML_CUDA_CC_AMPERE &&
 +                       op->type == GGML_TYPE_F32 &&
@@ -51,7 +51,7 @@ index 5d3effb..74b8b58 100644
 +                       op->src[2] != nullptr && op->src[2]->type == GGML_TYPE_F16 &&
 +                       (op->src[3] == nullptr || op->src[3]->type == GGML_TYPE_F32);
 +            }
-+            if (ggml_cuda_is_mapany_refiner_pool(op)) {
++            if (ggml_cuda_is_parity_refiner_pool(op)) {
 +                if (op->type != GGML_TYPE_F32 || op->src[0] == nullptr ||
 +                    (op->src[0]->type != GGML_TYPE_F16 && op->src[0]->type != GGML_TYPE_F32)) {
 +                    return false;
@@ -63,7 +63,7 @@ index 5d3effb..74b8b58 100644
 +                }
 +                return true;
 +            }
-+            if (ggml_cuda_is_mapany_submconv(op)) {
++            if (ggml_cuda_is_parity_submconv(op)) {
 +                return op->type == GGML_TYPE_F32 &&
 +                       op->src[0] != nullptr && op->src[0]->type == GGML_TYPE_F16 &&
 +                       op->src[1] != nullptr && op->src[1]->type == GGML_TYPE_I32 &&
@@ -523,9 +523,9 @@ index 0000000..164a317
 +
 +// Name tag check: the graph builder sets this exact name on the
 +// GGML_OP_CUSTOM node (fun = nullptr); see submconv.cu.
-+bool ggml_cuda_is_mapany_refiner_pool(const ggml_tensor * dst) {
++bool ggml_cuda_is_parity_refiner_pool(const ggml_tensor * dst) {
 +    return dst && dst->op == GGML_OP_CUSTOM &&
-+           std::strcmp(ggml_get_name(dst), "mapany_refiner_pool") == 0;
++           std::strcmp(ggml_get_name(dst), "parity_refiner_pool") == 0;
 +}
 diff --git a/src/ggml-cuda/refiner_pool.cuh b/src/ggml-cuda/refiner_pool.cuh
 new file mode 100644
@@ -539,13 +539,13 @@ index 0000000..e283925
 +
 +// Fused pi4 DepthRefiner sparse pool (2x2 mean): one kernel replaces the
 +// 8 x get_rows + 7 x add chain over a sentinel-padded source. The graph
-+// builder emits a GGML_OP_CUSTOM node named "mapany_refiner_pool"
++// builder emits a GGML_OP_CUSTOM node named "parity_refiner_pool"
 +// (fun = nullptr); the CUDA backend dispatches on the node name (rmbg
 +// pattern; the backend is a dlopen'd module). CUDA backend only.
 +void ggml_cuda_refiner_pool(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 +
 +// Name tag check for the GGML_OP_CUSTOM dispatch.
-+bool ggml_cuda_is_mapany_refiner_pool(const ggml_tensor * dst);
++bool ggml_cuda_is_parity_refiner_pool(const ggml_tensor * dst);
 \ No newline at end of file
 diff --git a/src/ggml-cuda/submconv.cu b/src/ggml-cuda/submconv.cu
 new file mode 100644
@@ -800,11 +800,11 @@ index 0000000..f59c191
 +}
 +
 +// Name tag check: the graph builder sets this exact name on the
-+// GGML_OP_CUSTOM node (fun = nullptr). Exact match -- "mapany_submconv"
-+// is a prefix of "mapany_submconv_tc", which has its own dispatcher.
-+bool ggml_cuda_is_mapany_submconv(const ggml_tensor * dst) {
++// GGML_OP_CUSTOM node (fun = nullptr). Exact match -- "parity_submconv"
++// is a prefix of "parity_submconv_tc", which has its own dispatcher.
++bool ggml_cuda_is_parity_submconv(const ggml_tensor * dst) {
 +    return dst && dst->op == GGML_OP_CUSTOM &&
-+           std::strcmp(ggml_get_name(dst), "mapany_submconv") == 0;
++           std::strcmp(ggml_get_name(dst), "parity_submconv") == 0;
 +}
 \ No newline at end of file
 diff --git a/src/ggml-cuda/submconv.cuh b/src/ggml-cuda/submconv.cuh
@@ -818,7 +818,7 @@ index 0000000..eb7e5ff
 +#include "common.cuh"
 +
 +// Fused submanifold-conv3x3x3 (gather + GEMM) for the pi4 DepthRefiner.
-+// The graph builder emits a GGML_OP_CUSTOM node named "mapany_submconv"
++// The graph builder emits a GGML_OP_CUSTOM node named "parity_submconv"
 +// (fun = nullptr); the CUDA backend dispatches on the node name, the same
 +// pattern as the rmbg custom ops (the backend is a dlopen'd module, so a
 +// fun-pointer tag cannot cross the link boundary). The builder probes
@@ -826,7 +826,7 @@ index 0000000..eb7e5ff
 +void ggml_cuda_submconv(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 +
 +// Name tag check for the GGML_OP_CUSTOM dispatch.
-+bool ggml_cuda_is_mapany_submconv(const ggml_tensor * dst);
++bool ggml_cuda_is_parity_submconv(const ggml_tensor * dst);
 \ No newline at end of file
 diff --git a/src/ggml-cuda/submconv_tc.cu b/src/ggml-cuda/submconv_tc.cu
 new file mode 100644
@@ -1236,9 +1236,9 @@ index 0000000..8c0e142
 +
 +// Name tag check: the graph builder sets this exact name on the
 +// GGML_OP_CUSTOM node (fun = nullptr); see submconv.cu.
-+bool ggml_cuda_is_mapany_submconv_tc(const ggml_tensor * dst) {
++bool ggml_cuda_is_parity_submconv_tc(const ggml_tensor * dst) {
 +    return dst && dst->op == GGML_OP_CUSTOM &&
-+           std::strcmp(ggml_get_name(dst), "mapany_submconv_tc") == 0;
++           std::strcmp(ggml_get_name(dst), "parity_submconv_tc") == 0;
 +}
 \ No newline at end of file
 diff --git a/src/ggml-cuda/submconv_tc.cuh b/src/ggml-cuda/submconv_tc.cuh
@@ -1253,7 +1253,7 @@ index 0000000..efd3727
 +
 +// Tensor-core fused submanifold-conv3x3x3 for the pi4 DepthRefiner.
 +// mma.sync.m16n8k16 f16xf16 -> f32, warp-autonomous cp.async gather.
-+// The graph builder emits a GGML_OP_CUSTOM node named "mapany_submconv_tc"
++// The graph builder emits a GGML_OP_CUSTOM node named "parity_submconv_tc"
 +// (fun = nullptr); the CUDA backend dispatches on the node name (rmbg
 +// pattern; the backend is a dlopen'd module). Co<=128, Ci in {32,64,128},
 +// Ampere+ only (supports_op rejects older devices; the builder then keeps
@@ -1261,7 +1261,7 @@ index 0000000..efd3727
 +void ggml_cuda_submconv_tc(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 +
 +// Name tag check for the GGML_OP_CUSTOM dispatch.
-+bool ggml_cuda_is_mapany_submconv_tc(const ggml_tensor * dst);
++bool ggml_cuda_is_parity_submconv_tc(const ggml_tensor * dst);
 +
 +// The tc node MAY carry an optional 4th source
 +//   src[3] bias  F32 {Co} contiguous

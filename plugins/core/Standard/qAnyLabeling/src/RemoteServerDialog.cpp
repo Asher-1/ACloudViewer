@@ -72,25 +72,29 @@ RemoteServerDialog::RemoteServerDialog(QWidget* parent) : QDialog(parent) {
     connect(&m_client, &RemoteServerClient::modelsFetched, this,
             [this](const QJsonObject& data, const QString& error) {
                 m_fetchButton->setEnabled(true);
+                const QString previous = m_models->currentData().toString();
+                const QSignalBlocker blocker(m_models);
                 m_models->clear();
+                m_modelsData = data;
                 if (!error.isEmpty()) {
+                    updateTasks(QString());
                     m_status->setText(error);
                     return;
                 }
                 // Upstream update_remote_server_mode_ui: display_name
                 // with the model id as data, first model selected.
-                m_modelsData = data;
-                const QString previous = m_models->currentData().toString();
-                for (auto it = data.constBegin(); it != data.constEnd(); ++it)
+                for (const auto& id : m_client.annotationModelIds(data))
                     m_models->addItem(
-                            it.value()
+                            data.value(id)
                                     .toObject()
                                     .value(QStringLiteral("display_name"))
-                                    .toString(it.key()),
-                            it.key());
-                int index = m_models->findData(previous);
+                                    .toString(id),
+                            id);
+                int index = m_models->findData(
+                        previous.isEmpty() ? m_restoreModel : previous);
                 if (index < 0) index = 0;
                 m_models->setCurrentIndex(index);
+                updateTasks(selectedModelId());
                 m_status->setText(
                         tr("%1 model(s) available").arg(m_models->count()));
             });
@@ -147,7 +151,7 @@ QString RemoteServerDialog::selectedModelId() const {
 }
 
 void RemoteServerDialog::setSelectedModelId(const QString& modelId) {
-    if (modelId.isEmpty()) return;
+    m_restoreModel = modelId;
     const int index = m_models->findData(modelId);
     if (index >= 0) m_models->setCurrentIndex(index);
 }

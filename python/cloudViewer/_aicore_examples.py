@@ -49,6 +49,12 @@ def _selection(ai, tasks, models):
     missing = []
     if models == "default":
         recipes = [item for item in recipes if item["default"]]
+        if tasks != "all":
+            absent = selected_tasks - {item["task"] for item in recipes}
+            if absent:
+                raise ValueError("No default example for selected tasks: " +
+                                 ", ".join(sorted(absent)) +
+                                 "; select an explicit recipe or model ID")
     elif models != "all":
         patterns = [models] if isinstance(models, str) else list(models)
         if not patterns or any(not isinstance(p, str) for p in patterns):
@@ -77,13 +83,10 @@ def _selection(ai, tasks, models):
                 (task, item["id"])
                 for item in catalog
                 if item["task"] == task and item["id"] not in consumed)
-    covered_tasks = {r["task"] for r in recipes}
-    missing.extend(
-        (task, "") for task in sorted(selected_tasks - covered_tasks))
     return recipes, sorted(set(missing))
 
 
-def _read_image(path):
+def _read_image(path, *, background=None):
     import numpy as np
     from cloudViewer import io
 
@@ -92,9 +95,16 @@ def _read_image(path):
         raise ValueError("Example image must decode as nonempty uint8: " +
                          str(path))
     if image.ndim == 2:
-        image = np.repeat(image[:, :, None], 3, axis=2)
+        image = image[:, :, None]
+    if image.ndim == 3 and image.shape[2] == 1:
+        image = np.repeat(image, 3, axis=2)
     if image.ndim != 3 or image.shape[2] not in (3, 4):
         raise ValueError("Example image must decode as RGB or RGBA")
+    if background is not None and image.shape[2] == 4:
+        alpha = image[:, :, 3:4].astype(np.float32) / 255
+        return np.ascontiguousarray(np.rint(image[:, :, :3] * alpha +
+                                            background * (1 - alpha)),
+                                    dtype=np.uint8)
     return np.ascontiguousarray(image[:, :, :3])
 
 
@@ -141,8 +151,11 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
 
     started = time.perf_counter()
     with ExitStack() as stack:
+        options = dict(recipe.get("options", {}))
 
         def session(name, **paths):
+            if "threads" in options:
+                paths.setdefault("threads", options["threads"])
             return stack.enter_context(
                 getattr(ai, name)(device=device, **paths))
 
@@ -172,7 +185,6 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                 raise RuntimeError(
                     "SAM3D bundle must share its native model directory")
             paths["models_dir"] = directories.pop()
-        options = dict(recipe.get("options", {}))
         active = session(kind, **paths, **options)
         timings["load_ms"] = (time.perf_counter() - started) * 1000
         started = time.perf_counter()
@@ -216,8 +228,20 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                     lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
             result = method(points.reshape(-1, dimension), **call)
         else:
-            images = ([] if recipe.get("feature_extractor") == "sift" else
-                      [_read_image(path) for path in input_paths])
+            images = ([] if recipe.get("feature_extractor") == "sift" else [
+                _read_image(
+                    path,
+                    background=255 if kind in ("GaussianSession",
+                                               "InstantMeshSession",
+                                               "TrellisSession") else None)
+                for path in input_paths
+            ])
+            if kind == "Sam3DSession":
+                from cloudViewer import io
+                images = [
+                    np.ascontiguousarray(np.asarray(io.read_image(path)))
+                    for path in input_paths
+                ]
             if "relative_box" in call:
                 x0, y0, x1, y1 = call.pop("relative_box")
                 h, w = images[0].shape[:2]
@@ -285,7 +309,7 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                                           ])
             elif kind == "LlmSession":
                 result = method(images=images, **call)
-            elif kind in ("GaussianSession", "MapAnythingSession",
+            elif kind in ("GaussianSession", "MultiViewReconSession",
                           "QuerySplatSession", "LingbotSession",
                           "WeVisOneSession"):
                 tto_steps = int(call.pop(
@@ -371,7 +395,10 @@ def _install(ai):
               output_dir,
               on_error,
               run_inference,
-              custom=None):
+              custom=None,
+              session_options=None,
+              call_options=None,
+              on_result=None):
         if on_error not in ("raise", "continue"):
             raise ValueError("on_error must be 'raise' or 'continue'")
         recipes, missing = _selection(ai, tasks, models)
@@ -382,25 +409,37 @@ def _install(ai):
             # This API requests one recipe, not coverage of the other tasks.
             missing = []
             paths = custom["input_paths"]
-            if paths is not None and (not paths or any(not Path(p).is_file()
-                                                       for p in paths)):
-                raise ValueError(
-                    "input_paths must contain existing local files")
+            if paths is not None:
+                kind = recipes[0]["session"]
+                if kind not in ("GaussianSession", "MultiViewReconSession",
+                                "QuerySplatSession", "LingbotSession",
+                                "WeVisOneSession", "LlmSession"):
+                    expected = len(recipes[0]["inputs"])
+                    if len(paths) != expected:
+                        raise ValueError(
+                            f"This recipe requires {expected} local input "
+                            f"file(s); received {len(paths)}")
+                if (not paths and kind != "LlmSession") or any(
+                        not Path(p).is_file() for p in paths):
+                    raise ValueError(
+                        "input_paths must contain existing local files")
         if run_inference and not ai.is_device_available(device):
             raise ValueError("AICore device is unavailable: " + str(device))
-        root = Path(output_dir) if output_dir is not None else Path(
-            tempfile.mkdtemp(prefix="cloudViewer-aicore-"))
-        root.mkdir(parents=True, exist_ok=True)
-        # A fresh run directory preserves previous outputs when reusing a root.
-        run_root = Path(tempfile.mkdtemp(prefix="run-", dir=root)).resolve()
+        run_root = None
+        if output_dir is not None:
+            root = Path(output_dir)
+            root.mkdir(parents=True, exist_ok=True)
+            # Preserve previous outputs when reusing an export directory.
+            run_root = Path(tempfile.mkdtemp(prefix="run-", dir=root)).resolve()
         results, model_cache, sample_cache = [], {}, {}
 
         def record(row):
             results.append(row)
-            report = run_root / "report.json"
-            report.write_text(json.dumps(results, indent=2, allow_nan=False) +
-                              "\n",
-                              encoding="utf-8")
+            if run_root is not None:
+                report = run_root / "report.json"
+                report.write_text(
+                    json.dumps(results, indent=2, allow_nan=False) + "\n",
+                    encoding="utf-8")
             if row["status"] == "error" and on_error == "raise":
                 raise ExampleRunError(row["error"], list(results))
 
@@ -415,11 +454,12 @@ def _install(ai):
                 "error": "No registered inference recipe covers this selection"
             })
         for index, recipe in enumerate(recipes):
-            if custom is not None:
+            if custom is not None or session_options or call_options:
                 recipe = dict(recipe)
-                for name in ("options", "call"):
-                    recipe[name] = {**recipe.get(name, {}), **custom[name]}
-                if custom["input_paths"] is not None:
+                for name, overrides in (("options", session_options),
+                                        ("call", call_options)):
+                    recipe[name] = {**recipe.get(name, {}), **(overrides or {})}
+                if custom is not None and custom["input_paths"] is not None:
                     recipe["inputs"] = []
             started = time.perf_counter()
             row = {
@@ -445,7 +485,11 @@ def _install(ai):
                 if run_inference:
                     result = _execute(ai, recipe, paths, inputs, device,
                                       row["timings"])
-                    row["outputs"] = _save_result(result, run_root / str(index))
+                    if run_root is not None:
+                        row["outputs"] = _save_result(result,
+                                                      run_root / str(index))
+                    if on_result is not None:
+                        on_result(recipe, result, inputs)
                 row["status"] = "ok"
             except Exception as error:
                 row["error"] = str(error)
@@ -463,7 +507,7 @@ def _install(ai):
         Selection, dependency deduplication and errors match run_examples().
         Each successful row contains verified model_paths and input_paths;
         no session, image decoder or backend is initialized by this function.
-        The batch writes report.json under a fresh run directory in output_dir.
+        When output_dir is supplied, the batch also writes report.json.
 
         Args:
             tasks (str or sequence[str]): Native task name, names, or "all".
@@ -474,7 +518,7 @@ def _install(ai):
             data_root (str or pathlib.Path, optional): Native verified cache
                 root. None uses the package's existing data-root policy.
             output_dir (str or pathlib.Path, optional): Parent for a fresh
-                run directory; None creates a temporary parent directory.
+                run directory; None keeps receipts in memory.
             on_error (str): "raise" stops at the first failed item;
                 "continue" retains failed items and prepares the rest.
 
@@ -486,6 +530,8 @@ def _install(ai):
 
         Raises:
             ValueError: Invalid task/model selection or error policy.
+                An explicitly selected task without a default recipe requires
+                an explicit model or recipe selection.
             ExampleRunError: Preparation failed with on_error="raise";
                 its results attribute retains receipts completed so far.
         """
@@ -497,15 +543,20 @@ def _install(ai):
                      device="auto",
                      data_root=None,
                      output_dir=None,
-                     on_error="raise"):
+                     on_error="raise",
+                     *,
+                     session_options=None,
+                     call_options=None,
+                     on_result=None):
         """Prepare and run native recipes, returning one status per batch item.
 
         ``models`` selects ``default``, ``all``, or model/recipe ID patterns.
         Dependencies are prepared once per call. ``all`` reports uncovered
         native catalog entries as errors. ``on_error='continue'`` records errors
         and proceeds; the default raises ExampleRunError with partial results.
-        Outputs are JSON metadata and lossless NumPy arrays. Successful examples
-        demonstrate execution; release accuracy is assessed by validate_all.py.
+        Explicit exports contain JSON metadata and lossless NumPy arrays.
+        Successful examples demonstrate execution; release accuracy is assessed
+        by validate_all.py.
         Use prepare_examples() to cache the same selection before an offline run.
 
         Args:
@@ -517,28 +568,48 @@ def _install(ai):
                 unavailable explicitly selected backend is an error.
             data_root (str or pathlib.Path, optional): Verified native cache.
             output_dir (str or pathlib.Path, optional): Parent for a fresh
-                run directory; defaults to a temporary parent directory.
+                run directory; None does not export results or reports.
             on_error (str): "raise" stops and raises ExampleRunError;
                 "continue" returns both successful and failed receipts.
+            session_options (dict, optional): Public constructor overrides
+                applied to every selected recipe. For example, {"threads": 4}
+                also sets auxiliary session threads. Select compatible tasks
+                when passing task-specific options; catalog defaults remain
+                unchanged.
+            call_options (dict, optional): Public method keyword overrides
+                applied to every selected recipe. Unsupported keywords fail
+                that item under the selected on_error policy.
+            on_result (callable, optional): Called with (recipe, result,
+                input_paths) before releasing each result, for example to
+                visualize it without exporting intermediate files.
 
         Returns:
             list[dict]: Per-recipe receipts as in prepare_examples(), with
-            absolute JSON/NPZ output paths and prepare_ms, load_ms,
+            JSON/NPZ paths when export is requested, and prepare_ms, load_ms,
             inference_ms and total_ms timings for completed stages. Recipes
             execute sequentially; sessions close after each recipe.
 
         Raises:
             ValueError: Invalid selection, device or error policy.
             ExampleRunError: An item failed with on_error="raise". Inspect
-                exception.results and the saved report for partial progress.
+                exception.results for partial progress, or the saved report
+                when export is requested.
 
         Example:
             >>> rows = cloudViewer.aicore.run_examples(
             ...     tasks="rmbg", models="default", device="cpu",
-            ...     output_dir="results")
+            ...     output_dir="results", session_options={"threads": 4})
         """
-        return batch(tasks, models, device, data_root, output_dir, on_error,
-                     True)
+        return batch(tasks,
+                     models,
+                     device,
+                     data_root,
+                     output_dir,
+                     on_error,
+                     True,
+                     session_options=dict(session_options or {}),
+                     call_options=dict(call_options or {}),
+                     on_result=on_result)
 
     def run_recipe(recipe_id,
                    input_paths=None,
@@ -546,7 +617,8 @@ def _install(ai):
                    data_root=None,
                    output_dir=None,
                    session_options=None,
-                   call_options=None):
+                   call_options=None,
+                   on_result=None):
         """Run one exact native recipe on registered samples or local inputs.
 
         Local input_paths replace the complete ordered sample group. The native
@@ -563,19 +635,27 @@ def _install(ai):
                 None selects registered, verified test inputs. File formats
                 follow the recipe method (images, point binaries, scene
                 metadata or an NPZ fixture); inputs are not interchangeable.
+                Fixed-input recipes require the registered number of files.
+                Image-group sessions accept a variable number of images;
+                text-only language-model calls may pass an empty list.
             device (str): Explicit native backend or "auto".
             data_root (str or pathlib.Path, optional): Verified native cache.
             output_dir (str or pathlib.Path, optional): Parent for a fresh
-                run directory; defaults to a temporary parent directory.
+                run directory; None does not export results or reports.
             session_options (dict, optional): Public constructor overrides,
-                for example {"threads": 4}. Model paths and device are
-                resolved separately; inspect the session's help for keywords.
+                for example {"threads": 4}. An explicit thread count also
+                applies to the recipe's auxiliary sessions. Model paths and
+                device are resolved separately; inspect the session's help
+                for keywords.
             call_options (dict, optional): Public method keyword overrides,
                 for example confidence thresholds or segmentation prompts.
+            on_result (callable, optional): Called with (recipe, result,
+                input_paths), as in run_examples().
 
         Returns:
-            dict: The single recipe's receipt; outputs reference lossless
-            arrays saved separately from JSON. Load NPZ with allow_pickle=False.
+            dict: The single recipe's receipt. With an explicit output_dir,
+            outputs reference lossless arrays saved separately from JSON.
+            Load exported NPZ with allow_pickle=False.
 
         Raises:
             ValueError: Invalid selection or missing local files.
@@ -586,12 +666,10 @@ def _install(ai):
             input_paths = [input_paths]
         elif input_paths is not None:
             input_paths = list(input_paths)
-        custom = dict(id=recipe_id,
-                      input_paths=input_paths,
-                      options=dict(session_options or {}),
-                      call=dict(call_options or {}))
+        custom = dict(id=recipe_id, input_paths=input_paths)
         return batch("all", recipe_id, device, data_root, output_dir, "raise",
-                     True, custom)[0]
+                     True, custom, dict(session_options or {}),
+                     dict(call_options or {}), on_result)[0]
 
     ai.prepare_examples = prepare_examples
     ai.run_examples = run_examples

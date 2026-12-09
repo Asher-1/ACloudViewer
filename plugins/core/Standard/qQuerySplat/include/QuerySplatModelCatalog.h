@@ -38,7 +38,7 @@ int defaultDecoderIndex();
  *  root; CLOUDVIEWER_DATA_ROOT aware). */
 QString decoderCacheDir();
 
-/** Resolved encoder path: the map_anything shared VGGT-Omega 1B/512 q8_0
+/** Resolved encoder path: the multi_view_recon shared VGGT-Omega 1B/512 q8_0
  *  (single source of truth for the encoder GGUFs). Empty when the shared
  *  catalog is unavailable. */
 QString encoderDefaultPath();

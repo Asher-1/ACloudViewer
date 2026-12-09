@@ -21,7 +21,10 @@ class CLOUDVIEWER_API AlikedSession {
 public:
     AlikedSession(const std::string& model_path,
                   const std::string& device = "auto",
-                  int threads = 0);
+                  int threads = 0,
+                  int maximum_keypoints = 1024,
+                  int resize_long_edge = 1024,
+                  float detection_threshold = 0.2f);
     ~AlikedSession();
     FeatureResult Extract(const aicore_image_view& image);
     void Close();

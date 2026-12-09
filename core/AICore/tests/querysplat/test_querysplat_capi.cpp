@@ -6,7 +6,7 @@
 // ----------------------------------------------------------------------------
 //
 // Real-model QuerySplat probe: contract validation against the published
-// querysplat_models decoder + the shared map_anything_models encoder. Also
+// querysplat_models decoder + the shared multi_view_recon_models encoder. Also
 // the aicore-validate-all "querysplat" scenario executable.
 //
 // Usage: test_querysplat_capi <decoder.gguf> <encoder.gguf> <image1>
@@ -32,7 +32,9 @@
 //   - exact repeated-output fingerprint (deterministic graph),
 //   - render + PLY + cameras JSON + depth point-cloud export round-trips.
 
+#include <QThreadPool>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -40,7 +42,7 @@
 #include <string>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/querysplat_capi.h"
 #include "tests/common/test_macros.hpp"
 #include "tests/common/validation_probe.hpp"
@@ -133,10 +135,15 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--tto-lr") == 0)
             tto_lr = std::atof(argv[i + 1]);
     }
-    if (threads < 0) {
-        std::printf("FAIL: thread count must be nonnegative\n");
+    if (threads < 0 || iters < 1 || warmups < 0 || tto_steps < 0) {
+        std::printf(
+                "FAIL: require positive runs and nonnegative threads, "
+                "warmups and TTO steps\n");
         return 1;
     }
+    // QImage's format conversion has its own pool, independent of ggml and
+    // OpenMP. Decode serially in this probe so --threads also bounds setup.
+    QThreadPool::globalInstance()->setMaxThreadCount(1);
     if (!decoder || !encoder) {
         std::printf("SKIP: missing AICORE_TEST_QUERYSPLAT_DECODER/ENCODER\n");
         return 77;
@@ -173,32 +180,33 @@ int main(int argc, char** argv) {
     }
 
     // decode the four inputs through the shared RGB loader (the
-    // map_anything compatibility helper; any image task may use it)
+    // multi_view_recon compatibility helper; any image task may use it)
     std::vector<uint8_t> rgb[4];
     int32_t w[4] = {0, 0, 0, 0}, h[4] = {0, 0, 0, 0};
     for (int i = 0; i < 4; ++i) {
         uint8_t* data = nullptr;
-        if (aicore_map_anything_load_path_rgb(images_arg[i], &data, &w[i],
-                                              &h[i]) != 0 ||
+        if (aicore_multi_view_recon_load_path_rgb(images_arg[i], &data, &w[i],
+                                                  &h[i]) != 0 ||
             !data) {
             std::printf("FAIL: cannot decode %s\n", images_arg[i]);
             aicore_querysplat_free(ctx);
             return 1;
         }
         rgb[i].assign(data, data + (size_t)w[i] * h[i] * 3);
-        aicore_map_anything_free_buffer(data);
+        aicore_multi_view_recon_free_buffer(data);
     }
+    QThreadPool::globalInstance()->waitForDone();
 
+    aicore_image_view views[4] = {};
+    for (int v = 0; v < n_views_used; ++v) {
+        views[v].data = rgb[v].data();
+        views[v].width = w[v];
+        views[v].height = h[v];
+        views[v].row_stride_bytes = (size_t)w[v] * 3;
+        views[v].format = AICORE_IMAGE_RGB8;
+    }
     // warmups (not fingerprinted)
     for (int i = 0; i < warmups; ++i) {
-        aicore_image_view views[4] = {};
-        for (int v = 0; v < n_views_used; ++v) {
-            views[v].data = rgb[v].data();
-            views[v].width = w[v];
-            views[v].height = h[v];
-            views[v].row_stride_bytes = (size_t)w[v] * 3;
-            views[v].format = AICORE_IMAGE_RGB8;
-        }
         if (aicore_querysplat_run_images(ctx, views, n_views_used) != 0) {
             std::printf("FAIL: warmup run failed\n");
             aicore_querysplat_free(ctx);
@@ -212,14 +220,6 @@ int main(int argc, char** argv) {
     int32_t last_views = 0, last_height = 0, last_width = 0;
     int64_t last_gaussians = 0;
     for (int iter = 0; iter < std::max(1, iters); ++iter) {
-        aicore_image_view views[4] = {};
-        for (int v = 0; v < n_views_used; ++v) {
-            views[v].data = rgb[v].data();
-            views[v].width = w[v];
-            views[v].height = h[v];
-            views[v].row_stride_bytes = (size_t)w[v] * 3;
-            views[v].format = AICORE_IMAGE_RGB8;
-        }
         if (aicore_querysplat_run_images(ctx, views, n_views_used) != 0) {
             const char* err = aicore_querysplat_last_error(ctx);
             std::printf("FAIL: run failed: %s\n", err ? err : "(none)");
@@ -365,38 +365,85 @@ int main(int argc, char** argv) {
         std::printf("DEPTH_PC: n=%d\n", pc_n);
     }
 
-    // TTO smoke (the official _optimize_memory): N AdamW steps on the KV
+    // TTO sampling (the official _optimize_memory): N AdamW steps on the KV
     // memory against the input pixels. Require finite losses for a one-step
     // run and a lower composite loss when multiple steps are requested. The
     // independent pinned upstream output comparison is a separate gate.
     if (tto_steps > 0) {
-        aicore_querysplat_tto_step* losses = nullptr;
-        int32_t n_losses = 0;
-        const float* tto_g = nullptr;
-        int64_t tto_n = 0;
-        AICORE_CHECK(aicore_querysplat_run_tto(ctx, tto_steps, &losses,
-                                               &n_losses, &tto_g, &tto_n) == 0);
-        AICORE_CHECK(losses != nullptr && n_losses == tto_steps);
-        AICORE_CHECK(tto_g != nullptr && tto_n == 524288);
-        if (losses && n_losses == tto_steps && tto_g) {
-            // composite with the default lpips weight 0.05:
-            // L = l1 + 0.2*(1-ssim)/2 + 0.05*lpips
-            auto composite = [](const aicore_querysplat_tto_step& s) {
-                return s.l1 + 0.1 * (1.0 - s.ssim) + 0.05 * s.lpips;
-            };
-            const double first = composite(losses[0]);
-            const double last = composite(losses[n_losses - 1]);
-            bool finite = std::isfinite(first) && std::isfinite(last);
-            for (int32_t i = 0; i < n_losses && finite; ++i) {
-                finite = std::isfinite(losses[i].l1) &&
-                         std::isfinite(losses[i].ssim) &&
-                         std::isfinite(losses[i].lpips);
+        std::vector<double> tto_samples;
+        uint64_t first_tto_hash = 0;
+        for (int sample = -warmups; sample < std::max(1, iters); ++sample) {
+            // Every refinement starts from the same inferred KV state. Reusing
+            // the previous update would measure a different optimization task.
+            if (sample != -warmups) {
+                if (aicore_querysplat_run_images(ctx, views, n_views_used) !=
+                    0) {
+                    std::printf("FAIL: TTO seed inference failed\n");
+                    aicore_querysplat_free(ctx);
+                    return 1;
+                }
+                AICORE_CHECK(runHash(ctx) == first_hash);
             }
-            AICORE_CHECK(finite);
-            if (n_losses > 1) AICORE_CHECK(last < first);
-            std::printf("TTO: steps=%d first=%.6f last=%.6f\n", n_losses, first,
-                        last);
+            aicore_querysplat_tto_step* losses = nullptr;
+            int32_t n_losses = 0;
+            const float* tto_g = nullptr;
+            int64_t tto_n = 0;
+            const auto tto_started = std::chrono::steady_clock::now();
+            AICORE_CHECK(aicore_querysplat_run_tto(ctx, tto_steps, &losses,
+                                                   &n_losses, &tto_g,
+                                                   &tto_n) == 0);
+            const double tto_ms =
+                    std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - tto_started)
+                            .count();
+            AICORE_CHECK(losses != nullptr && n_losses == tto_steps);
+            AICORE_CHECK(tto_g != nullptr && tto_n == 524288);
+            if (losses && n_losses == tto_steps && tto_g) {
+                // composite with the default lpips weight 0.05:
+                // L = l1 + 0.2*(1-ssim)/2 + 0.05*lpips
+                auto composite = [](const aicore_querysplat_tto_step& s) {
+                    return s.l1 + 0.1 * (1.0 - s.ssim) + 0.05 * s.lpips;
+                };
+                const double first = composite(losses[0]);
+                const double last = composite(losses[n_losses - 1]);
+                bool finite = std::isfinite(first) && std::isfinite(last);
+                for (int32_t i = 0; i < n_losses && finite; ++i) {
+                    finite = std::isfinite(losses[i].l1) &&
+                             std::isfinite(losses[i].ssim) &&
+                             std::isfinite(losses[i].lpips);
+                }
+                AICORE_CHECK(finite);
+                if (n_losses > 1) AICORE_CHECK(last < first);
+                std::printf("TTO: steps=%d first=%.6f last=%.6f\n", n_losses,
+                            first, last);
+            }
+            if (failures != 0) {
+                std::printf("FAIL: TTO sample %d\n", sample);
+                aicore_querysplat_free(ctx);
+                return 1;
+            }
+            if (sample >= 0) {
+                const uint64_t hash = runHash(ctx);
+                if (tto_samples.empty())
+                    first_tto_hash = hash;
+                else
+                    AICORE_CHECK(hash == first_tto_hash);
+                tto_samples.push_back(tto_ms);
+            }
+            // losses is borrowed from the context and replaced by the next run.
         }
+        // Sort the bounded samples once for median and nearest-rank p95.
+        std::sort(tto_samples.begin(), tto_samples.end());
+        const size_t count = tto_samples.size();
+        const double median =
+                (tto_samples[(count - 1) / 2] + tto_samples[count / 2]) / 2;
+        const double p95 = tto_samples[(95 * count + 99) / 100 - 1];
+        if (failures == 0)
+            std::printf(
+                    "{\"querysplat_tto_sampling\":{\"warmup_runs\":%d,"
+                    "\"measured_runs\":%zu,\"median_ms\":%.6f,"
+                    "\"p95_ms\":%.6f}}\n",
+                    warmups, count, median, p95);
         if (dump_tto_gaussians) {
             const int64_t count = aicore_querysplat_result_gaussian_count(ctx);
             const int stride = aicore_querysplat_result_gaussian_stride(ctx);

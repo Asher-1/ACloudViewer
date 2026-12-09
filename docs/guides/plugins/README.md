@@ -17,7 +17,7 @@ ACloudViewer provides twenty-three AI plugins through the unified inference libr
 | **qGKD** | [qGKD user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qGKD.md) | `PLUGIN_STANDARD_QGKD` | GKDT-L (ECCV 2026) open-world keypoint detection: text / visual 1-shot / multimodal / multi-object (YOLO-World) prompts |
 | **qInstantMesh** | [qInstantMesh user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qInstantMesh.md) | `PLUGIN_STANDARD_QINSTANTMESH` | InstantMesh: single image → textured 3D mesh (Zero123++ multi-view diffusion → FlexiCubes → xatlas GLB/OBJ export) |
 | **qLingbotMap** | [qLingbotMap user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qLingbotMap.md) | `PLUGIN_STANDARD_QLINGBOTMAP` | LingBot-Map GCT: streaming RGB-D 3D reconstruction from ordered image folders / video with live per-frame map, frustums and sky masking |
-| **qMapAnything** | [qMapAnything user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMapAnything.md) | `PLUGIN_STANDARD_QMAPANYTHING` | MapAnything: feed-forward metric multi-view reconstruction across VGGT-Omega / MapAnything / Pi4 / Pi3X / Pi3 / VGGT-1B / DUSt3R variants, ETH3D benchmark anchoring; Pi4 page = official Space video sampling, dense motion tracking, Scene Studio, `pi4_scene_v1` export |
+| **qMultiViewRecon** | [qMultiViewRecon user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMultiViewRecon.md) | `PLUGIN_STANDARD_QMULTIVIEWRECON` | MultiViewRecon: feed-forward metric multi-view reconstruction across VGGT-Omega / MapAnything / Pi4 / Pi3X / Pi3 / VGGT-1B / DUSt3R variants, ETH3D benchmark anchoring; Pi4 page = official Space video sampling, dense motion tracking, Scene Studio, `pi4_scene_v1` export |
 | **qOCR** | [qOCR user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOCR.md) | `PLUGIN_STANDARD_QOCR` | PP-OCRv4 detection + recognition (English / Japanese / Chinese+English recipes) with opt-in SLANet_plus layout and table stages, PP-Structure style DB overlay |
 | **qOpenPCDet** | [qOpenPCDet user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOpenPCDet.md) | `PLUGIN_STANDARD_QOPENPCDET` | OpenPCDet LiDAR 3D detection: 18 KITTI/nuScenes checkpoints × 3 quantizations; per-class wireframe boxes + CSV export |
 | **qQuerySplat** | [qQuerySplat user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qQuerySplat.md) | `PLUGIN_STANDARD_QQUERYSPLAT` | QuerySplat: 2–16 unposed photos → 3D Gaussian Splatting scene (524 288 gaussians) with optional test-time optimization |
@@ -69,7 +69,7 @@ cmake -B build_app \
   -DPLUGIN_STANDARD_QRAM=ON \
   -DPLUGIN_STANDARD_QRELATEANYTHING=ON \
   -DPLUGIN_STANDARD_QANYLABELING=ON \
-  -DPLUGIN_STANDARD_QMAPANYTHING=ON \
+  -DPLUGIN_STANDARD_QMULTIVIEWRECON=ON \
   -DPLUGIN_STANDARD_QOPENPCDET=ON \
   -DPLUGIN_STANDARD_QINSTANTMESH=ON \
   -DPLUGIN_STANDARD_QVLXSEEK=ON \
@@ -100,7 +100,7 @@ cmake --build build_app --target ACloudViewer QDA3_PLUGIN QFACEDETECT_PLUGIN QFR
   [`qGKD`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qGKD/README.md) ·
   [`qInstantMesh`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qInstantMesh/README.md) ·
   [`qLingbotMap`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qLingbotMap/README.md) ·
-  [`qMapAnything`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qMapAnything/README.md) ·
+  [`qMultiViewRecon`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qMultiViewRecon/README.md) ·
   [`qOCR`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qOCR/README.md) ·
   [`qOpenPCDet`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qOpenPCDet/README.md) ·
   [`qQuerySplat`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qQuerySplat/README.md) ·
@@ -141,7 +141,7 @@ qRMBG <qRMBG>
 qGKD <qGKD>
 qInstantMesh <qInstantMesh>
 qLingbotMap <qLingbotMap>
-qMapAnything <qMapAnything>
+qMultiViewRecon <qMultiViewRecon>
 qOCR <qOCR>
 qOpenPCDet <qOpenPCDet>
 qQuerySplat <qQuerySplat>

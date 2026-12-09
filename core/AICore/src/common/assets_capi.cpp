@@ -26,6 +26,7 @@
 #include <QLockFile>
 #include <QSaveFile>
 #include <QStorageInfo>
+#include <QTemporaryFile>
 #include <QUrl>
 #include <QUuid>
 #include <algorithm>
@@ -1257,10 +1258,16 @@ aicore_asset_status aicore_asset_prepare_file(
         size_t error_capacity) {
     try {
         QString error;
+        const char* source_path =
+                request && request->struct_size >= sizeof(aicore_asset_request)
+                        ? request->source_path
+                        : nullptr;
+        const bool local_source = source_path && *source_path;
         if (!request ||
             request->struct_size < offsetof(aicore_asset_request, log) ||
             request->abi_version != AICORE_ASSET_REQUEST_ABI_VERSION ||
-            !request->urls || request->url_count == 0 ||
+            (local_source ? request->urls || request->url_count != 0
+                          : !request->urls || request->url_count == 0) ||
             !request->destination_path || !*request->destination_path ||
             request->url_count > 64 || request->maximum_attempts > 20 ||
             !request->sha256 || !*request->sha256 ||
@@ -1289,7 +1296,8 @@ aicore_asset_status aicore_asset_prepare_file(
             }
         };
         const char* proxy_url =
-                request->struct_size >= sizeof(aicore_asset_request)
+                request->struct_size >=
+                                offsetof(aicore_asset_request, source_path)
                         ? request->proxy_url
                         : nullptr;
         QElapsedTimer elapsed;
@@ -1342,6 +1350,90 @@ aicore_asset_status aicore_asset_prepare_file(
             setError(error_buffer, error_capacity,
                      QStringLiteral("asset preparation cancelled"));
             return AICORE_ASSET_CANCELLED;
+        }
+        if (local_source) {
+            QFile source(fromUtf8(source_path));
+            const QFileInfo info(source);
+            if (info.isSymLink() || !info.isFile() ||
+                !source.open(QIODevice::ReadOnly)) {
+                setError(error_buffer, error_capacity,
+                         QStringLiteral("cannot open regular local asset"));
+                return AICORE_ASSET_IO_FAILED;
+            }
+            const uint64_t total = static_cast<uint64_t>(source.size());
+            if ((request->expected_size_bytes &&
+                 total != request->expected_size_bytes) ||
+                total < request->minimum_size_bytes) {
+                setError(error_buffer, error_capacity,
+                         QStringLiteral("local asset size does not match"));
+                return AICORE_ASSET_INTEGRITY_FAILED;
+            }
+            QTemporaryFile staged(destination +
+                                  QStringLiteral(".aicore-local-XXXXXX"));
+            if (!staged.open()) {
+                setError(error_buffer, error_capacity, staged.errorString());
+                return AICORE_ASSET_IO_FAILED;
+            }
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            QByteArray buffer(static_cast<int>(kTransferBufferSize),
+                              Qt::Uninitialized);
+            uint64_t completed = 0;
+            while (true) {
+                if (cancelled(cancel_token) ||
+                    (progress &&
+                     !progress(progress_user_data, completed, total))) {
+                    setError(error_buffer, error_capacity,
+                             QStringLiteral(
+                                     "local asset preparation cancelled"));
+                    return AICORE_ASSET_CANCELLED;
+                }
+                if (elapsed.elapsed() >= deadline_ms) {
+                    setError(error_buffer, error_capacity,
+                             QStringLiteral(
+                                     "local asset preparation timed out"));
+                    return AICORE_ASSET_TRANSFER_FAILED;
+                }
+                const qint64 count = source.read(buffer.data(), buffer.size());
+                if (count > 0 &&
+                    static_cast<uint64_t>(count) > total - completed) {
+                    setError(error_buffer, error_capacity,
+                             QStringLiteral(
+                                     "local asset changed while copying"));
+                    return AICORE_ASSET_INTEGRITY_FAILED;
+                }
+                if (count < 0 || (count > 0 && staged.write(buffer.constData(),
+                                                            count) != count)) {
+                    setError(error_buffer, error_capacity,
+                             QStringLiteral("cannot copy local asset"));
+                    return AICORE_ASSET_IO_FAILED;
+                }
+                if (count == 0) break;
+                hash.addData(buffer.constData(), static_cast<int>(count));
+                completed += static_cast<uint64_t>(count);
+            }
+            const QString digest = QString::fromLatin1(hash.result().toHex());
+            if (completed != total ||
+                digest.compare(sha256, Qt::CaseInsensitive) != 0) {
+                setError(error_buffer, error_capacity,
+                         QStringLiteral("local asset SHA-256 does not match"));
+                return AICORE_ASSET_INTEGRITY_FAILED;
+            }
+            if (!staged.flush()) {
+                setError(error_buffer, error_capacity, staged.errorString());
+                return AICORE_ASSET_IO_FAILED;
+            }
+            staged.close();
+            source.close();
+            if (request->require_gguf_magic &&
+                !hasGgufMagic(staged.fileName())) {
+                setError(error_buffer, error_capacity,
+                         QStringLiteral("local asset has no GGUF signature"));
+                return AICORE_ASSET_INTEGRITY_FAILED;
+            }
+            const bool ok =
+                    replaceFile(staged.fileName(), destination, sha256, &error);
+            setError(error_buffer, error_capacity, error);
+            return ok ? AICORE_ASSET_OK : AICORE_ASSET_IO_FAILED;
         }
         if (!initCurl()) {
             setError(error_buffer, error_capacity,

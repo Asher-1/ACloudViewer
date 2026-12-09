@@ -23,7 +23,9 @@
 #include <functional>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aicore/backend_capi.h"
@@ -640,6 +642,175 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
     }
     return aicore_sam3_segment_pvs_rgb(ctx, prompt, image->data, image->width,
                                        image->height, image->row_stride_bytes);
+}
+
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_crop_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image,
+        double padding_ratio) {
+    if (!ctx) return nullptr;
+    const auto start = Clock::now();
+    try {
+        const auto require = [](bool condition, const char* message) {
+            if (!condition) throw std::invalid_argument(message);
+        };
+        require(image && image->data && image->width > 0 && image->height > 0 &&
+                        image->format == AICORE_IMAGE_RGB8 &&
+                        image->row_stride_bytes >= size_t(image->width) * 3,
+                "invalid SAM RGB image view");
+        require(prompt && std::isfinite(padding_ratio) && padding_ratio >= 0,
+                "invalid SAM crop options");
+        require(prompt->n_pos_points >= 0 && prompt->n_neg_points >= 0 &&
+                        (!prompt->n_pos_points || prompt->pos_points) &&
+                        (!prompt->n_neg_points || prompt->neg_points),
+                "invalid SAM point arrays");
+        for (const auto& points :
+             {std::make_pair(prompt->pos_points, prompt->n_pos_points),
+              std::make_pair(prompt->neg_points, prompt->n_neg_points)})
+            for (int index = 0; index < points.second; ++index)
+                require(std::isfinite(points.first[index].x) &&
+                                std::isfinite(points.first[index].y),
+                        "SAM points must be finite");
+        if (!prompt->use_box)
+            return aicore_sam3_segment_pvs_image_view(ctx, prompt, image);
+        const auto& box = prompt->box;
+        require(std::isfinite(box.x0) && std::isfinite(box.y0) &&
+                        std::isfinite(box.x1) && std::isfinite(box.y1) &&
+                        box.x0 < box.x1 && box.y0 < box.y1,
+                "SAM crop box must be finite with positive area");
+        const double x0 = std::trunc(double(box.x0));
+        const double y0 = std::trunc(double(box.y0));
+        const double x1 = std::trunc(double(box.x1));
+        const double y1 = std::trunc(double(box.y1));
+        const double px = std::trunc((x1 - x0) * padding_ratio);
+        const double py = std::trunc((y1 - y0) * padding_ratio);
+        const int left = int(std::clamp(x0 - px, 0., double(image->width)));
+        const int top = int(std::clamp(y0 - py, 0., double(image->height)));
+        const int width =
+                int(std::clamp(x1 + px, 0., double(image->width))) - left;
+        const int height =
+                int(std::clamp(y1 + py, 0., double(image->height))) - top;
+        require(width > 0 && height > 0, "SAM crop has no image pixels");
+        require(!aicore_cancel_requested(), "SAM crop cancelled");
+        auto translated = *prompt;
+        translated.box = {box.x0 - left, box.y0 - top, box.x1 - left,
+                          box.y1 - top};
+        std::vector<aicore_sam3_point> positive, negative;
+        for (int index = 0; index < prompt->n_pos_points; ++index)
+            positive.push_back({prompt->pos_points[index].x - left,
+                                prompt->pos_points[index].y - top});
+        for (int index = 0; index < prompt->n_neg_points; ++index)
+            negative.push_back({prompt->neg_points[index].x - left,
+                                prompt->neg_points[index].y - top});
+        translated.pos_points = positive.data();
+        translated.neg_points = negative.data();
+        const aicore_image_view crop{
+                image->data + size_t(top) * image->row_stride_bytes + left * 3,
+                width, height, image->row_stride_bytes, AICORE_IMAGE_RGB8};
+        const auto prepared = Clock::now();
+        std::unique_ptr<aicore_sam3_seg_result> result(
+                aicore_sam3_segment_pvs_image_view(ctx, &translated, &crop));
+        if (!result) return nullptr;
+        const auto decoded = Clock::now();
+        require(!aicore_cancel_requested(), "SAM crop cancelled");
+        for (auto& detection : result->result.detections) {
+            auto& mask = detection.mask;
+            require(mask.width == width && mask.height == height,
+                    "invalid SAM crop mask dimensions");
+            std::vector<uint8_t> restored(size_t(image->width) * image->height,
+                                          0);
+            for (int row = 0; row < height; ++row)
+                std::memcpy(restored.data() + size_t(row + top) * image->width +
+                                    left,
+                            mask.data.data() + size_t(row) * width, width);
+            mask.data = std::move(restored);
+            mask.width = image->width;
+            mask.height = image->height;
+            detection.box.x0 += left;
+            detection.box.x1 += left;
+            detection.box.y0 += top;
+            detection.box.y1 += top;
+        }
+        ctx->timings.preprocess_ms += elapsed_ms(start, prepared);
+        ctx->timings.postprocess_ms += elapsed_ms(decoded, Clock::now());
+        ctx->timings.e2e_ms = elapsed_ms(start, Clock::now());
+        return result.release();
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+    } catch (...) {
+        ctx->last_error = "SAM crop segmentation failed";
+    }
+    return nullptr;
+}
+
+AICORE_CAPI void aicore_sam3_amg_options_default(
+        aicore_sam3_amg_options* options) {
+    if (options)
+        *options = {sizeof(*options), 1, 32, .8f, .95f, 1.f, .7f, 0.f, 100};
+}
+
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_generate_masks_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_amg_options* options,
+        const aicore_image_view* image) {
+    if (!ctx) return nullptr;
+    if (!ctx->model || !ctx->state ||
+        ctx->model_type != AICORE_SAM3_MODEL_SAM2) {
+        ctx->last_error = "automatic mask generation requires a SAM2 model";
+        return nullptr;
+    }
+    if (!options || options->struct_size < sizeof(*options) ||
+        options->abi_version != 1 || options->points_per_side < 1 ||
+        options->points_per_side > 46340 || options->min_region_area < 0 ||
+        !std::isfinite(options->pred_iou_threshold) ||
+        !std::isfinite(options->stability_threshold) ||
+        options->stability_threshold < 0 || options->stability_threshold > 1 ||
+        !std::isfinite(options->stability_offset) ||
+        options->stability_offset < 0 ||
+        !std::isfinite(options->box_nms_threshold) ||
+        options->box_nms_threshold < 0 || options->box_nms_threshold > 1 ||
+        !std::isfinite(options->mask_threshold)) {
+        ctx->last_error = "invalid automatic mask generation options";
+        return nullptr;
+    }
+    if (!image || image->format != AICORE_IMAGE_RGB8) {
+        ctx->last_error = "sam3 image_view must be AICORE_IMAGE_RGB8";
+        return nullptr;
+    }
+    try {
+        if (aicore_cancel_requested()) {
+            ctx->last_error = "automatic mask generation cancelled";
+            return nullptr;
+        }
+        if (!ensure_encoded(ctx, image->data, image->width, image->height,
+                            image->row_stride_bytes, true))
+            return nullptr;
+        bool success = false;
+        auto* result = run_segment(
+                ctx,
+                [&]() {
+                    sam3_result masks;
+                    success = sam3_generate_masks(*ctx->state, *ctx->model,
+                                                  *options, masks);
+                    return masks;
+                },
+                "automatic mask generation");
+        if (!success || aicore_cancel_requested()) {
+            aicore_sam3_seg_result_free(result);
+            ctx->last_error = aicore_cancel_requested()
+                                      ? "automatic mask generation cancelled"
+                                      : "automatic mask decoder failed";
+            return nullptr;
+        }
+        return result;
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+        return nullptr;
+    } catch (...) {
+        ctx->last_error = "automatic mask generation failed";
+        return nullptr;
+    }
 }
 
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res) {

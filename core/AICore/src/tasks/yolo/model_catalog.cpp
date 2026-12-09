@@ -1731,6 +1731,31 @@ AICORE_CAPI const char* aicore_yolo_model_download_base(void) {
     return kDownloadBase;
 }
 
+static const aicore_yolo_sam2_pipeline_entry kSam2Pipelines[] = {
+        {"yolov8-sam2-q8", "YOLOv8s + SAM2.1 Base+", "yolov8s-q8_0.gguf",
+         "sam2.1_hiera_base_plus_q8_0.gguf", .25f, .45f},
+        {"yolov8-sam2-f16", "YOLOv8s + SAM2.1 Base+", "yolov8s-f16.gguf",
+         "sam2.1_hiera_base_plus_f16.gguf", .25f, .45f}};
+
+AICORE_CAPI int aicore_yolo_sam2_pipeline_count(void) {
+    return int(sizeof(kSam2Pipelines) / sizeof(kSam2Pipelines[0]));
+}
+
+AICORE_CAPI const aicore_yolo_sam2_pipeline_entry* aicore_yolo_sam2_pipeline_at(
+        int index) {
+    return index >= 0 && index < aicore_yolo_sam2_pipeline_count()
+                   ? &kSam2Pipelines[index]
+                   : nullptr;
+}
+
+AICORE_CAPI const aicore_yolo_sam2_pipeline_entry*
+aicore_yolo_sam2_pipeline_by_id(const char* id) {
+    if (id)
+        for (const auto& entry : kSam2Pipelines)
+            if (std::strcmp(id, entry.id) == 0) return &entry;
+    return nullptr;
+}
+
 namespace {
 
 // Basename of a path (after the last '/' or '\\'), or the path itself.

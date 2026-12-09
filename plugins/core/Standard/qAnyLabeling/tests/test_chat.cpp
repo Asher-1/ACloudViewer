@@ -98,6 +98,52 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     QCoreApplication::setApplicationName("qAnyLabelingChat");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    // Keep source insertion order across edits, removals and discovery. This
+    // affects the visible model/favorite rows after closing and reopening.
+    QSettings().setValue("qAnyLabeling/workDirectory",
+                         QString(temp.path() + "/ordered"));
+    const QByteArray orderedConfig = R"json({
+      "settings":{"provider":"ollama","model_id":null,"temperature":10,"max_length":null},
+      "models_data":{"ollama":{"z-last":{"favorite":true},"a-first":{},"remove":{}}},
+      "vendor":{"z":1,"a":2}
+    })json";
+    QFile orderedFile(AnnotationChatConfig::path("models.json"));
+    REQUIRE(QDir().mkpath(QFileInfo(orderedFile).absolutePath()) &&
+            orderedFile.open(QIODevice::WriteOnly));
+    REQUIRE(orderedFile.write(orderedConfig) == orderedConfig.size());
+    orderedFile.close();
+    QString orderError;
+    auto orderedDocument =
+            AnnotationChatConfig::read("models.json", &orderError);
+    REQUIRE(orderError.isEmpty());
+    auto orderedProviders = orderedDocument.value("models_data").toObject();
+    auto orderedModels = orderedProviders.value("ollama").toObject();
+    REQUIRE(AnnotationChatConfig::modelOrder("ollama", orderedModels) ==
+            (QStringList{"z-last", "a-first", "remove"}));
+    orderedModels.remove("remove");
+    orderedModels.insert("new-z", QJsonObject{});
+    orderedModels.insert("new-a", QJsonObject{});
+    orderedProviders.insert("ollama", orderedModels);
+    orderedDocument.insert("models_data", orderedProviders);
+    REQUIRE(AnnotationChatConfig::write("models.json", orderedDocument,
+                                        &orderError, "ollama",
+                                        {"new-z", "new-a", "new-z"}));
+    REQUIRE(AnnotationChatConfig::modelOrder("ollama", orderedModels) ==
+            (QStringList{"z-last", "a-first", "new-z", "new-a"}));
+    REQUIRE(orderedFile.open(QIODevice::ReadOnly));
+    const auto orderedBytes = orderedFile.readAll();
+    orderedFile.close();
+    REQUIRE(orderedBytes.contains("\"vendor\":{\"z\":1,\"a\":2}") &&
+            QJsonDocument::fromJson(orderedBytes).object() == orderedDocument);
+    REQUIRE(orderedFile.open(QIODevice::WriteOnly));
+    orderedFile.write("broken concurrent configuration");
+    orderedFile.close();
+    REQUIRE(!AnnotationChatConfig::write("models.json", orderedDocument,
+                                         &orderError));
+    REQUIRE(orderedFile.open(QIODevice::ReadOnly) &&
+            orderedFile.readAll() == "broken concurrent configuration");
+    orderedFile.close();
+    QSettings().remove("qAnyLabeling/workDirectory");
     AnnotationChatConfig::ModelRefreshTracker refreshTracker;
     QJsonArray refreshCases;
     const auto refreshCase = [&](const QString& provider, bool cached,
@@ -529,6 +575,34 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     for (auto* widget : QApplication::topLevelWidgets())
         if (widget->objectName() == "qAnyLabelingWorkspace")
             window = qobject_cast<QMainWindow*>(widget);
+    REQUIRE(window);
+    // Capture both real startup themes. The Theme menu now persists a choice
+    // for restart; these palette/style cycles independently keep the child
+    // dialogs' propagation and pixel checks covered without accepting a menu
+    // change as an immediate application of the saved theme.
+    QMap<QString, QPair<QPalette, QString>> startupThemes;
+    for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        delete window;
+        window = nullptr;
+        QSettings().setValue("qAnyLabeling/theme", mode);
+        plugin->getActions().first()->trigger();
+        for (auto* widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "qAnyLabelingWorkspace")
+                window = qobject_cast<QMainWindow*>(widget);
+        REQUIRE(window);
+        startupThemes.insert(mode, {window->palette(), window->styleSheet()});
+    }
+    const auto previewTheme = [&](const QString& mode) {
+        const auto theme = startupThemes.value(mode);
+        window->setStyleSheet({});
+        window->setPalette(theme.first);
+        window->setStyleSheet(theme.second);
+        for (auto* dialog : window->findChildren<QDialog*>()) {
+            dialog->setStyleSheet({});
+            dialog->setPalette(theme.first);
+            dialog->setStyleSheet(theme.second);
+        }
+    };
     REQUIRE(window &&
             QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                       Q_ARG(QString, imagePath)));
@@ -788,22 +862,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
             !vqaRefreshRight->isVisible());
     QJsonArray vqaThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        auto* action = window->findChild<QAction*>("AnnotationTheme_" + mode);
-        REQUIRE(action);
-        auto* modal = QApplication::activeModalWidget();
-        std::fprintf(stderr,
-                     "VQA theme action %s: enabled=%d checked=%d modal=%s "
-                     "workspace_enabled=%d\n",
-                     qPrintable(mode), action->isEnabled(), action->isChecked(),
-                     modal ? qPrintable(modal->objectName()) : "none",
-                     window->isEnabled());
-        bool themeTriggered = false;
-        const auto themeConnection = QObject::connect(
-                action, &QAction::triggered, action,
-                [&themeTriggered]() { themeTriggered = true; });
-        action->trigger();
-        QObject::disconnect(themeConnection);
-        REQUIRE(themeTriggered);
+        previewTheme(mode);
         QCoreApplication::processEvents();
         auto* imageContainer = vqa->findChild<QWidget*>("VQAImageContainer");
         auto* filename = vqa->findChild<QLabel*>("VQAFilename");
@@ -1553,13 +1612,11 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatKey->echoMode() == QLineEdit::Normal);
     visibility->click();
     REQUIRE(chatKey->echoMode() == QLineEdit::Password);
-    // Exercise the actual workspace theme actions while the child window is
-    // open, including the workspace's subsequent inherited stylesheet update.
+    // Keep both startup themes covered while the child window is open,
+    // including the subsequent inherited stylesheet update.
     QJsonArray themeSamples;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        auto* action = window->findChild<QAction*>("AnnotationTheme_" + mode);
-        REQUIRE(action);
-        action->trigger();
+        previewTheme(mode);
         QCoreApplication::processEvents();
         const auto providerColor =
                 providersPanel->grab().toImage().pixelColor(5, 5);
@@ -1654,12 +1711,19 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(refreshModels);
     const int beforeRefresh = modelRequests;
     refreshModels->click();
+    // Model discovery must preserve edits made while the reply is pending.
+    chatAddress->setText("https://draft.example/v1");
+    chatKey->setText("pending-draft-key");
     REQUIRE(waitFor([&]() {
         return modelRequests > beforeRefresh &&
                chat->findChild<QLabel*>("ChatStatus")
                        ->text()
                        .contains("1 models");
     }));
+    REQUIRE(chatAddress->text() == "https://draft.example/v1" &&
+            chatKey->text() == "pending-draft-key");
+    chatAddress->setText(settings.baseUrl.toString());
+    chatKey->setText("json-secret");
     const auto cachedModels = readJson(modelsConfig)
                                       .value("models_data")
                                       .toObject()
@@ -1776,7 +1840,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatModel->currentText() == settings.model && !popup->isVisible());
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     REQUIRE(popupGuard.isNull());
-    window->findChild<QAction*>("AnnotationTheme_dark")->trigger();
+    previewTheme(QStringLiteral("dark"));
     QCoreApplication::processEvents();
     browseModels->click();
     auto* darkPopup = chat->findChild<QWidget*>("ChatModelPopup");
@@ -1792,9 +1856,19 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     if (argc == 3)
         REQUIRE(darkShot.save(QDir(QString::fromLocal8Bit(argv[2]))
                                       .filePath("chat-model-popup-dark.png")));
+    auto* darkSearch = darkPopup->findChild<QLineEdit*>("ChatModelSearch");
+    auto* darkEmpty = darkPopup->findChild<QLabel*>("ChatModelEmpty");
+    REQUIRE(darkSearch && darkEmpty);
+    darkSearch->setText("zzzzzzzzzzzzzzzzzz");
+    QCoreApplication::processEvents();
+    REQUIRE(darkEmpty->isVisible() &&
+            darkEmpty->palette().color(QPalette::WindowText) ==
+                    QColor("#aeaeb2"));
+    darkSearch->clear();
+    REQUIRE(darkEmpty->isHidden());
     darkPopup->close();
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    window->findChild<QAction*>("AnnotationTheme_light")->trigger();
+    previewTheme(QStringLiteral("light"));
     QCoreApplication::processEvents();
     REQUIRE(readJson(modelsConfig) == beforeFavorite);
     if (argc == 3) {
@@ -1983,7 +2057,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                             ->property("provider") == "ollama");
     QJsonArray messageThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        window->findChild<QAction*>("AnnotationTheme_" + mode)->trigger();
+        previewTheme(mode);
         QCoreApplication::processEvents();
         auto* userBubble =
                 messageWidgets()[0]->findChild<QWidget*>("messageBubble");

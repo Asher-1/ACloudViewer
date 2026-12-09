@@ -22,8 +22,8 @@ file(COPY ${PYTHON_PACKAGE_SRC_DIR}/
 #    Optionally other modules e.g. cloudViewer_tf_ops.so may be included.
 # pybind and libCloudViewer are copied flat into cloudViewer/. The ML ops
 # (cloudViewer_{torch,tf}_ops) are built into base_dir/{cpu,cuda} subdirs; copy
-# every arch subdir that exists so a CUDA wheel bundles both CPU- and CUDA-linked
-# ops (cloudViewer/cpu and cloudViewer/cuda), selected by device at runtime.
+# the configured architectures so a CUDA wheel retains its CPU fallback and a
+# CPU wheel excludes CUDA artifacts left by an earlier build in the same tree.
 set(_copied_pybind FALSE)
 foreach(COMPILED_MODULE_PATH ${COMPILED_MODULE_PATH_LIST})
     get_filename_component(COMPILED_MODULE_NAME ${COMPILED_MODULE_PATH} NAME)
@@ -32,7 +32,8 @@ foreach(COMPILED_MODULE_PATH ${COMPILED_MODULE_PATH_LIST})
     if(COMPILED_MODULE_PARENT STREQUAL "cpu" OR COMPILED_MODULE_PARENT STREQUAL "cuda")
         get_filename_component(COMPILED_MODULE_BASE_DIR ${COMPILED_MODULE_DIR} DIRECTORY)
         foreach(ARCH cpu cuda)
-            if(EXISTS "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}")
+            if((ARCH STREQUAL "cpu" OR BUILD_CUDA_MODULE) AND
+               EXISTS "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}")
                 file(COPY "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}"
                      DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/${ARCH}/"
                      FOLLOW_SYMLINK_CHAIN)
@@ -253,41 +254,46 @@ if (APPLE)
 elseif (UNIX)
     set(CPU_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/../${CMAKE_BUILD_TYPE}/Python/cpu")
     set(CUDA_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/../${CMAKE_BUILD_TYPE}/Python/cuda")
+    # Copied project libraries may use $ORIGIN to find build-tree siblings.
+    set(_linux_library_paths "${BUILD_BIN_PATH}:${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib")
     if (EXISTS "${CPU_FOLDER_PATH}")
         execute_process(COMMAND bash ${PACKAGE_TOOL}
                         "${CPU_FOLDER_PATH}" ${PYTHON_INSTALL_LIB_DESTINATION}
-                        "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                        "${_linux_library_paths}"
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
     endif()
     if (BUILD_CUDA_MODULE)
         execute_process(COMMAND bash ${PACKAGE_TOOL}
                         "${CUDA_FOLDER_PATH}" ${PYTHON_INSTALL_LIB_DESTINATION}
-                        "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                        "${_linux_library_paths}"
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
     endif()
 
-    set(QXCB_LIB_PATH "${PYTHON_INSTALL_LIB_DESTINATION}/platforms/libqxcb.so")
-    if(EXISTS ${QXCB_LIB_PATH})
+    # Resolve plugins at their source location: after copying, their $ORIGIN
+    # paths can select an older system Qt and overwrite the build's Qt runtime.
+    foreach(qt_plugins_folder ${QT_PLUGINS_PATH_LIST})
         execute_process(COMMAND bash ${PACKAGE_TOOL}
-                        ${QXCB_LIB_PATH} ${PYTHON_INSTALL_LIB_DESTINATION}
+                        "${qt_plugins_folder}" ${PYTHON_INSTALL_LIB_DESTINATION}
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
-    else()
-        message(WARNING "File ${QXCB_LIB_PATH} does not exist.")
-    endif()
-
-    set(SVGICON_LIB_PATH "${PYTHON_INSTALL_LIB_DESTINATION}/iconengines/libqsvgicon.so")
-    if(EXISTS "${SVGICON_LIB_PATH}")
-        execute_process(COMMAND bash ${PACKAGE_TOOL}
-                        ${SVGICON_LIB_PATH} ${PYTHON_INSTALL_LIB_DESTINATION}
-                        WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
-    else()
-        message(WARNING "File ${SVGICON_LIB_PATH} does not exist.")
-    endif()
+    endforeach()
 
     execute_process(COMMAND bash ${PACKAGE_TOOL}
                     ${PYTHON_INSTALL_LIB_DESTINATION} ${PYTHON_INSTALL_LIB_DESTINATION}
-                    "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                    "${_linux_library_paths}"
                     WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
+
+    # CUDA modules are loaded with dlopen, so the ordinary dependency scan
+    # excludes their runtime. Use the installer's shared bundler and the same
+    # toolkit used to build the module, including on hosts with older CUDA.
+    if(AICore_CUDA_ENABLED AND AICore_BUNDLE_CUDA_RUNTIME)
+        execute_process(COMMAND ${CMAKE_COMMAND}
+            "-DGGML_CUDA_MODULE=${GGML_BACKEND_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}ggml-cuda${GGML_MODULE_SUFFIX}"
+            "-DDEST_DIR=${PYTHON_INSTALL_LIB_DESTINATION}"
+            "-DPACK_SCRIPTS_PATH=${PYTHON_PACKAGE_SRC_DIR}/../scripts/platforms"
+            "-DEXTRA_LIB_DIRS=${CUDAToolkit_LIBRARY_DIR}"
+            -P "${PYTHON_PACKAGE_SRC_DIR}/../cmake/BundleGgmlCudaRuntime.cmake"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
 
     # The staged extensions and libraries keep their build-time RUNPATH when
     # copied. Resolve each ELF's direct dependencies relative to the wheel,
@@ -409,6 +415,12 @@ if (BUILD_GUI)
     file(MAKE_DIRECTORY "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/resources/")
     file(COPY ${GUI_RESOURCE_DIR}
             DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/")
+elseif (AICore_ENABLED)
+    # Headless inference examples also render legible labels for PNG exports.
+    file(COPY
+         "${PYTHON_PACKAGE_SRC_DIR}/../libs/cloudViewer/visualization/gui/Resources/Roboto-Medium.ttf"
+         "${PYTHON_PACKAGE_SRC_DIR}/../libs/cloudViewer/visualization/gui/Resources/Roboto-License.txt"
+         DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/resources/")
 endif ()
 
 # Add all examples to installation directory.

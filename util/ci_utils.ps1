@@ -657,7 +657,7 @@ function Build-GuiApp {
         "-DPLUGIN_STANDARD_QANYLABELING=ON",
         "-DBUILD_SPIRULA=ON",
         "-DPLUGIN_STANDARD_QSPIRULA=ON",
-        "-DPLUGIN_STANDARD_QMAPANYTHING=ON",
+        "-DPLUGIN_STANDARD_QMULTIVIEWRECON=ON",
         "-DPLUGIN_STANDARD_QOPENPCDET=ON",
         "-DPLUGIN_STANDARD_QINSTANTMESH=ON",
         "-DPLUGIN_STANDARD_QVLXSEEK=ON",
@@ -743,6 +743,11 @@ function Build-PipPackage {
         }
         Pop-Location
         $BUNDLE_CLOUDVIEWER_ML = "ON"
+        # The packaging import guard loads the bundled ML modules as well.
+        python -m pip install -r (Join-Path $env:CLOUDVIEWER_ML_ROOT "requirements.txt")
+        if ($LASTEXITCODE -ne 0) {
+            throw "CloudViewer-ML runtime dependency install failed with exit code $LASTEXITCODE"
+        }
     } else {
         Write-Host "CloudViewer-ML not available."
         $BUNDLE_CLOUDVIEWER_ML = "OFF"

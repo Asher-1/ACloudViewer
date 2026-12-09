@@ -174,7 +174,7 @@ control for load changes between the two runs.
 
 ### SAM 3D CUDA fast-math parity boundary
 
-`AICore_CUDA_FAST_MATH=ON` keeps the pristine CUDA default for MapAnything, while
+`AICore_CUDA_FAST_MATH=ON` keeps the pristine CUDA default for MultiViewRecon, while
 `sam3d_merged/0005-sam3d-precise-math-twins.patch` routes `sam3d_*` nodes through
 fast-math-free CUDA twins so they match the fast-math-OFF SAM 3D reference. The
 only valid exact gates for this boundary are the Gaussian count and the 352

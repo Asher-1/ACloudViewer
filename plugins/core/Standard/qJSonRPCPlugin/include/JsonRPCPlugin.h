@@ -184,9 +184,9 @@ private:
      *  process: batch image-to-3D (Gaussian PLY + optional mesh) with a
      *  single model load, RESULT_JSON manifest (same offscreen pattern). */
     JsonRPCResult rpcSam3dGenerate(const QMap<QString, QVariant>& params);
-    /** mapanything.reconstruct: batch multi-view reconstruction (one model
+    /** multiviewrecon.reconstruct: batch multi-view reconstruction (one model
      *  load, merged world-frame PLY + RESULT_JSON). */
-    JsonRPCResult rpcMapAnythingReconstruct(
+    JsonRPCResult rpcMultiViewReconReconstruct(
             const QMap<QString, QVariant>& params);
     /** querysplat.predict: batch image-to-3DGS prediction (one model load,
      *  per-image PLY/renders/cameras + RESULT_JSON). */

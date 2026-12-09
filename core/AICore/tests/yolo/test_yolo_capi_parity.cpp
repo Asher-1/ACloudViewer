@@ -64,6 +64,7 @@
 #include <vector>
 
 #include "aicore/yolo_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -495,6 +496,8 @@ void compare_outputs(const std::string& name,
 }  // namespace
 
 int main() {
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     const char* models_dir =
             env_or("AICORE_TEST_YOLO_MODELS_DIR", "AICORE_TEST_YOLO_DIR");
     const char* image = env_or("AICORE_TEST_YOLO_IMAGE", "AICORE_TEST_IMAGE");
@@ -608,6 +611,7 @@ int main() {
         for (int i = 0; i < 2; ++i) {
             aicore_yolo_options* opts = aicore_yolo_options_new();
             aicore_yolo_options_set_device(opts, devices[i]);
+            aicore_yolo_options_set_threads(opts, threads);
             if (open_vocabulary && !class_ptrs.empty()) {
                 aicore_yolo_options_set_classes(opts, class_ptrs.data(),
                                                 (int32_t)class_ptrs.size());

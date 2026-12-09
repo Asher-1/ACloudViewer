@@ -7,14 +7,46 @@
 
 #include "common/capi_utils.hpp"
 
+#include <gguf.h>
+
 #include <QImage>
 #include <QString>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
+#include <memory>
+
+#include "common/gguf_file_io.hpp"
 
 namespace aicore {
 namespace capi {
+
+int model_class_names(const char* path,
+                      const char* key,
+                      aicore_model_class_name_fn receive,
+                      void* user) {
+    if (!path || !*path || !receive) return -1;
+    try {
+        std::unique_ptr<gguf_context, decltype(&gguf_free)> header(
+                ggml_common::open_gguf_file(path, true, nullptr,
+                                            "model_vocabulary"),
+                gguf_free);
+        if (!header) return -1;
+        const int64_t index = gguf_find_key(header.get(), key);
+        if (index < 0 ||
+            gguf_get_kv_type(header.get(), index) != GGUF_TYPE_ARRAY ||
+            gguf_get_arr_type(header.get(), index) != GGUF_TYPE_STRING)
+            return -1;
+        const size_t count = gguf_get_arr_n(header.get(), index);
+        if (count > size_t(std::numeric_limits<int32_t>::max())) return -1;
+        for (size_t i = 0; i < count; ++i)
+            receive(user, int32_t(i), gguf_get_arr_str(header.get(), index, i));
+        return int(count);
+    } catch (...) {
+        return -1;
+    }
+}
 
 char* dup_cstr(const std::string& s) {
     char* out = static_cast<char*>(std::malloc(s.size() + 1));

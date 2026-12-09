@@ -115,8 +115,10 @@ void ResizeLongEdge(const uint8_t *rgb,
                     std::vector<float> *image,
                     int32_t *out_w,
                     int32_t *out_h) {
-    const float scale = static_cast<float>(long_edge) /
-                        static_cast<float>(std::max(width, height));
+    const float scale =
+            long_edge > 0 ? static_cast<float>(long_edge) /
+                                    static_cast<float>(std::max(width, height))
+                          : 1.0f;
     *out_w = std::max(1, static_cast<int32_t>(std::lround(width * scale)));
     *out_h = std::max(1, static_cast<int32_t>(std::lround(height * scale)));
     image->assign(static_cast<size_t>(*out_w) * *out_h * 3, 0.0f);

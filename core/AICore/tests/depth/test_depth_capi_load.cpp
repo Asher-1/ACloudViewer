@@ -20,9 +20,12 @@ int main() {
     const char* device = std::getenv("AICORE_TEST_DEVICE");
     if (!device || device[0] == '\0') device = "cpu";
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_depth_options* opts = aicore_depth_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_depth_options_set_device(opts, device);
+    aicore_depth_options_set_threads(opts, threads);
     aicore_depth_ctx* ctx = aicore_depth_load_opts(gguf, opts);
     aicore_depth_options_free(opts);
     AICORE_CHECK(ctx != nullptr);

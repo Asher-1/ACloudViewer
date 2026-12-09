@@ -42,6 +42,7 @@ private:
     void accept() override;
 
     QJsonObject m_modelsData;
+    QString m_restoreModel;
     QString m_restoreTask;
 
     RemoteServerClient m_client;

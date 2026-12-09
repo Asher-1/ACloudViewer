@@ -31,7 +31,8 @@ YoloSession::YoloSession(
         const std::vector<std::string>& classes,
         const std::vector<std::array<float, 4>>& visual_prompts,
         bool letterbox_auto,
-        int mask_policy)
+        int mask_policy,
+        const std::string& attention_accumulation)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -43,6 +44,18 @@ YoloSession::YoloSession(
     aicore_yolo_options_set_conf_thres(options.get(), confidence);
     aicore_yolo_options_set_iou_thres(options.get(), iou);
     aicore_yolo_options_set_letterbox_auto(options.get(), letterbox_auto);
+    int accumulation;
+    if (attention_accumulation == "upstream") {
+        accumulation = AICORE_YOLO_ATTENTION_UPSTREAM;
+    } else if (attention_accumulation == "f32") {
+        accumulation = AICORE_YOLO_ATTENTION_F32;
+    } else {
+        throw std::invalid_argument(
+                "attention_accumulation must be 'upstream' or 'f32'");
+    }
+    if (aicore_yolo_options_set_attention_accumulation(options.get(),
+                                                       accumulation) != 0)
+        throw std::runtime_error("failed to configure YOLO accumulation");
     if (mask_policy < AICORE_YOLO_MASK_NEAREST ||
         mask_policy > AICORE_YOLO_MASK_BILINEAR_PROBABILITIES ||
         aicore_yolo_options_set_mask_policy(
@@ -72,6 +85,16 @@ YoloSession::YoloSession(
 }
 
 YoloSession::~YoloSession() = default;
+
+std::string YoloSession::GetAttentionAccumulation() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("YoloSession is closed");
+    const int accumulation =
+            aicore_yolo_context_attention_accumulation(impl_->context.get());
+    if (accumulation == AICORE_YOLO_ATTENTION_UPSTREAM) return "upstream";
+    if (accumulation == AICORE_YOLO_ATTENTION_F32) return "f32";
+    throw std::runtime_error("invalid loaded YOLO accumulation policy");
+}
 
 void YoloSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);

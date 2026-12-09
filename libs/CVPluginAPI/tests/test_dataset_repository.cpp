@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -157,27 +158,65 @@ TEST(DatasetRepositoryIntegration, CachedPreparationReentryRepairAndRetry) {
     repository.ensureDatasetReady(Dataset::Monstree);
     ASSERT_TRUE(completions == 7 && extracts == 5 && failures == 1);
     ASSERT_TRUE(!repository.isDownloadInProgress());
-    // Single-file assets materialize at extractPath(), not inside it.
+    // Long-model videos must not overwrite one another. A forged source
+    // ledger used by these transport-free fixtures cannot bless wrong bytes.
     const auto video = Dataset::LingbotMapDriveVideo;
+    const auto otherVideo = Dataset::LingbotMapLingboWorldVideo;
+    ASSERT_NE(Repository::extractPath(video),
+              Repository::extractPath(otherVideo));
     ASSERT_TRUE(fixture(video, "synthetic verified video"));
     ASSERT_TRUE(Repository::findDatasetFile(
                         video, Repository::getDatasetInfo(video).zipFileName)
                         .isEmpty());
     repository.ensureDatasetReady(video);
-    ASSERT_TRUE(completions == 8 && extracts == 6 && failures == 1);
-    ASSERT_TRUE(!Repository::findDatasetFile(
-                         video, Repository::getDatasetInfo(video).zipFileName)
-                         .isEmpty());
+    ASSERT_TRUE(completions == 8 && extracts == 6 && failures == 2);
+    ASSERT_FALSE(QFileInfo::exists(Repository::extractPath(video)));
+    ASSERT_TRUE(fixture(otherVideo, "synthetic second video"));
+    repository.ensureDatasetReady(otherVideo);
+    ASSERT_TRUE(completions == 9 && extracts == 7 && failures == 3);
+    ASSERT_FALSE(QFileInfo::exists(Repository::extractPath(otherVideo)));
+    // A failed copy leaves the previous payload and its ledger usable.
+    const QByteArray previousBytes("previous valid cached video");
+    QFile previous(Repository::extractPath(video));
+    ASSERT_TRUE(previous.open(QIODevice::WriteOnly));
+    ASSERT_EQ(previous.write(previousBytes), previousBytes.size());
+    previous.close();
+    const ecvAssetIntegrity::Anchor previousAnchor{
+            QCryptographicHash::Sha256,
+            QCryptographicHash::hash(previousBytes, QCryptographicHash::Sha256)
+                    .toHex()};
+    ASSERT_TRUE(ecvAssetIntegrity::markVerified(previous.fileName(),
+                                                previousAnchor));
+    QFile ledger(previous.fileName() + ".cvintegrity");
+    ASSERT_TRUE(ledger.open(QIODevice::ReadOnly));
+    const QByteArray previousLedger = ledger.readAll();
+    ledger.close();
     repository.ensureDatasetReady(video);
-    ASSERT_TRUE(completions == 9 && extracts == 6);
-    ASSERT_TRUE(QFile::remove(Repository::extractPath(video)));
-    repository.ensureDatasetReady(video);
-    ASSERT_TRUE(completions == 10 && extracts == 7 && failures == 1);
+    ASSERT_TRUE(completions == 10 && extracts == 8 && failures == 4);
+    ASSERT_TRUE(previous.open(QIODevice::ReadOnly));
+    EXPECT_EQ(previous.readAll(), previousBytes);
+    previous.close();
+    ASSERT_TRUE(ledger.open(QIODevice::ReadOnly));
+    EXPECT_EQ(ledger.readAll(), previousLedger);
+    ledger.close();
+    EXPECT_TRUE(
+            ecvAssetIntegrity::isVerified(previous.fileName(), previousAnchor));
     // Cancel may synchronously start another preparation. Force transport
     // through loopback; no external connection or event loop is needed.
     const QNetworkProxy savedProxy = QNetworkProxy::applicationProxy();
     QNetworkProxy::setApplicationProxy(QNetworkProxy(
             QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), 9));
+    const QString oldDownloadPath = Repository::zipPath(Dataset::RAM);
+    QFile oldDownload(oldDownloadPath);
+    ASSERT_TRUE(oldDownload.open(QIODevice::WriteOnly));
+    ASSERT_EQ(oldDownload.write(previousBytes), previousBytes.size());
+    oldDownload.close();
+    ASSERT_TRUE(
+            ecvAssetIntegrity::markVerified(oldDownloadPath, previousAnchor));
+    QFile oldDownloadLedger(oldDownloadPath + ".cvintegrity");
+    ASSERT_TRUE(oldDownloadLedger.open(QIODevice::ReadOnly));
+    const QByteArray downloadLedgerBytes = oldDownloadLedger.readAll();
+    oldDownloadLedger.close();
     const auto retry = QObject::connect(
             &repository, &Repository::datasetReady, &app,
             [&](bool ok, Dataset kind) {
@@ -187,11 +226,35 @@ TEST(DatasetRepositoryIntegration, CachedPreparationReentryRepairAndRetry) {
     repository.ensureDatasetReady(Dataset::RAM);
     ASSERT_TRUE(repository.isDownloadInProgress());
     repository.cancelDownload();
-    ASSERT_TRUE(completions == 11 && failures == 2);
+    ASSERT_TRUE(completions == 11 && failures == 5);
     ASSERT_TRUE(repository.isDownloadInProgress());
+    ASSERT_TRUE(oldDownload.open(QIODevice::ReadOnly));
+    EXPECT_EQ(oldDownload.readAll(), previousBytes);
+    oldDownload.close();
+    ASSERT_TRUE(oldDownloadLedger.open(QIODevice::ReadOnly));
+    EXPECT_EQ(oldDownloadLedger.readAll(), downloadLedgerBytes);
+    oldDownloadLedger.close();
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(oldDownloadPath, previousAnchor));
     QObject::disconnect(retry);
     repository.cancelDownload();
-    ASSERT_TRUE(completions == 12 && failures == 3);
+    ASSERT_TRUE(completions == 12 && failures == 6);
     ASSERT_TRUE(!repository.isDownloadInProgress());
     QNetworkProxy::setApplicationProxy(savedProxy);
+
+    // The qMultiViewRecon scene bundles land under the renamed group
+    // directory; the release tag was renamed server-side and GitHub does not
+    // redirect a renamed tag, so the only valid endpoint is the canonical one.
+    {
+        const auto scene = Dataset::MultiViewReconCourtyard;
+        const auto info = Repository::getDatasetInfo(scene);
+        QDir root(Repository::extractDir());
+        const QString renamed = root.filePath(
+                QStringLiteral("multi_view_recon_test_data/courtyard"));
+        EXPECT_TRUE(info.downloadUrl.startsWith(QStringLiteral("https://")));
+        EXPECT_TRUE(info.downloadUrl.contains(QStringLiteral(
+                "/releases/download/multi_view_recon_test_data/")));
+        EXPECT_TRUE(
+                info.downloadUrl.endsWith(QStringLiteral("/courtyard.zip")));
+        EXPECT_EQ(Repository::extractPath(scene), renamed);
+    }
 }

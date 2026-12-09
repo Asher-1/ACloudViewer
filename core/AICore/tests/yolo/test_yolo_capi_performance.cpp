@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "aicore/yolo_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -347,7 +348,9 @@ int main(int argc, char** argv) {
     const char* iters_env = std::getenv("AICORE_TEST_YOLO_ITERS");
     const int iters = std::max(1, iters_env ? std::atoi(iters_env) : 50);
     const char* threads_env = std::getenv("AICORE_TEST_YOLO_THREADS");
-    const int threads = threads_env ? std::atoi(threads_env) : 0;
+    const int threads = aicore::test::validationThreads(
+            threads_env ? std::atoi(threads_env) : 0);
+    if (threads < 0) return 1;
     const char* classes_env = std::getenv("AICORE_TEST_YOLO_CLASSES");
     const char* text_model_env = std::getenv("AICORE_TEST_YOLO_TEXT_MODEL");
 

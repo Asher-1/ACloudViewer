@@ -183,7 +183,7 @@ void qVLXSeek::addResultToDb(const VLXSeekRunResult& result,
 
     m_app->addToDB(img, true, true, false, true);
     // Select the result so it is immediately visible in the DB tree
-    // (the shared AICore plugin finishing touch, qRMBG/qMapAnything
+    // (the shared AICore plugin finishing touch, qRMBG/qMultiViewRecon
     // pattern).
     m_app->setSelectedInDB(img, true);
 }

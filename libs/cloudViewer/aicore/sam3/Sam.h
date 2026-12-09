@@ -54,6 +54,17 @@ public:
             const std::vector<std::array<float, 2>>& positive_points,
             const std::vector<std::array<float, 2>>& negative_points = {},
             const std::vector<float>& box = {});
+    PromptSegmentationResult SegmentTrackedFrame(
+            const std::vector<std::array<float, 2>>& positive_points = {},
+            const std::vector<std::array<float, 2>>& negative_points = {},
+            const std::vector<float>& box = {},
+            bool multimask = false);
+    int AddInstanceFromMask(const aicore_image_view& mask);
+    void RefineInstance(
+            int instance_id,
+            const std::vector<std::array<float, 2>>& positive_points,
+            const std::vector<std::array<float, 2>>& negative_points = {});
+    int GetTrackerFrameIndex() const;
     void ResetTracker();
     void Close();
 

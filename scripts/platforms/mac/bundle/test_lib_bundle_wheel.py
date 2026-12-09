@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -133,6 +134,33 @@ class SelectEmbeddedLibrariesTest(unittest.TestCase):
         libfoo.write_bytes(b"foo")
         selected = bundler.select_embedded_libraries([libfoo, self.torch], {})
         self.assertEqual(selected, {"libfoo.dylib": libfoo, "libomp.dylib": self.torch})
+
+
+class RelocateRpathTest(unittest.TestCase):
+
+    def test_build_tree_runtime_cannot_shadow_bundled_backends(self):
+        binary = pathlib.Path('/wheel/cloudViewer/cpu/pybind.so')
+        rpaths = ['/build/external/lib', '/build/bin', '@loader_path/../lib']
+        with mock.patch.object(bundler.CCWheelBundler, '_get_rpath', return_value=rpaths), \
+                mock.patch.object(bundler.subprocess, 'run') as run:
+            bundler.CCWheelBundler._add_rpath(binary, '@loader_path/../lib')
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands, [
+            ['install_name_tool', '-delete_rpath', '/build/external/lib', str(binary)],
+            ['install_name_tool', '-delete_rpath', '/build/bin', str(binary)],
+        ])
+        self.assertTrue(all(call.kwargs['check'] for call in run.call_args_list))
+
+    def test_relocation_adds_local_path_before_removing_build_paths(self):
+        binary = pathlib.Path('/wheel/cloudViewer/lib/libggml-metal.so')
+        with mock.patch.object(bundler.CCWheelBundler, '_get_rpath',
+                               return_value=['/build/external/lib']), \
+                mock.patch.object(bundler.subprocess, 'run') as run:
+            bundler.CCWheelBundler._add_rpath(binary, '@loader_path')
+        self.assertEqual([call.args[0][1:3] for call in run.call_args_list], [
+            ['-add_rpath', '@loader_path'],
+            ['-delete_rpath', '/build/external/lib'],
+        ])
 
 
 class MachOVersionTest(unittest.TestCase):
@@ -264,6 +292,11 @@ class CMakePackagingTest(unittest.TestCase):
                              "tag=os.environ['TEST_PLATFORM_TAG']; "
                              "w=p/f'cloudviewer-3.9.5-cp312-cp312-{tag}.whl'; "
                              "zipfile.ZipFile(w, 'w').close()")
+            # Stand in for the CPU module staged by the real python-package target.
+            (root / "cloudViewer.py").write_text(
+                "from types import SimpleNamespace\n"
+                "__DEVICE_API__ = 'cpu'\n_build_config = {'BUILD_GUI': True}\n"
+                "visualization = SimpleNamespace(gui=object())\n")
             (root / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.18)\nproject(WheelGate NONE)\n"
                 f'set(Python3_EXECUTABLE "{sys.executable}")\n'

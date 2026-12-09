@@ -30,12 +30,16 @@ void pybind_aicore_llm_Llm(pybind11::module& ai) {
             .def_readonly("decode_ms", &aicore::TextResult::decode_ms)
             .def_readonly("timings", &aicore::TextResult::timings);
 
-    auto llm = py::class_<aicore::LlmSession>(ai, "LlmSession");
+    auto llm = py::class_<aicore::LlmSession>(
+            ai, "LlmSession",
+            "Reusable local language or vision-language model session.");
 
     llm.def(py::init<const std::string&, const std::string&, int,
                      const std::string&, uint32_t>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
             "mmproj_path"_a = "", "context_tokens"_a = 0,
+            "Load local language weights and optional image projector. "
+            "context_tokens=0 retains the native model default. No downloads.",
             py::call_guard<py::gil_scoped_release>());
 
     llm.def(
@@ -56,7 +60,12 @@ void pybind_aicore_llm_Llm(pybind11::module& ai) {
             },
             "messages"_a, "images"_a = std::vector<py::array>{},
             "max_tokens"_a = 512, "temperature"_a = 0, "top_p"_a = 0.95f,
-            "seed"_a = 0, "stop_sequences"_a = std::vector<std::string>{});
+            "seed"_a = 0, "stop_sequences"_a = std::vector<std::string>{},
+            "Generate from a sequence of (role,content) message pairs. "
+            "Optional uint8 images require compatible projector weights. "
+            "Pass the desired conversation explicitly; temperature=0 selects "
+            "greedy generation. Return an owned TextResult with text, token "
+            "IDs/counts, finish reason and prefill/decode timings.");
 
     bindSessionLifetime(llm);
 }

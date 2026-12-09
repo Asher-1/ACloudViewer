@@ -153,6 +153,9 @@ TEST(AnyLabelingWorkspace, HostScopesSampleButtonAndAutomaticFill) {
     ASSERT_NE(panel, nullptr);
     int downloads = 0;
     auto& repo = ecvTestDataRepository::instance();
+    QObject::connect(
+            &repo, &ecvTestDataRepository::downloadLogMessage, window,
+            [](const QString& message) { qInfo("%s", qPrintable(message)); });
     QObject::connect(&repo, &ecvTestDataRepository::downloadFinished, window,
                      [&](bool ok, ecvTestDataRepository::Dataset kind) {
                          if (kind != dataset) return;
@@ -177,7 +180,7 @@ TEST(AnyLabelingWorkspace, HostScopesSampleButtonAndAutomaticFill) {
         QCoreApplication::processEvents();
         QThread::msleep(1);
     }
-    ASSERT_TRUE(button->isEnabled());
+    ASSERT_TRUE(button->isEnabled()) << qPrintable(status->text());
     EXPECT_TRUE(status->text().contains("Official test data"))
             << qPrintable(status->text());
     EXPECT_TRUE(QFile::exists(ecvTestDataRepository::zipPath(dataset)));

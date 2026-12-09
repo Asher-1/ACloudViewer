@@ -741,6 +741,18 @@ public:
             ggml_build_forward_expand(graph, device_mutual1);
             ggml_build_forward_expand(graph, device_best_score0);
         }
+        if (backend_.is_vulkan()) {
+            // RealizeWeights supplies F32 operands on Vulkan. F32 accumulation
+            // alone still permits F16 operand conversion, perturbing matching
+            // assignment scores even when the matched indices agree.
+            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                ggml_tensor *node = ggml_graph_node(graph, i);
+                if (node->op == GGML_OP_MUL_MAT) {
+                    ggml_mul_mat_set_prec(node, GGML_PREC_F32);
+                    ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+                }
+            }
+        }
         if (!ggml_gallocr_alloc_graph(backend_.galloc, graph)) {
             error_ = "failed to allocate the LightGlue compute graph";
             ggml_free(context);
@@ -981,31 +993,11 @@ private:
     }
 
     bool RealizeWeights() {
-        // Expand F16 weights to F32 for the CPU backend AND for the
-        // ggml-vulkan backend. On Vulkan the F16 matmul output is itself
-        // F16 and the GGML_PREC_F32 accumulator (set in LinearForward) only
-        // widens the FMA — it cannot recover information already lost when
-        // the F16 weight tensor was bound as the F16 input. The resulting
-        // assignment scores lose enough precision that the soft-max/argmax
-        // mutual check collapses to 0 matches. The f32 widening matches
-        // CPU/CUDA outputs and unlocks Vulkan matching on the f16 model.
-        // F16 weights are widened to F32 on the CPU and Vulkan backends (see
-        // below). Q8_0 block-quantized weights additionally need to be
-        // dequantized to F32 on GPU backends: the assignment-score dot
-        // products are only 128 dims, and the ggml GPU quantized matmul path
-        // is neither precise enough nor deterministic there, producing
-        // garbage/false matches that vary across runs and backends (while the
-        // f16/f32 models are stable). The ALIKED extractor already dequantizes
-        // Q8_0 via CopyTensor, so this makes the matcher symmetric with it.
-        //
-        // NOTE: the dequantized F32 weights themselves are correct and
-        // deterministic (verified by read-back), and the CUDA backend yields
-        // q8 results equal to f32 (both 8 matches, deterministic). The native
-        // f32 matcher is ALSO non-deterministic on Vulkan (e.g.
-        // 8/328/156/179 across identical runs), so this is a pre-existing
-        // ggml-vulkan backend race on the async device, not a q8 dequant
-        // defect. q8 remains recommended on CUDA/CPU; Prefer the f16/f32
-        // models on Vulkan only if the driver is known stable.
+        // Widen F16 weights on CPU/Vulkan and dequantize Q8 on GPU backends.
+        // The Vulkan graph's strict F32 matmuls then retain F32 operands as
+        // well as accumulators. This cannot recover precision lost when the
+        // model weights were quantized; original-model accuracy is a separate
+        // validation gate for each asset and backend.
         bool expand_f16_for_backend = false;
         bool dequant_q8_for_backend = false;
         const bool is_cpu = backend_.is_cpu();

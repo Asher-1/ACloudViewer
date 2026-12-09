@@ -26,6 +26,7 @@
 
 #include "aicore/pipeline_timing.h"
 #include "aicore/sam3d_capi.h"
+#include "common/validation_probe.hpp"
 
 namespace {
 
@@ -123,11 +124,13 @@ int main(int argc, char** argv) {
     const int width = image.width();
     const int height = image.height();
 
+    const int threads = aicore::test::validationThreads(8);
+    if (threads < 0) return kExitFail;
     aicore_sam3d_options* options = aicore_sam3d_options_new();
     aicore_sam3d_options_set_models_dir(options, models_dir.c_str());
     aicore_sam3d_options_set_dtype(options, dtype);
     aicore_sam3d_options_set_device(options, backend.c_str());
-    aicore_sam3d_options_set_threads(options, 8);
+    aicore_sam3d_options_set_threads(options, threads);
     aicore_sam3d_options_set_seed(options, seed);
     aicore_sam3d_options_set_steps(options, steps, slat_steps);
     aicore_sam3d_options_set_disable_moge_cache(options, 1);

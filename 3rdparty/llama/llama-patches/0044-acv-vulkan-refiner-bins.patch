@@ -122,7 +122,7 @@ index 0000000..176acfe
 +//              ggml_vk_refiner_conv0 and the level-1 pool).
 +//   bminmax ggml {2}   I32  in {INT_MAX, INT_MIN} (caller pre-sets);
 +//            out {bmin, bmax} over the RAW bins (host `bmin` / `bmax`).
-+//   Host twin: the bins block of build_refiner_slots (map_anything_graph.cpp).
++//   Host twin: the bins block of build_refiner_slots (multi_view_recon_graph.cpp).
 +// One float rounding, then integer math only — bit-identical to host.
 +
 +#ifndef PHASE_SUB

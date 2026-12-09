@@ -12,7 +12,7 @@ ws://127.0.0.1:6001
 The server listens on loopback only and refuses handshakes carrying an
 `Origin` header (browsers); see the plugin README. Methods that run a child
 process (`aicore.batch`, `process.*`, `colmap.*`, `yolo.track`,
-`sam3d.generate`, `mapanything.reconstruct`) answer when the child ends,
+`sam3d.generate`, `multiviewrecon.reconstruct`) answer when the child ends,
 bounded by `timeout_ms` in (0, 86400000]; meanwhile the server keeps serving
 other requests, including concurrent children. Malformed JSON is answered
 with `-32700` and a request without `method`/`jsonrpc` with `-32600`, both
@@ -853,13 +853,13 @@ RESULT_JSON manifest (also embedded in the RPC response).
             "seed": 42, "device": "cuda"}}
 ```
 
-### mapanything.reconstruct
+### multiviewrecon.reconstruct
 
-Multi-view metric 3D reconstruction (MapAnything family: VGGT-Omega / VGGT /
+Multi-view metric 3D reconstruction (MultiViewRecon family: VGGT-Omega / VGGT /
 Pi3 / Pi3X / MapAnything / DUSt3R) via a headless
-`-SILENT -MAP_ANYTHING_RECONSTRUCT` child process (same offscreen pattern
+`-SILENT -MULTI_VIEW_RECONSTRUCT` child process (same offscreen pattern
 as `sam3d.generate`). One child process loads the model once and runs the
-AICore map_anything pipeline over >= 2 input images, exporting the merged
+AICore multi_view_recon pipeline over >= 2 input images, exporting the merged
 world-frame colored point cloud (binary PLY) plus a RESULT_JSON manifest
 (also embedded in the RPC response). Batch inference on GPU-less machines:
 pass `?device=cpu`. Chunking is the shared GUI/headless driver: up to
@@ -876,8 +876,8 @@ manifest record what actually ran.
 - `resize_mode` / `min_conf` default to the catalog entry of the model
   (`square` + normalized 0.5 for `vggt-1b`; unknown modes fail the load).
 - `model` may be a GGUF path or a published catalog filename
-  (https://huggingface.co/Asher-1/map_anything_vggt); missing checkpoints
-  must be pre-downloaded through the qMapAnything dialog (headless runs
+  (https://huggingface.co/Asher-1/multi_view_recon); missing checkpoints
+  must be pre-downloaded through the qMultiViewRecon dialog (headless runs
   never trigger downloads).
 - `min_conf`: per-architecture official rule (percentile per view for
   mapanything, sigmoid for the pi3 family raw logits, floor max(2, p20) +
@@ -888,9 +888,9 @@ manifest record what actually ran.
 **Example:**
 
 ```json
-{"jsonrpc": "2.0", "id": 1, "method": "mapanything.reconstruct",
+{"jsonrpc": "2.0", "id": 1, "method": "multiviewrecon.reconstruct",
  "params": {"images": ["/data/sacre_coeur1.jpg", "/data/sacre_coeur2.jpg"],
-            "output_dir": "/tmp/mapanything_out", "device": "cuda"}}
+            "output_dir": "/tmp/multi_view_recon_out", "device": "cuda"}}
 ```
 
 ### methods.list

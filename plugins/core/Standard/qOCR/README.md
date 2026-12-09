@@ -459,7 +459,7 @@ The entries below are chronological diagnostics. They may describe withdrawn can
   with an "active" CUDA backend every node was silently routed to the CPU
   secondary (nsys proof: zero CUDA kernels, only host copies) and the GPU
   numbers were CPU numbers plus copy overhead. Tagging the buffers
-  (OCR, facedetect, yolo, rmbg, gaussian, lightglue, sam3, map_anything,
+  (OCR, facedetect, yolo, rmbg, gaussian, lightglue, sam3, multi_view_recon,
   depth, trellis, gkd, lingbot, loma, rfdetr — sam3d's loader already had
   it) plus the OCR folded-constant pools routes weight-consuming ops to
   the GPU. Measured single-forward on the idle GPU: rec 40.5 -> 5.3 ms,

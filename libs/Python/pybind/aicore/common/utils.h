@@ -98,7 +98,11 @@ py::array_t<T> planeArray(const std::vector<T>& plane,
 
 template <typename Session>
 void bindSessionLifetime(py::class_<Session>& type) {
-    type.def("close", &Session::Close, py::call_guard<py::gil_scoped_release>())
+    type.def("close", &Session::Close,
+             "Release this session's native model and state. Repeated calls "
+             "are safe. Previously returned results remain valid; inference "
+             "on a closed session raises RuntimeError.",
+             py::call_guard<py::gil_scoped_release>())
             .def(
                     "__enter__",
                     [](Session& session) -> Session& { return session; },

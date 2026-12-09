@@ -104,9 +104,12 @@ void PrintMetricsJson(const DenseResult& reference, const DenseResult& got) {
 aicore_depth_ctx* Load(const char* anyview_or_model,
                        const char* metric,
                        const char* device) {
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return nullptr;
     aicore_depth_options* opts = aicore_depth_options_new();
     if (!opts) return nullptr;
     aicore_depth_options_set_device(opts, device);
+    aicore_depth_options_set_threads(opts, threads);
     aicore_depth_ctx* ctx =
             metric && metric[0]
                     ? aicore_depth_load_nested_opts(anyview_or_model, metric,

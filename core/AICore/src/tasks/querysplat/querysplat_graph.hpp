@@ -5,7 +5,7 @@
 // camera-derived Plucker rays, and produces the raw deconv/color Linear
 // outputs; the final activation heads run host-side (activations_host).
 //
-// Layout contract (mirrors the map-anything-ggml conventions):
+// Layout contract (mirrors the upstream reference conventions):
 //   layer tokens: 4 blocks appended, block i is ggml ne
 //                 {2*enc_embed_dim, Nagg, S} f32 == torch
 //                 (S, Nagg, 2*enc_embed_dim) under the memory-order rules
@@ -31,13 +31,12 @@
 // graph.
 #pragma once
 
-#include "tasks/map_anything/map_anything_backend.hpp"
-
-
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "tasks/multi_view_recon/multi_view_recon_backend.hpp"
 
 namespace qs {
 
@@ -80,14 +79,14 @@ struct DecoderOutputs {
 };
 
 struct DecoderRuntimeOptions {
-    // Parity seam dump directory (mirrors map-anything-ggml's
+    // Parity seam dump directory (mirrors the upstream reference's
     // RuntimeOptions::dump_dir). When non-empty, run() writes the decoder
     // seam tensors as raw f32 bins for scripts/cmp_querysplat.py. "" = off.
     std::string dump_dir;
-    // F32-accuracy attention intent: on the CUDA backend the flash kernels
-    // convert F32 K/V to F16 (~5e-4 relative per call x 18 blocks), so the
-    // decoder builds attention from explicit F32 softmax/matmul ops instead.
-    // No-op on CPU/Vulkan (their flash path is F32-exact). Off by default.
+    // F32-accuracy intent: CUDA/Vulkan use explicit F32 attention instead
+    // of flash kernels with reduced-precision intermediates. CPU TTO uses
+    // vector-dot reductions for non-aligned F32 contractions to preserve
+    // the pinned reference's arithmetic. Off by default.
     bool f32_accuracy = false;
     // TTO: also fetch the four KV memories (geom K/V + post_rgb K/V) into
     // DecoderOutputs::seams ("cpp_geom_kv_k/v", "cpp_post_kv_k/v") without
@@ -101,11 +100,13 @@ struct DecoderRuntimeOptions {
 bool read_decoder_config(const std::string& gguf_path, DecoderConfig* cfg);
 
 class QuerySplatDecoder {
-   public:
+public:
     // Loads the GGUF (weights staged lazily on first build), parses the
     // querysplat.* metadata.
-    QuerySplatDecoder(const std::string& gguf_path, map_anything::Backend backend,
-                      const DecoderRuntimeOptions& opts = DecoderRuntimeOptions());
+    QuerySplatDecoder(
+            const std::string& gguf_path,
+            multi_view_recon::Backend backend,
+            const DecoderRuntimeOptions& opts = DecoderRuntimeOptions());
     ~QuerySplatDecoder();
     bool valid() const;
 
@@ -118,7 +119,9 @@ class QuerySplatDecoder {
     // One inference. layer_tokens: 4 appended blocks as exported by
     // VGGTOutputs::cached_tokens; rgb: normalized (S,3,H,W); plucker:
     // (S,6,H,W). Returns the RAW deconv/color outputs activated host-side.
-    bool run(const float* layer_tokens, const float* rgb, const float* plucker,
+    bool run(const float* layer_tokens,
+             const float* rgb,
+             const float* plucker,
              DecoderOutputs& out);
 
     // ---- TTO session (t4; sh0 only) ------------------------------------
@@ -130,12 +133,19 @@ class QuerySplatDecoder {
     //                   happen OUTSIDE, via t1/t2/t3)
     //   tto_backward -> consumes d(raw), runs the block backward + AdamW
     //   tto_gaussians-> current memory -> gaussians (host activation)
-    bool tto_begin(int S, int H, int W, int patch_token_start,
-                   const float* layer_tokens, const float* rgb,
-                   const float* plucker, float lr);
+    bool tto_begin(int S,
+                   int H,
+                   int W,
+                   int patch_token_start,
+                   const float* layer_tokens,
+                   const float* rgb,
+                   const float* plucker,
+                   float lr);
     bool tto_forward(std::vector<float>& deconv_raw,
                      std::vector<float>& color_raw);
-    bool tto_backward(const float* d_deconv, const float* d_color, int step,
+    bool tto_backward(const float* d_deconv,
+                      const float* d_color,
+                      int step,
                       std::vector<float>* dmem_out[4] = nullptr);
     // fd-parity helpers: raw access to the trainable memory tensors
     bool tto_mem_get(int idx, std::vector<float>& out);
@@ -146,7 +156,7 @@ class QuerySplatDecoder {
                                       const std::vector<float>& color_raw);
     void tto_end();
 
-   private:
+private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     DecoderConfig cfg_;

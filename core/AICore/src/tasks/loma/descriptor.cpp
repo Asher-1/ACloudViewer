@@ -19,8 +19,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/ggml_backend_utils.hpp"
 #include "common/gguf_file_io.hpp"
 #include "tasks/lightglue/backend.hpp"
+#include "tasks/loma/graph_ops.hpp"
 
 namespace aicore::loma {
 namespace {
@@ -154,13 +156,10 @@ struct Build {
         auto* w = f->Req("loma." + p + ".weight");
         auto* b = f->Req("loma." + p + ".bias");
         if (!w || !b) return nullptr;
-        return Bias(
-                c,
+        auto* output =
                 dw ? ggml_conv_2d_dw_direct(c, w, x, 1, 1, pad, pad, 1, 1)
-                : use_accelerator_convolution
-                        ? ggml_conv_2d(c, w, x, 1, 1, pad, pad, 1, 1)
-                        : ggml_conv_2d_direct(c, w, x, 1, 1, pad, pad, 1, 1),
-                b);
+                   : Conv2d(c, w, x, pad, use_accelerator_convolution);
+        return Bias(c, output, b);
     }
     ggml_tensor* Ref(ggml_tensor* feat, ggml_tensor* ctx, const char* scale) {
         auto* x = ctx ? ggml_concat(c, feat, ctx, 2) : feat;
@@ -187,8 +186,9 @@ struct Build {
 ggml_tensor* Linear(ggml_context* c,
                     ggml_tensor* x,
                     ggml_tensor* w,
-                    ggml_tensor* bias) {
-    auto* y = ggml_mul_mat(c, w, x);
+                    ggml_tensor* bias,
+                    bool strict_f32) {
+    auto* y = ggml_common::mul_mat(c, w, x, strict_f32);
     ggml_mul_mat_set_prec(y, GGML_PREC_F32);
     return bias ? ggml_add(c, y, bias) : y;
 }
@@ -206,8 +206,9 @@ ggml_tensor* DinoAttention(ggml_context* c,
                            ggml_tensor* projection,
                            ggml_tensor* projection_bias,
                            int tokens,
-                           bool exact_f32_attention) {
-    auto* packed = Linear(c, x, qkv, qkv_bias);
+                           bool exact_f32_attention,
+                           bool strict_f32) {
+    auto* packed = Linear(c, x, qkv, qkv_bias, strict_f32);
     // DINOv2's ONNX MatMul output is Q[1024] | K[1024] | V[1024] for each
     // token, unlike LightGlue's interleaved QKV packing.
     auto component = [&](int index) {
@@ -227,11 +228,11 @@ ggml_tensor* DinoAttention(ggml_context* c,
         // CUDA's fused path converts F32 K/V to F16 despite the precision
         // request. Keep the DINOv2 ViT-L reduction in F32 until that kernel
         // exposes an equivalent F32 implementation.
-        auto* scores = ggml_mul_mat(c, k, q);
+        auto* scores = ggml_common::mul_mat(c, k, q, strict_f32);
         ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
         scores = ggml_soft_max_ext(c, scores, nullptr, 1.0f / 8.0f, 0.0f);
         auto* values = ggml_cont(c, ggml_permute(c, v, 1, 0, 2, 3));
-        attention = ggml_mul_mat(c, values, scores);
+        attention = ggml_common::mul_mat(c, values, scores, strict_f32);
         ggml_mul_mat_set_prec(attention, GGML_PREC_F32);
         attention = ggml_cont(c, ggml_permute(c, attention, 0, 2, 1, 3));
     } else {
@@ -240,7 +241,7 @@ ggml_tensor* DinoAttention(ggml_context* c,
         ggml_flash_attn_ext_set_prec(attention, GGML_PREC_F32);
     }
     return Linear(c, ggml_reshape_2d(c, attention, 1024, tokens), projection,
-                  projection_bias);
+                  projection_bias, strict_f32);
 }
 
 struct DinoContract {
@@ -677,6 +678,7 @@ public:
         // backend. It avoids comparing CUDA's exact reductions with the CPU
         // flash kernel's different online-softmax reduction order.
         const bool exact_f32_attention = true;
+        const bool strict_f32 = !be.is_cpu();
         for (int i = 0; i < dino.depth; ++i) {
             const std::string pfx =
                     "desc.encoder.frozen_dinov2.dinov2_vitl14.blocks." +
@@ -701,16 +703,16 @@ public:
                 cleanup();
                 return false;
             }
-            auto* attn =
-                    DinoAttention(c, Norm(c, tokens, n1w, n1b, dino.epsilon),
-                                  qkv, qb, proj, ob, T, exact_f32_attention);
+            auto* attn = DinoAttention(
+                    c, Norm(c, tokens, n1w, n1b, dino.epsilon), qkv, qb, proj,
+                    ob, T, exact_f32_attention, strict_f32);
             tokens = ggml_add(c, tokens, ggml_mul(c, attn, ls1));
             auto* mlp = Linear(c,
                                ggml_gelu_erf(c, Linear(c,
                                                        Norm(c, tokens, n2w, n2b,
                                                             dino.epsilon),
-                                                       fc1, f1b)),
-                               fc2, f2b);
+                                                       fc1, f1b, strict_f32)),
+                               fc2, f2b, strict_f32);
             tokens = ggml_add(c, tokens, ggml_mul(c, mlp, ls2));
             if (opt.trace_g_tokens_for_validation &&
                 opt.trace_g_block_for_validation == i) {

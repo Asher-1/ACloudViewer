@@ -16,24 +16,27 @@
 // F32 GEMM (ggml_conv_2d would round im2col to F16).
 #pragma once
 
-#include "tasks/map_anything/map_anything_backend.hpp"
-
-
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "tasks/multi_view_recon/multi_view_recon_backend.hpp"
+
 namespace qs {
 
 class LpipsVgg {
-   public:
-    LpipsVgg(const std::string& gguf_path, map_anything::Backend backend);
+public:
+    LpipsVgg(const std::string& gguf_path, multi_view_recon::Backend backend);
     ~LpipsVgg();
     bool valid() const;
 
     // Per-view lpips(target, prediction, normalize=True) (the official
     // argument order) over (V,3,H,W) [0,1] images.
-    bool score(const float* prediction, const float* target, int V, int H, int W,
+    bool score(const float* prediction,
+               const float* target,
+               int V,
+               int H,
+               int W,
                std::vector<float>* out);
 
     // TTO (t3): lpips(target, prediction, normalize=False) — the exact call
@@ -43,11 +46,15 @@ class LpipsVgg {
     // summation order: expect ~1e-6 value differences against score()); the
     // backward ports convTranspose (flipped kernel), ReLU mask, 2x2 maxpool
     // argmax routing and the normalize_tensor unit-norm VJP.
-    bool value_and_grad(const float* prediction, const float* target, int V,
-                        int H, int W, std::vector<float>* out,
+    bool value_and_grad(const float* prediction,
+                        const float* target,
+                        int V,
+                        int H,
+                        int W,
+                        std::vector<float>* out,
                         std::vector<float>* grad_prediction);
 
-   private:
+private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

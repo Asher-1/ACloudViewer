@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run pinned X-AnyLabeling SAM image or camera-video references on CPU.
+"""Run pinned X-AnyLabeling SAM image, AMG or camera-video references on CPU.
 
 The original encoder, decoder and prompt processing run unchanged. Only the
 session factory sets an explicit CPU provider and bounded reference threads.
@@ -33,6 +33,8 @@ from digest_utils import sha256_file as sha256
 REVISION = "52017c623014d5c8f23bce90761d9f1df9a8a9e1"
 SOURCE = "anylabeling/services/auto_labeling/__base__/sam2.py"
 SOURCE_SHA256 = "1598de1aad9c4dddba497d04b6c668ee951ff0e1552b2d6f9c85aeb43f89d325"
+SAM2_STANDALONE_SOURCE = "anylabeling/services/auto_labeling/segment_anything_2.py"
+SAM2_STANDALONE_SHA256 = "bb9ed6f53b7435c5354abcd5abdd5d2c55f3cc33bf77fea687bac49e537c316b"
 PIPELINE_SOURCE = "anylabeling/services/auto_labeling/grounding_sam2.py"
 PIPELINE_SHA256 = "4e8a2e009d1580920292f0a96049bb575f795e1153458580bb1b1bee63b1a4f2"
 SAM_HQ_SOURCE = "anylabeling/services/auto_labeling/grounding_sam.py"
@@ -470,15 +472,103 @@ def pack_captures(args, prompt):
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 
 
+def run_amg_reference(args, module, model, pixels):
+    """Capture the official score/NMS order for the native AMG probe."""
+    adapter = args.source / SAM2_STANDALONE_SOURCE
+    if sha256(adapter) != SAM2_STANDALONE_SHA256:
+        raise ValueError("the pinned standalone SAM2 adapter changed")
+    digest = args.candidate_model_sha256 or ""
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("AMG requires a candidate-model-sha256 binding")
+    if not 1 <= args.amg_points_per_side <= 46340:
+        raise ValueError("invalid AMG grid size")
+    if args.amg_points_per_batch < 1:
+        raise ValueError("AMG points per batch must be positive")
+    generator = module.AutomaticMaskGeneration(
+        points_per_side=args.amg_points_per_side,
+        points_per_batch=args.amg_points_per_batch,
+        min_mask_region_area=100)
+    embedding = model.encode(pixels)
+    scores, nms_trace = [], []
+    nms = generator._box_nms
+
+    def capture_nms(boxes, values, threshold, should_stop=None):
+        keep = nms(boxes, values, threshold, should_stop)
+        nms_trace.append((np.asarray(values), np.asarray(keep, dtype=np.int64)))
+        return keep
+
+    def decode(points):
+        logits, quality = model.predict_masks_batch(
+            embedding, points, points_per_batch=generator.points_per_batch)
+        scores.extend(quality.ravel().tolist())
+        return logits, quality
+
+    generator._box_nms = capture_nms
+    height, width = pixels.shape[:2]
+    masks = [
+        generator.rle_to_mask(mask)
+        for mask in generator.generate(decode, (height, width))
+    ]
+    ordered_scores = (nms_trace[0][0][nms_trace[0][1]]
+                      if nms_trace else np.array([]))
+    if len(nms_trace) > 1:
+        ordered_scores = ordered_scores[nms_trace[1][1]]
+    if not masks or len(masks) != len(ordered_scores):
+        raise ValueError("invalid official AMG mask/score capture")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    arrays = args.output.with_suffix(".npz")
+    np.savez_compressed(arrays,
+                        masks=np.asarray(masks, dtype=np.uint8),
+                        scores=scores,
+                        final_scores=ordered_scores)
+    records = []
+    for mask, score in zip(masks, ordered_scores):
+        flat = mask.ravel() != 0
+        cuts = np.flatnonzero(np.r_[True, flat[1:] != flat[:-1], True])
+        runs = np.diff(cuts).tolist()
+        if flat[0]:
+            runs.insert(0, 0)
+        records.append(dict(rle=runs, score=float(score)))
+    method = (
+        "Frozen official ONNX adapter and AutomaticMaskGeneration.generate; "
+        "row-major boolean RLE, masks in official score/NMS order. Official "
+        f"decoding uses {generator.points_per_batch} points per batch.")
+    report = dict(schema="aicore.sam2.amg-source.v1",
+                  source_revision=REVISION,
+                  source_file_sha256=SOURCE_SHA256,
+                  adapter_file_sha256=SAM2_STANDALONE_SHA256,
+                  source_arrays_sha256=sha256(arrays),
+                  reference_points_per_batch=generator.points_per_batch,
+                  model_sha256=digest,
+                  encoder_sha256=sha256(args.encoder),
+                  decoder_sha256=sha256(args.decoder),
+                  image_sha256=sha256(args.image),
+                  pixels_sha256=hashlib.sha256(pixels.tobytes()).hexdigest(),
+                  width=width,
+                  height=height,
+                  options=dict(
+                      points_per_side=generator.points_per_side,
+                      pred_iou_threshold=generator.pred_iou_thresh,
+                      stability_threshold=generator.stability_score_thresh,
+                      stability_offset=generator.stability_score_offset,
+                      box_nms_threshold=generator.box_nms_thresh,
+                      mask_threshold=generator.mask_threshold,
+                      min_region_area=generator.min_mask_region_area),
+                  reference_method=method,
+                  masks=records)
+    args.output.write_text(json.dumps(report, separators=(",", ":")) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--family",
-                        choices=("sam2", "sam-hq", "sam2-video", "sam"),
+                        choices=("sam2", "sam-hq", "sam2-video", "sam",
+                                 "sam2-amg"),
                         default="sam2")
     parser.add_argument("--variant",
                         choices=("tiny", "small", "base-plus", "large", "vit-b",
-                                 "vit-b-quant", "vit-l", "vit-l-quant", "vit-h-quant",
-                                 "mobile"),
+                                 "vit-b-quant", "vit-l", "vit-l-quant",
+                                 "vit-h-quant", "mobile"),
                         default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)
@@ -494,8 +584,11 @@ def main():
     parser.add_argument("--sam-hq-adapter",
                         choices=("grounding", "standalone"),
                         default="grounding")
-    parser.add_argument("--candidate-model-sha256",
-                        help="Bind a packed camera source capture to one GGUF")
+    parser.add_argument(
+        "--candidate-model-sha256",
+        help="Bind a packed camera or AMG source capture to one GGUF")
+    parser.add_argument("--amg-points-per-side", type=int, default=32)
+    parser.add_argument("--amg-points-per-batch", type=int, default=64)
     parser.add_argument("--video-frame", type=Path, action="append", default=[])
     parser.add_argument("--pack-captures", nargs="+", type=Path)
     parser.add_argument("--detector-reference", type=Path)
@@ -538,6 +631,10 @@ def main():
         raise ValueError("invalid visual exemplar")
     if not 1 <= args.threads <= 6:
         parser.error("reference threads must be between one and six")
+    if args.family == "sam2-amg" and (prompt or args.crop or args.pack_captures
+                                      or args.detector_reference or args.text or
+                                      args.keywords or args.exemplar):
+        parser.error("AMG does not accept point/box/crop/detector requests")
     if args.family == "sam2-video":
         if args.pack_captures:
             pack_video_capture(args, prompt)
@@ -628,6 +725,9 @@ def main():
         model = module.SegmentAnything2ONNX(str(args.encoder),
                                             str(args.decoder), "cpu")
     pixels = np.asarray(Image.open(args.image).convert("RGB"))
+    if args.family == "sam2-amg":
+        run_amg_reference(args, module, model, pixels)
+        return
     if not prompt:
         raise ValueError("at least one point or box is required")
     if not sam_image:

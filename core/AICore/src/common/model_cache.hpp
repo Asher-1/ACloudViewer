@@ -2,7 +2,6 @@
 
 #include "common/data_root_util.hpp"
 
-
 namespace aicore {
 
 inline std::string depth_model_cache_dir() {
@@ -84,8 +83,8 @@ inline std::string gkd_model_cache_dir() {
     return extract_model_dir("gkd_models");
 }
 
-inline std::string map_anything_model_cache_dir() {
-    return extract_model_dir("map_anything_models");
+inline std::string multi_view_recon_model_cache_dir() {
+    return extract_model_dir("multi_view_recon_models");
 }
 
 inline std::string querysplat_model_cache_dir() {

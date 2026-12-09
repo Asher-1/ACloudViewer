@@ -54,12 +54,15 @@ int main() {
     if (!device || !device[0]) device = "auto";
     if (!gguf || !image) return 77;
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_facedetect_options* opts = aicore_facedetect_options_new();
     if (!opts) {
         std::fprintf(stderr, "failed to allocate facedetect options\n");
         return 1;
     }
     aicore_facedetect_options_set_device(opts, device);
+    aicore_facedetect_options_set_threads(opts, threads);
     aicore_facedetect_ctx* ctx = aicore_facedetect_load_opts(gguf, opts);
     aicore_facedetect_options_free(opts);
     if (!aicore_facedetect_is_ready(ctx)) {

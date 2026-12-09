@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "aicore/rmbg_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -91,9 +92,12 @@ int main(int argc, char** argv) {
         return 77;
     }
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_rmbg_options* options = aicore_rmbg_options_new();
     if (!options) return 1;
     aicore_rmbg_options_set_device(options, device);
+    aicore_rmbg_options_set_threads(options, threads);
     if (profile && profile[0]) {
         aicore_rmbg_options_set_math_profile(options, profile);
     }

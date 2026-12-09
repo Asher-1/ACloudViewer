@@ -18,6 +18,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -849,15 +850,31 @@ def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
                         jobs: int) -> tuple[dict[str, Any], list[str]]:
     files = [asset for asset in assets if not asset.archive]
     archives = [asset for asset in assets if asset.archive]
-    file_summary, failures = ensure_assets(
-        files, root, label="input", offline=offline, timeout=timeout,
-        retries=retries, jobs=jobs)
+    file_summary, failures = ensure_assets(files,
+                                           root,
+                                           label="input",
+                                           offline=offline,
+                                           timeout=timeout,
+                                           retries=retries,
+                                           jobs=jobs)
     archive_root = root.parent / "download"
-    archive_summary, archive_failures = ensure_assets(
-        archives, archive_root, label="input", offline=offline, timeout=timeout,
-        retries=retries, jobs=jobs)
-    failures.extend(archive_failures)
+    extracted_cached = []
+    archives_to_prepare = []
     for asset in archives:
+        extracted, _ = verify_extracted_input(asset, root)
+        if extracted:
+            extracted_cached.append(asset)
+        else:
+            archives_to_prepare.append(asset)
+    archive_summary, archive_failures = ensure_assets(archives_to_prepare,
+                                                      archive_root,
+                                                      label="input",
+                                                      offline=offline,
+                                                      timeout=timeout,
+                                                      retries=retries,
+                                                      jobs=jobs)
+    failures.extend(archive_failures)
+    for asset in archives_to_prepare:
         valid, reason = verify_asset(asset, archive_root)
         if not valid:
             continue
@@ -873,14 +890,21 @@ def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
             failures.append(f"{asset.relative_path}: {error}")
             archive_summary["unavailable"].append(str(asset.relative_path))
     summary = {
-        "root": str(root), "expected": len(assets),
-        "verified_cached": (file_summary["verified_cached"] +
-                            archive_summary["verified_cached"]),
-        "downloaded": file_summary["downloaded"] + archive_summary["downloaded"],
+        "root":
+            str(root),
+        "expected":
+            len(assets),
+        "verified_cached":
+            (file_summary["verified_cached"] +
+             archive_summary["verified_cached"] + len(extracted_cached)),
+        "downloaded":
+            file_summary["downloaded"] + archive_summary["downloaded"],
         "downloaded_bytes": (file_summary["downloaded_bytes"] +
                              archive_summary["downloaded_bytes"]),
-        "unavailable": sorted(set(file_summary["unavailable"] +
-                                  archive_summary["unavailable"])),
+        "unavailable":
+            sorted(
+                set(file_summary["unavailable"] +
+                    archive_summary["unavailable"])),
     }
     return summary, sorted(set(failures))
 
@@ -1024,6 +1048,12 @@ def normalize_accuracy_gate(scenario: dict[str, Any]) -> dict[str, Any]:
     normalized_gate["checks"] = normalized_checks
     normalized_gate["require_metrics"] = list(required)
     normalized_gate["structured"] = True
+    fallback = gate.get("fallback")
+    if fallback is not None:
+        # A probe that cannot reach its upstream reference may declare a
+        # self-contained gate instead; normalize it under the same contract.
+        normalized_gate["fallback"] = normalize_accuracy_gate(
+            {"accuracy": fallback})
     return normalized_gate
 
 
@@ -1046,14 +1076,24 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
     ``candidate_only`` checks describe a newly introduced candidate contract.
     A pre-change baseline retains the metric for diagnosis but is not required
     to satisfy a capability it predates.
+
+    A gate may declare a ``fallback`` for a probe that ran its self-contained
+    gate. Selection follows the probe's explicit ``selfcheck_gate`` marker,
+    never a missing parity metric, so a broken parity run cannot hide behind
+    a passing structural gate.
     """
+    selected = gate
+    fallback = gate.get("fallback")
+    if isinstance(fallback, dict) and resolve_metric(metrics,
+                                                    "selfcheck_gate"):
+        selected = fallback
     failures: list[str] = []
-    for name in gate.get("require_metrics", []):
+    for name in selected.get("require_metrics", []):
         value = resolve_metric(metrics, name)
         if value is None or not isinstance(value, (int, float)) or not \
                 math.isfinite(float(value)):
             failures.append(f"required accuracy metric missing/non-finite: {name}")
-    for check in gate.get("checks", []):
+    for check in selected.get("checks", []):
         if baseline and check.get("candidate_only", False):
             continue
         check_backends = check.get("backends")
@@ -1066,6 +1106,8 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
             failures.append(f"accuracy metric missing/non-finite: {name}")
             continue
         operator = check["op"]
+        if operator == "finite":
+            continue
         expected = check.get("value")
         passed = {
             "<": value < expected,
@@ -1074,7 +1116,6 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
             ">=": value >= expected,
             "==": value == expected,
             "!=": value != expected,
-            "finite": True,
         }[operator]
         if not passed:
             label = check.get("label", name)
@@ -1100,6 +1141,12 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
                 f"{spec.key}: strict validation requires structured accuracy; "
                 "migrate accuracy_gate prose to accuracy.reference/reference_id "
                 "and numeric checks")
+            continue
+        if accuracy.get("reference") in ("cpu_reference", "backend_parity"):
+            failures.append(
+                f"{spec.key}: strict validation requires an independent "
+                "upstream or golden accuracy reference; backend parity "
+                "does not establish semantic accuracy")
             continue
         checks = accuracy.get("checks", [])
         if accuracy.get("reference") == "probe_invariant" or not any(
@@ -1192,6 +1239,12 @@ def release_manifest_accuracy_contract_failures(
                        for path in catalog_paths for pattern in patterns):
                 continue
         gate = normalize_accuracy_gate(scenario)
+        if gate.get("reference") in ("cpu_reference", "backend_parity"):
+            failures.append(
+                f"{task}/{scenario['id']}: release profile requires an "
+                "independent upstream or golden accuracy reference; "
+                "backend parity does not establish semantic accuracy")
+            continue
         checks = gate.get("checks", [])
         has_numeric_threshold = any(
             check.get("op") != "finite" and
@@ -1216,11 +1269,18 @@ def model_quant(path: Path) -> str:
 
 def resolve_token(text: str, values: dict[str, str], build: Path,
                   references: dict[str, str] | None = None) -> str:
-    """Expand ``{binary:X}``, ``{reference:NAME}`` and plain ``{key}`` tokens.
+    """Expand ``{binary:X}``, ``{reference:NAME}``, ``{model_asset:REL}`` and
+    plain ``{key}`` tokens.
 
     An unconfigured reference expands to the empty string; the consuming
     probe must exit 77 on it so the row is reported as skipped (a gate
     failure unless --allow-incomplete), never silently passed.
+
+    ``{model_asset:REL}`` resolves one catalog relative path against the asset
+    root exactly like the prefetch destination does, so a bundle scenario can
+    name a model the cache holds. ``{assets}`` stays literal on purpose: it
+    also addresses input fixtures, and a path that silently moved would hide a
+    real layout change.
     """
     def binary_replace(match: re.Match[str]) -> str:
         return str(find_binary(build, match.group(1)))
@@ -1228,8 +1288,13 @@ def resolve_token(text: str, values: dict[str, str], build: Path,
     def reference_replace(match: re.Match[str]) -> str:
         return (references or {}).get(match.group(1), "")
 
+    def model_asset_replace(match: re.Match[str]) -> str:
+        root = Path(values["assets"])
+        return str(root / PurePosixPath(match.group(1)))
+
     text = re.sub(r"\{binary:([^}]+)\}", binary_replace, text)
     text = re.sub(r"\{reference:([^}]+)\}", reference_replace, text)
+    text = re.sub(r"\{model_asset:([^}]+)\}", model_asset_replace, text)
     return text.format_map(values)
 
 
@@ -1563,7 +1628,7 @@ def flatten_json(value: Any, prefix: str = "",
                 "pose_t_rmse", "pose_quat_maxdiff", "intr_maxdiff",
                 "depth_pool_rel_rmse", "conf_mean_maxdiff",
                 "max_diff", "mean_diff", "argmax_match",
-                # map_anything upstream-frames row: how many typed outputs
+                # multi_view_recon upstream-frames row: how many typed outputs
                 # were actually compared (a 0-file pass is not evidence)
                 "raw_files_compared"}:
             metrics[prefix] = float(value)
@@ -1579,6 +1644,9 @@ def gate_metric_names(gate: dict[str, Any] | None) -> frozenset[str]:
     gate = gate or {}
     names = set(gate.get("require_metrics", []))
     names.update(check["metric"] for check in gate.get("checks", []))
+    fallback = gate.get("fallback")
+    if isinstance(fallback, dict):
+        names |= gate_metric_names(fallback)
     return frozenset(name.rsplit("/", 1)[-1].lower() for name in names)
 
 
@@ -1789,6 +1857,8 @@ def release_finished_task_outputs(
 def runtime_env(spec: RunSpec, args: argparse.Namespace) -> dict[str, str]:
     env = os.environ.copy()
     env.update(spec.env)
+    # Legacy native probes consume this instead of a positional argument.
+    env["AICORE_TEST_THREADS"] = str(args.threads)
     add_runtime_library_path(env, args.build)
     return env
 
@@ -1850,23 +1920,35 @@ def run_attempt(spec: RunSpec, args: argparse.Namespace) -> Attempt:
     except FileNotFoundError:
         pass
     try:
-        completed = subprocess.run(
+        with subprocess.Popen(
             spec.command, env=runtime_env(spec, args), cwd=args.repo,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=args.timeout, check=False,
-        )
-        output = completed.stdout
-        returncode = completed.returncode
+            start_new_session=not is_windows(),
+        ) as process:
+            try:
+                output, _ = process.communicate(timeout=args.timeout)
+                returncode = process.returncode
+            except subprocess.TimeoutExpired:
+                # Python adapters launch native/reference children. Killing
+                # only the adapter leaves inference running into the next row.
+                if is_windows():
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        timeout=15, check=True)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                output, _ = process.communicate()
+                output += f"\nTIMEOUT after {args.timeout}s"
+                returncode = 124
     except OSError as error:
         # A missing or non-executable probe (for example a plugin test that
         # was not built) is a row failure, not a runner crash.
         output = f"cannot execute probe {spec.command[0]}: {error}"
         returncode = 127
-    except subprocess.TimeoutExpired as error:
-        raw = error.stdout or ""
-        output = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
-        output += f"\nTIMEOUT after {args.timeout}s"
-        returncode = 124
     duration_ms = (time.perf_counter() - started) * 1000.0
     metrics, fingerprints = parse_output(output, spec.metric_parser,
                                          spec.report_path,
@@ -2586,7 +2668,11 @@ def parse_args() -> argparse.Namespace:
                         help="timed forwards per process (profile default: "
                              "developer=2, release=10)")
     parser.add_argument("--trellis-steps", type=int, default=12)
-    parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=4,
+        help="positive per-probe inference/reference thread count (default: 4)")
     parser.add_argument("--jobs", type=int, default=1,
                         help="run up to N scenario rows concurrently; each "
                              "row's repeats stay sequential so cross-attempt "
@@ -2657,11 +2743,14 @@ def parse_args() -> argparse.Namespace:
                         metavar="NAME=PATH",
                         help="external truth program root consumed by "
                              "{reference:NAME} manifest tokens (repeatable), "
-                             "e.g. map_anything_ggml=<map-anything-ggml "
+                             "e.g. multi_view_recon_ggml=<upstream reference "
                              "checkout>; rows whose reference is absent are "
                              "skipped and fail the gate unless "
                              "--allow-incomplete")
     args = parser.parse_args()
+    if args.threads <= 0:
+        parser.error(
+            "--threads must be positive for native and framework probes")
     try:
         args.references = parse_references(args.reference)
     except ValueError as exc:
@@ -2700,9 +2789,9 @@ def parse_args() -> argparse.Namespace:
             parser.error("--profile release requires --baseline or --baseline-build")
         if args.allow_incomplete:
             parser.error("--profile release is incompatible with --allow-incomplete")
-        if args.repeats < 3 or args.warmup_runs < 2 or args.inference_runs < 5:
+        if args.repeats < 3 or args.warmup_runs < 2 or args.inference_runs < 10:
             parser.error("release profile requires repeats >= 3, warmup-runs >= 2, "
-                         "and inference-runs >= 5")
+                         "and inference-runs >= 10")
     default_images = args.assets / "lightglue_test_images"
     if not args.image:
         args.image = str(default_images / "sacre_coeur1.jpg")
@@ -2721,6 +2810,8 @@ def parse_args() -> argparse.Namespace:
                      "must be non-negative")
     if args.gpu_idle_timeout <= 0:
         parser.error("--gpu-idle-timeout must be positive")
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
     return args
 
 

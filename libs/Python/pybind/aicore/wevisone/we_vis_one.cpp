@@ -16,14 +16,22 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_wevisone_WeVisOne(pybind11::module& ai) {
-    auto wevis = py::class_<aicore::WeVisOneSession>(ai, "WeVisOneSession");
+    auto wevis = py::class_<aicore::WeVisOneSession>(
+            ai, "WeVisOneSession",
+            "Reusable WeVisOne visual perception pipeline.");
 
     wevis.def(
             py::init<const std::string&, const std::string&, const std::string&,
                      const std::string&, int, int, bool>(),
             "vlm_path"_a, "projector_path"_a, "decoder_path"_a = "",
             "device"_a = "auto", "threads"_a = 0, "maximum_tokens"_a = 4096,
-            "decode_masks"_a = true, py::call_guard<py::gil_scoped_release>());
+            "decode_masks"_a = true,
+            "Load local VLM and projector GGUF files without downloading. "
+            "decoder_path is required when decode_masks=True; set "
+            "decode_masks=False to omit the pixel decoder. device='auto' "
+            "permits fallback; explicit unavailable devices raise. threads=0 "
+            "uses the native default. maximum_tokens bounds generated output.",
+            py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(wevis);
 
@@ -43,7 +51,11 @@ void pybind_aicore_wevisone_WeVisOne(pybind11::module& ai) {
                 return session.Infer(views, task, query, boxes);
             },
             "images"_a, "task"_a, "query"_a = "",
-            "boxes"_a = std::vector<std::array<float, 4>>{});
+            "boxes"_a = std::vector<std::array<float, 4>>{},
+            "Run a supported task on an ordered sequence of uint8 images "
+            "and an optional query/visual-prompt boxes. Return an owned "
+            "ReferringResult with task-specific text, boxes, points, counts "
+            "and masks or alpha when decoder weights and decode_masks allow.");
 }
 
 }  // namespace cloudViewer

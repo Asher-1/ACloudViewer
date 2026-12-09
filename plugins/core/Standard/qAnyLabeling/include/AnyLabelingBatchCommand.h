@@ -54,7 +54,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 {"TASK",
                  "choice:detect|segment|semantic|pose|obb|classify|"
                  "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|"
-                 "dfine-segment|sam3-"
+                 "dfine-segment|dfine-obb|yolov8-sam2-q8|yolov8-sam2-f16|sam3-"
                  "pvs|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
                  "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm|"
@@ -81,12 +81,19 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                  "classify-vlm: bearer token (default: saved GUI key)"},
                 {"METRIC_MODEL", "string", "",
                  "Dependency: nested metric / face landmark / OCR detector / "
-                 "grounding segmenter"},
+                 "grounding / YOLO SAM2 segmenter"},
                 {"TEXT_MODEL", "string", "", "YOLO-World/YOLOE text encoder"},
-                {"CONFIDENCE", "float", "0.5",
-                 "Score threshold (GroundingDINO/OpenVision default: 0.3)"},
+                {"CONFIDENCE", "float", "",
+                 "Score threshold (default: selected model/pipeline; "
+                 "uncatalogued model: 0.5)"},
+                {"IOU", "float", "",
+                 "Detector NMS IoU (default: selected model/pipeline)"},
                 {"TEXT", "string", "",
                  "Text/classes/keypoint names/classification classes"},
+                {"FILTER_CLASSES", "list", "",
+                 "Detector class name (repeatable; omitted selects all)"},
+                {"MASK_EPSILON", "float", "0.001",
+                 "Mask contour fineness in [0.0001,0.01] (lower is finer)"},
                 {"LABEL", "string", "object", "SAM prompt result label"},
                 {"POINT", "list", "", "Positive point x,y (repeatable)"},
                 {"NEG_POINT", "list", "", "Negative point x,y (repeatable)"},
@@ -98,7 +105,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                  "GKD support keypoint x,y (repeatable)"},
                 {"PROMPT_FILE", "string", "",
                  "Per-image JSON keyed by file name/stem; fields text,label,"
-                 "points,neg_points,box,rois,visual_prompts,grounding_keywords,"
+                 "filter_classes,mask_epsilon,points,neg_points,box,rois,"
+                 "visual_prompts,"
+                 "grounding_keywords,"
                  "grounding_text_threshold,grounding_output"},
                 {"SLICED", "bool", "0", "YOLO detect SAHI tiling"},
                 {"SLICE_WIDTH", "int", "512", "SAHI tile width"},
@@ -115,22 +124,39 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
 
     static QString task(const ecvAICoreBatch::Args& args) {
         const QString value = args.str("TASK", QStringLiteral("detect"));
-        static const QSet<QString> allowed = {
-                "detect",        "segment",
-                "semantic",      "pose",
-                "obb",           "classify",
-                "world",         "yoloe",
-                "rfdetr-detect", "rfdetr-segment",
-                "dfine-detect",  "dfine-segment",
-                "sam3-pvs",      "sam3-pcs",
-                "rmbg",          "gkd",
-                "facedetect",    "facedetect-dense",
-                "ocr",           "depth",
-                "depth-nested",  "deeplsd",
-                "aliked",        "attribute",
-                "classify-vlm",  "florence2",
-                "groundingdino", "grounding-sam2",
-                "grounding-sam", "openvision"};
+        static const QSet<QString> allowed = {"detect",
+                                              "segment",
+                                              "semantic",
+                                              "pose",
+                                              "obb",
+                                              "classify",
+                                              "world",
+                                              "yoloe",
+                                              "rfdetr-detect",
+                                              "rfdetr-segment",
+                                              "dfine-detect",
+                                              "dfine-segment",
+                                              "dfine-obb",
+                                              "sam3-pvs",
+                                              "sam3-pcs",
+                                              "rmbg",
+                                              "gkd",
+                                              "facedetect",
+                                              "facedetect-dense",
+                                              "ocr",
+                                              "depth",
+                                              "depth-nested",
+                                              "deeplsd",
+                                              "aliked",
+                                              "attribute",
+                                              "classify-vlm",
+                                              "florence2",
+                                              "groundingdino",
+                                              "grounding-sam2",
+                                              "grounding-sam",
+                                              "openvision",
+                                              "yolov8-sam2-q8",
+                                              "yolov8-sam2-f16"};
         return allowed.contains(value) ? value : QString();
     }
 
@@ -161,6 +187,34 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                                 QString* error) {
         if (o.contains("text")) p->text = o["text"].toString();
         if (o.contains("label")) p->label = o["label"].toString();
+        if (o.contains("filter_classes")) {
+            const auto value = o["filter_classes"];
+            if (!value.isArray()) {
+                *error = QStringLiteral(
+                        "filter_classes must be an array of strings");
+                return false;
+            }
+            QStringList classes;
+            for (const auto name : value.toArray()) {
+                if (!name.isString()) {
+                    *error = QStringLiteral(
+                            "filter_classes must be an array of strings");
+                    return false;
+                }
+                classes.append(name.toString());
+            }
+            p->filterClasses = classes;
+        }
+        if (o.contains("mask_epsilon")) {
+            const auto value = o["mask_epsilon"];
+            const double epsilon = value.toDouble();
+            if (!value.isDouble() || !(epsilon >= .0001 && epsilon <= .01)) {
+                *error =
+                        QStringLiteral("mask_epsilon must be in [0.0001,0.01]");
+                return false;
+            }
+            p->maskEpsilon = epsilon;
+        }
         if (o.contains("grounding_keywords"))
             p->groundingKeywords = o["grounding_keywords"].toString();
         if (o.contains("grounding_text_threshold")) {
@@ -370,10 +424,18 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                            QString::fromUtf8(url ? url : ""),
                            QDir(cache).filePath(fn), role});
         };
-        if (taskName == QLatin1String("groundingdino") ||
-            (taskName == QLatin1String("grounding-sam2") ||
-             taskName == QLatin1String("grounding-sam")) ||
-            taskName == QLatin1String("openvision")) {
+        const auto* sam2Pipeline =
+                aicore_yolo_sam2_pipeline_by_id(taskName.toUtf8().constData());
+        if (sam2Pipeline) {
+            const auto* model = aicore_yolo_model_by_filename(
+                    sam2Pipeline->detector_filename);
+            if (model)
+                append(model->filename, sam2Pipeline->display_name,
+                       model->download_url, taskName);
+        } else if (taskName == QLatin1String("groundingdino") ||
+                   (taskName == QLatin1String("grounding-sam2") ||
+                    taskName == QLatin1String("grounding-sam")) ||
+                   taskName == QLatin1String("openvision")) {
             for (int index = 0; index < aicore_grounding_preset_count();
                  ++index) {
                 const auto* preset = aicore_grounding_preset_at(index);
@@ -415,8 +477,10 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 const auto* e = aicore_dfine_model_at(i);
                 if (e)
                     append(e->filename, e->display_name, e->download_url,
-                           e->segmentation_capable ? "dfine-segment"
-                                                   : "dfine-detect");
+                           aicore_dfine_model_has_oriented_boxes(e->filename)
+                                   ? "dfine-obb"
+                           : e->segmentation_capable ? "dfine-segment"
+                                                     : "dfine-detect");
             }
         } else if (taskName.startsWith("sam3")) {
             for (int i = 0; i < aicore_sam3_model_count(); ++i) {
@@ -632,9 +696,20 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         const std::vector<B::CatalogRow> catalog = rows(taskName, cache);
         if (s.listModels) return B::listModels(cmd, s, catalog);
 
+        AnnotationPrompt global;
+        bool epsilonOk = false;
+        global.maskEpsilon = s.args.str("MASK_EPSILON", QStringLiteral("0.001"))
+                                     .toDouble(&epsilonOk);
+        if (!epsilonOk ||
+            !(global.maskEpsilon >= .0001 && global.maskEpsilon <= .01))
+            return cmd.error(
+                    QStringLiteral("MASK_EPSILON must be in [0.0001,0.01]"));
         QString defaultModel;
         for (const B::CatalogRow& row : catalog) {
-            if (taskName.startsWith("rfdetr") && row.role != taskName) continue;
+            if ((taskName.startsWith("rfdetr") ||
+                 taskName.startsWith("dfine-")) &&
+                row.role != taskName)
+                continue;
             if ((taskName == QLatin1String("facedetect") ||
                  taskName == QLatin1String("facedetect-dense")) &&
                 row.role != QLatin1String("detector"))
@@ -666,21 +741,33 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
             return cmd.error(error);
         const auto* pipeline =
                 aicore_grounding_pipeline_by_id(taskName.toUtf8().constData());
+        const auto* sam2Pipeline =
+                aicore_yolo_sam2_pipeline_by_id(taskName.toUtf8().constData());
+        if (sam2Pipeline &&
+            QFileInfo(modelPath).fileName() !=
+                    QString::fromUtf8(sam2Pipeline->detector_filename))
+            return cmd.error(
+                    QStringLiteral("Model does not match YOLO/SAM2 pipeline"));
         if (pipeline && QFileInfo(modelPath).fileName() !=
                                 QString::fromUtf8(pipeline->detector_filename))
             return cmd.error(
                     QStringLiteral("Model does not match grounding pipeline"));
         const QString metricPath = B::resolveModelPath(
                 s.args.str("METRIC_MODEL"),
-                pipeline ? cacheDir(QStringLiteral("sam3-pvs")) : cache,
+                (pipeline || sam2Pipeline)
+                        ? cacheDir(QStringLiteral("sam3-pvs"))
+                        : cache,
                 pipeline ? QString::fromUtf8(pipeline->segmenter_filename)
-                         : QString());
+                : sam2Pipeline
+                        ? QString::fromUtf8(sam2Pipeline->segmenter_filename)
+                        : QString());
         if (!metricPath.isEmpty() &&
-            !B::ensureModel(
-                    cmd, metricPath,
-                    source(pipeline ? QStringLiteral("sam3-pvs") : taskName,
-                           metricPath),
-                    s.download, &error))
+            !B::ensureModel(cmd, metricPath,
+                            source((pipeline || sam2Pipeline)
+                                           ? QStringLiteral("sam3-pvs")
+                                           : taskName,
+                                   metricPath),
+                            s.download, &error))
             return cmd.error(error);
         const QString textPath = B::resolveModelPath(
                 s.args.str("TEXT_MODEL"), cacheDir(QStringLiteral("detect")));
@@ -696,8 +783,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
             return cmd.error(
                     QStringLiteral("TASK %1 needs METRIC_MODEL").arg(taskName));
 
-        AnnotationPrompt global;
+        global.catalogModelFilename = QFileInfo(modelPath).fileName();
         global.text = s.args.str("TEXT");
+        global.filterClasses = s.args.list("FILTER_CLASSES");
         global.groundingKeywords = s.args.str("GROUNDING_KEYWORDS");
         global.groundingCrop = s.args.toBool("GROUNDING_CROP", false);
         global.groundingTextThreshold =
@@ -705,7 +793,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.groundingOutput = s.args.str(
                 "GROUNDING_OUTPUT",
                 pipeline ? QString::fromUtf8(pipeline->default_output_mode)
-                : taskName == QLatin1String("dfine-segment")
+                : (sam2Pipeline ||
+                   taskName.startsWith(QLatin1String("sam3-")) ||
+                   taskName == QLatin1String("dfine-segment"))
                         ? QStringLiteral("polygon")
                         : QStringLiteral("rectangle"));
         if (global.groundingOutput != QLatin1String("polygon") &&
@@ -719,10 +809,38 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.sliceHeight = s.args.toInt("SLICE_HEIGHT", 512);
         global.sliceOverlap = s.args.toFloat("SLICE_OVERLAP", 0.2f);
         global.sliceMergeThreshold = s.args.toFloat("SLICE_MERGE", 0.45f);
-        const double confidence = s.args.toFloat(
-                "CONFIDENCE",
-                pipeline || taskName == QLatin1String("groundingdino") ? .3f
-                                                                       : .5f);
+        float defaultConfidence =
+                sam2Pipeline ? sam2Pipeline->confidence_threshold
+                : pipeline || taskName == QLatin1String("groundingdino") ? .3f
+                                                                         : .5f;
+        // DFine owns the configured NMS threshold in the GGUF metadata;
+        // a nonpositive override selects that value through the public API.
+        float defaultIou = sam2Pipeline ? sam2Pipeline->iou_threshold
+                           : taskName.startsWith("dfine-") ? 0.f
+                                                           : .7f;
+        const QByteArray filename = QFileInfo(modelPath).fileName().toUtf8();
+        if (taskName.startsWith("dfine-")) {
+            if (const auto* entry =
+                        aicore_dfine_model_by_filename(filename.constData()))
+                defaultConfidence = entry->confidence_threshold;
+        } else if (taskName.startsWith("rfdetr")) {
+            if (const auto* entry =
+                        aicore_rfdetr_model_by_filename(filename.constData()))
+                defaultConfidence = entry->confidence_threshold;
+        } else if (taskName.startsWith("facedetect")) {
+            if (const auto* entry = aicore_facedetect_model_by_filename(
+                        filename.constData()))
+                defaultConfidence = entry->conf_threshold;
+        } else if (!pipeline && !sam2Pipeline) {
+            if (const auto* entry =
+                        aicore_yolo_model_by_filename(filename.constData())) {
+                defaultConfidence = entry->confidence_threshold;
+                defaultIou = entry->iou_threshold;
+            }
+        }
+        global.iouThreshold = s.args.toFloat("IOU", defaultIou);
+        const double confidence =
+                s.args.toFloat("CONFIDENCE", defaultConfidence);
         const bool saveMasks = s.args.toBool("SAVE_MASKS", true);
         const bool saveDepth = s.args.toBool("SAVE_DEPTH_PREVIEW", true);
         if (!s.args.ok()) return cmd.error(s.args.error());

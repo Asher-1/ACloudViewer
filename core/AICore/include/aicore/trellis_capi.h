@@ -137,7 +137,10 @@ AICORE_CAPI aicore_trellis_options* aicore_trellis_options_new(void);
 /** Releases an options struct created by aicore_trellis_options_new. */
 AICORE_CAPI void aicore_trellis_options_free(aicore_trellis_options* opts);
 /** Selects the inference device: NULL or "auto", "cpu", "gpu", "vulkan"
- *  (optionally ":N"), "cuda" (Linux/Windows). */
+ *  (optionally ":N"), "cuda" (Linux/Windows), or "metal" (macOS).
+ *  Only auto/gpu may change backend families. An unavailable explicit
+ *  device or insufficient memory fails loading instead of selecting CPU.
+ *  Explicit Vulkan retains its existing system-memory spill policy. */
 AICORE_CAPI void aicore_trellis_options_set_device(aicore_trellis_options* opts,
                                                    const char* device);
 /** CPU thread count; <= 0 picks the backend default. */

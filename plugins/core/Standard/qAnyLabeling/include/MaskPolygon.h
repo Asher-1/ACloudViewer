@@ -30,10 +30,25 @@ QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
 QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
                                                int width,
                                                int height,
-                                               size_t rowStride);
+                                               size_t rowStride,
+                                               double minimumArea = 0);
+// SAM3 selects the largest unapproximated OpenCV contour before refinement.
+QVector<QPointF> largestExternalMaskContour(const uint8_t* data,
+                                            int width,
+                                            int height,
+                                            size_t rowStride);
 // OpenCV approxPolyDP(closed=true), with epsilon times arcLength.
 QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
                                         double epsilonFactor);
+
+// X-AnyLabeling SAM2 post_process: all external contours surviving the
+// configured approximation and 20%-of-mean area filter, in source order.
+// Polygon closure is implicit, as in upstream Shape.add_point.
+QVector<QVector<QPointF>> refinedMaskPolygons(const uint8_t* data,
+                                              int width,
+                                              int height,
+                                              size_t rowStride,
+                                              double epsilonFactor);
 
 // X-AnyLabeling masks2segments: approximate external contours in discovery
 // order, discard areas <= 20% of the mean when multiple contours exist,

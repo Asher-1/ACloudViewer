@@ -79,7 +79,7 @@ One class (`JsonRPCPlugin`) with its handlers split by method family. Handler bo
 | `src/JsonRPCMethodsCloudNormals.cpp` | `cloud.*` normal methods |
 | `src/JsonRPCMethodsMesh.cpp` | `mesh.*` |
 | `src/JsonRPCMethodsProcess.cpp` | `colmap.*`, `process.run_cli`, `process.csf/m3c2/ransac` |
-| `src/JsonRPCMethodsAI.cpp` | `aicore.batch` (whitelist `kCommands`), `yolo.track`, `sam3d.generate`, `mapanything.reconstruct` |
+| `src/JsonRPCMethodsAI.cpp` | `aicore.batch` (whitelist `kCommands`), `yolo.track`, `sam3d.generate`, `multiviewrecon.reconstruct` |
 
 A new method: `reg()` in `registerMethods()`, the declaration in `include/JsonRPCPlugin.h` under its family's section, the body in that family's file. A new family gets a new `JsonRPCMethods<Family>.cpp` listed in `src/CMakeLists.txt`. The agent-integration L1 tests check that every declared handler is defined exactly once in a built file and that no file other than `JsonRPCChildProcess.cpp` waits on a `QProcess`.
 

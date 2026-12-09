@@ -12,15 +12,95 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "aicore/assets_capi.h"
+#include "aicore/dfine_capi.h"
+#include "aicore/rfdetr_capi.h"
 #include "aicore/yolo_capi.h"
+
+TEST(YoloCApiContract,
+     HeaderVocabularyPreservesOrderAndRejectsInvalidMetadata) {
+    struct VocabularyReader {
+        const char* key;
+        decltype(&aicore_yolo_model_class_names) read;
+    };
+    for (const auto& reader :
+         {VocabularyReader{"yolo.class_names", aicore_yolo_model_class_names},
+          VocabularyReader{"dfine.class_names", aicore_dfine_model_class_names},
+          VocabularyReader{"rfdetr.class_names",
+                           aicore_rfdetr_model_class_names}}) {
+        SCOPED_TRACE(reader.key);
+        std::vector<std::string> names;
+        const auto receive = [](void* user, int32_t index, const char* name) {
+            auto& values = *static_cast<std::vector<std::string>*>(user);
+            EXPECT_EQ(index, values.size());
+            values.emplace_back(name);
+        };
+        for (const char* path : std::initializer_list<const char*>{
+                     nullptr, "", "/nonexistent/yolo.gguf"})
+            EXPECT_EQ(reader.read(path, receive, &names), -1);
+        EXPECT_EQ(reader.read("unused", nullptr, nullptr), -1);
+        EXPECT_TRUE(names.empty());
+
+        const auto path = std::filesystem::path(testing::TempDir()) /
+                          ("yolo-vocabulary-" +
+                           std::to_string(std::chrono::steady_clock::now()
+                                                  .time_since_epoch()
+                                                  .count()) +
+                           ".gguf");
+        struct RemoveFixture {
+            std::filesystem::path path;
+            ~RemoveFixture() { std::filesystem::remove(path); }
+        } cleanup{path};
+        // A tensor-free GGUF v3 header isolates metadata from
+        // inference/backends.
+        for (uint32_t type : {9u, 8u, 4u}) {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            const auto integer = [&file](uint64_t value, int bytes) {
+                for (int i = 0; i < bytes; ++i)
+                    file.put(static_cast<char>((value >> (8 * i)) & 255));
+            };
+            const auto string = [&](const std::string& value) {
+                integer(value.size(), 8);
+                file.write(value.data(), value.size());
+            };
+            file.write("GGUF", 4);
+            integer(3, 4);
+            integer(0, 8);
+            integer(1, 8);
+            string(reader.key);
+            integer(type, 4);
+            if (type == 9) {
+                integer(8, 4);
+                integer(4, 8);
+                for (const auto* name : {"person", "", "bus", "traffic light"})
+                    string(name);
+            } else if (type == 8)
+                string("not an array");
+            else
+                integer(3, 4);
+            file.close();
+            ASSERT_TRUE(file);
+            names.clear();
+            EXPECT_EQ(reader.read(path.u8string().c_str(), receive, &names),
+                      type == 9 ? 4 : -1);
+            EXPECT_EQ(names,
+                      type == 9 ? (std::vector<std::string>{"person", "", "bus",
+                                                            "traffic light"})
+                                : std::vector<std::string>{});
+        }
+    }
+}
 
 TEST(YoloCApiContract, SharedCatalogPreservesTaskIntegrityMetadata) {
     int yolo_count = 0;
@@ -72,12 +152,33 @@ TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
 
     EXPECT_EQ(aicore_yolo_load_opts(nullptr, nullptr), nullptr);
     EXPECT_EQ(aicore_yolo_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_sam2_segment_image(nullptr, nullptr, nullptr),
+              nullptr);
     EXPECT_EQ(aicore_yolo_set_class_filter(nullptr, nullptr, 0), -1);
     EXPECT_EQ(aicore_yolo_last_error(nullptr), nullptr);
     aicore_yolo_obb_polygon polygon{{1, 2, 3, 4, 5, 6, 7, 8}};
     EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, 0, &polygon), -1);
     for (double coordinate : polygon.xy) EXPECT_DOUBLE_EQ(coordinate, 0);
     EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, -1, nullptr), -1);
+}
+
+TEST(YoloCApiContract, Sam2PipelinesReferenceExistingModelCatalogs) {
+    ASSERT_EQ(aicore_yolo_sam2_pipeline_count(), 2);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_at(-1), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_at(2), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id("unknown"), nullptr);
+    for (int i = 0; i < aicore_yolo_sam2_pipeline_count(); ++i) {
+        const auto* recipe = aicore_yolo_sam2_pipeline_at(i);
+        ASSERT_NE(recipe, nullptr);
+        EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id(recipe->id), recipe);
+        EXPECT_NE(aicore_yolo_model_by_filename(recipe->detector_filename),
+                  nullptr);
+        EXPECT_NE(aicore_sam3_model_by_filename(recipe->segmenter_filename),
+                  nullptr);
+        EXPECT_FLOAT_EQ(recipe->confidence_threshold, .25f);
+        EXPECT_FLOAT_EQ(recipe->iou_threshold, .45f);
+    }
 }
 
 TEST(YoloCApiContract, AttentionAccumulationValidatesModes) {

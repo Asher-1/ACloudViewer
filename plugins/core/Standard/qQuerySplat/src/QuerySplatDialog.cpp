@@ -7,7 +7,7 @@
 #include "QuerySplatDialog.h"
 
 #include <aicore/inference_log.h>
-#include <aicore/map_anything_capi.h>
+#include <aicore/multi_view_recon_capi.h>
 #include <ecvAICoreDeviceUiHelper.h>
 #include <ecvAICoreUiHelper.h>
 #include <ecvAssetIntegrity.h>
@@ -35,31 +35,31 @@
 namespace {
 
 // Scene combo index <-> shared multi-view scene dataset. These are the SAME
-// map_anything_vggt_test_data fixtures the MapAnything plugin consumes —
+// multi_view_recon_test_data fixtures the MultiViewRecon plugin consumes —
 // QuerySplat runs on any multi-view set, so both plugins share the whole
 // scene catalog (courtyard's first four frames are byte-identical to the
 // upstream QuerySplat eval inputs).
 const ecvTestDataRepository::Dataset kSceneKinds[] = {
-        ecvTestDataRepository::Dataset::MapAnythingCourtyard,
-        ecvTestDataRepository::Dataset::MapAnythingDeliveryArea,
-        ecvTestDataRepository::Dataset::MapAnythingElectro,
-        ecvTestDataRepository::Dataset::MapAnythingFacade,
-        ecvTestDataRepository::Dataset::MapAnythingKicker,
-        ecvTestDataRepository::Dataset::MapAnythingMeadow,
-        ecvTestDataRepository::Dataset::MapAnythingOffice,
-        ecvTestDataRepository::Dataset::MapAnythingPipes,
-        ecvTestDataRepository::Dataset::MapAnythingPlayground,
-        ecvTestDataRepository::Dataset::MapAnythingRelief,
-        ecvTestDataRepository::Dataset::MapAnythingRelief2,
-        ecvTestDataRepository::Dataset::MapAnythingTerrace,
-        ecvTestDataRepository::Dataset::MapAnythingTerrains};
+        ecvTestDataRepository::Dataset::MultiViewReconCourtyard,
+        ecvTestDataRepository::Dataset::MultiViewReconDeliveryArea,
+        ecvTestDataRepository::Dataset::MultiViewReconElectro,
+        ecvTestDataRepository::Dataset::MultiViewReconFacade,
+        ecvTestDataRepository::Dataset::MultiViewReconKicker,
+        ecvTestDataRepository::Dataset::MultiViewReconMeadow,
+        ecvTestDataRepository::Dataset::MultiViewReconOffice,
+        ecvTestDataRepository::Dataset::MultiViewReconPipes,
+        ecvTestDataRepository::Dataset::MultiViewReconPlayground,
+        ecvTestDataRepository::Dataset::MultiViewReconRelief,
+        ecvTestDataRepository::Dataset::MultiViewReconRelief2,
+        ecvTestDataRepository::Dataset::MultiViewReconTerrace,
+        ecvTestDataRepository::Dataset::MultiViewReconTerrains};
 
 // Demo fill keeps the upstream benchmark geometry (the first frames of the
 // selected scene); the rest stay available through Add Images.
 constexpr int kDemoFillMaxViews = 4;
 
-// Short combo labels, matching the MapAnything dialog's scene rows (the
-// repository's display name keeps the "MapAnything" prefix for logs).
+// Short combo labels, matching the MultiViewRecon dialog's scene rows (the
+// repository's display name keeps the "MultiViewRecon" prefix for logs).
 const char* const kSceneLabels[] = {
         "courtyard (ETH3D)", "delivery_area (ETH3D)", "electro (ETH3D)",
         "facade (ETH3D)",    "kicker (ETH3D)",        "meadow (ETH3D)",
@@ -167,7 +167,7 @@ void QuerySplatDialog::buildUi() {
             &ecvTestDataRepository::datasetReady, this,
             &QuerySplatDialog::onTestDataReady);
     // Download/extract feedback for the shared test-data preparation (the
-    // same repository signals the MapAnything dialog consumes).
+    // same repository signals the MultiViewRecon dialog consumes).
     connect(&ecvTestDataRepository::instance(),
             &ecvTestDataRepository::downloadProgress, this,
             &QuerySplatDialog::onTestDataProgress);
@@ -185,7 +185,7 @@ QWidget* QuerySplatDialog::buildInputPage() {
     auto* layout = new QHBoxLayout(box);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    // list column — same 2:1 split as the MapAnything input area
+    // list column — same 2:1 split as the MultiViewRecon input area
     auto* listColumn = new QVBoxLayout();
     m_imageList = new QListWidget(box);
     m_imageList->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -197,7 +197,7 @@ QWidget* QuerySplatDialog::buildInputPage() {
                "feeds all of them to the network together (multi-view by "
                "default, S = list size). Add 2+ overlapping views of one "
                "scene for the best reconstruction."));
-    // Same cap as the MapAnything input list: the fixed input area must not
+    // Same cap as the MultiViewRecon input list: the fixed input area must not
     // squeeze the configuration scroll below its usable height.
     m_imageList->setMinimumHeight(96);
     m_imageList->setMaximumHeight(140);
@@ -234,7 +234,7 @@ QWidget* QuerySplatDialog::buildInputPage() {
     listColumn->addLayout(sampleRow);
     layout->addLayout(listColumn, 2);
 
-    // preview column — the shared ecvClickableImageLabel the MapAnything
+    // preview column — the shared ecvClickableImageLabel the MultiViewRecon
     // dialog uses (no per-plugin preview implementation); capped to the list
     // height so the preview column cannot stretch the fixed input area and
     // squeeze the config scroll below its usable height.
@@ -415,7 +415,7 @@ void QuerySplatDialog::fillImages(const QStringList& paths) {
 }
 
 void QuerySplatDialog::updatePreview() {
-    // Same funnel semantics as the MapAnything preview: the selected item
+    // Same funnel semantics as the MultiViewRecon preview: the selected item
     // drives the frame, falling back to the first row when nothing is
     // selected; empty list clears.
     QListWidgetItem* item = m_imageList->currentItem();
@@ -485,12 +485,12 @@ void QuerySplatDialog::onTestDataReady(bool ok,
         appendLog(tr("[Error] Test-data preparation failed."));
         return;
     }
-    // The shared map_anything_vggt_test_data bundles keep their frames under
+    // The shared multi_view_recon_test_data bundles keep their frames under
     // the scene directory; the repository's recursive scan returns them in
-    // deterministic name order (the same helper qMapAnything consumes).
+    // deterministic name order (the same helper qMultiViewRecon consumes).
     const QString root = ecvTestDataRepository::extractPath(kind);
     const QStringList images =
-            ecvTestDataRepository::getMapAnythingSceneImages(root);
+            ecvTestDataRepository::getMultiViewReconSceneImages(root);
     if (images.isEmpty()) {
         appendLog(tr("[Error] No images found under %1").arg(root));
         return;
@@ -521,14 +521,14 @@ void QuerySplatDialog::onTestDataLog(const QString& message) {
 }
 
 bool QuerySplatDialog::ensureEncoderAvailable() {
-    // The encoder is the map_anything-shared VGGT-Omega GGUF. Verify it the
+    // The encoder is the multi_view_recon-shared VGGT-Omega GGUF. Verify it the
     // same way (integrity anchor from the pinned digest table) but route the
     // download through this dialog's shared ecvModelDownloader when absent.
     const QString encPath = QuerySplatHelpers::encoderDefaultPath();
     if (encPath.isEmpty()) {
         appendLog(
                 tr("[Error] The VGGT-Omega encoder catalog is "
-                   "unavailable (AICore map_anything catalog missing)."));
+                   "unavailable (AICore multi_view_recon catalog missing)."));
         return false;
     }
     if (QFileInfo::exists(encPath)) {
@@ -543,13 +543,13 @@ bool QuerySplatDialog::ensureEncoderAvailable() {
         }
         appendLog(tr("[Warning] Encoder digest mismatch, re-downloading."));
     }
-    // resolve the download URL from the map_anything catalog through the
+    // resolve the download URL from the multi_view_recon catalog through the
     // shared AICore entries
     const QString filename = QFileInfo(encPath).fileName();
-    // the map_anything catalog lives behind the AICore C API
-    const int32_t n = aicore_map_anything_model_count();
+    // the multi_view_recon catalog lives behind the AICore C API
+    const int32_t n = aicore_multi_view_recon_model_count();
     for (int32_t i = 0; i < n; ++i) {
-        const auto* e = aicore_map_anything_model_at(i);
+        const auto* e = aicore_multi_view_recon_model_at(i);
         if (e && filename == QString::fromUtf8(e->filename)) {
             QuerySplatModelEntry row;
             row.filename = filename;
@@ -560,7 +560,7 @@ bool QuerySplatDialog::ensureEncoderAvailable() {
             return false;
         }
     }
-    appendLog(tr("[Error] Encoder model '%1' is not in the map_anything "
+    appendLog(tr("[Error] Encoder model '%1' is not in the multi_view_recon "
                  "catalog.")
                       .arg(filename));
     return false;

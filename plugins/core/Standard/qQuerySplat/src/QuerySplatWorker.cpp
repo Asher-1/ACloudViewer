@@ -19,7 +19,7 @@
 namespace {
 
 inline QRgb turboColor(float t) {
-    // Compact turbo-like ramp (matches the MapAnything depth view palette).
+    // Compact turbo-like ramp (matches the MultiViewRecon depth view palette).
     t = std::min(std::max(t, 0.0f), 1.0f);
     const int r =
             int(255 * std::min(std::max(1.5f - std::abs(4.0f * t - 3.0f), 0.0f),

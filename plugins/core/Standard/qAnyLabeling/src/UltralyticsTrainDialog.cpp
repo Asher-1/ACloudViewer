@@ -1838,8 +1838,15 @@ void UltralyticsTrainDialog::startTraining() {
 
     const TrainingDataset::BasicConfigValidation validation =
             TrainingDataset::validateBasicConfig(basic);
+    // A resumed run owns its existing checkpoint and output directory. The
+    // retraining/export branch below can delete that checkpoint before the
+    // external worker has a chance to restore its optimizer and epoch.
     if (validation.status ==
-        TrainingDataset::BasicConfigValidation::DirectoryExists) {
+                TrainingDataset::BasicConfigValidation::DirectoryExists &&
+        !config.value(QStringLiteral("checkpoint"))
+                 .toObject()
+                 .value(QStringLiteral("resume"))
+                 .toBool()) {
         const QString projectDir = validation.message;
         const QString bestModel =
                 QDir(projectDir).filePath(QStringLiteral("weights/best.pt"));

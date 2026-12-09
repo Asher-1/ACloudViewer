@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 import tarfile
@@ -292,6 +293,31 @@ class MinimalTierTests(unittest.TestCase):
 
 
 class ValidateAllTests(unittest.TestCase):
+
+    def test_explicit_threads_reach_legacy_probes_and_override_inherited_budget(
+            self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = SimpleNamespace(env={"AICORE_TEST_THREADS": "12"})
+            args = SimpleNamespace(build=Path(directory), threads=2)
+            with mock.patch.dict(os.environ, {"AICORE_TEST_THREADS": "24"}):
+                env = VALIDATE_ALL.runtime_env(spec, args)
+                self.assertEqual(env["AICORE_TEST_THREADS"], "2")
+                self.assertEqual(os.environ["AICORE_TEST_THREADS"], "24")
+
+    def test_default_threads_are_accepted_by_framework_probes(self):
+        with mock.patch.object(sys, "argv", ["validate_all.py"]):
+            args = VALIDATE_ALL.parse_args()
+        self.assertEqual(args.threads, 4)
+
+    def test_nonpositive_threads_are_rejected_before_asset_preparation(self):
+        for value in ("-1", "0"):
+            with self.subTest(threads=value), \
+                    mock.patch.object(sys, "argv", ["validate_all.py", "--threads", value]), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with self.assertRaises(SystemExit) as error:
+                    VALIDATE_ALL.parse_args()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("--threads must be positive", stderr.getvalue())
 
     def test_failed_preflight_replaces_stale_success_without_running_probes(
             self):
@@ -989,7 +1015,17 @@ class ValidateAllTests(unittest.TestCase):
         for row in rows:
             self.assertTrue(row["local_only"])
             self.assertIn("{reference:xanylabeling}", row["args"])
-            self.assertEqual(len(row["input_ids"]), 4)
+            if row["id"].startswith("ppocrv6-"):
+                tiny = row["id"].startswith("ppocrv6-tiny-")
+                dictionary_id = "ppocrv6-tiny-dictionary" if tiny else "ppocrv6-dictionary"
+                dictionary = next(asset for asset in manifest["input_assets"]
+                                  if asset["id"] == dictionary_id)
+                self.assertIn(dictionary_id, row["input_ids"])
+                self.assertEqual(row["args"][row["args"].index("--dictionary") + 1],
+                                 "{assets}/" + dictionary["relative_path"])
+                self.assertEqual(len(row["input_ids"]), 5)
+            else:
+                self.assertEqual(len(row["input_ids"]), 4)
             gate = VALIDATE_ALL.normalize_accuracy_gate(row)
             selected = "--selected-regions" in row["args"]
             good = {
@@ -1888,6 +1924,31 @@ class ValidateAllTests(unittest.TestCase):
             VALIDATE_ALL.evaluate_accuracy_gate(gate,
                                                 {"json0/kpt_median_px": 0.001}))
 
+    def test_finite_accuracy_check_has_no_numeric_threshold(self):
+        gate = VALIDATE_ALL.normalize_accuracy_gate({
+            "id": "finite-only",
+            "accuracy": {
+                "reference": "probe_invariant",
+                "reference_id": "finite-contract",
+                "checks": [{
+                    "metric": "score",
+                    "op": "finite"
+                }]
+            }
+        })
+        for value in (-1.0, 0.0, 1.0):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    VALIDATE_ALL.evaluate_accuracy_gate(gate,
+                                                        {"json0/score": value}),
+                    [])
+        for value in (None, float("nan"), float("inf"), -float("inf")):
+            metrics = {} if value is None else {"score": value}
+            with self.subTest(value=value):
+                self.assertEqual(
+                    VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics),
+                    ["accuracy metric missing/non-finite: score"])
+
     def test_legacy_accuracy_gate_is_explicitly_probe_owned(self):
         scenario = {"id": "demo", "accuracy_gate": "finite output"}
         normalized = VALIDATE_ALL.normalize_accuracy_gate(scenario)
@@ -2028,6 +2089,32 @@ class ValidateAllTests(unittest.TestCase):
                 VALIDATE_ALL.parse_args()
         self.assertEqual(error.exception.code, 2)
 
+    def test_release_sampling_cannot_be_weaker_than_declared_protocol(self):
+        command = [
+            "validate_all.py", "--profile", "release", "--baseline-build",
+            "baseline"
+        ]
+        with mock.patch.object(sys, "argv", command):
+            args = VALIDATE_ALL.parse_args()
+        self.assertEqual((args.repeats, args.warmup_runs, args.inference_runs),
+                         (3, 2, 10))
+        for option, value in (("--repeats", "2"), ("--warmup-runs", "1"),
+                              ("--inference-runs", "5"), ("--inference-runs",
+                                                          "9")):
+            with self.subTest(option=option, value=value):
+                with mock.patch.object(sys, "argv", command + [option, value]):
+                    with self.assertRaises(SystemExit) as error:
+                        VALIDATE_ALL.parse_args()
+                self.assertEqual(error.exception.code, 2)
+
+    def test_scenario_timeout_must_be_positive(self):
+        for value in ("0", "-1"):
+            with self.subTest(value=value), mock.patch.object(
+                    sys, "argv", ["validate_all.py", "--timeout", value]):
+                with self.assertRaises(SystemExit) as error:
+                    VALIDATE_ALL.parse_args()
+                self.assertEqual(error.exception.code, 2)
+
     def test_gpu_idle_timeout_defaults_and_positive_validation(self):
         with mock.patch.object(sys, "argv", ["validate_all.py"]):
             args = VALIDATE_ALL.parse_args()
@@ -2156,6 +2243,15 @@ class ValidateAllTests(unittest.TestCase):
         self.assertEqual(len(failures), 2)
         self.assertTrue(
             all("numeric threshold" in failure for failure in failures))
+        for reference in ("cpu_reference", "backend_parity"):
+            with self.subTest(reference=reference):
+                parity = dataclasses.replace(
+                    numeric, accuracy={**numeric.accuracy,
+                                       "reference": reference})
+                failures = VALIDATE_ALL.release_accuracy_contract_failures(
+                    [parity])
+                self.assertEqual(len(failures), 1)
+                self.assertIn("independent", failures[0])
         # A numeric shape/count assertion is still only an invariant. A
         # threshold for another backend cannot certify the selected backend.
         invariant.accuracy["checks"] = [
@@ -2278,6 +2374,8 @@ class ValidateAllTests(unittest.TestCase):
         selected_args.backend = "vulkan"
         gate = manifest["scenarios"][1]["accuracy"]
         for reference, backends in (("probe_invariant", ["vulkan"]),
+                                    ("cpu_reference", ["vulkan"]),
+                                    ("backend_parity", ["vulkan"]),
                                     ("golden", ["cpu"])):
             with self.subTest(reference=reference, backends=backends):
                 gate["reference"] = reference
@@ -2514,6 +2612,40 @@ class ValidateAllTests(unittest.TestCase):
             self.assertEqual(summary["downloaded"], 1)
             self.assertEqual((root / "extract/images/input.jpg").read_bytes(),
                              payload)
+
+    def test_verified_extraction_does_not_require_retained_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = b"verified extracted input"
+            target = root / "extract/images/input.jpg"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(payload)
+            asset = VALIDATE_ALL.InputAsset(
+                "fixture", frozenset({"ocr"}),
+                VALIDATE_ALL.PurePosixPath("fixture.zip"),
+                "https://invalid.example/no-download-needed.zip",
+                hashlib.sha256(b"archive").hexdigest(), 7, True,
+                ((VALIDATE_ALL.PurePosixPath("images/input.jpg"),
+                  hashlib.sha256(payload).hexdigest(), len(payload)),))
+            native_service = mock.Mock()
+            native_service.verified.return_value = True
+            with mock.patch.object(VALIDATE_ALL,
+                                   "asset_service",
+                                   return_value=native_service):
+                summary, failures = VALIDATE_ALL.ensure_input_assets(
+                    [asset],
+                    root / "extract",
+                    offline=True,
+                    timeout=1,
+                    retries=1,
+                    jobs=1)
+            self.assertEqual(failures, [])
+            self.assertEqual(summary["verified_cached"], 1)
+            self.assertEqual(summary["downloaded"], 0)
+            self.assertFalse((root / "download/fixture.zip").exists())
+            native_service.verified.assert_called_once_with(
+                target,
+                hashlib.sha256(payload).hexdigest(), len(payload))
 
     def test_offline_retained_archive_restores_missing_or_corrupt_members(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3925,6 +4057,24 @@ class ValidateAllTests(unittest.TestCase):
         assets = VALIDATE_ALL.parse_input_assets(manifest, {"ocr"}, {"legacy"})
         self.assertEqual([asset.asset_id for asset in assets], ["fixture"])
 
+    def test_sample_catalog_addresses_renamed_assets_canonically(self):
+        """The compiled catalog is the URL source of truth for GUI and probes
+        alike. The release tag was renamed server-side and GitHub does not
+        redirect a renamed tag, so the pre-rename endpoint answers 404: a row
+        that still named it would turn a healthy cache into a download
+        failure. Every scene row must agree with the group directory it
+        downloads into."""
+        path = MODULE_PATH.parent.parent / "data" / "sample_assets.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        scenes = [row for row in catalog["assets"]
+                  if "multi_view_recon_test_data" in row["relative_path"]]
+        self.assertTrue(scenes)
+        for row in scenes:
+            with self.subTest(asset=row["id"]):
+                self.assertIn("/multi_view_recon_test_data/", row["url"])
+                self.assertEqual(Path(row["url"]).name,
+                                 Path(row["relative_path"]).name)
+
     def test_light_yolo_matrix_receives_light_model_globs(self):
         assets = Path.home() / "cloudViewer_data" / "extract"
         models = assets / "yolo_models"
@@ -4500,22 +4650,21 @@ class ValidateAllTests(unittest.TestCase):
                 s.scenario_id.endswith("-default")
                 for s in specs
                 if s.scenario_id.startswith("relation-convnext-")))
-        # Plugin-level temporal rows are full-matrix only.
+        # Plugin-only tracker tests belong to the plugin's own CTest gate.
         self.assertFalse(
             [s for s in specs if s.scenario_id.startswith("relation-temporal")])
 
-    def test_relation_temporal_rows_are_model_free_full_matrix_probes(self):
-        _, specs, _ = self.expand_relation(full=True)
-        by_id = {s.scenario_id: s for s in specs}
-        tracker = by_id["relation-temporal-tracker"]
-        self.assertEqual(Path(tracker.command[0]).stem, "test_relate_temporal")
-        self.assertEqual(tracker.model_paths, ())
-        self.assertEqual(tracker.accuracy["reference"], "probe_invariant")
-        self.assertFalse(tracker.require_fingerprint)
-        parity = by_id["relation-temporal-upstream-parity"]
-        self.assertIn("compare_temporal_upstream.py", parity.command[1])
-        self.assertEqual(
-            Path(parity.command[-1]).stem, "test_relate_temporal_replay")
+    def test_relation_numeric_matrix_does_not_depend_on_plugin_tests(self):
+        _, specs, diagnostics = self.expand_relation(full=True)
+        self.assertEqual(diagnostics["missing_assets"], [])
+        self.assertEqual(diagnostics["uncovered_assets"], [])
+        for spec in specs:
+            self.assertFalse(spec.scenario_id.startswith("relation-temporal"))
+            self.assertTrue(spec.model_paths, spec.key)
+            self.assertFalse(
+                any("test_relate_temporal" in str(arg) or
+                    "qRelateAnything" in str(arg)
+                    for arg in spec.command), spec.key)
 
     def test_find_binary_searches_plugin_test_directory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -4527,13 +4676,77 @@ class ValidateAllTests(unittest.TestCase):
                 VALIDATE_ALL.find_binary(build, "test_relate_temporal"),
                 (folder / "test_relate_temporal").resolve())
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux descendant-state audit")
+    def test_timeout_stops_native_children_before_the_next_attempt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            child_pid = root / "child.pid"
+            child = ("import os,time; from pathlib import Path; "
+                     f"Path({str(child_pid)!r}).write_text(str(os.getpid())); "
+                     "time.sleep(30)")
+            adapter = ("import subprocess,sys; "
+                       f"p=subprocess.Popen([sys.executable,'-c',{child!r}]); "
+                       "print('native child started',flush=True); p.wait()")
+            spec = self.make_spec(
+                temp, command=(sys.executable, "-c", adapter),
+                report_path=root / "probe.json")
+            args = SimpleNamespace(repo=root, build=root, timeout=2, threads=1)
+            started = time.monotonic()
+            attempt = VALIDATE_ALL.run_attempt(spec, args)
+            self.assertEqual(attempt.returncode, 124)
+            self.assertIn("native child started", attempt.output_tail)
+            self.assertIn("TIMEOUT", attempt.output_tail)
+            self.assertLess(time.monotonic() - started, 10)
+            pid = int(child_pid.read_text())
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            # Some container PID-1 implementations leave terminated orphans
+            # as zombies; those cannot perform inference or hold resources.
+            status = Path(f"/proc/{pid}/stat")
+            if not Path("/proc/self/stat").is_file():
+                self.skipTest("/proc is not mounted")
+            try:
+                state = status.read_text().rsplit(")", 1)[1].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                # The orphan was reaped between the liveness probe above and
+                # this read (the open itself can race the reaper). A process
+                # that no longer exists did not survive its scenario timeout,
+                # which is exactly the contract under test. A child that DID
+                # survive still has a readable stat and fails the assertion
+                # below with a non-zombie state.
+                return
+            self.assertEqual(state, "Z")
+
+    def test_timeout_uses_windows_owned_process_tree_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec = self.make_spec(temp, command=("adapter.exe",),
+                                  report_path=root / "probe.json")
+            args = SimpleNamespace(repo=root, build=root, timeout=2, threads=1)
+            process = mock.MagicMock(pid=1234)
+            process.__enter__.return_value = process
+            process.communicate.side_effect = [
+                subprocess.TimeoutExpired("adapter.exe", 2), ("partial log", None)
+            ]
+            with mock.patch.object(VALIDATE_ALL, "is_windows", return_value=True), \
+                    mock.patch.object(VALIDATE_ALL, "runtime_env", return_value={}), \
+                    mock.patch.object(VALIDATE_ALL.subprocess, "Popen", return_value=process), \
+                    mock.patch.object(VALIDATE_ALL.subprocess, "run") as cleanup:
+                attempt = VALIDATE_ALL.run_attempt(spec, args)
+            self.assertEqual(attempt.returncode, 124)
+            self.assertEqual(cleanup.call_args.args[0],
+                             ["taskkill", "/PID", "1234", "/T", "/F"])
+            self.assertTrue(cleanup.call_args.kwargs["check"])
+
     def test_missing_probe_executable_is_a_row_failure_not_a_crash(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             spec = self.make_spec(temp,
                                   command=(str(root / "absent_probe"),),
                                   report_path=root / "probe.json")
-            args = SimpleNamespace(repo=root, build=root, timeout=5)
+            args = SimpleNamespace(repo=root, build=root, timeout=5, threads=1)
             attempt = VALIDATE_ALL.run_attempt(spec, args)
             self.assertEqual(attempt.returncode, 127)
             self.assertIn("cannot execute probe", attempt.output_tail)
@@ -4718,6 +4931,27 @@ class NativeModelPortManifestTests(unittest.TestCase):
         self.rows = VALIDATE_ALL.load_manifest(
             VALIDATE_ALL.DEFAULT_MANIFEST)["scenarios"]
 
+    def test_reid_nano_requires_pinned_original_rgb_numeric_truth(self):
+        manifest = VALIDATE_ALL.load_manifest(VALIDATE_ALL.DEFAULT_MANIFEST)
+        row = next(row for row in self.rows
+                   if row["id"] == "reid-native-nano-original-rgb")
+        source = next(asset for asset in manifest["input_assets"]
+                      if asset["id"] == "reid-yolo26n-official-onnx")
+        self.assertTrue(row["for_each_model"])
+        self.assertEqual(row["model_glob"], "yolo_models/reid-yolo26n-*.gguf")
+        self.assertFalse(row.get("local_only"))
+        self.assertEqual(row["args"][row["args"].index("--onnx-sha256") + 1],
+                         source["sha256"])
+        self.assertEqual(row["accuracy"]["reference"], "upstream")
+        gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+        good = dict(minimum_cosine=.995, stable=1)
+        self.assertEqual(VALIDATE_ALL.evaluate_accuracy_gate(gate, good), [])
+        for bad in ({}, dict(good, minimum_cosine=.99),
+                    dict(good, minimum_cosine=float("nan")), dict(good,
+                                                                  stable=0)):
+            with self.subTest(metrics=bad):
+                self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, bad))
+
     def test_dfine_variants_cannot_reuse_the_small_model_oracle(self):
         manifest = VALIDATE_ALL.load_manifest(
             MODULE_PATH.with_name("validation_manifest.json"))
@@ -4817,6 +5051,54 @@ class NativeModelPortManifestTests(unittest.TestCase):
             self.assertEqual(low["args"][low["args"].index("--top-k") + 1],
                              "300")
 
+    def test_rfdetr_source_gate_pairs_instances_without_weakening_errors(self):
+        source = MODULE_PATH.parents[1] / "tests/rfdetr/probe_rfdetr_source.py"
+        spec = importlib.util.spec_from_file_location("rfdetr_reference",
+                                                      source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        row = next(row for row in self.rows
+                   if row["id"] == "rfdetr-nano-source-bus-low-threshold")
+        gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+        # Near-equal scores can exchange rank across backends. Include two
+        # instances of one class so correspondence must preserve geometry too.
+        reference = [(27, .033412, [88., 466., 190., 706.]),
+                     (31, .033417, [288., 488., 312., 626.]),
+                     (27, .032, [400., 200., 500., 300.])]
+        reordered = [reference[2], reference[1], reference[0]]
+        cases = [(reordered, True),
+                 ([reordered[0], (30, *reordered[1][1:]), reordered[2]], False),
+                 (reordered[:-1], False), (reordered + [reordered[0]], False),
+                 ([reordered[0], reordered[1], reordered[0]], False),
+                 ([*reordered[:2], (27, .033412, [90., 466., 192.,
+                                                  706.])], False),
+                 ([*reordered[:2], (27, .043412, reference[0][2])], False)]
+        for candidate, passed in cases:
+            with self.subTest(candidate=candidate):
+                payload = module.compare_detections(reference, candidate)
+                payload.update(steady=1, detections=len(candidate))
+                with tempfile.TemporaryDirectory() as temp:
+                    report = Path(temp) / "report.json"
+                    report.write_text(json.dumps(payload))
+                    metrics, _ = VALIDATE_ALL.parse_output(
+                        "", "generic", report,
+                        VALIDATE_ALL.gate_metric_names(gate))
+                failures = VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics)
+                self.assertEqual(not failures, passed, failures)
+                if passed:
+                    self.assertEqual([
+                        pair["candidate_index"]
+                        for pair in payload["correspondence"]["per_detection"]
+                    ], [2, 1, 0])
+        for value in (float("nan"), float("inf")):
+            for corrupt in ((27, value, reference[0][2]),
+                            (27, .033412, [value, 466., 190., 706.])):
+                with self.subTest(corrupt=corrupt):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "invalid source detection"):
+                        module.compare_detections(reference,
+                                                  [*reordered[:2], corrupt])
+
     def test_florence_storage_image_task_matrix_and_external_reference(self):
         rows = [row for row in self.rows if row["task"] == "florence2"]
         self.assertEqual(len(rows), 56)
@@ -4874,7 +5156,7 @@ class NativeModelPortManifestTests(unittest.TestCase):
             row for row in self.rows
             if row["task"] == "grounding" and "--segmenter" in row["args"]
         ]
-        self.assertEqual(len(rows), 24)
+        self.assertEqual(len(rows), 31)
         self.assertEqual(sum("groundingsam-hq" in row["id"] for row in rows), 1)
         sam2_rows = [
             row for row in rows
@@ -4884,13 +5166,18 @@ class NativeModelPortManifestTests(unittest.TestCase):
             "grounding-sam2-street-point", "grounding-sam2-street-center",
             "grounding-sam2-street-box", "grounding-sam2-bus-crop-inner",
             "grounding-sam2-bus-crop-edge", "grounding-groundingsam2-bus",
-            "grounding-openvision-sam2-exemplar-bus"
+            "grounding-openvision-sam2-exemplar-bus",
+            "grounding-sam2-tiny-bus-negative-point-q8-source"
         }
         for variant in ("tiny", "small", "base-plus"):
             expected_sam2_ids.update(f"grounding-sam2-{variant}-{prompt}"
                                      for prompt in ("street-point",
                                                     "street-box",
                                                     "bus-crop-edge"))
+        for variant in ("small", "base-plus", "large"):
+            expected_sam2_ids.update(
+                f"grounding-sam2-{variant}-bus-negative-point-{quant}-source"
+                for quant in ("f16", "q8"))
         self.assertEqual({row["id"] for row in sam2_rows}, expected_sam2_ids)
         detector_models = {
             row["args"][row["args"].index("--model") + 1]
@@ -4907,9 +5194,10 @@ class NativeModelPortManifestTests(unittest.TestCase):
                 (variant for variant in ("tiny", "small", "base-plus")
                  if row["id"].startswith(f"grounding-sam2-{variant}-")),
                 "large")
-            segmenter = (f"sam2.1_hiera_{variant.replace('-', '_')}_f16.gguf"
-                         if row in sam2_rows else
-                         "sam-hq-vit-l-source-q8-f32.gguf")
+            quant = "q8_0" if row["id"].endswith("-q8-source") else "f16"
+            segmenter = (
+                f"sam2.1_hiera_{variant.replace('-', '_')}_{quant}.gguf"
+                if row in sam2_rows else "sam-hq-vit-l-source-q8-f32.gguf")
             self.assertIn(segmenter, args[args.index("--segmenter") + 1])
             if row in sam2_rows:
                 for role in ("encoder", "decoder"):

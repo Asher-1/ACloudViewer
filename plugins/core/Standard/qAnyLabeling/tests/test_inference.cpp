@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QSet>
@@ -16,6 +17,7 @@
 
 #include "AnnotationWorker.h"
 #include "aicore/backend_capi.h"
+#include "aicore/yolo_capi.h"
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -60,6 +62,13 @@ int main(int argc, char** argv) {
     const QString model = QString::fromLocal8Bit(argv[1]);
     const QString path = QString::fromLocal8Bit(argv[2]);
     AnnotationPrompt prompt;
+    const auto* yoloSam2 =
+            aicore_yolo_sam2_pipeline_by_id(task.toUtf8().constData());
+    if (yoloSam2) {
+        prompt.catalogModelFilename = QFileInfo(model).fileName();
+        prompt.iouThreshold = yoloSam2->iou_threshold;
+        prompt.groundingOutput = promptMode;
+    }
     if (task == QStringLiteral("ocr") &&
         promptMode.startsWith(QStringLiteral("layout=")))
         prompt.ocrLayoutModelPath = promptMode.mid(7);
@@ -109,6 +118,7 @@ int main(int argc, char** argv) {
         }
     }
     if (task == QStringLiteral("sam3-pvs")) {
+        prompt.groundingOutput = QStringLiteral("polygon");
         if (promptMode == QStringLiteral("boxes")) {
             prompt.rois = {QRectF(image.width() * 0.05, image.height() * 0.05,
                                   image.width() * 0.35, image.height() * 0.35),
@@ -132,6 +142,7 @@ int main(int argc, char** argv) {
         }
     } else if (task == QStringLiteral("sam3-pcs")) {
         prompt.text = QStringLiteral("bus");
+        prompt.groundingOutput = QStringLiteral("polygon");
     } else if (task == QStringLiteral("gkd")) {
         if (promptMode != QStringLiteral("visual"))
             prompt.text = QStringLiteral("nose, left eye");
