@@ -2585,13 +2585,23 @@ if (BUILD_RECONSTRUCTION)
 
         # glog
         include(${CloudViewer_3RDPARTY_DIR}/glog/glog_build.cmake)
-        import_3rdparty_library(3rdparty_glog
-                INCLUDE_DIRS ${GLOG_INCLUDE_DIRS}
-                LIB_DIR ${GLOG_LIB_DIR}
-                LIBRARIES ${EXT_GLOG_LIBRARIES}
-                DEPENDS ext_glog
-                PRODUCED_BY ext_glog
-                )
+        if(APPLE)
+            import_shared_3rdparty_library(3rdparty_glog ext_glog
+                    INCLUDE_DIRS ${GLOG_INCLUDE_DIRS}
+                    LIB_DIR ${GLOG_LIB_DIR}
+                    LIBRARIES ${EXT_GLOG_LIBRARIES}
+                    PRODUCED_BY ext_glog
+                    )
+            add_dependencies(3rdparty_glog ext_glog)
+        else()
+            import_3rdparty_library(3rdparty_glog
+                    INCLUDE_DIRS ${GLOG_INCLUDE_DIRS}
+                    LIB_DIR ${GLOG_LIB_DIR}
+                    LIBRARIES ${EXT_GLOG_LIBRARIES}
+                    DEPENDS ext_glog
+                    PRODUCED_BY ext_glog
+                    )
+        endif()
         add_dependencies(ext_glog ext_gflags)
 
         if (NOT WIN32) # alread done on suitesparse lib on windows
