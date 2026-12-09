@@ -78,6 +78,12 @@ else ()
 endif ()
 list( APPEND CMAKE_PREFIX_PATH ${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib )
 
+if (APPLE)
+    # Resolve source-built shared dependencies before app and wheel bundling.
+    list(APPEND CMAKE_BUILD_RPATH "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib")
+    list(REMOVE_DUPLICATES CMAKE_BUILD_RPATH)
+endif ()
+
 find_package(PkgConfig QUIET)
 
 # build_3rdparty_library(name ...)
