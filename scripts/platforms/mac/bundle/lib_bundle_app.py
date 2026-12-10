@@ -184,6 +184,12 @@ class CCBundler:
         self._remove_non_compliant_plugins()
         self._rewrite_absolute_dependencies()
 
+        # Strip SDK link inputs before signature_app.py signs this bundle.
+        # Embedded NumPy can carry archives even in the minimal Python env.
+        for path in self.config.bundle_abs_path.rglob("*"):
+            if path.suffix.lower() in (".a", ".lib") and not path.is_dir():
+                path.unlink()
+
         # output debug files if needed
         if self.config.output_dependencies:
             logger.info("write debug files")

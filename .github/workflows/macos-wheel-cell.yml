@@ -159,6 +159,13 @@ jobs:
           path: /tmp/macos-wheel-build.log
           if-no-files-found: ignore
 
+      - name: Upload Wheel to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PIP_PKG_NAME }}
+          path: build/lib/python_package/pip_package/${{ env.PIP_PKG_NAME }}
+          if-no-files-found: error
+
       # Reuse this runner: a second hosted arm64 allocation can wait hours or
       # fail before any test starts. setup-python + test_wheel still use an
       # independent CPython and a fresh venv to test the built wheel.
@@ -185,13 +192,6 @@ jobs:
           python -m pip install -r python/requirements_test.txt
           python -c "import cloudViewer as cv; assert cv._build_config.get('AICore_ENABLED'), 'wheel must enable AICore'"
           python -m pytest -v --randomly-seed=42 python/test/aicore -m "not aicore_model"
-
-      - name: Upload Wheel to GitHub artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.PIP_PKG_NAME }}
-          path: build/lib/python_package/pip_package/${{ env.PIP_PKG_NAME }}
-          if-no-files-found: error
 
       - name: Update devel release
         if: ${{ github.ref == 'refs/heads/main' }}

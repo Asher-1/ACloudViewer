@@ -167,6 +167,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+      - name: Upload ACloudViewer app to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        if: ${{ env.BUILD_SHARED_LIBS == 'OFF' }}
+        with:
+          name: ACloudViewer-app-macosx-${{ runner.arch}}
+          path: |
+            ${{ env.INSTALL_DIR }}/${{ env.DEVEL_PKG_NAME }}
+          if-no-files-found: error
+
       - name: Unified C++ tests
         shell: bash -l {0}
         run: |
@@ -196,15 +205,6 @@ jobs:
             ~/Library/Logs/DiagnosticReports/test_*.ips
           if-no-files-found: ignore
 
-      - name: Upload ACloudViewer app to GitHub artifacts
-        uses: actions/upload-artifact@v4
-        if: ${{ env.BUILD_SHARED_LIBS == 'OFF' }}
-        with:
-          name: ACloudViewer-app-macosx-${{ runner.arch}}
-          path: |
-            ${{ env.INSTALL_DIR }}/${{ env.DEVEL_PKG_NAME }}
-          if-no-files-found: error
-        
       - name: Update devel release
         if: ${{ github.ref == 'refs/heads/main' }}
         env:

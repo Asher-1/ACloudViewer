@@ -379,6 +379,13 @@ jobs:
           Write-Host "Found installer: $PACKAGE_INSTALLER_NAME"
           echo "PACKAGE_INSTALLER_NAME=$PACKAGE_INSTALLER_NAME" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Upload ACloudViewer to GitHub artifacts
+        if: ${{ matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_INSTALLER_NAME }}
+          path: ${{ env.INSTALL_DIR }}\${{ env.PACKAGE_INSTALLER_NAME }}
+          if-no-files-found: error
       - name: Run unified headless C++ test gate
         if: ${{ matrix.CONFIG == 'Release' && matrix.BUILD_CUDA_MODULE == 'OFF' }}
         working-directory: ${{ env.SRC_DIR }}
@@ -461,13 +468,6 @@ jobs:
           retention-days: 14
           compression-level: 0
           if-no-files-found: ignore
-      - name: Upload ACloudViewer to GitHub artifacts
-        if: ${{ matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.PACKAGE_INSTALLER_NAME }}
-          path: ${{ env.INSTALL_DIR }}\${{ env.PACKAGE_INSTALLER_NAME }}
-          if-no-files-found: error
       - name: Update devel release
         # PACKAGE_INSTALLER_NAME is only produced by the Release build step;
         # Debug matrix jobs must skip this or the gh upload runs with an empty

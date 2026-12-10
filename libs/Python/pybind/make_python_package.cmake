@@ -120,6 +120,16 @@ foreach (PYTHON_EXTRA_LIB ${PYTHON_EXTRA_LIBRARIES})
     endif()
 endforeach ()
 
+# Use the dependency bundlers' canonical runtime directory on every platform.
+# Staging AICore at the package root on macOS/Windows left a second copy when
+# the bundler collected pybind's dependencies into lib/. Their loader paths
+# already resolve lib/ (macOS @loader_path/../lib, Windows add_dll_directory).
+if(PYTHON_AICORE_LIBRARY)
+    file(COPY "${PYTHON_AICORE_LIBRARY}"
+         DESTINATION "${PYTHON_INSTALL_LIB_DESTINATION}"
+         FOLLOW_SYMLINK_CHAIN)
+endif()
+
 # 3) Configured files and supporting files
 configure_file("${PYTHON_PACKAGE_SRC_DIR}/setup.py"
                "${PYTHON_PACKAGE_DST_DIR}/setup.py")
@@ -429,3 +439,14 @@ file(COPY "${PYTHON_PACKAGE_SRC_DIR}/../examples/Python/"
      DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/examples")
 file(COPY "${PYTHON_PACKAGE_SRC_DIR}/../examples/Python/"
      DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/examples")
+
+# Only the wheel staging tree is a runtime distribution; retain SDK link inputs
+# in the build/install trees. Run after all dependency, resource and example copies.
+file(GLOB_RECURSE _sdk_archives
+    "${PYTHON_PACKAGE_DST_DIR}/*.[aA]" "${PYTHON_PACKAGE_DST_DIR}/*.[lL][iI][bB]")
+foreach(_archive IN LISTS _sdk_archives)
+    file(REMOVE "${_archive}")
+    if(EXISTS "${_archive}" OR IS_SYMLINK "${_archive}")
+        message(FATAL_ERROR "Cannot remove SDK archive from wheel: ${_archive}")
+    endif()
+endforeach()

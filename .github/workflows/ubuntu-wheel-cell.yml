@@ -153,6 +153,31 @@ jobs:
           df -h
           docker system df
 
+      - name: Validate produced wheels
+        # basename(1) leaves a literal glob pattern when nothing matched, so a
+        # silently missing wheel would otherwise only surface later in the
+        # test job. Fail here with a clear message instead.
+        run: |
+          echo "CUDA wheel: ${PIP_PKG_NAME}"
+          echo "CPU wheel:  ${PIP_CPU_PKG_NAME}"
+          ls -l ${PIP_PKG_NAME} ${PIP_CPU_PKG_NAME}
+
+      # Publish each installable wheel as its own artifact. The test-wheel
+      # matrix downloads both names with its cloudviewer*-manylinux*.whl glob.
+      - name: Upload CUDA wheel to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PIP_PKG_NAME }}
+          path: ${{ env.PIP_PKG_NAME }}
+          if-no-files-found: error
+
+      - name: Upload CPU wheel to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PIP_CPU_PKG_NAME }}
+          path: ${{ env.PIP_CPU_PKG_NAME }}
+          if-no-files-found: error
+
       - name: Test Ubuntu 20.04 wheels in Docker (glibc 2.31)
         if: inputs.ubuntu_codename == 'focal'
         run: |
@@ -223,31 +248,6 @@ jobs:
             ubuntu-wheel-compile.log
             ubuntu-wheel-ccache.log
           if-no-files-found: ignore
-
-      - name: Validate produced wheels
-        # basename(1) leaves a literal glob pattern when nothing matched, so a
-        # silently missing wheel would otherwise only surface later in the
-        # test job. Fail here with a clear message instead.
-        run: |
-          echo "CUDA wheel: ${PIP_PKG_NAME}"
-          echo "CPU wheel:  ${PIP_CPU_PKG_NAME}"
-          ls -l ${PIP_PKG_NAME} ${PIP_CPU_PKG_NAME}
-
-      # Publish each installable wheel as its own artifact. The test-wheel
-      # matrix downloads both names with its cloudviewer*-manylinux*.whl glob.
-      - name: Upload CUDA wheel to GitHub artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.PIP_PKG_NAME }}
-          path: ${{ env.PIP_PKG_NAME }}
-          if-no-files-found: error
-
-      - name: Upload CPU wheel to GitHub artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.PIP_CPU_PKG_NAME }}
-          path: ${{ env.PIP_CPU_PKG_NAME }}
-          if-no-files-found: error
 
       - name: Update devel release
         if: ${{ github.ref == 'refs/heads/main' }}

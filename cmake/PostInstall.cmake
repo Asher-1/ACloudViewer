@@ -151,13 +151,15 @@ if (APPLE)
 endif()
 
 if (UNIX AND NOT APPLE)
-    # deploy libs, plugins and translations for ACloudViewer
+    # Deploy runtime files; static archives are SDK link inputs, not runtime
+    # dependencies. Keep them in the install prefix for SDK consumers only.
     file(COPY 
         "${CMAKE_INSTALL_PREFIX}/${LIBS_FOLDER_NAME}"
         "${CMAKE_INSTALL_PREFIX}/plugins"
         "${CMAKE_INSTALL_PREFIX}/translations"
         DESTINATION "${MAIN_DEPLOY_PATH}"
         USE_SOURCE_PERMISSIONS
+        REGEX "\\.([aA]|[lL][iI][bB])$" EXCLUDE
     )
 
     # Spirula Studio executable (BUILD_SPIRULA): 3rdparty/spirula installs it
@@ -388,6 +390,24 @@ if (${BUILD_GUI} STREQUAL "ON")
         replace_version_in_file("${CV_DESKTOP}")
     endif()
 endif()
+
+# Runtime components must not contain SDK archives, including import libraries
+# copied with embedded Python. Leave the SDK install prefix untouched.
+foreach(_runtime_dir "${MAIN_DEPLOY_PATH}" "${CLOUDVIEWER_DEPLOY_PATH}" "${COLMAP_DEPLOY_PATH}")
+    file(GLOB_RECURSE _sdk_archives
+        "${_runtime_dir}/*.[aA]" "${_runtime_dir}/*.[lL][iI][bB]")
+    if(APPLE AND _sdk_archives)
+        # lib_bundle_app.py strips these before signature_app.py signs the app.
+        # Never alter a signed payload here; reject stale or unbundled inputs.
+        message(FATAL_ERROR "SDK archives in signed runtime bundle: ${_sdk_archives}")
+    endif()
+    foreach(_archive IN LISTS _sdk_archives)
+        file(REMOVE "${_archive}")
+        if(EXISTS "${_archive}" OR IS_SYMLINK "${_archive}")
+            message(FATAL_ERROR "Cannot remove SDK archive from runtime bundle: ${_archive}")
+        endif()
+    endforeach()
+endforeach()
 
 ## 3. Package
 set(OUTPUT_CLOUDVIEWER_PACKAGE_PATH ${CMAKE_INSTALL_PREFIX}/${ACLOUDVIEWER_PACKAGE_NAME}.${PACKAGE_EXTENSION})

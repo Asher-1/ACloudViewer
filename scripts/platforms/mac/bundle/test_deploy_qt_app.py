@@ -49,6 +49,15 @@ class DeployQtAppTests(unittest.TestCase):
             tinfo = conda / "libtinfo.6.dylib"
             curses.write_bytes(b"\xcf\xfa\xed\xfe")
             tinfo.write_bytes(b"\xcf\xfa\xed\xfe")
+            archives = [
+                config.bundle_abs_path / "Contents/Resources/python/numpy/libnpymath.a",
+                config.frameworks_path / "SDK.LIB",
+            ]
+            for archive in archives:
+                archive.parent.mkdir(parents=True, exist_ok=True)
+                archive.write_bytes(b"SDK link input")
+            source_archive = conda / "libSDK.a"
+            source_archive.write_bytes(b"SDK link input")
             linked = {
                 "ACloudViewer": ("", ["@rpath/libncurses.6.dylib"], []),
                 curses.name: (str(curses), [str(tinfo)], []),
@@ -63,6 +72,8 @@ class DeployQtAppTests(unittest.TestCase):
             bundled_curses = config.frameworks_path / curses.name
             bundled_tinfo = config.frameworks_path / tinfo.name
             self.assertEqual(bundled_tinfo.read_bytes(), tinfo.read_bytes())
+            self.assertTrue(all(not archive.exists() for archive in archives))
+            self.assertTrue(source_archive.exists())
             run.assert_any_call([
                 "install_name_tool", "-change", str(tinfo),
                 "@loader_path/libtinfo.6.dylib", str(bundled_curses),

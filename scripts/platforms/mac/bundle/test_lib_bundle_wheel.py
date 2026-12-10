@@ -247,6 +247,141 @@ class CheckWheelTest(unittest.TestCase):
 class CMakePackagingTest(unittest.TestCase):
     """Exercise the production CMake command blocks without a macOS build."""
 
+    def test_runtime_distributions_exclude_sdk_link_inputs(self):
+        repo = HERE.parents[3]
+        installer = (repo / "cmake/PostInstall.cmake").read_text().partition(
+            "# Runtime components must not contain SDK archives")[2].partition("\n")[2].split(
+                "## 3. Package")[0]
+        wheel = (repo / "libs/Python/pybind/make_python_package.cmake"
+                 ).read_text().partition(
+                     "# Only the wheel staging tree is a runtime distribution")[2].partition("\n")[2]
+        for kind, platform in (("installer", "Linux"),
+                               ("installer", "Windows"), ("wheel", "Linux"),
+                               ("wheel", "Windows"), ("wheel", "Darwin")):
+            with self.subTest(kind=kind, platform=platform), \
+                    tempfile.TemporaryDirectory(prefix="runtime SDK filter ") as tmp:
+                root = pathlib.Path(tmp)
+                sdk = root / "sdk.lib"
+                sdk.write_bytes(b"SDK input outside runtime staging")
+                stages = [root / name for name in ("main", "viewer", "colmap")]
+                for stage in stages:
+                    (stage / "nested").mkdir(parents=True)
+                driver = root / "filter.cmake"
+                driver.write_text(
+                    f'set(APPLE {"ON" if platform == "Darwin" else "OFF"})\n'
+                    f'set(MAIN_DEPLOY_PATH "{stages[0].as_posix()}")\n'
+                    f'set(CLOUDVIEWER_DEPLOY_PATH "{stages[1].as_posix()}")\n'
+                    f'set(COLMAP_DEPLOY_PATH "{stages[2].as_posix()}")\n'
+                    f'set(PYTHON_PACKAGE_DST_DIR "{root.as_posix()}/main")\n' +
+                    (installer if kind == "installer" else wheel))
+                active = stages if kind == "installer" else stages[:1]
+                for _ in range(2):
+                    for stage in active:
+                        for name in ("SDK.a", "SDK.A", "SDK.lib", "SDK.LIB"):
+                            (stage / "nested" / name).write_bytes(b"link input")
+                        for name in ("runtime.so", "runtime.dylib", "runtime.dll",
+                                     "module.pyd", "resource.dat"):
+                            (stage / "nested" / name).write_bytes(b"runtime")
+                    subprocess.run(["cmake", "-P", str(driver)], check=True,
+                                   capture_output=True, text=True)
+                    for stage in active:
+                        self.assertEqual(
+                            sorted(p.name for p in (stage / "nested").iterdir()),
+                            ["module.pyd", "resource.dat", "runtime.dll",
+                             "runtime.dylib", "runtime.so"])
+                    self.assertEqual(sdk.read_bytes(), b"SDK input outside runtime staging")
+
+    def test_installer_rejects_sdk_archives_in_signed_macos_payload(self):
+        script = (HERE.parents[3] / "cmake/PostInstall.cmake").read_text()
+        block = script.partition(
+            "# Runtime components must not contain SDK archives")[2].partition("\n")[2].split(
+                "## 3. Package")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            archive = root / "ACloudViewer.app/Contents/Resources/SDK.a"
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b"signed resource")
+            driver = root / "stage.cmake"
+            driver.write_text(
+                f'set(MAIN_DEPLOY_PATH "{root.as_posix()}")\n'
+                'set(CLOUDVIEWER_DEPLOY_PATH "${MAIN_DEPLOY_PATH}/viewer")\n'
+                'set(COLMAP_DEPLOY_PATH "${MAIN_DEPLOY_PATH}/colmap")\n'
+                'set(APPLE ON)\n' + block)
+            result = subprocess.run(["cmake", "-P", str(driver)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SDK archives in signed runtime bundle", result.stderr)
+            self.assertEqual(archive.read_bytes(), b"signed resource")
+
+    def test_aicore_has_one_canonical_runtime_copy_on_every_platform(self):
+        repo = HERE.parents[3]
+        script = (repo /
+                  "libs/Python/pybind/make_python_package.cmake").read_text()
+        copy_start = script.index("# Include additional libraries")
+        copy_block = script[copy_start:script.
+                            index("# 3) Configured files", copy_start)]
+        producer = (repo / "libs/Python/pybind/CMakeLists.txt").read_text()
+        producer = producer[producer.index("set(PYTHON_EXTRA_LIBRARIES"):
+                            producer.index("# Use `make python-package`")]
+        with tempfile.TemporaryDirectory(prefix="wheel runtime copy ") as tmp:
+            root = pathlib.Path(tmp)
+            for platform, aicore, tbb in (("Darwin", "libAICore.dylib",
+                                           "libtbb.dylib"),
+                                          ("Windows", "AICore.dll",
+                                           "tbb.dll"), ("Linux", "libAICore.so",
+                                                        "libtbb.so")):
+                with self.subTest(platform=platform):
+                    source, wheel = root / platform, root / (platform +
+                                                             " wheel")
+                    source.mkdir()
+                    wheel.mkdir()
+                    (source / aicore).write_bytes(b"current AICore runtime")
+                    (source / tbb).write_bytes(b"TBB runtime")
+                    (source / "CMakeLists.txt").write_text(
+                        "cmake_minimum_required(VERSION 3.18)\nproject(Stage NONE)\n"
+                        "set(AICore_ENABLED ON)\n"
+                        "add_library(AICore SHARED IMPORTED)\n"
+                        "add_library(TBB::tbb SHARED IMPORTED)\n"
+                        f'set_target_properties(AICore PROPERTIES IMPORTED_LOCATION "{source / aicore}")\n'
+                        f'set_target_properties(TBB::tbb PROPERTIES IMPORTED_LOCATION "{source / tbb}")\n'
+                        + producer +
+                        '\nfile(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/runtime.cmake" '
+                        'CONTENT "set(PYTHON_EXTRA_LIBRARIES \\"${PYTHON_EXTRA_LIBRARIES}\\")\\n'
+                        'set(PYTHON_AICORE_LIBRARY \\"${PYTHON_AICORE_LIBRARY}\\")\\n")\n'
+                    )
+                    build = source / "build"
+                    subprocess.run(
+                        ["cmake", "-S",
+                         str(source), "-B",
+                         str(build)],
+                        check=True,
+                        capture_output=True,
+                        text=True)
+                    runtime_vars = (build / "runtime.cmake").read_text()
+                    driver = source / "stage.cmake"
+                    driver.write_text(
+                        runtime_vars +
+                        f'\nset(PYTHON_PACKAGE_DST_DIR "{wheel}")\n'
+                        'set(PYTHON_INSTALL_LIB_DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/lib")\n'
+                        'file(MAKE_DIRECTORY "${PYTHON_INSTALL_LIB_DESTINATION}")\n'
+                        f'set(APPLE {"ON" if platform == "Darwin" else "OFF"})\n'
+                        f'set(UNIX {"OFF" if platform == "Windows" else "ON"})\n'
+                        + copy_block)
+                    for _ in range(2):
+                        subprocess.run(
+                            ["cmake", "-P", str(driver)],
+                            check=True,
+                            capture_output=True,
+                            text=True)
+                    copies = list(wheel.rglob(aicore))
+                    self.assertEqual(copies,
+                                     [wheel / "cloudViewer/lib" / aicore])
+                    self.assertEqual(copies[0].read_bytes(),
+                                     (source / aicore).read_bytes())
+                    tbb_dir = "cloudViewer/lib" if platform == "Linux" else "cloudViewer"
+                    self.assertEqual(list(wheel.rglob(tbb)),
+                                     [wheel / tbb_dir / tbb])
+
     def test_bundle_arguments_and_failure_propagation(self):
         script = (HERE.parents[3] / "libs/Python/pybind/make_python_package.cmake").read_text()
         block = script[script.index("    set(_mac_wheel_bundle_args"):
