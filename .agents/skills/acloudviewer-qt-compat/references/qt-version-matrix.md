@@ -42,7 +42,10 @@ breakage in this repo is linkage/behavior, not version incompatibility.
 - Qt 5.14.2 at `/opt/Qt5.14.2/5.14.2/gcc_64` (`Qt5_DIR` in CMakeCache).
 - VTK 9.3.1 / PCL 1.14.1 (Qt5-linked), system paths.
 
-### Qt6 (`build_app_qt6`)
+### Qt6 6.5.3 (`build_app_qt6`) — RETIRED 2026-12-10
+- This tree and its prefixes (`/opt/qt6/6.5.3`, `/opt/qt6-deps`) were deleted: Qt 6.5.3
+  maps to no CI cell (`docker/docker_build.sh` `set_qt_vars` covers noble 6.4.2 and
+  resolute 6.10.2 only). The recipe below stays as the historical deployment record.
 - Qt 6.5.3 (LTS) via aqt at `/opt/qt6/6.5.3/gcc_64` (non-conda, root-free).
 - Qt6-linked deps at `/opt/qt6-deps`: **VTK 9.4.2** (`-DVTK_QT_VERSION=6`) + **PCL 1.15.1**
   built against that Qt6 VTK.
@@ -59,7 +62,8 @@ breakage in this repo is linkage/behavior, not version incompatibility.
   `/opt/qt64-deps`, `/opt/qt610-deps`, each **VTK 9.4.2** (`-DVTK_QT_VERSION=6`,
   `GUISupportQtQuick=DONT_WANT`, `VTK_WRAP_PYTHON=OFF`) + **PCL 1.15.1** (`WITH_QT=AUTO`).
   Recipe script: `/tmp/build_qt_deps.sh <QT_DIR> <PREFIX> <JOBS> <TAG>`.
-- App trees `build_app_qt64` / `build_app_qt610` mirror `build_app_qt6` options.
+- App trees `build_app_qt64` / `build_app_qt610` mirror `build_app` options + `-DUSE_QT6=ON`
+  (both now build `PLUGIN_STANDARD_QMULTIVIEWRECON=ON`, matching `util/ci_utils.sh`).
 - **Result**: full build 0 FAILED on both; qAnyLabeling 44/44 on both; VTK/layout GUI
   tests pass on both. Two Qt6.10-specific test fixes were required (root-causes #12, #13),
   both verified back-compatible on Qt 5.14.2 / 6.5.3 / 6.4.2 / 6.10.2.

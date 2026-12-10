@@ -219,9 +219,9 @@ behavior, never "VTK incompatible with Qt6"; do not downgrade versions to mask i
 **Verification (hand-back):**
 
 1. Build the affected targets and run the focused `ctest -R <subset>` on
-   **both** Qt majors — `build_app` (Qt5) and `build_app_qt6` (Qt6; add the
-   per-minor trees `build_app_qt64` / `build_app_qt610` when a Qt-minor-specific
-   behavior was touched). Build with `-j24` max; repeat flaky GUI/GL tests 3×.
+   **both** Qt majors — `build_app` (Qt5) and the Qt6 per-minor trees
+   `build_app_qt64` (Qt 6.4.2, noble CI cell) / `build_app_qt610` (Qt 6.10.2,
+   resolute CI cell). Build with `-j24` max; repeat flaky GUI/GL tests 3×.
 2. Offscreen GL tests need a real GL context: `xvfb-run -a` +
    `QT_QPA_PLATFORM=xcb` (the offscreen platform has no `QOpenGLWidget` GL).
    Graphics and model selections skip under a bare ctest; export
