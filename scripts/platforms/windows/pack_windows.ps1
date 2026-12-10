@@ -193,6 +193,18 @@ function Process-File {
         }
         
         if ($depPath) {
+            # Windows services/API DLLs belong to the target OS, not the app.
+            # Keep the app-local MSVC redistributable even when PATH resolves
+            # it inside System32; third-party DLLs outside Windows still copy.
+            $systemRoot = $env:SystemRoot
+            $isMsvcRuntime = $dep -match '^(msvcp140(?:_\w+)?|vcruntime140(?:_\w+)?|concrt140|vccorlib140|vcomp140)\.dll$'
+            if ($systemRoot -and -not $isMsvcRuntime) {
+                $windowsPrefix = [IO.Path]::GetFullPath($systemRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+                if ([IO.Path]::GetFullPath($depPath).StartsWith($windowsPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    Write-Host "Use target Windows runtime: $depPath"
+                    continue
+                }
+            }
             # copy dep to given output folder
             $targetPath = Join-Path $OutputFolder $dep
             if (-not (Test-Path $targetPath)) {

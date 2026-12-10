@@ -13,6 +13,61 @@ NAMES = ("test_qpythonruntime_binding_types", "test_qpythonruntime_plugin_loadin
          "test_qpythonruntime_binding_contracts")
 
 
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_minimal_python_install_keeps_runtime_without_test_payload(platform, tmp_path):
+    source, dest = tmp_path / "source with spaces", tmp_path / "installed"
+    source.mkdir()
+    prefix = source / "python"
+    stdlib = "Lib" if platform == "windows" else "lib/python3.13"
+    dynload = "DLLs" if platform == "windows" else stdlib + "/lib-dynload"
+    site = stdlib + "/site-packages"
+    keep = [
+        stdlib + "/json/__init__.py", stdlib + "/ctypes/__init__.py",
+        stdlib + "/unittest/__init__.py", dynload + "/_ssl.so",
+        dynload + "/_ctypes.so", site + "/numpy/__init__.py",
+        site + "/numpy/testing/__init__.py",
+        site + "/numpy/_core/_multiarray_umath.so",
+        site + "/numpy/_core/_multiarray_tests.so",
+        site + "/numpy-2.0.dist-info/METADATA", site + "/numpy.libs/blas.dll",
+        site + "/pip/_internal/operations/build/__init__.py",
+        site + "/pip/_vendor/test/runtime.py",
+        site + "/pip-26.0.dist-info/entry_points.txt",
+    ]
+    omit = [
+        stdlib + "/test/support/data.dat", stdlib + "/idlelib/idle_test/data.dat",
+        dynload + "/_testcapi.pyd", dynload + "/_ctypes_test.so",
+        dynload + "/_xxtestfuzz.so", site + "/numpy/_core/tests/sample.bin",
+        site + "/numpy/random/tests/data/sample.csv",
+        site + "/numpy/benchmarks/sample.bin",
+    ]
+    for name in (*keep, *omit):
+        path = prefix / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    (source / "requirements-release.txt").write_text("numpy\npip\n")
+    (source / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.24)\nproject(python_copy NONE)\n"
+        f'include("{ROOT.as_posix()}/cmake/CMakeInclude.cmake")\n'
+        f'include("{ROOT.as_posix()}/plugins/core/Standard/qPythonRuntime/cmake/Helpers.cmake")\n'
+        f'set(PYTHON_BASE_PREFIX "{prefix.as_posix()}")\n'
+        f'set(PYTHON_VERSION_DIR "{prefix.as_posix()}/{stdlib}")\n'
+        f'set(PYTHON_SITELIB "{prefix.as_posix()}/{site}")\n'
+        f'set(PYTHON_LIB_NAME "{stdlib.split("/")[0]}")\n'
+        'set(PYTHON_NAME "python3.13")\n'
+        f'set(PYTHON_EXECUTABLE "{Path(sys.executable).as_posix()}")\n'
+        f'copy_{"win" if platform == "windows" else "linux"}_python_env_minimal("{dest.as_posix()}")\n')
+    build = source / "build"
+    for args in (["cmake", "-S", str(source), "-B", str(build)],
+                 ["cmake", "--install", str(build)]):
+        result = subprocess.run(args, capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+    for name in keep:
+        assert (dest / name).read_bytes() == b"fixture", name
+    for name in omit:
+        assert not (dest / name).exists(), name
+        assert (prefix / name).exists(), name
+
+
 def configure_gate(scenario, tmp_path):
     assert shutil.which("cmake") and shutil.which("ctest")
     source = tmp_path / "source with spaces"

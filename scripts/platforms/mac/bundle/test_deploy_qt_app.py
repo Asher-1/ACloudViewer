@@ -5,11 +5,50 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from bundle_slim import copy_python_stdlib, copy_release_site_packages
 from deploy_qt_app import Deployer
 from lib_bundle_app import CCAppBundleConfig, CCBundler
 
 
 class DeployQtAppTests(unittest.TestCase):
+    def test_embedded_python_omits_tests_but_keeps_runtime_and_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source, dest = root / "python", root / "embedded"
+            keep = (
+                "json/__init__.py", "ctypes/__init__.py", "unittest/__init__.py",
+                "lib-dynload/_ssl.so", "lib-dynload/_ctypes.so",
+                "site-packages/numpy/__init__.py",
+                "site-packages/numpy/testing/__init__.py",
+                "site-packages/numpy/_core/_multiarray_umath.so",
+                "site-packages/numpy/_core/_multiarray_tests.so",
+                "site-packages/numpy-2.0.dist-info/METADATA",
+                "site-packages/numpy.libs/blas.dylib",
+                "site-packages/pip/_internal/operations/build/__init__.py",
+                "site-packages/pip/_vendor/test/runtime.py",
+                "site-packages/pip-26.0.dist-info/entry_points.txt",
+            )
+            omit = (
+                "test/support/data.dat", "idlelib/idle_test/data.dat",
+                "lib-dynload/_testcapi.so", "lib-dynload/_ctypes_test.so",
+                "lib-dynload/_xxtestfuzz.so", "json/__pycache__/cache.pyc",
+                "site-packages/numpy/_core/tests/test_math.py",
+                "site-packages/numpy/random/tests/data/sample.csv",
+                "site-packages/numpy/benchmarks/data.dat",
+            )
+            for name in (*keep, *omit):
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            with patch("bundle_slim.load_release_packages", return_value=["numpy", "pip"]):
+                copy_python_stdlib(source, dest)
+                copy_release_site_packages(source / "site-packages", dest / "site-packages")
+            for name in keep:
+                self.assertEqual((dest / name).read_bytes(), b"fixture", name)
+            for name in omit:
+                self.assertFalse((dest / name).exists(), name)
+                self.assertTrue((source / name).exists(), name)
+
     def test_copies_cocoa_and_offscreen_platform_plugins(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

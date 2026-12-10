@@ -120,11 +120,11 @@ foreach (PYTHON_EXTRA_LIB ${PYTHON_EXTRA_LIBRARIES})
     endif()
 endforeach ()
 
-# Use the dependency bundlers' canonical runtime directory on every platform.
-# Staging AICore at the package root on macOS/Windows left a second copy when
-# the bundler collected pybind's dependencies into lib/. Their loader paths
-# already resolve lib/ (macOS @loader_path/../lib, Windows add_dll_directory).
-if(PYTHON_AICORE_LIBRARY)
+# Windows/Linux stage AICore once in the canonical runtime directory. On
+# macOS the bundler collects it through pybind at its original build location,
+# where @loader_path still resolves siblings such as libCVCoreLib.dylib, then
+# copies that dependency closure into lib/ and relocates its rpaths together.
+if(PYTHON_AICORE_LIBRARY AND NOT APPLE)
     file(COPY "${PYTHON_AICORE_LIBRARY}"
          DESTINATION "${PYTHON_INSTALL_LIB_DESTINATION}"
          FOLLOW_SYMLINK_CHAIN)

@@ -373,6 +373,44 @@ class CMakePackagingTest(unittest.TestCase):
                             check=True,
                             capture_output=True,
                             text=True)
+                    if platform == "Darwin":
+                        # AICore's @loader_path points at build siblings until
+                        # dependency collection finishes. Pre-copying it into
+                        # lib/ loses CVCoreLib, even though pybind still resolves
+                        # the original AICore correctly (PR #171 macOS failure).
+                        core = source / "libCVCoreLib.dylib"
+                        core.write_bytes(b"CVCoreLib runtime")
+                        cpu = wheel / "cloudViewer/cpu"
+                        cpu.mkdir()
+                        pybind = cpu / "pybind.so"
+                        pybind.write_bytes(b"pybind module")
+                        config = bundler.CCWheelBundleConfig(
+                            wheel / "cloudViewer", source / "conda/lib", "-",
+                            False)
+
+                        def dependencies(path):
+                            names = {
+                                pybind.name: [aicore],
+                                aicore: [core.name],
+                            }.get(path.name, [])
+                            return [pathlib.Path(name) for name in names], []
+
+                        def rpaths(path):
+                            return [str(source)] if path == pybind else [
+                                "@loader_path"
+                            ]
+
+                        with mock.patch.object(bundler.CCWheelBundler,
+                                               "_get_lib_dependencies",
+                                               side_effect=dependencies), \
+                                mock.patch.object(bundler.CCWheelBundler,
+                                                  "_get_rpath", side_effect=rpaths), \
+                                mock.patch.object(bundler.CCWheelBundler,
+                                                  "_add_rpath"):
+                            bundler.CCWheelBundler(config).bundle()
+                        self.assertEqual(
+                            (wheel / "cloudViewer/lib" / core.name).read_bytes(),
+                            core.read_bytes())
                     copies = list(wheel.rglob(aicore))
                     self.assertEqual(copies,
                                      [wheel / "cloudViewer/lib" / aicore])

@@ -409,6 +409,27 @@ foreach(_runtime_dir "${MAIN_DEPLOY_PATH}" "${CLOUDVIEWER_DEPLOY_PATH}" "${COLMA
     endforeach()
 endforeach()
 
+# Copied pyenv/Conda libpython binaries bypass our Release linker flags and
+# can carry large DWARF sections. Strip only the staged runtime copies; keep
+# dynamic symbols, SDK libraries and both loader locations intact.
+if(UNIX AND NOT APPLE)
+    file(GLOB _python_runtime_libs
+        "${DEPLOY_LIB_PATH}/libpython*.so*"
+        "${MAIN_DEPLOY_PATH}/plugins/Python/lib/libpython*.so*")
+    if(_python_runtime_libs)
+        find_program(_runtime_strip NAMES strip REQUIRED)
+    endif()
+    foreach(_python_lib IN LISTS _python_runtime_libs)
+        if(NOT IS_SYMLINK "${_python_lib}")
+            execute_process(COMMAND "${_runtime_strip}" --strip-debug "${_python_lib}"
+                RESULT_VARIABLE _strip_result ERROR_VARIABLE _strip_error)
+            if(NOT _strip_result STREQUAL "0")
+                message(FATAL_ERROR "Cannot strip runtime Python debug info: ${_python_lib}: ${_strip_error}")
+            endif()
+        endif()
+    endforeach()
+endif()
+
 ## 3. Package
 set(OUTPUT_CLOUDVIEWER_PACKAGE_PATH ${CMAKE_INSTALL_PREFIX}/${ACLOUDVIEWER_PACKAGE_NAME}.${PACKAGE_EXTENSION})
 if (${PACKAGE} STREQUAL "ON") # package

@@ -82,6 +82,15 @@ def _python_tree_ignore(_dir: str, names: list[str]) -> set[str]:
             ignored.add(name)
         if name.endswith((".pyc", ".pyo")):
             ignored.add(name)
+    directory = Path(_dir)
+    if "numpy" in directory.parts:
+        # Keep numpy.testing and the runtime/native dependencies it imports.
+        ignored.update({"tests", "benchmarks"}.intersection(names))
+    if directory.name == "idlelib":
+        ignored.update({"idle_test"}.intersection(names))
+    if directory.name == "lib-dynload":
+        ignored.update(name for name in names if name.startswith(
+            ("_test", "_ctypes_test", "_xxtestfuzz")))
     return ignored
 
 
@@ -102,7 +111,7 @@ def load_release_packages() -> list[str]:
 
 
 def required_runtime_imports() -> tuple[str, ...]:
-    return ("numpy", "pip", "setuptools", "tqdm", "invoke", "typing_extensions", "laspy")
+    return ("numpy", "pip", "setuptools", "typing_extensions", "laspy")
 
 
 def _package_paths(src: Path, pkg: str) -> list[Path]:

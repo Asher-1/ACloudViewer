@@ -195,6 +195,7 @@ jobs:
         # util/tests/test_ci_utils.ps1 and run under the same pwsh shell here.
         if: matrix.CONFIG == 'Release' && matrix.BUILD_CUDA_MODULE == 'OFF'
         run: |
+          & "${{ env.SRC_DIR }}\scripts\platforms\windows\test_pack_windows.ps1"
           & "${{ env.SRC_DIR }}\util\tests\test_ci_utils.ps1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
