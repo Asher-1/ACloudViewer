@@ -959,19 +959,27 @@ set(cloudviewer_helper_utils "")
 set (ACLOUDVIEWER_INSTALL_PATH "${DEPLOY_ROOT_PATH}/packages/${MAIN_APP_NAME}/data")
 
 if (NOT APPLE) # already down on macos
+    if(WIN32)
+        set(_runtime_helper_extensions "bat|ico|png")
+    else()
+        set(_runtime_helper_extensions "sh|desktop|png")
+    endif()
     # for ACloudViewer
     file(GLOB main_helper_utils "${SCRIPTS_BASE_PATH}/${MAIN_APP_NAME}/${MAIN_APP_NAME}*" )
+    list(FILTER main_helper_utils INCLUDE REGEX "\\.(${_runtime_helper_extensions})$")
     list(APPEND main_documents_list ${main_helper_utils})
 
     # for CloudViewer
     if (BUILD_GUI)
         file(GLOB cloudviewer_helper_files "${SCRIPTS_BASE_PATH}/${CLOUDVIEWER_APP_NAME}/${CLOUDVIEWER_APP_NAME}*" )
+        list(FILTER cloudviewer_helper_files INCLUDE REGEX "\\.(${_runtime_helper_extensions})$")
         list(APPEND cloudviewer_helper_utils ${cloudviewer_helper_files})
     endif()
 
     # for Colmap
     if (BUILD_RECONSTRUCTION)
         file(GLOB colmap_helper_files "${SCRIPTS_BASE_PATH}/${COLMAP_APP_NAME}/${COLMAP_APP_NAME}*" )
+        list(FILTER colmap_helper_files INCLUDE REGEX "\\.(${_runtime_helper_extensions})$")
         list(APPEND colmap_helper_utils ${colmap_helper_files})
     endif()
 

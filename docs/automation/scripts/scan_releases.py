@@ -189,19 +189,23 @@ def parse_wheel_asset(asset_name: str) -> Optional[Dict]:
         data['cuda'] = 'cpu' if 'cpu' in asset_name.lower() else 'cuda'
         
         # Map manylinux version to Ubuntu version
-        # manylinux_2_27 = CentOS 7 / RHEL 7 (glibc 2.17)
+        # manylinux_2_27 = Ubuntu 18.04
         # manylinux_2_31 = Ubuntu 20.04
         # manylinux_2_35 = Ubuntu 22.04
         # manylinux_2_39 = Ubuntu 24.04
-        manylinux_minor = data.get('manylinux_minor', '35')
+        # manylinux_2_43 = Ubuntu 26.04
+        manylinux_version = f"{data['manylinux_major']}_{data['manylinux_minor']}"
         manylinux_map = {
-            '27': 'ubuntu18.04',
-            '31': 'ubuntu20.04',
-            '35': 'ubuntu22.04',
-            '39': 'ubuntu24.04'
+            '2_27': 'ubuntu18.04',
+            '2_31': 'ubuntu20.04',
+            '2_35': 'ubuntu22.04',
+            '2_39': 'ubuntu24.04',
+            '2_43': 'ubuntu26.04'
         }
-        data['os_version'] = manylinux_map.get(manylinux_minor, 'ubuntu22.04')
-        print(f"   ℹ️  Mapped manylinux_2_{manylinux_minor} → {data['os_version']}")
+        data['os_version'] = manylinux_map.get(manylinux_version)
+        if data['os_version'] is None:
+            return None
+        print(f"   ℹ️  Mapped manylinux_{manylinux_version} → {data['os_version']}")
     
     data['type'] = 'wheel'
     return data

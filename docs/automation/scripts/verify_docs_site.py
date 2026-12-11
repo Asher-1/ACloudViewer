@@ -413,6 +413,8 @@ def verify_live_smoke(root: Path, base: str, rec: Recorder) -> None:
     command = command.replace('SITE="https://asher-1.github.io/ACloudViewer"',
                               f'SITE="{base}"')
     assert f'SITE="{base}"' in command
+    # Negative controls must finish immediately rather than waiting for Pages.
+    command = command.replace('PROBE_ATTEMPTS=6', 'PROBE_ATTEMPTS=1')
     handler = root / "unified-deploy/404.html"
     original = handler.read_text()
     # Put both matches before a body larger than a pipe buffer. Early-exiting
@@ -437,6 +439,33 @@ def verify_live_smoke(root: Path, base: str, rec: Recorder) -> None:
                                     timeout=30)
             rec.check("live smoke: " + name, result.returncode == expected,
                       result.stdout + result.stderr)
+        handler.write_text(original)
+        downloads = root / "unified-deploy/downloads_data.json"
+        expected_index = downloads.read_bytes()
+        try:
+            for name, body in (("stale Downloads index", b'{"generated_at":"old"}'),
+                               ("missing Downloads index", None)):
+                if body is None:
+                    downloads.unlink()
+                else:
+                    downloads.write_bytes(body)
+                # Keep the uploaded expectation separate from the served tree.
+                shell = command.replace('DOWNLOADS=unified-deploy/downloads_data.json',
+                                        'DOWNLOADS=website-deploy/downloads_data.json')
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", shell],
+                                        cwd=root, capture_output=True, text=True,
+                                        timeout=30)
+                rec.check("live smoke: " + name, result.returncode == 1,
+                          result.stdout + result.stderr)
+        finally:
+            downloads.write_bytes(expected_index)
+        shell = command.replace('DOWNLOADS=unified-deploy/downloads_data.json',
+                                'DOWNLOADS=absent-artifact/downloads_data.json')
+        result = subprocess.run(["bash", "-euo", "pipefail", "-c", shell],
+                                cwd=root, capture_output=True, text=True,
+                                timeout=30)
+        rec.check("live smoke: uploaded artifact has no Downloads index",
+                  result.returncode == 1, result.stdout + result.stderr)
     finally:
         handler.write_text(original)
 

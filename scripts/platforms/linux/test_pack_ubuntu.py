@@ -16,6 +16,119 @@ PACK_SCRIPT = Path(__file__).with_name("pack_ubuntu.sh")
     "requires Linux and a C compiler")
 class PackUbuntuTest(unittest.TestCase):
 
+    @unittest.skipUnless(
+        shutil.which("cmake") and shutil.which("strip") and
+        shutil.which("readelf"), "requires CMake and binutils")
+    def test_installer_excludes_sdk_archives_and_keeps_relocatable_runtime(
+            self):
+        script = (PACK_SCRIPT.parents[3] /
+                  "cmake/PostInstall.cmake").read_text()
+        start = script.index("    file(COPY",
+                             script.index("if (UNIX AND NOT APPLE)"))
+        block = script[start:script.
+                       index("    # Spirula Studio executable", start)]
+        cleanup = script.partition(
+            "# Runtime components must not contain SDK archives")[2].partition(
+                "\n")[2].split("## 3. Package")[0]
+        with tempfile.TemporaryDirectory(
+                prefix="acv runtime copy ") as directory:
+            root = Path(directory)
+            prefix, stage = root / "sdk", root / "distributed"
+            for name in ("lib/nested", "plugins", "translations"):
+                (prefix / name).mkdir(parents=True)
+            for name in ("lib/libSDK.a", "lib/nested/libSDK.a"):
+                (prefix / name).write_bytes(b"SDK archive")
+            (prefix / "plugins/runtime.dat").write_bytes(b"plugin resource")
+            (prefix / "translations/app.qm").write_bytes(b"translation")
+            for name in ("lib", "plugins"):
+                (stage / name).mkdir(parents=True)
+                (stage / name / "stale.a").write_bytes(b"previous install")
+            (root /
+             "runtime.c").write_text("int acv_runtime(void) { return 42; }\n")
+            subprocess.run([
+                "cc", "-shared", "-fPIC",
+                str(root / "runtime.c"), "-Wl,-soname,libacv_runtime.so.1",
+                "-o",
+                str(prefix / "lib/libacv_runtime.so.1")
+            ],
+                           check=True)
+            (prefix / "lib/libacv_runtime.so").symlink_to("libacv_runtime.so.1")
+            python_lib = "libpython3.13.so.1.0"
+            subprocess.run([
+                "cc", "-g", "-shared", "-fPIC",
+                str(root / "runtime.c"), "-Wl,-soname," + python_lib, "-o",
+                str(prefix / "lib" / python_lib)
+            ],
+                           check=True)
+            python_home = prefix / "plugins/Python"
+            (python_home / "lib").mkdir(parents=True)
+            (python_home / "bin").mkdir()
+            shutil.copy2(prefix / "lib" / python_lib,
+                         python_home / "lib" / python_lib)
+            (python_home / "lib/libpython3.13.so").symlink_to(python_lib)
+            python_original = (prefix / "lib" / python_lib).read_bytes()
+            (root / "main.c").write_text(
+                "extern int acv_runtime(void);\n"
+                "int main(void) { return acv_runtime() != 42; }\n")
+            subprocess.run([
+                "cc",
+                str(root / "main.c"), "-L" + str(prefix / "lib"),
+                "-lacv_runtime", "-Wl,-rpath,$ORIGIN/lib", "-o",
+                str(stage / "app")
+            ],
+                           check=True)
+            subprocess.run([
+                "cc",
+                str(root / "main.c"), "-L" + str(prefix / "lib"),
+                "-l:" + python_lib, "-Wl,-rpath,$ORIGIN/../lib", "-o",
+                str(python_home / "bin/python")
+            ],
+                           check=True)
+            driver = root / "stage.cmake"
+            driver.write_text(
+                f'set(CMAKE_INSTALL_PREFIX "{prefix.as_posix()}")\n'
+                'set(LIBS_FOLDER_NAME "lib")\n'
+                f'set(MAIN_DEPLOY_PATH "{stage.as_posix()}")\n'
+                'set(DEPLOY_LIB_PATH "${MAIN_DEPLOY_PATH}/lib")\n'
+                'set(CLOUDVIEWER_DEPLOY_PATH "${MAIN_DEPLOY_PATH}/viewer")\n'
+                'set(COLMAP_DEPLOY_PATH "${MAIN_DEPLOY_PATH}/colmap")\n' +
+                block + cleanup)
+            for _ in range(2):
+                subprocess.run(["cmake", "-P", str(driver)],
+                               check=True,
+                               capture_output=True,
+                               text=True)
+                self.assertEqual(list(stage.rglob("*.a")), [])
+                self.assertEqual(len(list(prefix.rglob("*.a"))), 2)
+                self.assertTrue((stage / "lib/libacv_runtime.so").is_symlink())
+                self.assertTrue(
+                    (stage /
+                     "plugins/Python/lib/libpython3.13.so").is_symlink())
+                for folder in ("lib", "plugins/Python/lib"):
+                    library = stage / folder / python_lib
+                    sections = subprocess.check_output(
+                        ["readelf", "-S", str(library)], text=True)
+                    self.assertNotIn(".debug_info", sections)
+                    self.assertIn(".dynsym", sections)
+                    self.assertLess(library.stat().st_size,
+                                    len(python_original))
+                    self.assertEqual(
+                        (prefix / folder / python_lib).read_bytes(),
+                        python_original)
+            for name in ("plugins/runtime.dat", "translations/app.qm",
+                         "lib/libacv_runtime.so.1"):
+                self.assertEqual((prefix / name).read_bytes(),
+                                 (stage / name).read_bytes())
+            shutil.rmtree(prefix)
+            env = os.environ.copy()
+            env.pop("LD_LIBRARY_PATH", None)
+            env.pop("LD_PRELOAD", None)
+            subprocess.run([str(stage / "app")], check=True, env=env, cwd=root)
+            subprocess.run([str(stage / "plugins/Python/bin/python")],
+                           check=True,
+                           env=env,
+                           cwd=root)
+
     def test_explicit_cuda_toolkit_overrides_older_module_runpath(self):
         env = os.environ.copy()
         env.pop("LD_LIBRARY_PATH", None)
