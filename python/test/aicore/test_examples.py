@@ -177,6 +177,7 @@ def test_video_sampling_matches_native_zero_based_fixture(
 
     recipe = dict(id='multi_view_recon/pi4-q8_0.gguf',
                   task='multi_view_recon',
+                  mode='pi4',
                   session='MultiViewReconSession',
                   method='infer',
                   options=dict(resize_mode='max_size_nocrop'),
@@ -463,9 +464,10 @@ def test_sam_example_preserves_explicit_thresholds(monkeypatch, thresholds,
                         lambda *args: "model")
     monkeypatch.setattr(module.cv.aicore, "SamSession", Session)
     monkeypatch.setattr(module, "input_paths", lambda *args: ["image"])
-    monkeypatch.setattr(module, "read_image", lambda *args: np.zeros(
-        (2, 3, 3), np.uint8))
-    monkeypatch.setattr(module, "show_result", lambda *args: None)
+    monkeypatch.setattr(sys.modules["_common"], "read_image",
+                        lambda *args: np.zeros((2, 3, 3), np.uint8))
+    monkeypatch.setattr(sys.modules["_common"], "show_result",
+                        lambda *args: None)
     args = [] if thresholds == (0.5, 0.1) else [
         "--score-threshold",
         str(thresholds[0]), "--nms-threshold",
@@ -685,9 +687,9 @@ def test_yolo_heads_dispatch_through_one_entry(monkeypatch, head, confidence):
     monkeypatch.setattr(cv.aicore, 'YoloSession', Session)
     monkeypatch.setattr(cv.aicore, 'ReidSession', Session)
     monkeypatch.setattr(module, 'input_paths', lambda *a: ['sample.png'])
-    monkeypatch.setattr(module, 'read_image', lambda *a: np.zeros(
-        (8, 8, 3), np.uint8))
-    monkeypatch.setattr(module, 'show_result', lambda *a: None)
+    monkeypatch.setattr(sys.modules['_common'], 'read_image',
+                        lambda *a: np.zeros((8, 8, 3), np.uint8))
+    monkeypatch.setattr(sys.modules['_common'], 'show_result', lambda *a: None)
     args = ['--recipe', recipe['id'], '--no-visualize']
     if confidence is not None:
         args += ['--confidence', str(confidence)]
@@ -833,9 +835,17 @@ def test_no_argument_task_selects_native_default(ai, path, monkeypatch,
     monkeypatch.setattr(ai, "prepare_model", stop_before_preparation)
     monkeypatch.setattr(ai, "is_device_available", lambda device: True)
     monkeypatch.chdir(tmp_path)
+    module = load_example(path.stem)
+    if task == "multi_view_recon":
+        import numpy as np
+        # This test stops at model preparation; input downloads are tested
+        # separately by the sample-selection contract above.
+        monkeypatch.setattr(module, "input_paths", lambda *args: ["sample.png"])
+        monkeypatch.setattr(module, "read_image", lambda *args: np.zeros(
+            (2, 3, 3), np.uint8))
     with pytest.raises(RuntimeError,
                        match="default selected before preparation"):
-        load_example(path.stem).main([])
+        module.main([])
     assert selected[0] in set(_model_ids(recipe["models"]))
     assert not list(tmp_path.iterdir())
 

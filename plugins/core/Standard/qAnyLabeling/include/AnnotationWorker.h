@@ -21,7 +21,7 @@
 
 namespace cloudViewer {
 namespace tracking {
-class Tracker;
+struct Tracker;
 }
 }  // namespace cloudViewer
 
