@@ -43,6 +43,47 @@ TEST(YoloDetection, ClassFilterPreservesSourceTopKAndNmsOrder) {
     EXPECT_EQ(selected[0].class_id, 0);
 }
 
+TEST(YoloClassification, ResizesWholeImageBeforeImageNetNormalization) {
+    for (const bool portrait : {false, true}) {
+        const int width = portrait ? 3 : 5, height = portrait ? 5 : 3;
+        for (const int channels : {1, 3, 4}) {
+            for (const bool bgr : {false, true}) {
+                const size_t stride = width * channels + 7;
+                std::vector<uint8_t> pixels(stride * height, 255);
+                for (int y = 0; y < height; ++y) {
+                    for (int x = 0; x < width; ++x) {
+                        for (int c = 0; c < std::min(channels, 3); ++c) {
+                            const int rgb = bgr && channels != 1 ? 2 - c : c;
+                            pixels[y * stride + x * channels + c] =
+                                    y * 40 + x * 20 + rgb * 3;
+                        }
+                    }
+                }
+                const yolo::Image image{width,  height,   pixels.data(),
+                                        stride, channels, bgr};
+                std::vector<float> result;
+                yolo::classify_preprocess(
+                        image, 2, result,
+                        yolo::ClassificationPreprocess::ResizeImageNet);
+                ASSERT_EQ(result.size(), 12u);
+                // Independent cv2.INTER_LINEAR fixture: full 5x3 or 3x5 input.
+                const int resized[]{portrait ? 35 : 25, portrait ? 65 : 75,
+                                    portrait ? 135 : 85, portrait ? 165 : 135};
+                constexpr double mean[]{0.485, 0.456, 0.406};
+                constexpr double std[]{0.229, 0.224, 0.225};
+                for (int c = 0; c < 3; ++c) {
+                    for (int i = 0; i < 4; ++i) {
+                        const int pixel =
+                                resized[i] + (channels == 1 ? 0 : c * 3);
+                        EXPECT_FLOAT_EQ(result[c * 4 + i],
+                                        (pixel / 255.0 - mean[c]) / std[c]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST(YoloClassification, CropsOriginalPixelsBeforeLinearResize) {
     for (const bool portrait : {false, true}) {
         const int width = portrait ? 3 : 5, height = portrait ? 5 : 3;
@@ -62,7 +103,9 @@ TEST(YoloClassification, CropsOriginalPixelsBeforeLinearResize) {
                 const yolo::Image image{width,  height,   pixels.data(),
                                         stride, channels, bgr};
                 std::vector<float> result;
-                yolo::classify_preprocess(image, 2, result, true);
+                yolo::classify_preprocess(
+                        image, 2, result,
+                        yolo::ClassificationPreprocess::CropResize);
                 ASSERT_EQ(result.size(), 12u);
                 // cv2.INTER_LINEAR on the original central 3x3 crop.
                 for (int c = 0; c < 3; ++c) {

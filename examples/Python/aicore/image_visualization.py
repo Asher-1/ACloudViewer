@@ -87,7 +87,10 @@ def overlay_image(result,
     canvas = Image.fromarray(color_image(image))
     font = label_font(result_summary(result), max(18, min(canvas.size) // 30))
 
-    def visit(node, instance_label="", instance_score=None):
+    def visit(node,
+              instance_label="",
+              instance_score=None,
+              suppress_detection_boxes=False):
         label = field(node, "text", field(node, "label", instance_label))
         class_id = field(node, "class_id")
         label = str(label or
@@ -103,7 +106,7 @@ def overlay_image(result,
         masks += [
             field(node, name)
             for name in ("alpha", "matte")
-            if field(node, name) is not None
+            if field(node, name) is not None and not (name == "matte" and masks)
         ]
         classes = field(node, "classes")
         if classes is not None:
@@ -119,6 +122,12 @@ def overlay_image(result,
             ids = field(node, "instance_ids", ())
             mask_label = str(labels[index]) if index < len(labels) else (
                 f"Instance {ids[index]}" if index < len(ids) else "Detection")
+            objects = [
+                item for item in field(node, 'items', ())
+                if field(item, 'has_object', False)
+            ]
+            if index < len(objects):
+                mask_label = str(field(objects[index], 'label', mask_label))
             if mask_label in hidden_labels:
                 continue
             plane = np.asarray(field(mask, "alpha", mask))
@@ -169,12 +178,14 @@ def overlay_image(result,
                 points = node
         if points is not None:
             points = np.asarray(points, dtype=float)
+            if field(node, 'point', False):
+                points = points.reshape(-1)[:2]
             if not points.size or not np.isfinite(points).all():
                 return
             if records is not None:
                 records.append(
                     dict(label=label,
-                         score=float(score) if score is not None else 1.0,
+                         score=float(score) if score is not None else None,
                          color=class_color(label),
                          points=points.copy()))
             color = tuple((class_color(label) *
@@ -187,15 +198,10 @@ def overlay_image(result,
                 anchor = (x, y)
             elif points.size == 4:
                 x0, y0, x1, y1 = points.ravel()
-                if field(node, "point", False):
-                    if show_boxes:
-                        draw.ellipse((x0 - 3, y0 - 3, x0 + 3, y0 + 3),
-                                     fill="yellow")
-                else:
-                    draw.rectangle(
-                        (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)),
-                        outline=outline,
-                        width=2)
+                draw.rectangle(
+                    (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)),
+                    outline=outline,
+                    width=2)
                 anchor = (x0, y0)
             else:
                 points = points.reshape(-1, 2)
@@ -204,8 +210,10 @@ def overlay_image(result,
                               fill=color,
                               width=2)
                 anchor = tuple(points[0])
-            label = (label if label != "Detection" else
-                     "") + (f" {score:.3f}" if score is not None else "")
+            identity = field(node, 'track_id')
+            label = ((label if label != "Detection" else "") +
+                     (f" #{identity}" if identity is not None else "") +
+                     (f" {score:.3f}" if score is not None else ""))
             if label.strip() and show_labels:
                 left, top, right, bottom = draw.textbbox((0, 0),
                                                          label,
@@ -254,6 +262,8 @@ def overlay_image(result,
             draw.line(tuple(np.asarray(line).ravel()[:4]), fill="cyan", width=2)
         for name in ("detections", "boxes", "faces", "regions", "items",
                      "tables", "cells"):
+            if suppress_detection_boxes and name in ('detections', 'boxes'):
+                continue
             children = field(node, name, ())
             if field(children, "detections") is not None:
                 visit(children)
@@ -268,8 +278,28 @@ def overlay_image(result,
                       scores[index] if index < len(scores) else None)
         if field(node, "ocr") is not None:
             visit(field(node, "ocr"))
+        if field(node, 'prediction') is not None:
+            visit(field(node, 'prediction'),
+                  suppress_detection_boxes=field(node, 'tracks') is not None)
 
     visit(result)
+    prediction = field(result, 'prediction')
+    labels = field(prediction, 'labels', ())
+    tracks = field(result, 'tracks', ()) if prediction is not None else ()
+    for track in np.asarray(tracks).reshape(-1, 9):
+        cx, cy, width, height, angle, score, class_id, index, identity = track
+        name = str(
+            labels[int(index)]) if 0 <= int(index) < len(labels) else str(
+                int(class_id))
+        box = dict(label=name, track_id=int(identity), score=float(score))
+        if angle == -10:
+            box.update(x1=cx - width / 2,
+                       y1=cy - height / 2,
+                       x2=cx + width / 2,
+                       y2=cy + height / 2)
+        else:
+            box.update(cx=cx, cy=cy, w=width, h=height, angle=angle)
+        visit(box)
     boxes = np.asarray(field(result, "input_boxes", ()))
     predicates = field(result, "predicates", ())
     if boxes.size:
@@ -331,10 +361,20 @@ def image_panels(result, images=()):
             if alpha.dtype != np.uint8:
                 alpha = np.clip(alpha * 255, 0, 255).astype(np.uint8)
             yield "foreground", color_image(np.dstack((images[0], alpha)))
-    for name in ("depth", "confidence", "sky", "mask", "alpha", "matte",
-                 "classes", "distance", "angle", "texture", "rays", "tangent"):
+    prediction = field(result, 'prediction')
+    if prediction is not None:
+        yield from image_panels(prediction)
+    masks = list(field(result, 'masks', ()))
+    for index, mask in enumerate(masks):
+        plane = np.asarray(field(mask, 'alpha', mask))
+        if plane.ndim == 2 and plane.size:
+            yield f'mask-{index}', color_image(plane)
+    for name in ("depth", "confidence", "display_confidence", "display_valid",
+                 "visibility", "track_confidence", "dynamic_mask", "sky",
+                 "mask", "alpha", "matte", "classes", "distance", "angle",
+                 "texture", "rays", "tangent"):
         value = field(result, name)
-        if value is None:
+        if value is None or (name == 'matte' and masks):
             continue
         array = np.asarray(value)
         if not array.size:
@@ -356,7 +396,27 @@ def image_panels(result, images=()):
             yield name, color_image(array, name == "classes")
         elif array.ndim == 3:
             for index, plane in enumerate(array):
+                valid = field(result, 'display_valid')
+                if valid is not None and plane.shape == valid[index].shape:
+                    plane = np.where(valid[index], plane, np.nan)
                 yield f"{name}-{index}", color_image(plane)
+    points = np.asarray(field(result, 'world_points', ()))
+    if points.size:
+        valid = field(result, 'display_valid')
+        reference = field(result, 'architecture') == 'dust3r'
+        for index, plane in enumerate(points):
+            for axis, component in enumerate('XYZ'):
+                values = np.where(valid[index], plane[..., axis], np.nan)
+                kind = 'Reference' if reference else 'World'
+                yield f'{kind} {component}-{index}', color_image(values)
+        local = np.asarray(field(result, 'local_points', ()))
+        if local.size and not reference:
+            kind = 'Ray' if field(result,
+                                  'architecture') == 'mapanything' else 'Local'
+            for index, plane in enumerate(local):
+                for axis, component in enumerate('XYZ'):
+                    values = np.where(valid[index], plane[..., axis], np.nan)
+                    yield f'{kind} {component}-{index}', color_image(values)
     if all(
             field(result, key) is not None
             for key in ("keypoints0", "keypoints1",

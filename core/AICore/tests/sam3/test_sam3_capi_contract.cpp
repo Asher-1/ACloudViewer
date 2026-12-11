@@ -54,6 +54,13 @@ TEST(Sam3CApiContract, OptionsLifecycleAndNullSetters) {
     aicore_sam3_options_set_device(opts, "cpu");
     aicore_sam3_options_set_threads(opts, 1);
     aicore_sam3_options_set_encode_img_size(opts, 1024);
+    EXPECT_EQ(aicore_sam3_options_set_original_sam_input_height(opts, 682), 0);
+    EXPECT_EQ(aicore_sam3_options_set_original_sam_input_height(opts, 684), 0);
+    EXPECT_EQ(aicore_sam3_options_set_original_sam_input_height(opts, 0), -1);
+    EXPECT_EQ(aicore_sam3_options_set_original_sam_input_height(opts, 1025),
+              -1);
+    EXPECT_EQ(aicore_sam3_options_set_original_sam_input_height(nullptr, 682),
+              -1);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 1), 0);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 0), 0);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, -1), -1);
@@ -228,6 +235,17 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
     for (int i = 0; i < count; ++i) {
         const aicore_sam3_model_entry* entry = aicore_sam3_model_at(i);
         ASSERT_NE(entry, nullptr);
+        const bool localHQ =
+                std::strcmp(entry->model_family, "sam-hq") == 0 &&
+                std::strcmp(entry->filename,
+                            "sam-hq-vit-l-source-q8-f32.gguf") != 0;
+        if (std::strcmp(entry->model_family, "sam") == 0 || localHQ) {
+            EXPECT_EQ(entry->download_url, nullptr);
+            EXPECT_GT(entry->size_bytes, 0);
+            EXPECT_EQ(entry->visual_only, 1);
+            catalogUrls.emplace_back("");
+            continue;
+        }
         ASSERT_NE(entry->download_url, nullptr);
         if (std::strcmp(entry->model_family, "sam-hq") == 0) {
             EXPECT_STREQ(entry->download_url,

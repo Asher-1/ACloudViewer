@@ -13,10 +13,9 @@
 
 ## Files
 
-**72 variants x 3 quantizations = 215 GGUF files** in the
+The public AICore YOLO catalog owns the current variants and quantizations in the
 [yolo_gguf_models release](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/yolo_gguf_models)
-(plus the 15-file `reid-yolo26{...}` appearance-encoder family below → 230
-assets total).
+(including the 15-file `reid-yolo26{...}` appearance-encoder family below).
 Filename pattern: `<variant>-<quant>.gguf` (e.g. `yolov8n-f16.gguf`,
 `yolov8n-seg-f16.gguf`, `yolo26n-depth-q8_0.gguf`,
 `yoloe-26n-seg-pf-q8_0.gguf`). The obb and semantic families additionally
@@ -41,13 +40,20 @@ through `aicore/reid_capi.h` as the explicit `model: <path>` appearance
 encoder. Same release and `yolo_models/` cache folder, plus the
 [Hugging Face `Asher-1/yolo-gguf`](https://huggingface.co/Asher-1/yolo-gguf)
 mirror; digests pinned in `aicore/asset_digests.h`, exercised by the
-`reid-native-models` validate-all rows. Upstream truth: the converter
-verifies every rebuilt network against its onnx graph at cosine 1.000000
-before writing, and the AICore CUDA runtime matches the official onnx
-output at cos=0.9999 on identical CHW input. (The earlier cls-tower
+`reid-native-original-rgb` validate-all rows. These compare each n/s/m/l/x
+F32/F16/Q8 encoder with its corresponding pinned official ONNX on five RGB
+crop/resize cases, requiring every cosine to exceed 0.99 and repeated outputs
+to match exactly. The probe records the actual inference backend and retains
+original/native embeddings; conversion checks and backend agreement alone do
+not establish this runtime accuracy. (The earlier cls-tower
 encoder family `reid-yolo26*-cls-*` was withdrawn — its weights were not
 the official ReID models.) Conversion:
 `cpp_ggml/scripts/convert_reid_onnx_to_gguf.py` in ultralytics-ggml.
+
+The ReID API also accepts selected shared YOLO classification GGUFs and exposes
+their pooled pre-classifier feature for compatibility. Those files retain
+their YOLO classification task/catalog identity; they are not part of this
+dedicated ReID encoder family and do not replace its original ONNX parity gate.
 
 | Variant family | Variants          | Task                | Head                                    | end2end |
 |----------------|-------------------|---------------------|-----------------------------------------|---------|

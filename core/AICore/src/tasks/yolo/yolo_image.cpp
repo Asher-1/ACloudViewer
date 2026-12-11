@@ -274,8 +274,35 @@ static void tv_resize_linear(const Image& img, uint8_t* dst, int dw, int dh) {
 void classify_preprocess(const Image& img,
                          int size,
                          std::vector<float>& out,
-                         bool crop_first) {
-    if (crop_first) {
+                         ClassificationPreprocess mode) {
+    if (mode == ClassificationPreprocess::ResizeImageNet) {
+        aicore::img::Image source;
+        source.width = img.w;
+        source.height = img.h;
+        source.borrowed_data = img.rgb;
+        source.row_stride_bytes =
+                img.row_stride_bytes
+                        ? img.row_stride_bytes
+                        : static_cast<size_t>(img.w) * img.channels;
+        source.channels = img.channels;
+        source.bgr = img.bgr;
+        const size_t plane = static_cast<size_t>(size) * size;
+        std::vector<uint8_t> resized(plane * 3);
+        aicore::img::cv_resize_linear_u8(source, resized.data(), size, size, 3);
+        constexpr double mean[]{0.485, 0.456, 0.406};
+        constexpr double std[]{0.229, 0.224, 0.225};
+        out.resize(plane * 3);
+        for (int c = 0; c < 3; ++c) {
+            for (size_t i = 0; i < plane; ++i) {
+                // The original adapter calculates in float64 before its F32
+                // store.
+                out[c * plane + i] =
+                        (resized[i * 3 + c] / 255.0 - mean[c]) / std[c];
+            }
+        }
+        return;
+    }
+    if (mode == ClassificationPreprocess::CropResize) {
         const int side = std::min(img.w, img.h);
         const int left = (img.w - side) / 2, top = (img.h - side) / 2;
         const size_t stride =

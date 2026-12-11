@@ -274,6 +274,11 @@ filament::Box PointCloudBuffersBuilder::ComputeAABB() {
 
     Box aabb;
     aabb.set(min, max);
+    // Match the tensor point-cloud path for a single point or coincident
+    // points: Filament rejects an empty renderable bounding box.
+    if (aabb.isEmpty()) {
+        aabb.halfExtent = {0.1f, 0.1f, 0.1f};
+    }
 
     return aabb;
 }

@@ -31,6 +31,7 @@ def test_sample_identity(ai, catalog_sample):
         path = PurePosixPath(value)
         assert not path.is_absolute() and ".." not in path.parts
     for task in sample["tasks"]:
+        assert task in ai.tasks()
         assert sample in ai.sample_catalog(task)
 
 
@@ -55,3 +56,20 @@ def test_every_model_has_a_native_consumer(ai):
     from cloudViewer._aicore_examples import _selection
     _, missing = _selection(ai, "all", "all")
     assert not missing, "Uncovered task/model identities: " + str(missing)
+
+
+def test_vlx_default_is_explicit_only_in_batch_profile(ai):
+    from cloudViewer._aicore_examples import _selection
+
+    recipes = [row for row in ai.example_catalog() if row["task"] == "vlx_seek"]
+    default = next(row for row in recipes if row["default"])
+    assert default["primary_model"].endswith("vlx-vision-10b-q8_0.gguf")
+    assert not default["batch_default"]
+
+    selected, missing = _selection(ai, "all", "default")
+    assert not any(row["task"] == "vlx_seek" for row in selected)
+    assert missing == []
+
+    explicit, missing = _selection(ai, "vlx_seek", default["id"])
+    assert [row["id"] for row in explicit] == [default["id"]]
+    assert missing == []

@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/sam3/Sam.h"
 
+#include <cmath>
+
 #include "aicore/sam3_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -91,15 +93,45 @@ SamSession::SamSession(const std::string& model_path,
                        const std::string& device,
                        int threads,
                        int image_size,
-                       int sam2_profile)
+                       int sam2_profile,
+                       float score_threshold,
+                       float nms_threshold,
+                       float assoc_iou_threshold,
+                       int hotstart_delay,
+                       int max_keep_alive,
+                       int recondition_every,
+                       int fill_hole_area,
+                       int original_sam_input_height)
     : impl_(new Impl) {
+    for (const float threshold :
+         {score_threshold, nms_threshold, assoc_iou_threshold})
+        if (!std::isfinite(threshold) || threshold < 0 || threshold > 1)
+            throw std::invalid_argument("SAM thresholds must be in [0,1]");
+    if (hotstart_delay < 0 || max_keep_alive < 0 || recondition_every < 0 ||
+        fill_hole_area < 0)
+        throw std::invalid_argument(
+                "SAM tracker frame/area controls must be nonnegative");
+    if (original_sam_input_height < 1 || original_sam_input_height > 1024)
+        throw std::invalid_argument(
+                "original_sam_input_height must be in [1,1024]");
     requireLocalModel(model_path);
     requireDevice(device);
     NativeOwner<aicore_sam3_options, aicore_sam3_options_free> options(
             aicore_sam3_options_new(), aicore_sam3_options_free);
     if (!options) throw std::bad_alloc();
+    if (aicore_sam3_options_set_original_sam_input_height(
+                options.get(), original_sam_input_height))
+        throw std::invalid_argument("unsupported original SAM input height");
     aicore_sam3_options_set_device(options.get(), device.c_str());
     aicore_sam3_options_set_threads(options.get(), threads);
+    aicore_sam3_options_set_score_threshold(options.get(), score_threshold);
+    aicore_sam3_options_set_nms_threshold(options.get(), nms_threshold);
+    aicore_sam3_options_set_assoc_iou_threshold(options.get(),
+                                                assoc_iou_threshold);
+    aicore_sam3_options_set_hotstart_delay(options.get(), hotstart_delay);
+    aicore_sam3_options_set_max_keep_alive(options.get(), max_keep_alive);
+    aicore_sam3_options_set_recondition_every(options.get(), recondition_every);
+    aicore_sam3_options_set_fill_hole_area(options.get(), fill_hole_area);
     if (image_size > 0)
         aicore_sam3_options_set_encode_img_size(options.get(), image_size);
     if (aicore_sam3_options_set_sam2_profile(options.get(), sam2_profile))

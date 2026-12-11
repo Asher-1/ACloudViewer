@@ -9,3 +9,4 @@
 
 add_subdirectory( video_base )
 add_subdirectory( spirula_base )
+add_subdirectory( tracking_base )

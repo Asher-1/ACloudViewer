@@ -266,7 +266,7 @@ AICORE_CAPI void aicore_yolo_set_detect_thresholds(aicore_yolo_ctx* ctx,
                                                    float conf_thres,
                                                    float iou_thres,
                                                    uint32_t top_k);
-/** Select closed-set detection/segmentation classes by exact UTF-8 names.
+/** Select closed-set detection/segmentation/OBB classes by exact UTF-8 names.
  *  Names are copied; count == 0 restores all classes. Returns 0 on success,
  *  -1 for invalid names, arguments, or an unsupported context.
  *  Invalid updates preserve the previous selection. Filtering precedes NMS;
@@ -764,6 +764,80 @@ AICORE_CAPI aicore_yolo_classify_result* aicore_yolo_classify_rgb(
 /** Stride-aware equivalent; accepts RGB/RGBA/GRAY/BGR/BGRA borrowed views. */
 AICORE_CAPI aicore_yolo_classify_result* aicore_yolo_classify_image(
         aicore_yolo_ctx* ctx, const aicore_image_view* image);
+/** Detection followed by classification of its half-open, integer-truncated
+ * source-image crop. Detection retains its original class/score; class_id and
+ * probability belong to the crop classifier. Box coordinates are the integer
+ * crop bounds, in detector order. */
+typedef struct aicore_yolo_classified_detection {
+    aicore_yolo_detection detection;
+    int32_t class_id;
+    float probability;
+} aicore_yolo_classified_detection;
+typedef struct aicore_yolo_detect_classify_result
+        aicore_yolo_detect_classify_result;
+
+/** Both distinct contexts and the stride-aware image are borrowed for this
+ * serialized call. Returns an owned result, including its class names, valid
+ * after either context is freed. Empty detection succeeds with zero rows.
+ * Invalid/empty crops, errors and cooperative cancellation discard all partial
+ * output and return NULL; inspect the detector's last_error. The detector's
+ * common timing reports the complete composition, excluding model loading. */
+AICORE_CAPI aicore_yolo_detect_classify_result*
+aicore_yolo_detect_classify_image(aicore_yolo_ctx* detector,
+                                  aicore_yolo_ctx* classifier,
+                                  const aicore_image_view* image);
+AICORE_CAPI int aicore_yolo_detect_classify_count(
+        const aicore_yolo_detect_classify_result* result);
+/** Out-of-range access returns a zero-initialized row or NULL name. */
+AICORE_CAPI aicore_yolo_classified_detection aicore_yolo_detect_classify_at(
+        const aicore_yolo_detect_classify_result* result, int index);
+AICORE_CAPI const char* aicore_yolo_detect_classify_class_name(
+        const aicore_yolo_detect_classify_result* result, int index);
+AICORE_CAPI void aicore_yolo_detect_classify_result_free(
+        aicore_yolo_detect_classify_result* result);
+
+/** Task-owned composition recipes referencing existing model catalog rows.
+ * All strings have process lifetime. */
+typedef struct aicore_yolo_detect_classify_pipeline_entry {
+    const char* id;
+    const char* display_name;
+    const char* detector_filename;
+    const char* classifier_filename;
+    float confidence_threshold;
+    float iou_threshold;
+} aicore_yolo_detect_classify_pipeline_entry;
+AICORE_CAPI int aicore_yolo_detect_classify_pipeline_count(void);
+AICORE_CAPI const aicore_yolo_detect_classify_pipeline_entry*
+aicore_yolo_detect_classify_pipeline_at(int index);
+AICORE_CAPI const aicore_yolo_detect_classify_pipeline_entry*
+aicore_yolo_detect_classify_pipeline_by_id(const char* id);
+
+/** Original OBB tracking workflow metadata, not a stateful tracking API.
+ * Stateful association uses tracking_capi.h; detector inference remains
+ * in the YOLO context. Returned rows
+ * and strings have process lifetime. Unknown ids and invalid indices return
+ * NULL. All recipes currently use frame_rate=30 and with_reid=false. */
+typedef struct aicore_yolo_tracking_pipeline_entry {
+    const char* id;
+    const char* display_name;
+    const char* detector_filename;
+    const char* tracker_type;
+    const char* gmc_method;
+    float track_high_threshold;
+    float track_low_threshold;
+    float new_track_threshold;
+    int track_buffer;
+    float match_threshold;
+    int fuse_score;
+    float proximity_threshold;
+    float appearance_threshold;
+} aicore_yolo_tracking_pipeline_entry;
+AICORE_CAPI int aicore_yolo_tracking_pipeline_count(void);
+AICORE_CAPI const aicore_yolo_tracking_pipeline_entry*
+aicore_yolo_tracking_pipeline_at(int index);
+AICORE_CAPI const aicore_yolo_tracking_pipeline_entry*
+aicore_yolo_tracking_pipeline_by_id(const char* id);
+
 /** Number of classes (full softmax table; callers apply their own top-k). */
 AICORE_CAPI int aicore_yolo_classify_count(
         const aicore_yolo_classify_result* res);

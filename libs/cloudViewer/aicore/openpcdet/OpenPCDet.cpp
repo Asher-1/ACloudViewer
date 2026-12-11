@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/openpcdet/OpenPCDet.h"
 
+#include <cmath>
+
 #include "aicore/openpcdet_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -23,8 +25,20 @@ struct OpenPCDetSession::Impl {
 
 OpenPCDetSession::OpenPCDetSession(const std::string& model_path,
                                    const std::string& device,
-                                   int threads)
+                                   int threads,
+                                   float score_threshold,
+                                   float nms_threshold,
+                                   int max_boxes)
     : impl_(new Impl) {
+    if (!std::isnan(score_threshold) &&
+        (!std::isfinite(score_threshold) || score_threshold < 0 ||
+         score_threshold > 1))
+        throw std::invalid_argument("score_threshold must be in [0,1] or NaN");
+    if (!std::isnan(nms_threshold) && (!std::isfinite(nms_threshold) ||
+                                       nms_threshold < 0 || nms_threshold > 1))
+        throw std::invalid_argument("nms_threshold must be in [0,1] or NaN");
+    if (max_boxes < 0)
+        throw std::invalid_argument("max_boxes must be nonnegative");
     requireLocalModel(model_path);
     requireDevice(device);
     NativeOwner<aicore_openpcdet_options, aicore_openpcdet_options_free>
@@ -33,6 +47,9 @@ OpenPCDetSession::OpenPCDetSession(const std::string& model_path,
     if (!options) throw std::bad_alloc();
     aicore_openpcdet_options_set_device(options.get(), device.c_str());
     aicore_openpcdet_options_set_threads(options.get(), threads);
+    aicore_openpcdet_options_set_score_thresh(options.get(), score_threshold);
+    aicore_openpcdet_options_set_nms_thresh(options.get(), nms_threshold);
+    aicore_openpcdet_options_set_max_boxes(options.get(), max_boxes);
     impl_->context.reset(
             aicore_openpcdet_load_opts(model_path.c_str(), options.get()));
     if (!aicore_openpcdet_is_ready(impl_->context.get()))

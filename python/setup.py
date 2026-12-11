@@ -116,6 +116,11 @@ cmdclass['install'] = install
 with open('requirements.txt', 'r') as f:
     install_requires = [line.strip() for line in f.readlines() if line]
 
+# Decode the same video fixtures as the native AICore plugins without loading
+# OpenCV's Qt plugins into the Filament GUI process.
+if '@AICore_ENABLED@' == 'ON':
+    install_requires.append('opencv-python-headless>=4.8.0')
+
 # Read requirements for ML.
 if '@BUNDLE_CLOUDVIEWER_ML@' == 'ON':
     with open('@CLOUDVIEWER_ML_ROOT@/requirements.txt', 'r') as f:

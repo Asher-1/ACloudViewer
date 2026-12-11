@@ -7,6 +7,7 @@
 """LiDAR detection from float32 (N,D), or calibrated camera/LiDAR scene fusion."""
 
 import json
+import re
 from pathlib import Path
 
 import cloudViewer as cv
@@ -23,10 +24,46 @@ def main(argv=None):
     parser.add_argument("--point-dimension",
                         type=int,
                         help="D from model contract, usually 4 or 5")
+    parser.add_argument(
+        "--frame",
+        help="Plugin sample frame ID, e.g. kitti_000008 or nuscenes_n015")
+    parser.add_argument(
+        "--score-threshold",
+        type=float,
+        default=float("nan"),
+        help="Omitted preserves native per-model score settings")
+    parser.add_argument(
+        "--nms-threshold",
+        type=float,
+        default=float("nan"),
+        help="IoU threshold; omitted preserves native per-model NMS settings")
+    parser.add_argument("--max-boxes",
+                        type=int,
+                        default=0,
+                        help="0 preserves the model's detection limit")
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "openpcdet")
     if recipe is None:
         return 0
+    if args.frame:
+        if args.inputs is not None or args.sample:
+            parser.error("--frame cannot be combined with --input or --sample")
+        dataset = recipe.get("label_set")
+        if dataset not in ("kitti", "nuscenes") or not args.frame.startswith(
+                dataset + "_") or not re.fullmatch(r"[A-Za-z0-9_]+",
+                                                   args.frame):
+            parser.error("Frame must belong to the selected model's dataset")
+        folder = "openpcdet_test_data_v2/frames/" + args.frame + "/"
+        if dataset == "nuscenes":
+            points = args.frame + "_lidar.bin"
+        elif recipe["method"] != "detect_scene" and "pointrcnn" in recipe["id"]:
+            points = args.frame + "_sampled16384.bin"
+        else:
+            points = args.frame + ".bin"
+        args.sample = ["openpcdet-plugin-test-data:" + folder + points]
+        if recipe["method"] == "detect_scene":
+            args.sample.append("openpcdet-plugin-test-data:" + folder +
+                               "scene/scene.json")
     model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
                                          args.data_root)
     paths = input_paths(args, recipe)
@@ -34,7 +71,10 @@ def main(argv=None):
         "point_dimension", 4)
     with cv.aicore.OpenPCDetSession(model_path,
                                     device=args.device,
-                                    threads=args.threads) as session:
+                                    threads=args.threads,
+                                    score_threshold=args.score_threshold,
+                                    nms_threshold=args.nms_threshold,
+                                    max_boxes=args.max_boxes) as session:
         if recipe["method"] == "detect_scene":
             if len(paths) != 2:
                 parser.error(

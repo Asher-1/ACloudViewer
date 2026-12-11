@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/depth/Depth.h"
 
+#include <Eigen/LU>
+
 #include "aicore/depth_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -24,7 +26,10 @@ struct DepthSession::Impl {
 DepthSession::DepthSession(const std::string& model_path,
                            const std::string& device,
                            int threads,
-                           const std::string& metric_model_path)
+                           const std::string& metric_model_path,
+                           bool force_joint_multiview,
+                           bool fused_graph,
+                           bool keep_graph_buffers)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -33,6 +38,11 @@ DepthSession::DepthSession(const std::string& model_path,
     if (!options) throw std::bad_alloc();
     aicore_depth_options_set_device(options.get(), device.c_str());
     aicore_depth_options_set_threads(options.get(), threads);
+    aicore_depth_options_set_force_joint_multiview(options.get(),
+                                                   force_joint_multiview);
+    aicore_depth_options_set_fused_graph(options.get(), fused_graph);
+    aicore_depth_options_set_keep_graph_buffers(options.get(),
+                                                keep_graph_buffers);
     if (metric_model_path.empty()) {
         impl_->context.reset(
                 aicore_depth_load_opts(model_path.c_str(), options.get()));
@@ -75,6 +85,55 @@ DepthResult DepthSession::Infer(const aicore_image_view& image) {
     std::copy_n(native.intr, 9, result.intrinsics.begin());
     aicore_depth_last_pipeline_timings(impl_->context.get(), &result.timings);
     return result;
+}
+
+MultiViewResult DepthSession::InferMulti(
+        const std::vector<aicore_image_view>& images) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("DepthSession is closed");
+    if (images.empty() || images.size() > INT32_MAX)
+        throw std::invalid_argument("invalid view count");
+    aicore_depth_multiview_result native{};
+    NativeOwner<aicore_depth_multiview_result,
+                aicore_depth_multiview_result_free>
+            owner(&native, aicore_depth_multiview_result_free);
+    if (aicore_depth_depth_pose_images(impl_->context.get(), images.data(),
+                                       static_cast<int>(images.size()),
+                                       &native))
+        throw std::runtime_error(
+                nativeError(aicore_depth_last_error(impl_->context.get())));
+    MultiViewResult r;
+    r.views = native.n_views;
+    r.height = native.height;
+    r.width = native.width;
+    r.architecture = "depth";
+    r.depth = copyTensor(native.depth,
+                         multiViewElements(r.views, r.height, r.width));
+    if (!native.ext || !native.intr ||
+        r.views != static_cast<int>(images.size()))
+        throw std::runtime_error("invalid depth camera result");
+    using Matrix4r = Eigen::Matrix<float, 4, 4, Eigen::RowMajor>;
+    using Matrix34r = Eigen::Matrix<float, 3, 4, Eigen::RowMajor>;
+    r.pose_stride = 12;
+    r.pose = copyTensor(native.ext, static_cast<size_t>(r.views) * 12);
+    r.w2c.resize(static_cast<size_t>(r.views) * 16);
+    r.cam2world.resize(r.w2c.size());
+    r.intrinsics.resize(static_cast<size_t>(r.views) * 4);
+    for (int i = 0; i < r.views; ++i) {
+        Eigen::Map<Matrix4r> w2c(r.w2c.data() + i * 16);
+        w2c.setIdentity();
+        w2c.topRows<3>() = Eigen::Map<const Matrix34r>(native.ext + i * 12);
+        Eigen::Map<Matrix4r> c2w(r.cam2world.data() + i * 16);
+        c2w = w2c.inverse();
+        if (!w2c.allFinite() || !c2w.allFinite())
+            throw std::runtime_error("invalid depth camera transform");
+        const float* k = native.intr + i * 9;
+        std::copy_n(std::array<float, 4>{k[0], k[4], k[2], k[5]}.begin(), 4,
+                    r.intrinsics.data() + i * 4);
+        r.valid_sizes.push_back({r.width, r.height});
+    }
+    aicore_depth_last_pipeline_timings(impl_->context.get(), &r.timings);
+    return r;
 }
 
 }  // namespace aicore

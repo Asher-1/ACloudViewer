@@ -21,11 +21,22 @@ void pybind_aicore_rmbg_Rmbg(pybind11::module& ai) {
             "Reusable foreground matting session. Infer many images with one "
             "loaded model; use a context manager or close() for cleanup.");
 
-    rmbg.def(py::init<const std::string&, const std::string&, int>(),
+    rmbg.def(py::init<const std::string&, const std::string&, int,
+                      const std::string&, bool, bool, int, bool, bool,
+                      const std::string&, const std::string&>(),
              "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+             "math_profile"_a = "optimized",
+             "normalized_linear_matting"_a = false, "cuda_f16_gemm"_a = false,
+             "cuda_f16_min_stage"_a = 2, "cuda_nn_gemm"_a = false,
+             "vulkan_qkv_layout"_a = true, "vulkan_deform_project"_a = "off",
+             "vulkan_flash_attn"_a = "scalar",
              "Load an existing local GGUF without downloading. "
              "device='auto' permits native fallback; an explicitly unavailable "
-             "backend raises. threads=0 selects the native default.",
+             "backend raises. threads=0 selects the native default. "
+             "math_profile selects default/optimized/strict/fast/unsafe-fast. "
+             "The CUDA and Vulkan switches tune only their matching backend; "
+             "normalized_linear_matting selects normalized linear alpha "
+             "resize.",
              py::call_guard<py::gil_scoped_release>())
             .def(
                     "infer",

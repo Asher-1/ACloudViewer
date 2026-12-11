@@ -167,11 +167,10 @@ bool Sam3dWorker::applyRmbgMask() {
     if (rmbg_cache) aicore_rmbg_free_buffer(rmbg_cache);
 
     QString modelPath;
-    // The dialog's RMBG quantization combobox pins the exact file; no silent
-    // fallback to the other quantization (an implicit numerics switch).
-    static const char* kRmbg[] = {"rmbg_q8.gguf", "rmbg_f16.gguf"};
-    const QString candidate =
-            rmbgDir.filePath(QLatin1String(kRmbg[m_settings.rmbgDtypeIndex]));
+    const auto* entry = aicore_rmbg_model_at(aicore_rmbg_model_default_index());
+    const QString candidate = rmbgDir.filePath(
+            m_settings.rmbgModel.isEmpty() ? QString::fromUtf8(entry->filename)
+                                           : m_settings.rmbgModel);
     if (QFileInfo::exists(candidate)) modelPath = candidate;
     if (modelPath.isEmpty()) {
         emit logMessage(

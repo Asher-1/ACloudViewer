@@ -362,29 +362,38 @@ int main(int argc, char** argv) {
     const QString list = work.filePath("models.json");
     if (!check(host.run({"TASK", "attribute", "LIST_MODELS", "1", "RESULT_JSON",
                          list}),
-               "The local recipe list must be queryable"))
+               "The published model list must be queryable"))
         return 1;
     const auto recipes = readJson(list)["models"].toArray();
     if (!check(recipes.size() == 2,
-               "Exactly the two owning local F32 recipes must be listed"))
+               "Exactly the two owning F32 models must be listed"))
         return 1;
-    for (const auto value : recipes) {
-        const auto row = value.toObject();
-        if (!check(row["url"].toString().isEmpty() && !row["cached"].toBool() &&
-                           row["display_name"].toString().contains("local") &&
+    for (int index = 0; index < recipes.size(); ++index) {
+        const auto row = recipes[index].toObject();
+        const auto* preset = aicore_attribute_preset_at(index);
+        if (!check(preset && preset->struct_size >= sizeof(*preset) &&
+                           row["filename"] ==
+                                   QString::fromUtf8(preset->filename) &&
+                           row["url"] ==
+                                   QString::fromUtf8(preset->download_url) &&
+                           row["url"].toString().startsWith("https://") &&
+                           !row["cached"].toBool() &&
+                           row["display_name"] ==
+                                   QString::fromUtf8(preset->display_name) &&
                            row["path"].toString().startsWith(
                                    root + "/extract/attribute_models/"),
-                   "A local recipe must not masquerade as a download catalog"))
+                   "The model list must project the public catalog and "
+                   "isolated cache"))
             return 1;
     }
     const QString missing =
             root + "/extract/attribute_models/pulc-person-f32.gguf";
     if (!check(!host.run({"TASK", "attribute", "IMAGE", image, "OUT_DIR",
-                          work.filePath("missing"), "DOWNLOAD", "1"}) &&
+                          work.filePath("missing"), "DOWNLOAD", "0"}) &&
                        host.errors.join(' ').contains(missing) &&
                        !host.messages.join(' ').contains("Downloading") &&
                        !QFileInfo::exists(missing),
-               "DOWNLOAD must not invent assets for a missing local recipe"))
+               "DOWNLOAD 0 must leave a missing published model absent"))
         return 1;
     QDir().mkpath(root + "/extract/attribute_models");
     for (const QString& family :
@@ -392,11 +401,13 @@ int main(int argc, char** argv) {
         const QString source = weights.value(family);
         inputDigests[source] = sha256(source);
         const QString filename = "pulc-" + family + "-f32.gguf";
-        if (!check(!inputDigests[source].toString().isEmpty() &&
-                           QFile::link(source,
-                                       root + "/extract/attribute_models/" +
-                                               filename),
-                   "Stage the real model"))
+        const QString cached = root + "/extract/attribute_models/" + filename;
+        const QString downloaded = work.filePath(family + "-download");
+        if (!check(host.run({"TASK", "attribute", "MODEL", filename, "DEVICE",
+                             device, "THREADS", "4", "IMAGE", image, "OUT_DIR",
+                             downloaded, "DOWNLOAD", "1"}) &&
+                           sha256(cached) == inputDigests[source].toString(),
+                   "Cold download must verify the published original model"))
             return 1;
         QJsonObject previous;
         for (const QString& confidence :
@@ -478,7 +489,8 @@ int main(int argc, char** argv) {
     qputenv("CLOUDVIEWER_DATA_ROOT", dataRoot.toUtf8());
     std::fprintf(stdout,
                  "attribute %s native batch: "
-                 "schema/local-only/missing/two-model/two-image/threshold/"
+                 "schema/catalog/cold-download/missing/two-model/two-image/"
+                 "threshold/"
                  "error PASS\n",
                  device.toUtf8().constData());
     std::fprintf(

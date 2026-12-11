@@ -20,15 +20,21 @@ void pybind_aicore_trellis_Trellis(pybind11::module& ai) {
             ai, "TrellisSession",
             "Reusable TRELLIS coarse/fine/textured mesh pipeline.");
 
-    trellis.def(py::init<const std::map<std::string, std::string>&,
-                         const std::string&, int, const std::string&>(),
-                "paths"_a, "device"_a = "auto", "threads"_a = 0,
-                "rmbg_path"_a = "",
-                "Load local role-to-path weights. dino, ss_flow and ss_dec "
-                "are required; fine/cascade/texture stages require their "
-                "corresponding weights. rmbg_path optionally loads shared "
-                "background-removal weights. No assets are downloaded.",
-                py::call_guard<py::gil_scoped_release>());
+    trellis.def(
+            py::init<const std::map<std::string, std::string>&,
+                     const std::string&, int, const std::string&,
+                     const std::string&, bool, bool>(),
+            "paths"_a, "device"_a = "auto", "threads"_a = 0, "rmbg_path"_a = "",
+            py::kw_only(), "shape_dec_placement"_a = "auto",
+            "sdpa_exact"_a = false, "sdpa_flash"_a = false,
+            "Load local role-to-path weights. dino, ss_flow and ss_dec "
+            "are required; fine/cascade/texture stages require their "
+            "corresponding weights. rmbg_path optionally loads shared "
+            "background-removal weights. shape_dec_placement selects "
+            "auto/cpu/gpu placement. sdpa_exact and sdpa_flash are mutually "
+            "exclusive native attention overrides; flash may change "
+            "numerical precision. No assets are downloaded.",
+            py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(trellis);
 

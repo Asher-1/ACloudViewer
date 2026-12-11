@@ -33,7 +33,7 @@ EXPORT_DEPENDENCIES = {
     "edgetpu": (("tensorflow", "tensorflow>=2.0.0"),),
     "tfjs": (("tensorflow", "tensorflow>=2.0.0"),),
     "paddle": (
-        ("paddle", "paddlepaddle"),
+        ("paddle", "paddlepaddle>=3.0.0,<3.3.0"),
         ("x2paddle", "x2paddle"),
         ("six", "six"),
     ),

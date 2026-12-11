@@ -508,9 +508,13 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     throw std::runtime_error("invalid example model selector");
                 const auto groups = selector.namedCaptureGroups();
                 int default_index = -1;
+                int batch_default_index = -1;
                 bool explicit_default_found = false;
                 const bool default_enabled =
                         source.value("default_enabled").toBool(true);
+                const bool batch_default_enabled =
+                        source.value("batch_default_enabled")
+                                .toBool(default_enabled);
                 const QString explicit_default =
                         source.value("default_model").toString();
                 QJsonArray expanded;
@@ -544,6 +548,7 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     recipe.remove("selector");
                     recipe.remove("default_model");
                     recipe.remove("default_enabled");
+                    recipe.remove("batch_default_enabled");
                     recipe.insert("primary_model", model);
                     recipe.insert("id", QString(source.value("id").toString() +
                                                 "/" + model.section('/', -1)));
@@ -570,6 +575,8 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                         explicit_default_found = true;
                         if (default_enabled)
                             default_index = expanded.size() - 1;
+                        if (batch_default_enabled)
+                            batch_default_index = expanded.size() - 1;
                     }
                 }
                 if (expanded.isEmpty())
@@ -582,9 +589,13 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                 if (default_enabled && explicit_default.isEmpty() &&
                     !expanded.isEmpty())
                     default_index = 0;
+                if (batch_default_enabled && explicit_default.isEmpty() &&
+                    !expanded.isEmpty())
+                    batch_default_index = 0;
                 for (int i = 0; i < expanded.size(); ++i) {
                     auto recipe = expanded[i].toObject();
                     recipe.insert("default", i == default_index);
+                    recipe.insert("batch_default", i == batch_default_index);
                     recipes.append(recipe);
                 }
             }

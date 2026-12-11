@@ -34,6 +34,65 @@ def test_overlay_uses_original_pixels_without_mutating_results(visual):
     assert not image.any() and mask[30, 30] == 255
 
 
+def test_tracking_wrapper_retains_masks_and_class_and_identity(visual):
+    from image_visualization import image_panels, overlay_image
+    image = np.zeros((64, 96, 3), dtype=np.uint8)
+    mask = np.ones((64, 96), dtype=np.uint8) * 255
+    prediction = dict(
+        detections=[dict(x1=20, y1=25, x2=40, y2=45, score=.9, class_id=7)],
+        labels=['truck'],
+        masks=[dict(alpha=mask)])
+    result = dict(prediction=prediction,
+                  tracks=np.array([[30, 35, 20, 20, -10, .9, 7, 0, 42]]))
+    records = []
+    overlay_image(result, image, records=records)
+    assert [r['label'] for r in records] == ['truck']
+    hidden = []
+    overlay_image(result, image, records=hidden, hidden_labels={'truck'})
+    assert not hidden
+    assert 'mask-0' in dict(image_panels(result, [image]))
+    assert np.asarray(result['tracks']).shape == (1, 9)
+
+
+def test_video_frame_seek_updates_empty_overlay_and_classification(visual):
+    from types import SimpleNamespace
+    window = object.__new__(visual.ResultWindow)
+    first = np.zeros((64, 96, 3), np.uint8)
+    second = np.full_like(first, 30)
+    window.sequence = dict(sequence_results=[
+        dict(probabilities=[.9, .1], labels=['cat', 'dog']),
+        dict(probabilities=[.2, .8], labels=['cat', 'dog'])
+    ],
+                           input_images=[first, second],
+                           timestamps=[0, .25])
+    window.multi_view = None
+    window.frame_control = SimpleNamespace(selected_index=0)
+    window.multi_frame = 0
+    window.active_panel = 1
+    window.panels = [('Input 1', first), ('overlay', first)]
+    window.views = SimpleNamespace(clear_items=lambda: None,
+                                   add_item=lambda name: None,
+                                   selected_index=1)
+    window.view_list = None
+    window.frame_time = SimpleNamespace(text='')
+    window.classification_rows = [
+        (SimpleNamespace(text=''), SimpleNamespace(value=0)) for _ in range(2)
+    ]
+    window.replay_fps = 4
+    window.select_view = lambda *a: None
+    window.refresh_image_overlay = lambda: None
+    window.update_timeline = lambda: None
+    window.select_frame('', 1)
+    assert window.multi_frame == 1
+    assert window.panels[1][0] == 'overlay'
+    np.testing.assert_array_equal(window.panels[1][1], second)
+    assert window.frame_time.text == 'Frame 2 / 2 | 0.25 s'
+    assert window.image_source[0] is window.sequence['sequence_results'][1]
+    assert window.classification_rows[0][0].text == 'dog  0.800'
+    window.select_frame('', 0)
+    np.testing.assert_array_equal(window.panels[1][1], first)
+
+
 @pytest.mark.parametrize("typed", [False, True])
 @pytest.mark.parametrize("nested", [False, True])
 def test_detection_labels_follow_instances(visual, typed, nested):
@@ -173,6 +232,107 @@ def test_native_mesh_point_sampling_and_cameras(visual):
     assert len(np.asarray(mesh.triangles())) == 1
 
 
+@pytest.mark.parametrize('triangle_uvs', [False, True])
+def test_textured_mesh_preserves_uv_alpha_and_avoids_squared_rgb(
+        visual, triangle_uvs):
+    import cloudViewer as cv
+    if not cv._build_config['BUILD_GUI']:
+        pytest.skip('Material preview requires the GUI rendering module')
+    vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    uv = np.array([[0, 0], [1, 0], [0, 1]])
+    texture = np.full((8, 8, 4), [180, 80, 40, 255], dtype=np.uint8)
+    texture[0, 0, 3] = 60
+    materials = {}
+    mesh, = visual.result_geometries(dict(vertices=vertices,
+                                          triangles=[[0, 1, 2]],
+                                          normals=np.tile([0, 0, -1.], (3, 1)),
+                                          colors=np.full((3, 3), .5),
+                                          uv=uv[None] if triangle_uvs else uv,
+                                          texture=texture),
+                                     mesh_materials=materials)
+    np.testing.assert_array_equal(mesh.triangle_uvs, uv)
+    np.testing.assert_array_equal(materials[0].albedo_img, texture)
+    np.testing.assert_array_equal(mesh.get_vertex_colors(), np.ones((3, 3)))
+    # ccMesh stores normals in its existing compressed direction table.
+    np.testing.assert_allclose(mesh.get_vertex_normals(), [[0, 0, -1]] * 3,
+                               atol=.002)
+    assert materials[0].shader == 'defaultLitTransparency'
+    assert materials[0].has_alpha
+    exported, = visual.result_geometries(
+        dict(vertices=vertices,
+             triangles=[[0, 1, 2]],
+             colors=np.full((3, 3), .5),
+             uv=uv,
+             texture=texture))
+    # PLY previews cannot carry material maps, so keep their source RGB.
+    np.testing.assert_allclose(exported.get_vertex_colors(), .5, atol=1 / 255)
+
+
+def test_trellis_preview_bakes_spatial_pbr_without_changing_source(visual):
+    import cloudViewer as cv
+    if not cv._build_config['BUILD_GUI']:
+        pytest.skip('Material preview requires the GUI rendering module')
+    source = dict(vertices=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]),
+                  triangles=[[0, 1, 2]],
+                  pbr=np.array([[.8, .4, .2, 0, .2, .5], [.8, .4, .2, 1, .8, 1],
+                                [.8, .4, .2, 0, .2, .5]]))
+    saved = source['pbr'].copy()
+    materials = {}
+    mesh, = visual.result_geometries(source, mesh_materials=materials)
+    rgba = np.asarray(materials[0].albedo_img)
+    arm = np.asarray(materials[0].ao_rough_metal_img)
+    occupied = rgba[..., 3] > 0
+    assert np.ptp(arm[..., 2][occupied]) > 200
+    assert arm[..., 1][occupied].max() > 180
+    np.testing.assert_allclose(rgba[..., :3][occupied],
+                               np.tile([204, 102, 51], (occupied.sum(), 1)))
+    assert materials[0].base_metallic == 1
+    assert materials[0].base_roughness == 1
+    assert materials[0].shader == 'defaultLitTransparency'
+    assert mesh.has_triangle_uvs()
+    np.testing.assert_array_equal(source['pbr'], saved)
+
+
+def test_shared_material_editor_keeps_maps_and_restores_original(visual):
+    import cloudViewer as cv
+    if not cv._build_config['BUILD_GUI']:
+        pytest.skip('Material preview requires the GUI rendering module')
+    from cloudViewer.visualization import rendering
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'shared_material_editor',
+        EXAMPLES.parent / 'visualization' / 'vis-gui.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    editor = object.__new__(module.AppWindow)
+    editor.settings = module.Settings()
+    source = rendering.MaterialRecord()
+    source.base_metallic = .85
+    source.base_roughness = .27
+    source.has_alpha = True
+    source.normal_img = cv.geometry.Image(np.full((4, 4, 3), 128, np.uint8))
+    source.ao_rough_metal_img = cv.geometry.Image(
+        np.full((4, 4, 3), 90, np.uint8))
+    original = editor.material_for_source(source)
+    assert original.base_metallic == source.base_metallic
+    np.testing.assert_array_equal(original.normal_img, source.normal_img)
+    editor.settings.use_original_material = False
+    editor.settings.material.base_metallic = .1
+    overridden = editor.material_for_source(source)
+    assert overridden.base_metallic == pytest.approx(.1)
+    np.testing.assert_array_equal(overridden.ao_rough_metal_img,
+                                  source.ao_rough_metal_img)
+    editor.settings.show_textures = False
+    assert editor.material_for_source(source).normal_img is None
+    editor.settings.use_original_material = True
+    editor.settings.show_textures = True
+    editor.settings.set_material(module.Settings.UNLIT)
+    restored = editor.material_for_source(source)
+    assert restored.shader == 'defaultUnlitTransparency'
+    assert restored.base_roughness == source.base_roughness
+    np.testing.assert_array_equal(restored.normal_img, source.normal_img)
+
+
 @pytest.mark.parametrize("typed", [False, True])
 def test_dense_face_3d_points_reuse_bounded_point_preview(visual, typed):
     from types import SimpleNamespace
@@ -263,6 +423,29 @@ def test_relation_arrows_and_gkd_prompt_labels(visual):
         image,
         records=records)
     assert records[0]['label'] == 'top' and records[0]['score'] == .7
+
+
+def test_wevisone_all_instance_mattes_are_filtered_once(visual):
+    from image_visualization import image_panels, overlay_image
+    image = np.zeros((100, 100, 3), np.uint8)
+    masks = np.zeros((2, 100, 100), np.float32)
+    masks[0, 30:50, 10:30] = 1
+    masks[1, 30:50, 70:90] = 1
+    result = dict(masks=masks,
+                  matte=masks[0],
+                  items=[
+                      dict(box=[10, 30, 30, 50], label='left', has_object=True),
+                      dict(box=[70, 30, 90, 50], label='right', has_object=True)
+                  ])
+    options = dict(show_boxes=False, show_labels=False)
+    both = overlay_image(result, image, **options)
+    first = overlay_image(dict(result, masks=masks[:1]), image, **options)
+    np.testing.assert_array_equal(both[40, 20], first[40, 20])
+    hidden = overlay_image(result, image, hidden_labels=['left'], **options)
+    assert not hidden[40, 20].any() and hidden[40, 80].any()
+    panels = dict(image_panels(result))
+    assert set(panels) == {'mask-0', 'mask-1'}
+    assert not np.array_equal(panels['mask-0'], panels['mask-1'])
 
 
 def test_embedding_vectors_only_print_and_frame_lists_keep_input_pairing(
@@ -511,3 +694,290 @@ def test_headless_preview_reports_write_failure(visual, tmp_path):
     with pytest.raises(OSError):
         visual.show_result(dict(text="answer"), output_dir=destination)
     assert destination.read_text() == "retain"
+
+
+@pytest.mark.parametrize('architecture',
+                         ['pi3', 'mapanything', 'dust3r', 'vggt'])
+def test_multiview_coordinate_semantics_and_padding(visual, architecture):
+    from geometry_visualization import multi_view_data, multi_view_geometries, sample_point_budget
+    # The same independent fixtures guard the C++ studio sampler.
+    np.testing.assert_array_equal(sample_point_budget(10, 3), [2, 3, 9])
+    np.testing.assert_array_equal(sample_point_budget(
+        1000, 10), [58, 95, 119, 381, 523, 531, 564, 725, 811, 885])
+    depth = np.full((2, 4, 6), 2.0)
+    local = np.zeros((2, 4, 6, 3))
+    local[..., 2] = 2
+    camera = np.tile(np.eye(4), (2, 1, 1))
+    camera[1, 0, 3] = 10
+    result = dict(architecture=architecture,
+                  views=2,
+                  height=4,
+                  width=6,
+                  depth=depth,
+                  confidence=np.ones_like(depth),
+                  valid_sizes=[(4, 2), (6, 4)],
+                  cam2world=camera,
+                  intrinsics=np.tile([2, 2, 3, 2], (2, 1)),
+                  local_points=local,
+                  points=np.empty((0,)),
+                  mask=[])
+    if architecture == 'mapanything':
+        # Local values are unit rays; use the independently published world map.
+        result['local_points'] = local / 2
+        result['points'] = local + [3, 4, 5]
+    elif architecture == 'dust3r':
+        result['cam2world'] = []
+        result['intrinsics'] = []
+    elif architecture == 'vggt':
+        result['local_points'] = []
+    image = np.full((4, 6, 3), [50, 100, 150], dtype=np.uint8)
+    data = multi_view_data(result, [image, image])
+    assert data['display_valid'].sum() == 32
+    if architecture == 'pi3':
+        np.testing.assert_allclose(data['world_points'][1, 2, 3], [10, 0, 2])
+    elif architecture == 'mapanything':
+        np.testing.assert_allclose(data['world_points'][1, 2, 3], [3, 4, 7])
+        assert data['depth_kind'] == 'Ray distance'
+    elif architecture == 'dust3r':
+        np.testing.assert_allclose(data['world_points'][1, 2, 3], [0, 0, 2])
+    else:
+        np.testing.assert_allclose(data['world_points'][1, 2, 3], [10, 0, 2])
+    geometries, layers = multi_view_geometries(data, max_points=12)
+    clouds = [
+        g for g, layer in zip(geometries, layers) if layer['kind'] == 'cloud'
+    ]
+    assert sum(len(c.get_points()) for c in clouds) <= 12
+    np.testing.assert_allclose(clouds[0].get_colors()[0],
+                               [50 / 255, 100 / 255, 150 / 255])
+    assert sum(l['kind'] == 'camera' for l in layers) == (0 if architecture
+                                                          == 'dust3r' else 2)
+    _, one_point_layers = multi_view_geometries(data, max_points=1)
+    assert sum(
+        l['count'] for l in one_point_layers if l['kind'] == 'cloud') == 1
+    # Preparing previews must not corrupt raw output tensors or padded pixels.
+    np.testing.assert_array_equal(depth, 2)
+
+
+def test_multiview_export_keeps_raw_maps_and_camera_convention(
+        visual, tmp_path):
+    from geometry_visualization import multi_view_data, export_multi_view
+    from cloudViewer._aicore_examples import _save_result
+    depth = np.ones((1, 2, 2))
+    result = dict(architecture='pi3',
+                  views=1,
+                  width=2,
+                  height=2,
+                  depth=depth,
+                  confidence=depth,
+                  local_points=np.ones((1, 2, 2, 3)),
+                  cam2world=np.eye(4)[None],
+                  w2c=np.eye(4)[None],
+                  pose=np.eye(4)[None],
+                  intrinsics=[],
+                  valid_sizes=[(2, 2)])
+    data = multi_view_data(result, [np.zeros((2, 2, 3), dtype=np.uint8)])
+    directory = tmp_path / 'export'
+    _save_result(data, directory)
+    export_multi_view(data, directory)
+    cameras = json.loads((directory / 'cameras.json').read_text())
+    assert cameras['intrinsics'] == []
+    assert cameras['coordinate_system'] == 'OpenCV: X right, Y down, Z forward'
+    np.testing.assert_array_equal(cameras['cam2world'], np.eye(4)[None])
+    assert (directory / 'view-000.ply').stat().st_size > 0
+    assert (directory / 'combined.ply').stat().st_size > 0
+    arrays = np.load(directory / 'arrays.npz')
+    assert any(np.array_equal(a, depth) for a in arrays.values())
+
+
+def test_stream_frames_share_world_coordinates_and_keep_sky_masks(visual):
+    from geometry_visualization import multi_view_data
+    frames = []
+    for x in (0, 10):
+        camera = np.eye(4)[None]
+        camera[0, 0, 3] = x
+        frames.append(
+            dict(architecture='lingbot',
+                 views=1,
+                 width=2,
+                 height=2,
+                 depth=np.ones((1, 2, 2)),
+                 confidence=np.ones((1, 2, 2)),
+                 local_points=np.ones((1, 2, 2, 3)),
+                 cam2world=camera,
+                 w2c=np.linalg.inv(camera),
+                 intrinsics=[],
+                 valid_sizes=[(2, 2)],
+                 mask=np.array([[[1, 0], [1, 1]]])))
+    data = multi_view_data(frames)
+    assert data['views'] == 2
+    np.testing.assert_allclose(data['world_points'][:, 0, 0],
+                               [[1, 1, 1], [11, 1, 1]])
+    assert data['display_valid'].sum() == 6
+    assert not data['display_valid'][:, 0, 1].any()
+    # These frames contain no timing source; replay FPS remains user-defined.
+    assert 'timestamps' not in data
+
+
+def test_dust3r_maps_preserve_reference_frame_without_inventing_cameras(visual):
+    from geometry_visualization import multi_view_data
+    from image_visualization import image_panels
+    local = np.arange(24, dtype=np.float32).reshape(2, 2, 2, 3) + 1
+    data = multi_view_data(
+        dict(architecture='dust3r',
+             depth=local[..., 2],
+             local_points=local,
+             cam2world=[],
+             w2c=[],
+             intrinsics=[]))
+    assert not np.asarray(data['cam2world']).size
+    assert not np.asarray(data['w2c']).size
+    assert not np.asarray(data['intrinsics']).size
+    np.testing.assert_array_equal(data['world_points'], local)
+    assert data['depth_kind'] == 'Reference camera Z (view 1)'
+    assert 'arbitrary scale' in data['coordinate_system']
+    names = [name for name, _ in image_panels(data)]
+    for index in range(2):
+        assert f'depth-{index}' in names
+        assert f'display_valid-{index}' in names
+        assert all(f'Reference {axis}-{index}' in names for axis in 'XYZ')
+    assert not any(name.startswith(('World ', 'Local ')) for name in names)
+
+
+@pytest.mark.parametrize('calibrated', [False, True])
+def test_camera_details_show_only_available_matrices(visual, calibrated):
+    from types import SimpleNamespace
+    window = object.__new__(visual.ResultWindow)
+    window.multi_frame = 1
+    window.replay_fps = 10
+    window.panels = []
+    cameras = np.tile(np.eye(4), (2, 1, 1))
+    cameras[1, :3, 3] = [1, 2, 3]
+    window.multi_view = dict(
+        depth=np.ones((2, 8, 10)),
+        depth_kind='Camera Z',
+        coordinate_system='OpenCV: X right, Y down, Z forward',
+        valid_sizes=[(10, 6), (10, 6)],
+        cam2world=cameras if calibrated else [],
+        w2c=np.linalg.inv(cameras) if calibrated else [],
+        intrinsics=[[20, 24, 5, 4]] * 2 if calibrated else [])
+    for name in ('camera_info', 'pose_info', 'extrinsic_info', 'intrinsic_info',
+                 'frame_time'):
+        setattr(window, name, SimpleNamespace(text=''))
+    window.window = SimpleNamespace(set_needs_layout=lambda: None)
+    window.update_frame_details()
+    assert 'View 2 | Camera Z' in window.camera_info.text
+    assert 'Output pixels: 10 x 8' in window.camera_info.text
+    assert 'Unpadded content: 10 x 6' in window.camera_info.text
+    if calibrated:
+        np.testing.assert_allclose(
+            np.fromstring(window.pose_info.text, sep=' ').reshape(4, 4),
+            cameras[1])
+        np.testing.assert_allclose(
+            np.fromstring(window.extrinsic_info.text, sep=' ').reshape(4, 4),
+            np.linalg.inv(cameras[1]))
+        np.testing.assert_allclose(
+            np.fromstring(window.intrinsic_info.text, sep=' ').reshape(3, 3),
+            [[20, 0, 5], [0, 24, 4], [0, 0, 1]])
+    else:
+        assert 'Camera pose: not provided' in window.camera_info.text
+        assert 'Intrinsics: not provided' in window.camera_info.text
+        for name in ('pose_info', 'extrinsic_info', 'intrinsic_info'):
+            assert getattr(window, name).text == 'Not provided by this result.'
+        window.focus_camera()
+
+
+@pytest.mark.parametrize('compressed', [False, True])
+def test_export_reopens_motion_arrays_and_settings_without_inference(
+        visual, tmp_path, monkeypatch, compressed):
+    import shutil
+    from cloudViewer._aicore_examples import _save_result
+    tracks = np.arange(36, dtype=np.float32).reshape(2, 2, 3, 3)
+    directory = tmp_path / 'reconstruction'
+    _save_result(dict(tracks_3d=tracks, query_frame=1), directory)
+    settings = dict(frame=1,
+                    fps=24,
+                    shortcuts=dict(Fit='F5'),
+                    replay=dict(current_only=True, cloud_color='Confidence'))
+    (directory / 'viewer.json').write_text(json.dumps(settings))
+    source = shutil.make_archive(str(tmp_path / 'scene'), 'zip', tmp_path,
+                                 directory.name) if compressed else directory
+    seen = []
+    monkeypatch.setattr(visual, 'show_result',
+                        lambda result, *args, **kw: seen.append((result, kw)))
+    visual.main([str(source)])
+    assert len(seen) == 1
+    np.testing.assert_array_equal(seen[0][0]['tracks_3d'], tracks)
+    assert seen[0][1]['viewer_state'] == settings
+
+
+@pytest.mark.parametrize('full,frame,limit', [(True, 3, 3), (False, 4, 3),
+                                              (False, 4, 0), (False, 0, 3)])
+def test_motion_trails_preserve_occlusions_order_and_fading(
+        visual, full, frame, limit):
+    from types import SimpleNamespace
+    import cloudViewer as cv
+    if not cv._build_config['BUILD_GUI']:
+        pytest.skip('Track materials require the GUI rendering module')
+    tracks = np.arange(45, dtype=np.float32).reshape(5, 3, 3)
+    saved = tracks.copy()
+    valid = np.ones((5, 3), dtype=bool)
+    valid[1, 2] = False
+    confidence = np.ones((5, 3))
+    confidence[2, 0] = np.nan
+    confidence[3, 1] = .1
+    geometries, removed = {}, []
+    scene = SimpleNamespace(remove_geometry=removed.append,
+                            add_geometry=lambda name, geometry, material:
+                            geometries.update({name: geometry}))
+    window = object.__new__(visual.ResultWindow)
+    window.scene = SimpleNamespace(scene=scene)
+    window.track_names = ['previous-trails', 'previous-heads']
+    window.show_tracks = SimpleNamespace(checked=True)
+    window.full_tracks = SimpleNamespace(checked=full)
+    window.track_indices = np.array([2, 0, 1])
+    window.track_limit = limit
+    window.track_valid = valid
+    window.track_confidence = .5
+    window.track_colors = {0: [1, 0, 0], 1: [0, 1, 0], 2: [0, 0, 1]}
+    window.multi_frame = frame
+    window.replay_fps = 10
+    window.trail_seconds = 2
+    window.multi_view = dict(tracks_3d=tracks[:, None],
+                             track_confidence=confidence,
+                             timestamps=[0, .4, 1.2, 2.7, 3])
+    background = SimpleNamespace(red=.2, green=.4, blue=.6)
+    window.standard_settings = SimpleNamespace(settings=SimpleNamespace(
+        bg_color=background))
+    window.refresh_tracks()
+    assert removed == ['previous-trails', 'previous-heads']
+    np.testing.assert_array_equal(tracks, saved)
+    if not limit:
+        assert not geometries and not window.track_names
+        return
+    if not frame:
+        assert window.track_names == ['track-heads']
+        np.testing.assert_array_equal(geometries['track-heads'].get_points(),
+                                      tracks[0, [2, 0, 1]])
+        return
+    if full:
+        pairs = [(2, 2), (2, 3), (0, 0), (0, 3), (1, 0), (1, 1)]
+        colors = [[0, 0, 1]] * 2 + [[1, 0, 0]] * 2 + [[0, 1, 0]] * 2
+        heads = [2, 0]
+    else:
+        pairs = [(2, 2), (2, 3), (0, 3)]
+        colors = [[.0255, .051, .949], [0, 0, 1], [1, 0, 0]]
+        heads = [2, 0, 1]
+    wire = geometries['track-trails']
+    expected = np.array([[tracks[f, q], tracks[f + 1, q]] for q, f in pairs])
+    np.testing.assert_array_equal(wire.points, expected.reshape(-1, 3))
+    np.testing.assert_array_equal(wire.lines,
+                                  np.arange(len(pairs) * 2).reshape(-1, 2))
+    np.testing.assert_allclose(wire.colors, colors, atol=1e-7)
+    np.testing.assert_array_equal(geometries['track-heads'].get_points(),
+                                  tracks[frame, heads])
+    if not full:
+        background.red, background.green, background.blue = .8, .1, .3
+        window.refresh_tracks()
+        np.testing.assert_allclose(geometries['track-trails'].colors[0],
+                                   [.102, .01275, .91075],
+                                   atol=1e-7)

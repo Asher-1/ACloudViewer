@@ -41,6 +41,12 @@ ReidSession::ReidSession(const std::string& model_path,
 
 ReidSession::~ReidSession() = default;
 
+std::string ReidSession::Device() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("ReidSession is closed");
+    return aicore_reid_context_device(impl_->context.get());
+}
+
 void ReidSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();

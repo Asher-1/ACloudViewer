@@ -385,6 +385,52 @@ static std::vector<ModelRow> buildModels() {
     rows.insert(
             rows.end(),
             {
+                    {"yolov5m-obb-csl-dotav15-source-f32.gguf", "",
+                     "YOLOv5m CSL DOTA 1.5 (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "Original YOLOv5 OBB checkpoint; upstream license applies",
+                     "obb", 0, 0, 0, 86599680,
+                     "629758d5cb5562c9edc6daa2bfb4db2472f231a5da9d04c9143eaee54"
+                     "f158e15"},
+                    {"yolov5m-obb-csl-dotav20-source-f32.gguf", "",
+                     "YOLOv5m CSL DOTA 2.0 (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "Original YOLOv5 OBB checkpoint; upstream license applies",
+                     "obb", 0, 0, 0, 86632064,
+                     "c15272e175b61d4b3a3530d4cbf1b65b19b4f8c29fee8f285d055ea1"
+                     "c86289c8"},
+                    {"yolov5n-obb-drone-vehicle-source-f32.gguf", "",
+                     "YOLOv5n CSL DroneVehicle (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "Original YOLOv5 OBB checkpoint; upstream license applies",
+                     "obb", 0, 0, 0, 8048160,
+                     "5bcd0df71db4431ccd73e6909a3ee293e24cc4e55e063402daffa211"
+                     "e85cefb3"},
+                    {"yolov5s-obb-csl-dotav10-source-f32.gguf", "",
+                     "YOLOv5s CSL DOTA 1.0 (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "Original YOLOv5 OBB checkpoint; upstream license applies",
+                     "obb", 0, 0, 0, 30170848,
+                     "75dcfaa708fd1fc98d3de419c53645ee3d09ae5f6532656ac6d97a458"
+                     "6fa225f"},
+                    {"yolov8l-worldv2-cc3m-source-f32.gguf", "",
+                     "YOLOv8l World v2 CC3M (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 186212576,
+                     "22d3dc139ec6bbb35c7a89709122d6c3976799a80ed9e5bc10a75b14f"
+                     "a8a5473"},
+                    {"hyper-yolos-source-f32.gguf", "",
+                     "hyper-yolos (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Hyper-YOLO)", "detect", 0, 0, 0, 59429504,
+                     "1eff298cca34f5828563ec1d9774972ff877371cece93b16931d1601f"
+                     "e92376a"},
+                    {"hyper-yolos-seg-source-f32.gguf", "",
+                     "hyper-yolos-seg (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Hyper-YOLO)", "segment", 0, 0, 0, 62050848,
+                     "9f1e3ce28642610efce409ea952d981c74988b3f13ce819f1038ed8fb"
+                     "13eed17"},
                     {"yolo11s-source-f32.gguf",
                      "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
                      "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
@@ -493,6 +539,32 @@ static std::vector<ModelRow> buildModels() {
                      "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 10417056,
                      "fa7a21024093305e42fd71164bc2fed58da1463682e06bc2850e8a"
                      "8c2434669a"},
+                    {"yolov8n-car-bus-obb-source-f32.gguf", "",
+                     "YOLOv8n Car/Bus OBB (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 12343936,
+                     "ebef9802ed2b3dd2ab7cc7788584d2219f7f41b2b77962db709f9da74"
+                     "af20ab2"},
+                    {"yolo11s-car-bus-obb-source-f32.gguf", "",
+                     "YOLO11s Car/Bus OBB (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 38841824,
+                     "9b7f9f59eaa5d79b912c09355c1ca70f62f03744e88e803d1b303bcd"
+                     "23f75eb2"},
+                    {"resnet50-cls-source-f32.gguf", "",
+                     "ResNet50 (X-AnyLabeling source) - F32",
+                     "F32 - local conversion; publication pending",
+                     "Original ResNet50 checkpoint; upstream license applies",
+                     "classify", 0, 0, 0, 102163424,
+                     "026f02db0dff4d5d1643edd1c0582ff8ad032367b3db6a1a07f655533"
+                     "308c90f"},
+                    {"resnet50-cls-source-f16.gguf", "",
+                     "ResNet50 (X-AnyLabeling source) - F16",
+                     "F16 - local conversion; publication pending",
+                     "Original ResNet50 checkpoint; upstream license applies",
+                     "classify", 0, 0, 0, 51157600,
+                     "07843cf54f1e3f64a6f945a093626759272e80525e041d1489d4f719d"
+                     "26c8268"},
                     {"yolov5s-cls-source-f32.gguf",
                      "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
                      "832d14445627a223324666ff8431b97428ff2e8f/"
@@ -1636,13 +1708,19 @@ static aicore_yolo_model_entry toEntry(const ModelRow& row) {
             std::strstr(row.filename, "yolov8m-worldv2-source-") ==
             row.filename;
     const bool yoloe = std::strncmp(row.filename, "yoloe-", 6) == 0;
+    const bool carBus =
+            std::strstr(row.filename, "-car-bus-obb-source-") != nullptr;
+    const bool csl = std::strncmp(row.filename, "yolov5", 6) == 0 &&
+                     std::strcmp(row.task, "obb") == 0;
     const bool nms = std::strcmp(row.task, "detect") == 0 ||
                      std::strcmp(row.task, "segment") == 0 || pose ||
                      std::strcmp(row.task, "obb") == 0;
-    const float confidence = world && !sourceWorldMedium ? 0.10f
-                             : pose                      ? 0.50f
-                                                         : 0.25f;
-    const float iou = world && !sourceWorldMedium         ? 0.30f
+    const float confidence = carBus || (world && !sourceWorldMedium) ? 0.10f
+                             : pose                                  ? 0.50f
+                                                                     : 0.25f;
+    const float iou = carBus                              ? 0.50f
+                      : csl                               ? 0.20f
+                      : world && !sourceWorldMedium       ? 0.30f
                       : yoloe || row.end2end              ? 0.70f
                       : pose                              ? 0.60f
                       : std::strcmp(row.task, "obb") == 0 ? 0.70f
@@ -1752,6 +1830,61 @@ AICORE_CAPI const aicore_yolo_sam2_pipeline_entry*
 aicore_yolo_sam2_pipeline_by_id(const char* id) {
     if (id)
         for (const auto& entry : kSam2Pipelines)
+            if (std::strcmp(id, entry.id) == 0) return &entry;
+    return nullptr;
+}
+
+static const aicore_yolo_detect_classify_pipeline_entry
+        kDetectClassifyPipelines[] = {
+                {"yolov5s-resnet50-f32", "YOLOv5s + ResNet50",
+                 "yolov5s-source-f32.gguf", "resnet50-cls-source-f32.gguf",
+                 .45f, .45f},
+                {"yolov5s-resnet50-f16", "YOLOv5s + ResNet50",
+                 "yolov5s-source-backbone-f32-f16.gguf",
+                 "resnet50-cls-source-f16.gguf", .45f, .45f}};
+
+AICORE_CAPI int aicore_yolo_detect_classify_pipeline_count(void) {
+    return int(sizeof(kDetectClassifyPipelines) /
+               sizeof(kDetectClassifyPipelines[0]));
+}
+
+AICORE_CAPI const aicore_yolo_detect_classify_pipeline_entry*
+aicore_yolo_detect_classify_pipeline_at(int index) {
+    return index >= 0 && index < aicore_yolo_detect_classify_pipeline_count()
+                   ? &kDetectClassifyPipelines[index]
+                   : nullptr;
+}
+
+AICORE_CAPI const aicore_yolo_detect_classify_pipeline_entry*
+aicore_yolo_detect_classify_pipeline_by_id(const char* id) {
+    if (id)
+        for (const auto& entry : kDetectClassifyPipelines)
+            if (std::strcmp(id, entry.id) == 0) return &entry;
+    return nullptr;
+}
+
+// X-AnyLabeling 52017c6: yolov8n_obb_botsort / yolo11s_obb_botsort.
+static const aicore_yolo_tracking_pipeline_entry kTrackingPipelines[] = {
+        {"yolov8n-obb-botsort", "YOLOv8n-Obb-BoT-SORT",
+         "yolov8n-car-bus-obb-source-f32.gguf", "botsort", "sparseOptFlow", .5f,
+         .1f, .6f, 30, .8f, 1, .5f, .25f},
+        {"yolo11s-obb-botsort", "YOLO11s-Obb-BoT-SORT",
+         "yolo11s-car-bus-obb-source-f32.gguf", "botsort", "sparseOptFlow", .5f,
+         .1f, .6f, 30, .8f, 1, .5f, .25f}};
+
+AICORE_CAPI int aicore_yolo_tracking_pipeline_count(void) {
+    return int(sizeof(kTrackingPipelines) / sizeof(kTrackingPipelines[0]));
+}
+AICORE_CAPI const aicore_yolo_tracking_pipeline_entry*
+aicore_yolo_tracking_pipeline_at(int index) {
+    return index >= 0 && index < aicore_yolo_tracking_pipeline_count()
+                   ? &kTrackingPipelines[index]
+                   : nullptr;
+}
+AICORE_CAPI const aicore_yolo_tracking_pipeline_entry*
+aicore_yolo_tracking_pipeline_by_id(const char* id) {
+    if (id)
+        for (const auto& entry : kTrackingPipelines)
             if (std::strcmp(id, entry.id) == 0) return &entry;
     return nullptr;
 }

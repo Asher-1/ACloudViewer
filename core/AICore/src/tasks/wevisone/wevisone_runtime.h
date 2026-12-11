@@ -58,6 +58,8 @@ struct RunResult {
     int32_t matte_width = 0;
     int32_t matte_height = 0;
     std::vector<float> matte;  // first matte of the run (w*h, row-major)
+    // One original-size plane per query.
+    std::vector<std::vector<float>> mattes;
     int32_t prompt_tokens = 0;
     int32_t completion_tokens = 0;
     aicore_pipeline_timings timings{};

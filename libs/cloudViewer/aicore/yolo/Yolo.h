@@ -8,6 +8,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,7 +33,9 @@ public:
                 const std::vector<std::array<float, 4>>& visual_prompts = {},
                 bool letterbox_auto = true,
                 int mask_policy = 0,
-                const std::string& attention_accumulation = "upstream");
+                const std::string& attention_accumulation = "upstream",
+                uint32_t top_k = 0,
+                const std::array<int, 2>& input_size = {0, 0});
     ~YoloSession();
     std::string GetAttentionAccumulation() const;
     YoloResult Detect(const aicore_image_view& image);

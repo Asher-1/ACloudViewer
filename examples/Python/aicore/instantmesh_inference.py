@@ -23,6 +23,11 @@ def main(argv=None):
     parser.add_argument("--grid-resolution", type=int, default=0)
     parser.add_argument("--texture-resolution", type=int, default=0)
     parser.add_argument("--bake-texture", action="store_true")
+    parser.add_argument(
+        "--grid-scale",
+        type=float,
+        default=0,
+        help="Spatial reconstruction grid scale; 0 uses the native default")
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "instantmesh")
     if recipe is None:
@@ -47,7 +52,8 @@ def main(argv=None):
                 guidance=args.guidance,
                 grid_resolution=args.grid_resolution,
                 texture_resolution=args.texture_resolution,
-                bake_texture=args.bake_texture)
+                bake_texture=args.bake_texture,
+                grid_scale=args.grid_scale)
             show_result(args, recipe, result, [path], [image])
     return 0
 

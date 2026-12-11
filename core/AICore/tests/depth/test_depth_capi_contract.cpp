@@ -96,6 +96,13 @@ TEST(DepthCApiContract, NullInferenceAndExportRejectArguments) {
     EXPECT_NE(aicore_depth_pose_path(nullptr, "x.png", ext, intr), 0);
     aicore_depth_multiview_result mv{};
     EXPECT_NE(aicore_depth_depth_pose_multi(nullptr, nullptr, 0, &mv), 0);
+    mv.n_views = 123;
+    EXPECT_NE(aicore_depth_depth_pose_images(nullptr, nullptr, 0, &mv), 0);
+    EXPECT_EQ(mv.n_views, 0);
+    EXPECT_EQ(mv.depth, nullptr);
+    EXPECT_EQ(mv.ext, nullptr);
+    EXPECT_EQ(mv.intr, nullptr);
+    EXPECT_NE(aicore_depth_depth_pose_images(nullptr, nullptr, 0, nullptr), 0);
     aicore_depth_multiview_result_free(&mv);
     EXPECT_NE(aicore_depth_export_glb(nullptr, "x.png", "/tmp/x.glb"), 0);
     EXPECT_NE(aicore_depth_export_glb_image(nullptr, nullptr, "/tmp/x.glb"), 0);

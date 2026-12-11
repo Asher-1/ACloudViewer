@@ -34,7 +34,8 @@ WeVisOneSession::WeVisOneSession(const std::string& vlm_path,
                                  const std::string& device,
                                  int threads,
                                  int maximum_tokens,
-                                 bool decode_masks)
+                                 bool decode_masks,
+                                 const std::string& mkl_log_lib)
     : impl_(new Impl) {
     requireLocalModel(vlm_path);
     requireLocalModel(projector_path);
@@ -53,6 +54,7 @@ WeVisOneSession::WeVisOneSession(const std::string& vlm_path,
                                                  decoder_path.c_str());
     aicore_wevisone_options_set_max_new_tokens(options.get(), maximum_tokens);
     aicore_wevisone_options_set_decode_masks(options.get(), decode_masks);
+    aicore_wevisone_options_set_mkl_log_lib(options.get(), mkl_log_lib.c_str());
     impl_->context.reset(aicore_wevisone_load_opts(options.get()));
     if (!aicore_wevisone_is_ready(impl_->context.get()))
         throw std::runtime_error(
@@ -100,8 +102,17 @@ std::vector<ReferringResult> WeVisOneSession::Infer(
             if (aicore_wevisone_result_matte_size_at(ctx, i, 0, &r.width,
                                                      &r.height))
                 throw std::runtime_error("invalid matte dimensions");
-            r.matte = copyPlane(aicore_wevisone_result_matte_data_at(ctx, i, 0),
-                                r.width, r.height);
+            for (int j = 0; j < r.matte_count; ++j) {
+                int width = 0, height = 0;
+                if (aicore_wevisone_result_matte_size_at(ctx, i, j, &width,
+                                                         &height) ||
+                    width != r.width || height != r.height)
+                    throw std::runtime_error("inconsistent matte dimensions");
+                r.masks.push_back(copyPlane(
+                        aicore_wevisone_result_matte_data_at(ctx, i, j), width,
+                        height));
+            }
+            r.matte = r.masks.front();
         }
         // The native timing/token counters describe the entire batch.
         if (count == 1) {

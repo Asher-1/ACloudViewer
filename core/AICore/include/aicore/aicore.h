@@ -69,6 +69,7 @@
 #include "aicore/sam3d_capi.h"
 #include "aicore/table_capi.h"
 #include "aicore/tagging_capi.h"
+#include "aicore/tracking_capi.h"
 #include "aicore/trellis_capi.h"
 #include "aicore/vision_language_capi.h"
 #include "aicore/vlx_seek_capi.h"

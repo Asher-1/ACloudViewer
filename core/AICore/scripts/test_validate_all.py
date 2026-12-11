@@ -32,6 +32,28 @@ SPEC.loader.exec_module(VALIDATE_ALL)
 
 class SamFamilyCapabilityTests(unittest.TestCase):
 
+    def test_grid32_source_golden_is_repository_owned_and_pinned(self):
+        manifest = VALIDATE_ALL.load_manifest(
+            MODULE_PATH.with_name("validation_manifest.json"))
+        scenario = next(
+            row for row in manifest["scenarios"]
+            if row["id"] == "sam3-sam2-1-tiny-amg-grid-32-source")
+        args = scenario["args"]
+        capture_index = args.index(
+            "{repo}/core/AICore/tests/data/references/sam2_amg/grid-32.json")
+        capture = Path(VALIDATE_ALL.resolve_token(
+            args[capture_index], {"repo": str(VALIDATE_ALL.REPO_ROOT)},
+            Path("/nonexistent/build")))
+        self.assertTrue(capture.is_file())
+        digest = hashlib.sha256(capture.read_bytes()).hexdigest()
+        self.assertEqual(digest, args[capture_index + 1])
+        self.assertEqual(scenario["accuracy"]["reference_id"],
+                         digest + ":grid-32")
+        golden = json.loads(capture.read_text())
+        self.assertEqual(golden["schema"], "aicore.sam2.amg-source.v1")
+        self.assertEqual(golden["source_revision"],
+                         "52017c623014d5c8f23bce90761d9f1df9a8a9e1")
+
     def test_hq_uses_source_masks_instead_of_video_tracking(self):
         manifest = VALIDATE_ALL.load_manifest(
             MODULE_PATH.with_name("validation_manifest.json"))
@@ -290,6 +312,74 @@ class MinimalTierTests(unittest.TestCase):
             "gamma: cheapest scenario gamma-huge needs 900 MiB of models "
             "(budget 500 MiB)"
         ])
+
+    def test_default_tier_does_not_treat_unknown_model_size_as_free(self):
+        manifest = {
+            "scenarios": [{
+                "id": "unknown-size",
+                "task": "unknown",
+                "model_glob": "unknown_models/*.gguf",
+            }]
+        }
+        catalog = self.catalog(("unknown_models/model.gguf", 0))
+        narrowed, skipped = VALIDATE_ALL.minimal_tier_narrow(
+            manifest, catalog, {"unknown"}, 500 << 20)
+        self.assertEqual(narrowed["scenarios"], [])
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("catalog size is unknown", skipped[0])
+
+    def test_narrowed_catalog_preflight_stays_with_selected_scenario_models(
+            self):
+        def row(task, relative, size):
+            return {
+                "task": task,
+                "relative_path": relative,
+                "url": f"https://example.invalid/{relative}",
+                "sha256": "a" * 64,
+                "size_bytes": size,
+            }
+
+        catalog = "\n".join(json.dumps(item) for item in (
+            row("sam3", "sam3_models/tiny.gguf", 1 << 20),
+            row("sam3", "sam3_models/large.gguf", 800 << 20),
+            row("instantmesh", "instantmesh_models/large.gguf", 900 << 20),
+        )) + "\n"
+        manifest = {
+            "tasks": ["instantmesh", "sam3"],
+            "scenarios": [{
+                "id": "instantmesh-scheduler-reference",
+                "task": "instantmesh",
+                "model_free": True,
+            }, {
+                "id": "sam3-tiny-amg",
+                "task": "sam3",
+                "covered_globs": ["sam3_models/tiny.gguf"],
+            }, {
+                "id": "sam3-family",
+                "task": "sam3",
+                "for_each_model": True,
+                "model_glob": "sam3_models/*.gguf",
+            }],
+        }
+        narrowed, skipped = VALIDATE_ALL.minimal_tier_narrow(
+            manifest, catalog, {"instantmesh", "sam3"}, 500 << 20)
+        self.assertEqual(skipped, [])
+        self.assertEqual({row["id"] for row in narrowed["scenarios"]}, {
+            "instantmesh-scheduler-reference", "sam3-tiny-amg"
+        })
+
+        args = SimpleNamespace(full=False, models="", scenarios="")
+        assets = VALIDATE_ALL.load_model_catalog(
+            args, narrowed, {"instantmesh", "sam3"}, catalog)
+        self.assertEqual([str(asset.relative_path) for asset in assets],
+                         ["sam3_models/tiny.gguf"])
+
+        args.full = True
+        full_assets = VALIDATE_ALL.load_model_catalog(
+            args, manifest, {"instantmesh", "sam3"}, catalog)
+        self.assertEqual({str(asset.relative_path) for asset in full_assets}, {
+            "sam3_models/tiny.gguf", "sam3_models/large.gguf"
+        })
 
 
 class ValidateAllTests(unittest.TestCase):
@@ -881,7 +971,10 @@ class ValidateAllTests(unittest.TestCase):
         self.assertEqual(len(rows), 50)
         sources = {a["id"]: a for a in manifest["input_assets"]}
         self.assertEqual(len([a for a in sources if a.startswith("ocr-onnx-")]),
-                         12)
+                         13)
+        original = sources["ocr-onnx-ppocr-v022-cls"]
+        self.assertEqual(original["sha256"], sources["ocr-onnx-ppocr-cls"]["sha256"])
+        self.assertIn("/v0.2.2/", original["url"])
         for row in rows:
             self.assertTrue(
                 row["local_only"])  # no invented published GGUF URLs
@@ -1015,6 +1108,10 @@ class ValidateAllTests(unittest.TestCase):
         for row in rows:
             self.assertTrue(row["local_only"])
             self.assertIn("{reference:xanylabeling}", row["args"])
+            if row["args"][row["args"].index("--stem") + 1] in (
+                    "ppocrv4-source", "ppocrv3-japan"):
+                self.assertIn("ocr-onnx-ppocr-v022-cls", row["input_ids"])
+                self.assertNotIn("ocr-onnx-ppocr-cls", row["input_ids"])
             if row["id"].startswith("ppocrv6-"):
                 tiny = row["id"].startswith("ppocrv6-tiny-")
                 dictionary_id = "ppocrv6-tiny-dictionary" if tiny else "ppocrv6-dictionary"
@@ -2226,6 +2323,27 @@ class ValidateAllTests(unittest.TestCase):
                                                "require_metrics": [],
                                                "structured": True
                                            })
+        authenticated_only = VALIDATE_ALL.RunSpec(
+            **common, accuracy={
+                "reference": "upstream",
+                "reference_id": "source:revision",
+                "checks": [{
+                    "metric": "reference_authenticated",
+                    "op": "==",
+                    "value": 1
+                }],
+                "require_metrics": [],
+                "structured": True
+            })
+        presence_only = VALIDATE_ALL.RunSpec(
+            **common, accuracy={
+                "reference": "upstream",
+                "reference_id": "source:revision",
+                "checks": [{"metric": "detections", "op": ">=",
+                            "value": 1}],
+                "require_metrics": ["detections"],
+                "structured": True
+            })
         numeric = VALIDATE_ALL.RunSpec(**common,
                                        accuracy={
                                            "reference": "golden",
@@ -2239,8 +2357,9 @@ class ValidateAllTests(unittest.TestCase):
                                            "structured": True
                                        })
         failures = VALIDATE_ALL.release_accuracy_contract_failures(
-            [invariant, finite_only, numeric])
-        self.assertEqual(len(failures), 2)
+            [invariant, finite_only, authenticated_only, presence_only,
+             numeric])
+        self.assertEqual(len(failures), 4)
         self.assertTrue(
             all("numeric threshold" in failure for failure in failures))
         for reference in ("cpu_reference", "backend_parity"):
@@ -2252,6 +2371,15 @@ class ValidateAllTests(unittest.TestCase):
                     [parity])
                 self.assertEqual(len(failures), 1)
                 self.assertIn("independent", failures[0])
+        for field, value in (("reference", ""),
+                             ("reference_id", "  ")):
+            with self.subTest(missing_reference_field=field):
+                unidentified = dataclasses.replace(
+                    numeric, accuracy={**numeric.accuracy, field: value})
+                failures = VALIDATE_ALL.release_accuracy_contract_failures(
+                    [unidentified])
+                self.assertEqual(len(failures), 1)
+                self.assertIn("named independent reference", failures[0])
         # A numeric shape/count assertion is still only an invariant. A
         # threshold for another backend cannot certify the selected backend.
         invariant.accuracy["checks"] = [
@@ -2261,6 +2389,100 @@ class ValidateAllTests(unittest.TestCase):
         failures = VALIDATE_ALL.release_accuracy_contract_failures(
             [invariant, numeric])
         self.assertEqual(len(failures), 2)
+
+    def test_accuracy_delegation_requires_selected_full_model_coverage(self):
+        common = dict(task="demo", command=(), env={}, accuracy_gate="gate",
+                      metric_parser="generic", fingerprint_policy="none",
+                      require_fingerprint=False,
+                      report_path=Path("/tmp/report"), backend="cpu")
+        target = VALIDATE_ALL.RunSpec(
+            **common, scenario_id="structural", model_id="bundle",
+            model_paths=(Path("demo_models/a.gguf"),
+                         Path("demo_models/b.gguf")),
+            accuracy={"reference": "probe_invariant",
+                      "reference_id": "probe:v1", "checks": [],
+                      "require_metrics": [], "structured": True},
+            accuracy_owner_scenarios=("upstream",))
+        owner = VALIDATE_ALL.RunSpec(
+            **common, scenario_id="upstream", model_id="bundle",
+            model_paths=(Path("demo_models/a.gguf"),
+                         Path("demo_models/b.gguf")),
+            accuracy={"reference": "upstream", "reference_id": "rev:1",
+                      "checks": [{"metric": "mae", "op": "<=",
+                                  "value": 0.01}],
+                      "require_metrics": ["mae"], "structured": True})
+        self.assertEqual(
+            VALIDATE_ALL.release_accuracy_contract_failures([target, owner]),
+            [])
+
+        missing = VALIDATE_ALL.release_accuracy_contract_failures([target])
+        self.assertEqual(len(missing), 1)
+        self.assertIn("not in the selected run", missing[0])
+
+        partial_owner = dataclasses.replace(
+            owner, model_paths=(Path("demo_models/a.gguf"),))
+        partial = VALIDATE_ALL.release_accuracy_contract_failures(
+            [target, partial_owner])
+        self.assertEqual(len(partial), 1)
+        self.assertIn("do not cover every scenario model asset", partial[0])
+
+        cross_task = dataclasses.replace(owner, task="other")
+        failures = VALIDATE_ALL.release_accuracy_contract_failures(
+            [target, cross_task])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("same task and backend", failures[0])
+
+        cross_backend = dataclasses.replace(owner, backend="vulkan")
+        failures = VALIDATE_ALL.release_accuracy_contract_failures(
+            [target, cross_backend])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("same task and backend", failures[0])
+
+    def test_manifest_accuracy_delegation_rejects_missing_or_partial_owner(
+            self):
+        target = {
+            "id": "structural",
+            "task": "demo",
+            "covered_globs": ["demo_models/a.gguf", "demo_models/b.gguf"],
+            "accuracy_owner_scenarios": ["upstream"],
+            "accuracy": {"reference": "probe_invariant",
+                          "reference_id": "probe:v1", "checks": [],
+                          "require_metrics": []},
+        }
+        owner = {
+            "id": "upstream",
+            "task": "demo",
+            "model_glob": "demo_models/*.gguf",
+            "accuracy": {"reference": "upstream", "reference_id": "rev:1",
+                          "checks": [{"metric": "mae", "op": "<=",
+                                      "value": 0.01}],
+                          "require_metrics": ["mae"]},
+        }
+        manifest = {"tasks": {"demo": {}}, "scenarios": [target, owner]}
+        assets = [
+            VALIDATE_ALL.ModelAsset(
+                "demo", VALIDATE_ALL.PurePosixPath(f"demo_models/{name}.gguf"),
+                f"https://example.invalid/{name}.gguf", "a" * 64)
+            for name in ("a", "b")
+        ]
+        args = SimpleNamespace(models="", full=True, backend="cpu")
+        self.assertEqual(
+            VALIDATE_ALL.release_manifest_accuracy_contract_failures(
+                manifest, args, {"demo"}, assets), [])
+
+        selected_target = VALIDATE_ALL.select_scenarios(manifest, "structural")
+        missing_owner = VALIDATE_ALL.release_manifest_accuracy_contract_failures(
+            selected_target, args, {"demo"}, assets)
+        self.assertEqual(len(missing_owner), 1)
+        self.assertIn("unknown owner upstream", missing_owner[0])
+
+        partial_manifest = dict(manifest)
+        partial_manifest["scenarios"] = [target, {
+            **owner, "model_glob": "demo_models/a.gguf"}]
+        partial = VALIDATE_ALL.release_manifest_accuracy_contract_failures(
+            partial_manifest, args, {"demo"}, assets)
+        self.assertEqual(len(partial), 1)
+        self.assertIn("do not cover model assets", partial[0])
 
     def test_strict_scope_fails_local_only_uncovered_and_unexecuted_scenarios(
             self):
@@ -2486,6 +2708,22 @@ class ValidateAllTests(unittest.TestCase):
                                             'no assets for tasks: empty'):
                     VALIDATE_ALL.load_model_catalog(args, {'scenarios': []},
                                                     {'empty'})
+
+    def test_model_free_task_requires_explicit_weightless_scenarios(self):
+        args = SimpleNamespace(full=True, models='')
+        row = dict(id='tracking', task='tracking', model_free=True)
+        manifest = dict(tasks=['tracking'], scenarios=[row])
+        self.assertEqual(
+            VALIDATE_ALL.load_model_catalog(args, manifest, {'tracking'}, ''),
+            [])
+        row['for_each_model'] = True
+        with self.assertRaisesRegex(ValueError, 'model-free.*declares models'):
+            VALIDATE_ALL.load_model_catalog(args, manifest, {'tracking'}, '')
+        row.pop('for_each_model')
+        row['model_free'] = False
+        with self.assertRaisesRegex(ValueError,
+                                    'no assets for tasks: tracking'):
+            VALIDATE_ALL.load_model_catalog(args, manifest, {'tracking'}, '')
 
     def test_catalog_parser_rejects_path_traversal(self):
         row = {
@@ -4038,6 +4276,24 @@ class ValidateAllTests(unittest.TestCase):
                     self.assertIn(asset_id, inputs)
                     self.assertIn(scenario["task"], inputs[asset_id]["tasks"])
 
+    def test_legacy_task_does_not_expand_other_task_inputs(self):
+        def row(asset_id, task):
+            return {"id": asset_id, "tasks": [task],
+                    "relative_path": asset_id, "size_bytes": 1,
+                    "url": f"https://example.invalid/{asset_id}",
+                    "sha256": "a" * 64}
+
+        manifest = {
+            "scenarios": [{"id": "scoped", "task": "a",
+                           "input_ids": ["needed"]},
+                          {"id": "legacy", "task": "b"}],
+            "input_assets": [row("needed", "a"), row("menu-only", "a"),
+                             row("legacy-input", "b")],
+        }
+        assets = VALIDATE_ALL.parse_input_assets(manifest, {"a", "b"})
+        self.assertEqual({asset.asset_id for asset in assets},
+                         {"needed", "legacy-input"})
+
     def test_input_assets_keep_task_fallback_for_legacy_scenarios(self):
         manifest = {
             "tasks": ["ocr"],
@@ -4924,6 +5180,66 @@ class WeVisOneManifestRowTests(unittest.TestCase):
         self.assertEqual(gt, 2)
 
 
+class RmbgReleaseReferenceManifestTests(unittest.TestCase):
+    def test_supported_release_variants_use_pinned_birefnet_accuracy_owner(self):
+        manifest = VALIDATE_ALL.load_manifest(
+            VALIDATE_ALL.DEFAULT_MANIFEST)
+        rows = {
+            row["id"]: row for row in manifest["scenarios"]
+            if row["task"] == "rmbg"
+        }
+        owner = rows["rmbg-release-variants-birefnet"]
+        inputs = VALIDATE_ALL.parse_input_assets(manifest, {"rmbg"}, {
+            "rmbg", "rmbg-strict", "rmbg-release-variants-birefnet",
+            "rmbg-release-variants-birefnet-strict",
+        })
+        self.assertEqual({asset.asset_id for asset in inputs},
+                         {"objects-detection-samples"})
+        self.assertTrue(owner["for_each_model"])
+        self.assertEqual(owner["model_glob"], [
+            "rmbg_models/rmbg_f*.gguf",
+            "rmbg_models/rmbg_q8_corrected.gguf",
+        ])
+        self.assertIn(
+            "{repo}/core/AICore/tests/rmbg/probe_rmbg_birefnet.py",
+            owner["args"])
+        self.assertNotIn(
+            "{assets}/framework_references/bria-rmbg-2.0-xanylabeling.onnx",
+            owner["args"])
+        self.assertEqual(owner["accuracy"]["reference"], "upstream")
+        self.assertIn("ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+                      owner["accuracy"]["reference_id"])
+        checks = {
+            check["metric"]: (check["op"], check["value"])
+            for check in owner["accuracy"]["checks"]
+        }
+        self.assertEqual(checks["json0/max_alpha_delta"], ("<=", 8))
+        self.assertEqual(checks["json0/mean_alpha_delta"], ("<=", 0.25))
+        self.assertEqual(checks["json0/mask_iou"], (">=", 0.995))
+        for scenario_id, owner_id, profile in (
+                ("rmbg", "rmbg-release-variants-birefnet", "optimized"),
+                ("rmbg-strict", "rmbg-release-variants-birefnet-strict", "strict")):
+            self.assertIn(owner_id,
+                          rows[scenario_id]["accuracy_owner_scenarios"])
+            args = rows[owner_id]["args"]
+            self.assertEqual(args[args.index("--math-profile") + 1], profile)
+            gate = rows[owner_id]["accuracy"]
+            summary = dict(max_alpha_delta=1, mean_alpha_delta=0.00005,
+                           mask_iou=1, steady=1, input_unchanged=1)
+            with tempfile.TemporaryDirectory() as directory:
+                report = Path(directory) / "report.json"
+                report.write_text(json.dumps(summary), encoding="utf-8")
+                metrics, _ = VALIDATE_ALL.parse_output(
+                    json.dumps(summary), "generic", report,
+                    VALIDATE_ALL.gate_metric_names(gate))
+            self.assertIsNone(VALIDATE_ALL.resolve_metric(metrics,
+                                                         "max_alpha_delta"))
+            self.assertEqual(VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics),
+                             [])
+            metrics["json0/max_alpha_delta"] = 9
+            self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics))
+
+
 class NativeModelPortManifestTests(unittest.TestCase):
     """Native model variants keep complete consumers and external source truth."""
 
@@ -4931,17 +5247,23 @@ class NativeModelPortManifestTests(unittest.TestCase):
         self.rows = VALIDATE_ALL.load_manifest(
             VALIDATE_ALL.DEFAULT_MANIFEST)["scenarios"]
 
-    def test_reid_nano_requires_pinned_original_rgb_numeric_truth(self):
+    def test_reid_variants_require_their_own_original_rgb_numeric_truth(self):
         manifest = VALIDATE_ALL.load_manifest(VALIDATE_ALL.DEFAULT_MANIFEST)
-        row = next(row for row in self.rows
-                   if row["id"] == "reid-native-nano-original-rgb")
-        source = next(asset for asset in manifest["input_assets"]
-                      if asset["id"] == "reid-yolo26n-official-onnx")
+        row = next(
+            row for row in self.rows if row["id"] == "reid-native-original-rgb")
         self.assertTrue(row["for_each_model"])
-        self.assertEqual(row["model_glob"], "yolo_models/reid-yolo26n-*.gguf")
+        self.assertEqual(row["model_glob"],
+                         "yolo_models/reid-yolo26[nsmlx]-*.gguf")
         self.assertFalse(row.get("local_only"))
-        self.assertEqual(row["args"][row["args"].index("--onnx-sha256") + 1],
-                         source["sha256"])
+        self.assertIn("--assets", row["args"])
+        for scale in "nsmlx":
+            identity = f"reid-yolo26{scale}-official-onnx"
+            self.assertIn(identity, row["input_ids"])
+            source = next(asset for asset in manifest["input_assets"]
+                          if asset["id"] == identity)
+            self.assertEqual(source["relative_path"],
+                             f"framework_references/yolo26{scale}-reid.onnx")
+            self.assertEqual(len(source["sha256"]), 64)
         self.assertEqual(row["accuracy"]["reference"], "upstream")
         gate = VALIDATE_ALL.normalize_accuracy_gate(row)
         good = dict(minimum_cosine=.995, stable=1)
@@ -4951,6 +5273,29 @@ class NativeModelPortManifestTests(unittest.TestCase):
                                                                   stable=0)):
             with self.subTest(metrics=bad):
                 self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, bad))
+        classify = next(row for row in self.rows
+                        if row["id"] == "reid-classify-original-rgb")
+        self.assertTrue(classify["for_each_model"])
+        self.assertEqual(classify["model_glob"], "yolo_models/*-cls-*.gguf")
+        self.assertEqual(classify["accuracy"]["reference"], "upstream")
+        self.assertEqual(len(classify["input_ids"]), 8)
+        for scale in "nsmlx":
+            self.assertIn(f"reid-yolo26{scale}-cls-official-checkpoint",
+                          classify["input_ids"])
+        for scenario in (row, classify):
+            self.assertEqual(
+                scenario["args"][scenario["args"].index("--backend") + 1],
+                "{backend}")
+            gate = VALIDATE_ALL.normalize_accuracy_gate(scenario)
+            self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, {}))
+            self.assertTrue(
+                VALIDATE_ALL.evaluate_accuracy_gate(
+                    gate, dict(good, minimum_cosine=.99)))
+        source = next(asset for asset in manifest["input_assets"]
+                      if asset["id"] == classify["input_ids"][0])
+        self.assertEqual(source["relative_path"],
+                         "framework_references/yolo26n-cls.pt")
+        self.assertEqual(len(source["sha256"]), 64)
 
     def test_dfine_variants_cannot_reuse_the_small_model_oracle(self):
         manifest = VALIDATE_ALL.load_manifest(

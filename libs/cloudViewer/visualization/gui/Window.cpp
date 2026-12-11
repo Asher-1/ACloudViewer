@@ -232,6 +232,7 @@ struct Window::Impl {
     bool needs_redraw_ = true;  // set by PostRedraw to defer if already drawing
     bool is_resizing_ = false;
     bool is_drawing_ = false;
+    bool was_active_ = false;  // focus state at the previous draw
 };
 
 Window::Window(const std::string& title, int flags /*= 0*/)
@@ -793,16 +794,40 @@ Widget::DrawResult Window::DrawOnce(bool is_layout_pass) {
     io.DeltaTime = float(dt_sec);
 
     // Set mouse information
-    io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
     auto& ws = Application::GetInstance().GetWindowSystem();
-    if (IsActiveWindow()) {
+    const bool is_active = IsActiveWindow();
+    if (is_active) {
         auto mouse_pos = ws.GetMousePosInWindow(impl_->window_);
-        io.MousePos = ImVec2(float(mouse_pos.x), float(mouse_pos.y));
+        io.AddMousePosEvent(float(mouse_pos.x), float(mouse_pos.y));
+    } else {
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     }
-    auto buttons = ws.GetMouseButtons(impl_->window_);
-    io.MouseDown[0] = (buttons & int(MouseButton::LEFT));
-    io.MouseDown[1] = (buttons & int(MouseButton::RIGHT));
-    io.MouseDown[2] = (buttons & int(MouseButton::MIDDLE));
+
+    // Losing focus can drop the button release: another client may grab the
+    // pointer, or the window may be unmapped, while a button is still held.
+    // ImGui clears keys on focus loss but never io.MouseDown, and GLFW's own
+    // button state is cached from those same lost events, so polling it cannot
+    // recover. Release what ImGui still believes is held, but only on the
+    // focused->unfocused transition, so that a press arriving before the
+    // window manager grants focus is not cancelled. The position queued above
+    // is already invalid here, so nothing is hovered and the release cannot
+    // complete a click.
+    if (impl_->was_active_ && !is_active) {
+        for (int i = 0; i < ImGuiMouseButton_COUNT; ++i) {
+            if (io.MouseDown[i]) {
+                io.AddMouseButtonEvent(i, false);
+            }
+        }
+        // A widget that consumed the press holds the mouse until its release
+        // arrives. With the release lost, every later event would keep going
+        // to that one widget and the rest of the window would stop
+        // responding, so drop the grab here. Do not synthesize a release:
+        // BUTTON_UP runs widget callbacks (PickPointsInteractor commits a
+        // pick), and the widget's own state is cleared by the next real
+        // release of that button.
+        impl_->mouse_grabber_widget_ = nullptr;
+    }
+    impl_->was_active_ = is_active;
 
     // Set key information
     io.KeyShift = (impl_->mouse_mods_ & int(KeyModifier::SHIFT));
@@ -909,10 +934,17 @@ Widget::DrawResult Window::DrawOnce(bool is_layout_pass) {
     // draw, because we are just going to draw again after this returns.
     if (!is_layout_pass) {
         impl_->renderer_->BeginFrame();
-        impl_->renderer_->Draw();
-        impl_->renderer_->EndFrame();
+        if (impl_->renderer_->IsFrameStarted()) {
+            impl_->renderer_->Draw();
+            impl_->renderer_->EndFrame();
+        } else {
+            needs_redraw = true;
+        }
     }
 
+    // ImGui trickles queued transitions across frames. Keep drawing until a
+    // press and release received between slow frames have both been consumed.
+    needs_redraw |= !ImGui::GetCurrentContext()->InputEventsQueue.empty();
     if (needs_layout) {
         return Widget::DrawResult::RELAYOUT;
     } else if (needs_redraw) {
@@ -936,7 +968,12 @@ void Window::OnDraw() {
     // window first appears, as well as corrupted images if the
     // window initially appears underneath the mouse.
     if (needed_layout || impl_->needs_layout_) {
-        DrawOnce(false);
+        auto draw_result = DrawOnce(false);
+        if (draw_result != Widget::DrawResult::NONE) {
+            impl_->needs_layout_ |=
+                    (draw_result == Widget::DrawResult::RELAYOUT);
+            result = Widget::DrawResult::REDRAW;
+        }
     }
 
     impl_->is_drawing_ = false;
@@ -1042,15 +1079,28 @@ void Window::OnMouseEvent(const MouseEvent& e) {
     }
 
     impl_->mouse_mods_ = e.modifiers;
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(float(e.x), float(e.y));
 
     switch (e.type) {
         case MouseEvent::MOVE:
-        case MouseEvent::BUTTON_DOWN:
         case MouseEvent::DRAG:
-        case MouseEvent::BUTTON_UP:
             break;
+        case MouseEvent::BUTTON_DOWN:
+        case MouseEvent::BUTTON_UP: {
+            const MouseButton buttons[] = {
+                    MouseButton::LEFT, MouseButton::RIGHT, MouseButton::MIDDLE,
+                    MouseButton::BUTTON4, MouseButton::BUTTON5};
+            for (int i = 0; i < IM_ARRAYSIZE(buttons); ++i) {
+                if (e.button.button == buttons[i]) {
+                    io.AddMouseButtonEvent(i,
+                                           e.type == MouseEvent::BUTTON_DOWN);
+                    break;
+                }
+            }
+            break;
+        }
         case MouseEvent::WHEEL: {
-            ImGuiIO& io = ImGui::GetIO();
             float dx = 0.0, dy = 0.0;
             if (e.wheel.dx != 0) {
                 dx = e.wheel.dx / std::abs(e.wheel.dx);  // get sign
@@ -1061,11 +1111,9 @@ void Window::OnMouseEvent(const MouseEvent& e) {
             // Note: ImGUI's documentation says that 1 unit of wheel movement
             //       is about 5 lines of text scrolling.
             if (e.wheel.isTrackpad) {
-                io.MouseWheelH += dx * 0.25f;
-                io.MouseWheel += dy * 0.25f;
+                io.AddMouseWheelEvent(dx * 0.25f, dy * 0.25f);
             } else {
-                io.MouseWheelH += dx;
-                io.MouseWheel += dy;
+                io.AddMouseWheelEvent(dx, dy);
             }
             break;
         }

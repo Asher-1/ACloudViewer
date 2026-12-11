@@ -20,6 +20,13 @@ def main(argv=None):
     parser.add_argument("--maximum-keypoints", type=int, default=1024)
     parser.add_argument("--resize-long-edge", type=int, default=1024)
     parser.add_argument("--detection-threshold", type=float, default=0.2)
+    parser.add_argument("--min-score", type=float, default=0.5)
+    parser.add_argument(
+        "--matcher-type",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="0 auto, 1 SIFT, 2 ALIKED; must match the supplied model/features")
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "lightglue")
     if recipe is None:
@@ -71,7 +78,9 @@ def main(argv=None):
             features = [detector.extract(image) for image in images]
     with cv.aicore.LightGlueSession(model_path,
                                     device=args.device,
-                                    threads=args.threads) as matcher:
+                                    threads=args.threads,
+                                    min_score=args.min_score,
+                                    matcher_type=args.matcher_type) as matcher:
         matched = matcher.match(features[0], features[1])
     result = dict(indices=matched.indices,
                   scores=matched.scores,

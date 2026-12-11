@@ -102,6 +102,7 @@ struct aicore_sam3_options {
     std::string device = "auto";
     int n_threads = 0;
     int encode_img_size = 0;
+    int original_sam_input_height = 684;
     aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
     float score_threshold = 0.5f;
     float nms_threshold = 0.1f;
@@ -138,6 +139,13 @@ AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
         aicore_sam3_options* opts, int img_size) {
     if (!opts) return;
     opts->encode_img_size = img_size;
+}
+
+AICORE_CAPI int aicore_sam3_options_set_original_sam_input_height(
+        aicore_sam3_options* opts, int height) {
+    if (!opts || height < 1 || height > 1024) return -1;
+    opts->original_sam_input_height = height;
+    return 0;
 }
 
 AICORE_CAPI int aicore_sam3_options_set_sam2_profile(aicore_sam3_options* opts,
@@ -249,6 +257,8 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
     }
     params.device = resolve_device(opts ? opts->device : std::string("auto"));
     params.encode_img_size = opts ? opts->encode_img_size : 0;
+    params.original_sam_input_height =
+            opts ? opts->original_sam_input_height : 684;
     params.sam2_profile =
             opts ? opts->sam2_profile : AICORE_SAM2_PROFILE_NATIVE;
 
@@ -263,6 +273,12 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
     }
 
     const auto model_type = sam3_get_model_type(*ctx->model);
+    if (params.original_sam_input_height != 684 &&
+        model_type != SAM3_MODEL_SAM) {
+        g_last_load_error =
+                "The original SAM input height requires an original SAM model";
+        return nullptr;
+    }
     if ((model_type == SAM3_MODEL_SAM_HQ || model_type == SAM3_MODEL_SAM) &&
         params.encode_img_size != 0 && params.encode_img_size != 1024) {
         g_last_load_error =
@@ -1355,8 +1371,26 @@ constexpr ModelEntry kModels[] = {
          "Q4_1 \xe2\x80\x94 4-bit quant with bias"},
         {"sam2_hiera_tiny_q4_0.gguf", "sam2", 23577408LL,
          "Q4_0 \xe2\x80\x94 smallest SAM2 quant (22 MB)"},
+        {"sam-hq-vit-b-source-f32.gguf", "sam-hq", 379254368LL,
+         "Source F32 (local conversion)", false},
+        {"sam-hq-vit-h-source-q8-f32.gguf", "sam-hq", 2570805760LL,
+         "Source QInt8 / F32 (local conversion)", false},
+        {"sam-hq-vit-l-source-f32.gguf", "sam-hq", 1254744608LL,
+         "Source F32 (local conversion)", false},
         {"sam-hq-vit-l-source-q8-f32.gguf", "sam-hq", 1254754656LL,
          "Source QInt8 / F32 (recommended)", false},
+        {"sam-mobile-source-f32.gguf", "sam", 44093216LL,
+         "Original MobileSAM F32 (local conversion)", false},
+        {"sam-vit-l-source-f32.gguf", "sam", 1249409728LL,
+         "Original ViT-L source F32 (local conversion)", false},
+        {"sam-vit-h-source-q8-f32.gguf", "sam", 2568603584LL,
+         "Original ViT-H source QInt8 / F32 (local conversion)", false},
+        {"sam-vit-b-source-q8-f32.gguf", "sam", 379154496LL,
+         "Original ViT-B source QInt8 / F32 (local conversion)", false},
+        {"sam-vit-b-source-f32.gguf", "sam", 374968064LL,
+         "Original ViT-B source F32 (local conversion)", false},
+        {"sam-vit-l-source-q8-f32.gguf", "sam", 1253601056LL,
+         "Original ViT-L source QInt8 / F32 (local conversion)", false},
 };
 
 constexpr int kModelCount =
@@ -1366,7 +1400,8 @@ const char* familyDisplayName(const char* family) {
     if (std::strcmp(family, "sam3") == 0) return "SAM 3 (text + tracking)";
     if (std::strcmp(family, "sam3-visual") == 0) return "SAM 3 visual-only";
     if (std::strcmp(family, "sam2.1") == 0) return "SAM 2.1 Hiera";
-    if (std::strcmp(family, "sam-hq") == 0) return "SAM-HQ ViT-L";
+    if (std::strcmp(family, "sam-hq") == 0) return "SAM-HQ";
+    if (std::strcmp(family, "sam") == 0) return "Segment Anything (original)";
     return "SAM 2 Hiera";
 }
 
@@ -1396,7 +1431,10 @@ struct ModelCatalogStore {
             aicore_sam3_model_entry entry{};
             entry.filename = model.filename;
             entry.download_url = download;
-            entry.display_name = familyDisplayName(model.family);
+            entry.display_name = std::strcmp(model.filename,
+                                             "sam-mobile-source-f32.gguf") == 0
+                                         ? "MobileSAM"
+                                         : familyDisplayName(model.family);
             entry.quant_note = model.quant_note;
             entry.model_family = model.family;
             entry.size_bytes = model.size_bytes;

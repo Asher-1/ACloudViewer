@@ -275,8 +275,8 @@ TEST_F(InstantMeshPluginTest, BatchRequiresSharedRecommendedRmbgDependency) {
             "PRESET",   "geometry", "DEVICE",  "cpu",
             "USE_RMBG", "1",        "OUT_DIR", tmp.filePath("missing-rmbg")};
     cli.failure.clear();
-    EXPECT_TRUE(
-            (!command.process(cli) && cli.failure.contains("rmbg_f16.gguf")))
+    EXPECT_TRUE((!command.process(cli) &&
+                 cli.failure.contains("rmbg_q8_corrected.gguf")))
             << "Batch RMBG must use the shared recommended model and "
                "missing-dependency checks";
 }

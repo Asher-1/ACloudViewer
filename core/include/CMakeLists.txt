@@ -3,6 +3,7 @@
 
 target_sources( ${PROJECT_NAME}
 	PRIVATE
+		${CMAKE_CURRENT_LIST_DIR}/MultiViewReconGeometry.h
 		${CMAKE_CURRENT_LIST_DIR}/AutoSegmentationTools.h
 		${CMAKE_CURRENT_LIST_DIR}/BoundingBox.h
 		${CMAKE_CURRENT_LIST_DIR}/ChamferDistanceTransform.h

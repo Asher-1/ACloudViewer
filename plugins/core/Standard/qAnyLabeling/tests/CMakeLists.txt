@@ -131,6 +131,10 @@ cloudviewer_add_plugin_test(test_qanylabeling_plugin
          # lane (glibc 2.31) needs the explicit dependency on the link line
          # (undefined reference to pthread_create, DSO missing).
          Threads::Threads)
+if(TARGET 3rdparty_opencv)
+    target_compile_definitions(test_qanylabeling_plugin PRIVATE
+        QAL_TEST_EXPECT_VISUALIZATION_VIDEO)
+endif()
 find_program(QANYLABELING_XVFB_RUN xvfb-run)
 set(_qal_workspace_test_prefix)
 if(QANYLABELING_XVFB_RUN)
@@ -300,6 +304,18 @@ cloudviewer_add_test(NAME test_qanylabeling_video_sidecar
     COMMAND test_qanylabeling_video_sidecar)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_video_sidecar)
 
+# Compile the visualization encoder without the shared video's optional
+# OpenCV feature definition so the FFmpeg path remains usable on its own.
+cloudviewer_add_plugin_test(test_qanylabeling_visualization_ffmpeg
+    SOURCES test_visualization_ffmpeg.cpp
+        ${QAL_DIR}/src/VideoSegmentExporter.cpp
+    INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
+    LIBS Qt${QT_VERSION_MAJOR}::Widgets gtest)
+cloudviewer_add_test(NAME test_qanylabeling_visualization_ffmpeg
+    COMMAND test_qanylabeling_visualization_ffmpeg)
+cloudviewer_set_plugin_test_env_offscreen(
+    test_qanylabeling_visualization_ffmpeg)
+
 # LoMa uses the shared pinned image pair and catalog models. Missing or
 # corrupt fixtures fail; they must not silently remove regression coverage.
 cloudviewer_add_plugin_test(test_qanylabeling_loma_bridge
@@ -357,6 +373,15 @@ cloudviewer_add_test(NAME test_qanylabeling_training_dataset
     COMMAND test_qanylabeling_training_dataset)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_training_dataset)
 
+# The export worker must reject Paddle versions outside the range required by
+# the upstream Ultralytics exporter without importing or installing packages.
+if(Python3_EXECUTABLE)
+    cloudviewer_add_test(NAME test_qanylabeling_training_worker_dependencies
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_training_worker_dependencies.py
+            ${QAL_DIR}/resources/training/worker.py)
+endif()
+
 cloudviewer_add_plugin_test(test_qanylabeling_pointcloud
     SOURCES test_pointcloud.cpp ${QAL_DIR}/src/PointCloudDocument.cpp
         ${QAL_DIR}/src/PointCloudCuboid.cpp
@@ -412,7 +437,8 @@ if(QANYLABELING_XVFB_RUN)
     endif()
     cloudviewer_add_test(NAME test_qanylabeling_pointcloud_ui
         COMMAND ${QANYLABELING_XVFB_RUN} -a
-            $<TARGET_FILE:test_qanylabeling_pointcloud_ui>)
+            $<TARGET_FILE:test_qanylabeling_pointcloud_ui>
+            ${CMAKE_BINARY_DIR}/Testing/qanylabeling_pointcloud_ui.png)
     set_property(TEST test_qanylabeling_pointcloud_ui APPEND PROPERTY LABELS "graphics")
     cloudviewer_set_plugin_test_env(test_qanylabeling_pointcloud_ui)
     # Xvfb supplies the X11/GLX context required by the renderer assertions.
@@ -489,7 +515,7 @@ cloudviewer_add_plugin_test(test_qanylabeling_inference
         ${QAL_DIR}/include/AnnotationCanvas.h
     INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
         ${CMAKE_SOURCE_DIR}/libs/CV_db/include
-    LIBS AICore CV_DB_LIB Qt${QT_VERSION_MAJOR}::Widgets)
+    LIBS AICore CV_DB_LIB tracking_base Qt${QT_VERSION_MAJOR}::Widgets)
 
 cloudviewer_add_plugin_test(test_qanylabeling_semantic
     SOURCES test_semantic.cpp
@@ -664,7 +690,7 @@ cloudviewer_add_test(NAME test_qanylabeling_run_path COMMAND test_qanylabeling_r
 set_property(TEST test_qanylabeling_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_run_path)
 set_tests_properties(test_qanylabeling_run_path PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
-foreach(_qal_sam_mode IN ITEMS negative amg)
+foreach(_qal_sam_mode IN ITEMS negative amg mobile)
     cloudviewer_add_test(NAME test_qanylabeling_sam_${_qal_sam_mode}_run_path
         COMMAND ${_qal_workspace_test_prefix}
             $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN> --sam-${_qal_sam_mode})
@@ -676,6 +702,25 @@ foreach(_qal_sam_mode IN ITEMS negative amg)
     endif()
     set_tests_properties(test_qanylabeling_sam_${_qal_sam_mode}_run_path PROPERTIES TIMEOUT 1200)
 endforeach()
+foreach(_qal_original_sam IN ITEMS vit-b vit-b-q8 vit-l vit-l-q8 vit-h-q8
+        hq-vit-b hq-vit-l hq-vit-l-q8 hq-vit-h-q8)
+    string(REPLACE "-q8" "" _qal_original_sam_variant "${_qal_original_sam}")
+    set(_qal_original_sam_family "sam-${_qal_original_sam_variant}-source")
+    if(_qal_original_sam MATCHES "-q8$")
+        string(APPEND _qal_original_sam_family "-q8")
+    endif()
+    cloudviewer_add_test(NAME test_qanylabeling_sam_${_qal_original_sam}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --sam-original ${_qal_original_sam_family})
+    cloudviewer_set_plugin_test_env(test_qanylabeling_sam_${_qal_original_sam}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_sam_${_qal_original_sam}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_sam_${_qal_original_sam}_run_path
+        PROPERTIES TIMEOUT 2400 LABELS "model;e2e;graphics")
+endforeach()
 foreach(_qal_yolo_sam2_quant IN ITEMS f16 q8)
     cloudviewer_add_test(NAME test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path
         COMMAND ${_qal_workspace_test_prefix}
@@ -686,6 +731,13 @@ foreach(_qal_yolo_sam2_quant IN ITEMS f16 q8)
     set_tests_properties(test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path
         PROPERTIES TIMEOUT 600 LABELS "model;e2e;graphics")
 endforeach()
+cloudviewer_add_test(NAME test_qanylabeling_yolov5_mobile_sam_run_path
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --yolo-mobile-sam ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolov5_mobile_sam.json)
+cloudviewer_set_plugin_test_env(test_qanylabeling_yolov5_mobile_sam_run_path)
+set_tests_properties(test_qanylabeling_yolov5_mobile_sam_run_path
+    PROPERTIES TIMEOUT 1200 LABELS "model;e2e;graphics")
 cloudviewer_add_test(NAME test_qanylabeling_tagged_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --tagged)
 set_property(TEST test_qanylabeling_tagged_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_tagged_run_path)
@@ -805,6 +857,39 @@ foreach(family yolo11s-obb-source yolo26s-obb-1024 yolov8s-obb-source)
     set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
     cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
     set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov8n-obb-botsort yolo11s-obb-botsort
+               yolov5m-obb-csl-dotav15-source yolov5m-obb-csl-dotav20-source
+               yolov5n-obb-drone-vehicle-source yolov5s-obb-csl-dotav10-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-obb ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json
+            ${family})
+    cloudviewer_set_plugin_test_env(test_qanylabeling_${family}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_${family}_run_path
+        PROPERTIES TIMEOUT 600 LABELS "model;e2e;graphics")
+endforeach()
+foreach(family hyper-yolos-source hyper-yolos-seg-source yolov8l-worldv2-cc3m-source)
+    set(mode --yolo-detect)
+    if(family STREQUAL "hyper-yolos-seg-source")
+        set(mode --yolo-seg)
+    endif()
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            ${mode} ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    cloudviewer_set_plugin_test_env(test_qanylabeling_${family}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_${family}_run_path
+        PROPERTIES TIMEOUT 600 LABELS "model;e2e;graphics")
 endforeach()
 foreach(scale s m l x)
     set(family yolov8${scale}-worldv2-source)

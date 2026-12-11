@@ -8,7 +8,7 @@
 // Headless multi-object tracking command (-YOLO_TRACK), mirroring the
 // upstream ultralytics-ggml "yolo-cli track" subcommand: a frame/video
 // source runs through the AICore YOLO C API and the six official tracker
-// modes (the same qyolo::track port the Live tab uses), producing a
+// modes (the same cloudViewer::tracking port the Live tab uses), producing a
 // tracks JSONL file. Supports the detect / segment / pose / obb tasks,
 // exactly like the upstream track mode. Recovery rows (dets_del) follow
 // the upstream want_recovered semantics (tracktrack + box tasks).
@@ -34,8 +34,8 @@
 #include <memory>
 #include <vector>
 
+#include "ObjectTracking.h"
 #include "ecvAICoreBatchCommand.h"
-#include "tracking/tracker.hpp"
 
 #ifdef QYOLO_WITH_OPENCV
 #include <opencv2/imgproc.hpp>
@@ -95,14 +95,14 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
         return absolute;
     }
 
-    static qyolo::track::TrackDet aabbToTrack(float x1,
-                                              float y1,
-                                              float x2,
-                                              float y2,
-                                              float score,
-                                              int cls,
-                                              int idx) {
-        qyolo::track::TrackDet t;
+    static cloudViewer::tracking::TrackDet aabbToTrack(float x1,
+                                                       float y1,
+                                                       float x2,
+                                                       float y2,
+                                                       float score,
+                                                       int cls,
+                                                       int idx) {
+        cloudViewer::tracking::TrackDet t;
         t.cx = (x1 + x2) * 0.5f;
         t.cy = (y1 + y2) * 0.5f;
         t.w = x2 - x1;
@@ -117,7 +117,7 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
     // Same flat schema as the upstream --tracks-json entries: coordinates
     // in original-image pixels, center format, angle/id optional.
     static void writeTrackEntry(FILE* f,
-                                const qyolo::track::TrackDet& t,
+                                const cloudViewer::tracking::TrackDet& t,
                                 int track_id) {
         std::fprintf(f, "{\"cx\":%.6f,\"cy\":%.6f,\"w\":%.6f,\"h\":%.6f", t.cx,
                      t.cy, t.w, t.h);
@@ -136,6 +136,13 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
         if (help != SchemaHelp::NotRequested) return help == SchemaHelp::Done;
 
         cmd.print("[YOLO_TRACK]");
+
+        // A registered command may run again: decoder state belongs to this
+        // invocation and is released on every return path.
+        QStringList frameFiles;
+        std::vector<uint8_t> rgb;
+        int width = 0, height = 0;
+        size_t nextFileIndex = 0;
 
         QString modelPath, videoPath, framesDir, tracksJson, resultJson;
         QString trackerType = QStringLiteral("tracktrack");
@@ -200,20 +207,18 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
                     QObject::tr("CONF must be in (0,1) and IOU in [0,1]"));
         }
 
-        // Tracker (official YAML defaults; the OpenCV-only GMC methods on
-        // OpenCV-less builds are rejected, mirroring the upstream
-        // create_tracker contract. with_reid engages the official
-        // model="auto" detector-feature ReID path).
-        qyolo::track::TrackConfig tcfg;
-        if (!qyolo::track::default_tracker_config(trackerType.toStdString(),
-                                                  tcfg)) {
+        // The public AICore tracker owns association and native GMC.
+        // with_reid consumes the model="auto" detector-feature ReID rows.
+        cloudViewer::tracking::TrackConfig tcfg;
+        if (!cloudViewer::tracking::default_tracker_config(
+                    trackerType.toStdString(), tcfg)) {
             return cmd.error(
                     QObject::tr("Unknown tracker type '%1'").arg(trackerType));
         }
         tcfg.tracker_type = trackerType.toStdString();
         tcfg.gmc_method = gmcMethod.toStdString();
         tcfg.with_reid = reid;
-        auto tracker = qyolo::track::create_tracker(tcfg);
+        auto tracker = cloudViewer::tracking::create_tracker(tcfg);
         if (!tracker) {
             return cmd.error(QObject::tr("Tracker rejected: type '%1' with "
                                          "GMC '%2'")
@@ -310,14 +315,49 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
             frameFiles = files;
         }
 
+        auto decodeNextFrame = [&]() {
+#ifdef QYOLO_WITH_OPENCV
+            if (videoCapture != nullptr) {
+                cv::Mat bgr;
+                if (!videoCapture->read(bgr) || bgr.empty()) return false;
+                width = bgr.cols;
+                height = bgr.rows;
+                cv::Mat rgbFrame;
+                cv::cvtColor(bgr, rgbFrame, cv::COLOR_BGR2RGB);
+                rgb.assign(rgbFrame.datastart, rgbFrame.dataend);
+                return true;
+            }
+#endif
+            while (nextFileIndex < static_cast<size_t>(frameFiles.size())) {
+                QImage frame(frameFiles[static_cast<int>(nextFileIndex)]);
+                ++nextFileIndex;
+                if (frame.isNull()) continue;  // skip unreadable files
+                if (frame.format() != QImage::Format_RGB888 ||
+                    frame.bytesPerLine() != frame.width() * 3) {
+                    frame = frame.convertToFormat(QImage::Format_RGB888);
+                }
+                width = frame.width();
+                height = frame.height();
+                const int rowBytes = width * 3;
+                rgb.resize(static_cast<size_t>(width) *
+                           static_cast<size_t>(height) * 3);
+                for (int y = 0; y < height; ++y) {
+                    std::memcpy(rgb.data() + static_cast<size_t>(y) * rowBytes,
+                                frame.constScanLine(y),
+                                static_cast<size_t>(rowBytes));
+                }
+                return true;
+            }
+            return false;
+        };
+
         bool ok = true;
         size_t frameIndex = 0;
         long totalTracks = 0;
         int firstW = 0, firstH = 0;
         while ((ok = decodeNextFrame())) {
-            // Tracking (and the cv2 LK/ECC GMC kernels exactly like the
-            // upstream Python) requires consecutive frames of one size —
-            // fail with a clear message instead of a deep OpenCV assert.
+            // One source keeps consecutive frame dimensions stable for
+            // detector coordinates and the native GMC image pyramid.
             if (firstW == 0) {
                 firstW = width;
                 firstH = height;
@@ -339,7 +379,7 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
             const aicore_image_view view{rgb.data(), width, height,
                                          static_cast<size_t>(width) * 3,
                                          AICORE_IMAGE_RGB8};
-            std::vector<qyolo::track::TrackDet> frameDets;
+            std::vector<cloudViewer::tracking::TrackDet> frameDets;
             if (task == QStringLiteral("detect")) {
                 if (aicore_yolo_detect_image(ctx, &view) == 0) {
                     const int n = aicore_yolo_detection_count(ctx);
@@ -386,7 +426,7 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
                     for (int i = 0; i < n; ++i) {
                         const aicore_yolo_obb_box b =
                                 aicore_yolo_obb_at(obb, i);
-                        qyolo::track::TrackDet t;
+                        cloudViewer::tracking::TrackDet t;
                         t.cx = b.cx;
                         t.cy = b.cy;
                         t.w = b.w;
@@ -401,9 +441,10 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
                 }
             }
 
-            qyolo::track::FrameInput input;
+            cloudViewer::tracking::FrameInput input;
             input.dets = frameDets;
-            const qyolo::track::RgbFrame gmcFrame{width, height, rgb.data()};
+            const cloudViewer::tracking::RgbFrame gmcFrame{width, height,
+                                                           rgb.data()};
             input.frame = gmcFrame.rgb != nullptr ? &gmcFrame : nullptr;
             if (wantRecovery && (task == QStringLiteral("detect") ||
                                  task == QStringLiteral("obb"))) {
@@ -416,7 +457,7 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
                             r.x1, r.y1, r.x2, r.y2, r.score, r.class_id, -1));
                 }
             }
-            const std::vector<qyolo::track::TrackedBox> tracks =
+            const std::vector<cloudViewer::tracking::TrackedBox> tracks =
                     tracker->update(input);
             totalTracks += static_cast<long>(tracks.size());
 
@@ -483,63 +524,5 @@ struct CommandYoloTrack : public ccCommandLineInterface::Command {
         return cmd.error(QObject::tr("-%1 requires AICore_ENABLED")
                                  .arg(COMMAND_YOLO_TRACK));
     }
-#endif  // AICore_ENABLED
-
-private:
-#ifdef AICore_ENABLED
-    QStringList frameFiles;
-    std::vector<uint8_t> rgb;
-    int width = 0;
-    int height = 0;
-    size_t nextFileIndex = 0;
-
-    /** Decodes the next frame into `rgb` (tightly-packed RGB8). Returns
-     *  false when the source is exhausted. FRAMES_DIR decodes through Qt
-     *  (no OpenCV required, unreadable files are skipped); VIDEO reads
-     *  through cv::VideoCapture (RGB conversion keeps the single compact
-     *  layout every stage borrows). */
-    bool decodeNextFrame() {
-#ifdef QYOLO_WITH_OPENCV
-        if (videoCapture != nullptr) {
-            cv::Mat bgr;
-            if (!videoCapture->read(bgr) || bgr.empty()) return false;
-            width = bgr.cols;
-            height = bgr.rows;
-            cv::Mat continuous = bgr.isContinuous() ? bgr : bgr.clone();
-            if (continuous.type() != CV_8UC3) {
-                cv::Mat converted;
-                cv::cvtColor(continuous, converted, cv::COLOR_BGR2RGB);
-                continuous = converted;
-            }
-            rgb.assign(continuous.datastart, continuous.dataend);
-            return true;
-        }
-#endif
-        while (nextFileIndex < static_cast<size_t>(frameFiles.size())) {
-            QImage frame(frameFiles[static_cast<int>(nextFileIndex)]);
-            ++nextFileIndex;
-            if (frame.isNull()) continue;  // skip unreadable files
-            if (frame.format() != QImage::Format_RGB888 ||
-                frame.bytesPerLine() != frame.width() * 3) {
-                frame = frame.convertToFormat(QImage::Format_RGB888);
-            }
-            width = frame.width();
-            height = frame.height();
-            const int rowBytes = width * 3;
-            rgb.resize(static_cast<size_t>(width) *
-                       static_cast<size_t>(height) * 3);
-            for (int y = 0; y < height; ++y) {
-                std::memcpy(rgb.data() + static_cast<size_t>(y) * rowBytes,
-                            frame.constScanLine(y),
-                            static_cast<size_t>(rowBytes));
-            }
-            return true;
-        }
-        return false;
-    }
-
-#ifdef QYOLO_WITH_OPENCV
-    std::unique_ptr<cv::VideoCapture> videoCapture;
-#endif
 #endif  // AICore_ENABLED
 };

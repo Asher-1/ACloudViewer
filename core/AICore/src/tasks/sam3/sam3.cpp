@@ -820,6 +820,7 @@ struct sam3_state {
             0;  // effective img_size for encoding (0 = hp.img_size)
     int encode_feat_size = 0;  // effective feat_size for the active backbone
     aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
+    int original_sam_input_height = 684;
 
     struct ggml_context* ctx = nullptr;
     ggml_backend_t backend = nullptr;
@@ -3524,7 +3525,6 @@ std::shared_ptr<sam3_model> sam3_load_model(const sam3_params& params) {
             return nullptr;
         }
         hp.vit_embed_dim = width;
-        hp.vit_fused_norm = width == 1280;
         r.boolean(arch == "sam" ? "sam.encoder_fused_norm"
                                 : "samhq.encoder_fused_norm",
                   hp.vit_fused_norm, false);
@@ -3765,6 +3765,7 @@ sam3_state_ptr sam3_create_state(const sam3_model& model,
     state->encode_img_size = eis;
     state->encode_feat_size = sam3_effective_feat_size(hp, eis);
     state->sam2_profile = params.sam2_profile;
+    state->original_sam_input_height = params.original_sam_input_height;
     if (eis != hp.img_size) {
         AICORE_LOG_PRINT("[sam3] ",
                          "%s: encode_img_size=%d (model native=%d), "
@@ -5876,12 +5877,14 @@ static int samhq_affine_coord(int pixel, double scale) {
     return (static_cast<int>(std::nearbyint(pixel * scale * 1024.0)) + 16) >> 5;
 }
 
-static std::vector<float> samhq_preprocess(const sam3_image& image) {
-    const double scale = std::min(1024.0 / image.width, 684.0 / image.height);
+static std::vector<float> samhq_preprocess(const sam3_image& image,
+                                           int input_height) {
+    const double scale =
+            std::min(1024.0 / image.width, double(input_height) / image.height);
     const float mean[] = {123.675f, 116.28f, 103.53f};
     const float stddev[] = {58.395f, 57.12f, 57.375f};
     std::vector<float> output(3 * 1024 * 1024, 0.f);
-    for (int y = 0; y < 684; ++y) {
+    for (int y = 0; y < input_height; ++y) {
         const int qy = samhq_affine_coord(y, 1.0 / scale);
         const int sy = qy >> 5, fy = qy & 31;
         for (int x = 0; x < 1024; ++x) {
@@ -5975,26 +5978,29 @@ static void samhq_normalize(ggml_tensor* dst,
     }
 }
 
-static void sam_affine_normalize(ggml_tensor* dst,
+static void sam_source_normalize(ggml_tensor* dst,
                                  const ggml_tensor* src,
                                  const ggml_tensor* scale,
                                  const ggml_tensor* bias,
                                  int ith,
                                  int nth,
-                                 void* decoder) {
+                                 void*) {
     const int columns = src->ne[0];
     const int64_t rows = ggml_nelements(src) / columns;
     const auto* input = static_cast<const float*>(src->data);
     auto* output = static_cast<float*>(dst->data);
     const auto* gamma = static_cast<const float*>(scale->data);
     const auto* beta = static_cast<const float*>(bias->data);
-    for (int64_t row = ith; row < rows; row += nth)
-        aicore::source_math::affine_normalize(
-                input + row * columns, output + row * columns, gamma, beta,
-                columns, decoder ? 1e-5f : 1e-6f);
+    for (int64_t row = ith; row < rows; row += nth) {
+        auto* values = output + row * columns;
+        // The pinned decoder uses standalone LayerNormalization followed by
+        // separate scale and bias operations before dynamic quantization.
+        ggml_common::welford_normalize(input + row * columns, values, columns,
+                                       1e-5f);
+        for (int col = 0; col < columns; ++col)
+            values[col] = values[col] * gamma[col] + beta[col];
+    }
 }
-
-static int sam_decoder_source_norm_tag;
 
 static ggml_tensor* mobile_sam_backbone(ggml_context* ctx,
                                         const sam3_model& model,
@@ -6127,19 +6133,16 @@ static bool samhq_encode_image(sam3_state& state,
         };
         auto norm = [&](ggml_tensor* x, const std::string& base) {
             if (base.find(".blocks.") != std::string::npos) {
-                // Fused source LayerNorm must retain its affine step;
-                // splitting it changes the subsequent dynamic-quantization
-                // bytes. ViT-H and optimized source exports use this path.
-                if (hp.vit_fused_norm)
-                    return ggml_map_custom3(
-                            ctx, ggml_cont(ctx, x), weight(base + ".weight"),
-                            weight(base + ".bias"), sam_affine_normalize,
-                            GGML_N_TASKS_MAX, nullptr);
-                x = ggml_map_custom1(ctx, ggml_cont(ctx, x), samhq_normalize,
-                                     GGML_N_TASKS_MAX,
-                                     base == "image_encoder.blocks.0.norm1"
-                                             ? reinterpret_cast<void*>(1)
-                                             : nullptr);
+                // The pinned encoder LayerNorm uses Welford followed by
+                // separate scale and bias. A fused affine reduction changes
+                // activation quantization bytes and the resulting masks.
+                x = ggml_map_custom1(
+                        ctx, ggml_cont(ctx, x), samhq_normalize,
+                        GGML_N_TASKS_MAX,
+                        !hp.vit_fused_norm &&
+                                        base == "image_encoder.blocks.0.norm1"
+                                ? reinterpret_cast<void*>(1)
+                                : nullptr);
                 return ggml_add(ctx, ggml_mul(ctx, x, weight(base + ".weight")),
                                 weight(base + ".bias"));
             }
@@ -6287,7 +6290,7 @@ static bool samhq_encode_image(sam3_state& state,
                                         indices.size() * sizeof(int32_t));
             }
     }
-    auto pixels = samhq_preprocess(image);
+    auto pixels = samhq_preprocess(image, state.original_sam_input_height);
     ggml_backend_tensor_set(state.enc_inp, pixels.data(), 0,
                             pixels.size() * sizeof(float));
     if (ggml_backend_sched_graph_compute(
@@ -11302,8 +11305,8 @@ static ggml_tensor* sam3_sam_layer_norm(ggml_context* ctx,
                                         ggml_tensor* bias,
                                         const sam3_model* quantized_model) {
     if (quantized_model)
-        return ggml_map_custom3(ctx, input, scale, bias, sam_affine_normalize,
-                                GGML_N_TASKS_MAX, &sam_decoder_source_norm_tag);
+        return ggml_map_custom3(ctx, input, scale, bias, sam_source_normalize,
+                                GGML_N_TASKS_MAX, nullptr);
     return sam3_layer_norm(ctx, input, scale, bias);
 }
 
@@ -11762,13 +11765,16 @@ static sam3_dec_result sam3_build_sam_dec_graph(
 static std::vector<float> samhq_restore_mask(const float* input,
                                              int width,
                                              int height,
+                                             int input_height,
                                              bool original_sam) {
     auto square = sam3_bilinear_interpolate(input, 256, 256, 1024, 1024);
     // Every pinned original SAM decoder crops to 683 rows, then resizes to
-    // orig_im_size (684 x 1024). SAM-HQ uses the 684-row crop directly.
+    // orig_im_size. SAM-HQ uses the 684-row crop directly.
     if (original_sam)
-        square = sam3_bilinear_interpolate(square.data(), 1024, 683, 1024, 684);
-    const double scale = std::min(1024.0 / width, 684.0 / height);
+        square = sam3_bilinear_interpolate(square.data(), 1024, 683, 1024,
+                                           input_height);
+    const double scale =
+            std::min(1024.0 / width, double(input_height) / height);
     std::vector<float> result(static_cast<size_t>(width) * height);
     for (int y = 0; y < height; ++y) {
         const int qy = samhq_affine_coord(y, scale);
@@ -11782,7 +11788,7 @@ static std::vector<float> samhq_restore_mask(const float* input,
             for (int dy = 0; dy < 2; ++dy)
                 for (int dx = 0; dx < 2; ++dx) {
                     const int ix = sx + dx, iy = sy + dy;
-                    if (ix >= 0 && iy >= 0 && ix < 1024 && iy < 684)
+                    if (ix >= 0 && iy >= 0 && ix < 1024 && iy < input_height)
                         value += square[iy * 1024 + ix] * (dx ? fx : 1.f - fx) *
                                  (dy ? fy : 1.f - fy);
                 }
@@ -11969,8 +11975,10 @@ sam3_result sam3_segment_pvs(sam3_state& state,
                                (float)eff_img_size +
                        0.5f;
             if (sam_vit) {
-                const double scale = std::min(1024.0 / state.orig_width,
-                                              684.0 / state.orig_height);
+                const double scale =
+                        std::min(1024.0 / state.orig_width,
+                                 double(state.original_sam_input_height) /
+                                         state.orig_height);
                 px = static_cast<float>(all_coords[p * 2] * scale) + .5f;
                 py = static_cast<float>(all_coords[p * 2 + 1] * scale) + .5f;
             }
@@ -12172,6 +12180,7 @@ sam3_result sam3_segment_pvs(sam3_state& state,
         auto mask_resized =
                 sam_vit ? samhq_restore_mask(mask_ptr, state.orig_width,
                                              state.orig_height,
+                                             state.original_sam_input_height,
                                              hp.model_type == SAM3_MODEL_SAM)
                         : sam3_bilinear_interpolate(mask_ptr, mask_hw, mask_hw,
                                                     state.orig_width,

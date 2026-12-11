@@ -78,6 +78,7 @@ class RunSpec:
     require_fingerprint: bool
     report_path: Path
     accuracy: dict[str, Any] = field(default_factory=dict)
+    accuracy_owner_scenarios: tuple[str, ...] = ()
     backend: str = ""
     # VRAM budget: explicit working-set estimate in MiB, or model bytes plus
     # an activation/working-set overhead when the scenario does not declare
@@ -323,12 +324,14 @@ def manifest_model_patterns(manifest: dict[str, Any],
 def parse_catalog_output(output: str, selected: set[str],
                          dependency_patterns: set[str] | None = None,
                          task_light_patterns: dict[str, set[str]] | None = None,
+                         task_catalog_patterns: dict[str, set[str]] | None = None,
                          task_selection: dict[str, set[str]] | None = None
                          ) -> list[ModelAsset]:
     assets: dict[PurePosixPath, ModelAsset] = {}
     tasks_with_assets: set[str] = set()
     patterns = dependency_patterns or set()
     task_light_patterns = task_light_patterns or {}
+    task_catalog_patterns = task_catalog_patterns or {}
     selection_filter = task_selection
     task_selection = task_selection or {}
     for line_number, line in enumerate(output.splitlines(), 1):
@@ -363,6 +366,15 @@ def parse_catalog_output(output: str, selected: set[str],
         if task not in selected and not any(
                 fnmatch.fnmatchcase(str(relative), pattern)
                 for pattern in patterns):
+            continue
+        task_patterns = task_catalog_patterns.get(task)
+        if task in selected and task_patterns is not None and not any(
+                fnmatch.fnmatchcase(str(relative), pattern)
+                for pattern in task_patterns):
+            # A scenario-scoped run only preflights catalog files consumed by
+            # the scenarios left in its narrowed manifest. The dependency
+            # pattern union above still admits required models owned by other
+            # tasks.
             continue
         if task in selected and task_required is not None and not any(
                 fnmatch.fnmatchcase(str(relative), pattern)
@@ -475,14 +487,21 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
     model_filter = [
         item.strip() for item in (getattr(args, "models", "") or "").split(",")
         if item.strip()]
-    # Local-only scenarios consume installed conversions, not download rows.
-    # Mixed and empty tasks still retain their published-catalog obligation.
+    # Local-only scenarios consume installed conversions; model-free algorithms
+    # consume no weights. Mixed and empty tasks retain the catalog obligation.
+    for row in manifest["scenarios"]:
+        if row.get("model_free") and (row.get("for_each_model") or any(
+                row.get(key) for key in ("model_glob", "owned_globs",
+                                        "covered_globs", "required_globs",
+                                        "light_globs"))):
+            raise ValueError(f"model-free scenario {row['id']} declares models")
     tasks_with_scenarios = {
         row["task"] for row in manifest["scenarios"]
         if row["task"] in selected}
     published_tasks = {
         row["task"] for row in manifest["scenarios"]
-        if row["task"] in selected and not row.get("local_only")}
+        if row["task"] in selected and not row.get("local_only")
+        and not row.get("model_free")}
     catalog_selected = published_tasks | (selected - tasks_with_scenarios)
     if model_filter:
         # Explicit selection: bypass the tier and prefetch exactly the named
@@ -503,10 +522,17 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
         task: manifest_model_patterns(
             manifest, {task}, full=False, tiered=tiered)
         for task in tiered}
+    task_catalog_patterns = None
+    if not full:
+        task_catalog_patterns = {
+            task: manifest_model_patterns(
+                manifest, {task}, full=False, tiered=tiered)
+            for task in catalog_selected}
     return parse_catalog_output(
         catalog_stdout, catalog_selected,
         manifest_model_patterns(manifest, selected, full=full, tiered=tiered),
-        task_light_patterns=None if full else light_patterns)
+        task_light_patterns=None if full else light_patterns,
+        task_catalog_patterns=task_catalog_patterns)
 
 
 def minimal_tier_narrow(manifest: dict[str, Any], catalog_stdout: str,
@@ -515,12 +541,12 @@ def minimal_tier_narrow(manifest: dict[str, Any], catalog_stdout: str,
     """Default-tier selection: one cheapest runnable scenario per task.
 
     A scenario's model cost is the summed catalog size of every row its
-    model_glob/covered_globs/required_globs match. for_each_model scenarios
-    iterate their whole model family, so they are not default-tier
-    candidates; a task without a bundle scenario, or whose cheapest scenario
-    still exceeds the model budget, is skipped entirely (reported) instead
-    of pulling unbounded downloads. --full and explicit --models/--scenarios
-    selections bypass this narrowing.
+    model_glob/owned_globs/covered_globs/required_globs match. Unknown model
+    sizes are not treated as free. for_each_model scenarios iterate their
+    whole model family, so they are not default-tier candidates; tasks without
+    a budgetable bundle scenario are skipped instead of pulling unbounded
+    downloads. --full and explicit --models/--scenarios selections bypass
+    this narrowing.
     """
     sizes: dict[str, int] = {}
     for line in catalog_stdout.splitlines():
@@ -542,16 +568,36 @@ def minimal_tier_narrow(manifest: dict[str, Any], catalog_stdout: str,
                            "default tier")
             continue
         best, best_cost = None, None
+        unknown_size_scenarios: list[tuple[str, list[str]]] = []
         for scenario in candidates:
             patterns: list[str] = []
-            for key in ("model_glob", "covered_globs", "required_globs"):
+            for key in ("model_glob", "owned_globs", "covered_globs",
+                        "required_globs"):
                 values = scenario.get(key, [])
                 patterns += [values] if isinstance(values, str) else list(values)
-            cost = sum(size for relative, size in sizes.items()
-                       if any(fnmatch.fnmatchcase(relative, pattern)
-                              for pattern in patterns))
+            matched = [
+                (relative, size) for relative, size in sizes.items()
+                if any(fnmatch.fnmatchcase(relative, pattern)
+                       for pattern in patterns) and not
+                scenario_glob_excluded(Path(relative), scenario)]
+            unknown = [relative for relative, size in matched if size <= 0]
+            if unknown:
+                unknown_size_scenarios.append((scenario["id"], unknown))
+                continue
+            cost = sum(size for _, size in matched)
             if best_cost is None or cost < best_cost:
                 best, best_cost = scenario, cost
+        if best is None:
+            if unknown_size_scenarios:
+                scenario_id, paths = unknown_size_scenarios[0]
+                skipped.append(
+                    f"{task}: cannot enforce model budget for scenario "
+                    f"{scenario_id}; catalog size is unknown for " +
+                    ", ".join(paths))
+            else:
+                skipped.append(f"{task}: no bundle scenario has a known model "
+                               "size in the default tier")
+            continue
         if best_cost > budget_bytes:
             skipped.append(
                 f"{task}: cheapest scenario {best['id']} needs "
@@ -572,12 +618,12 @@ def parse_input_assets(manifest: dict[str, Any], selected: set[str],
         scenario for scenario in manifest["scenarios"]
         if scenario["task"] in selected and
         (scenario_ids is None or scenario["id"] in scenario_ids)]
-    scoped_input_ids: set[str] | None = None
-    if selected_scenarios and all("input_ids" in scenario
-                                  for scenario in selected_scenarios):
-        scoped_input_ids = {
-            str(asset_id) for scenario in selected_scenarios
-            for asset_id in scenario.get("input_ids", [])}
+    # Legacy scenarios require the full input catalog for their own task.
+    # They must not expand explicitly scoped inputs for unrelated tasks.
+    scenario_tasks = {scenario["task"] for scenario in selected_scenarios}
+    unscoped_tasks = selected - scenario_tasks
+    unscoped_tasks.update(scenario["task"] for scenario in selected_scenarios
+                          if "input_ids" not in scenario)
     known_inputs = {
         str(raw.get("id", "")): raw
         for raw in manifest.get("input_assets", [])}
@@ -601,8 +647,8 @@ def parse_input_assets(manifest: dict[str, Any], selected: set[str],
     for index, raw in enumerate(manifest.get("input_assets", []), 1):
         asset_id = str(raw.get("id", ""))
         tasks = frozenset(str(task) for task in raw.get("tasks", []))
-        if not tasks & selected or (scoped_input_ids is not None and
-                                    asset_id not in scoped_input_ids):
+        if not tasks & selected or (not tasks & unscoped_tasks and
+                                    asset_id not in required_input_ids):
             continue
         relative = PurePosixPath(str(raw.get("relative_path", "")))
         url = str(raw.get("url", ""))
@@ -1124,6 +1170,119 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
     return failures
 
 
+_NON_ACCURACY_METRICS = frozenset({
+    "accuracy_fixture_count",
+    "box_count",
+    "backend_match",
+    "candidate_count",
+    "component_reference_complete",
+    "count_stable",
+    "detections",
+    "e2e_ms",
+    "e2e_p50_ms",
+    "e2e_p95_ms",
+    "frozen_limits_authenticated",
+    "hash_stable",
+    "inference_p50_ms",
+    "inference_p95_ms",
+    "prompt_tokens",
+    "reference_authenticated",
+    "reference_count",
+    "source_count",
+    "stable",
+})
+
+
+def has_numeric_accuracy_threshold(accuracy: dict[str, Any],
+                                   backend: str) -> bool:
+    """Return whether a gate compares a model output to a numeric limit.
+
+    Authentication, stability, and backend identity are useful acceptance
+    facts, but they do not measure output accuracy against the reference.
+    """
+    for check in accuracy.get("checks", []):
+        metric = str(check.get("metric", "")).rsplit("/", 1)[-1].lower()
+        if (check.get("op") == "finite" or metric in
+                _NON_ACCURACY_METRICS):
+            continue
+        if backend and backend not in check.get("backends", [backend]):
+            continue
+        return True
+    return False
+
+
+def release_accuracy_gate_contract_failures(
+        accuracy: dict[str, Any], backend: str, key: str) -> list[str]:
+    """Validate one direct, independent model-output accuracy contract."""
+    failures: list[str] = []
+    if not accuracy.get("structured", False):
+        return [
+            f"{key}: strict validation requires structured accuracy; "
+            "migrate accuracy_gate prose to accuracy.reference/reference_id "
+            "and numeric checks"]
+    reference = accuracy.get("reference")
+    reference_id = accuracy.get("reference_id")
+    if (not isinstance(reference, str) or not reference.strip() or
+            not isinstance(reference_id, str) or not reference_id.strip()):
+        return [
+            f"{key}: strict validation requires a named independent "
+            "reference and non-empty reference_id"]
+    if accuracy.get("reference") in (
+            "cpu_reference", "backend_parity", "probe_invariant",
+            "probe_legacy"):
+        if accuracy.get("reference") in ("cpu_reference", "backend_parity"):
+            return [
+                f"{key}: strict validation requires an independent "
+                "upstream or golden accuracy reference; backend parity "
+                "does not establish semantic accuracy"]
+        return [
+            f"{key}: strict validation requires at least one numeric "
+            "threshold; probe_invariant and finite-only checks are not "
+            "accuracy acceptance"]
+    if not has_numeric_accuracy_threshold(accuracy, backend):
+        return [
+            f"{key}: strict validation requires at least one numeric "
+            "threshold; authentication, stability, and finite-only checks "
+            "do not measure model-output accuracy"]
+    return failures
+
+
+def _scenario_accuracy_patterns(scenario: dict[str, Any]) -> list[str]:
+    """Model files whose outputs or model components a scenario validates."""
+    patterns: list[str] = []
+    model_globs = scenario.get("model_glob") or []
+    if isinstance(model_globs, str):
+        model_globs = [model_globs]
+    patterns.extend(model_globs)
+    for key in ("covered_globs", "required_globs"):
+        values = scenario.get(key, [])
+        if isinstance(values, str):
+            values = [values]
+        patterns.extend(values)
+    if not patterns:
+        values = scenario.get("owned_globs", [])
+        if isinstance(values, str):
+            values = [values]
+        patterns.extend(values)
+    return list(dict.fromkeys(patterns))
+
+
+def _scenario_matches_model_filter(scenario: dict[str, Any],
+                                   catalog_paths: list[str],
+                                   model_filter: list[str]) -> bool:
+    if not model_filter or model_id_matches(scenario["id"], model_filter):
+        return True
+    patterns = _scenario_accuracy_patterns(scenario)
+    if scenario.get("for_each_model"):
+        model_globs = scenario.get("model_glob") or []
+        if isinstance(model_globs, str):
+            patterns = [model_globs]
+        else:
+            patterns = list(model_globs)
+    return any(fnmatch.fnmatchcase(path, pattern)
+               for path in catalog_paths for pattern in patterns)
+
+
 def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
     """Reject prose-only accuracy claims from release evidence.
 
@@ -1134,29 +1293,57 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
     correctness only, not upstream semantic accuracy.
     """
     failures: list[str] = []
+    specs_by_scenario: dict[str, list[RunSpec]] = {}
     for spec in specs:
-        accuracy = spec.accuracy
-        if not accuracy.get("structured", False):
-            failures.append(
-                f"{spec.key}: strict validation requires structured accuracy; "
-                "migrate accuracy_gate prose to accuracy.reference/reference_id "
-                "and numeric checks")
+        specs_by_scenario.setdefault(spec.scenario_id, []).append(spec)
+
+    for spec in specs:
+        direct = release_accuracy_gate_contract_failures(
+            spec.accuracy, spec.backend, spec.key)
+        if not direct:
             continue
-        if accuracy.get("reference") in ("cpu_reference", "backend_parity"):
-            failures.append(
-                f"{spec.key}: strict validation requires an independent "
-                "upstream or golden accuracy reference; backend parity "
-                "does not establish semantic accuracy")
+        owner_ids = spec.accuracy_owner_scenarios
+        if not owner_ids:
+            failures.extend(direct)
             continue
-        checks = accuracy.get("checks", [])
-        if accuracy.get("reference") == "probe_invariant" or not any(
-                check.get("op") != "finite" and
-                (not spec.backend or spec.backend in
-                 check.get("backends", [spec.backend])) for check in checks):
+        missing = [owner_id for owner_id in owner_ids
+                   if owner_id not in specs_by_scenario]
+        if missing:
             failures.append(
-                f"{spec.key}: strict validation requires at least one numeric "
-                "threshold; probe_invariant and finite-only checks are not "
-                "accuracy acceptance")
+                f"{spec.key}: declared numeric accuracy owner scenarios are "
+                "not in the selected run: " + ", ".join(missing))
+            continue
+        owners = [owner for owner_id in owner_ids
+                  for owner in specs_by_scenario[owner_id]]
+        incompatible_owners = [
+            owner.key for owner in owners
+            if owner.task != spec.task or owner.backend != spec.backend]
+        if incompatible_owners:
+            failures.append(
+                f"{spec.key}: declared accuracy owners must run the same task "
+                "and backend: " + ", ".join(incompatible_owners))
+            continue
+        invalid_owners = [
+            owner.key for owner in owners
+            if release_accuracy_gate_contract_failures(
+                owner.accuracy, owner.backend, owner.key)]
+        if invalid_owners:
+            failures.append(
+                f"{spec.key}: declared accuracy owners do not have direct "
+                "independent numeric gates: " + ", ".join(invalid_owners))
+            continue
+        target_paths = {str(path) for path in spec.model_paths
+                        if str(path).lower().endswith(".gguf")}
+        owner_paths = {str(path) for owner in owners
+                       for path in owner.model_paths
+                       if str(path).lower().endswith(".gguf")}
+        uncovered = sorted(target_paths - owner_paths)
+        if not target_paths or uncovered:
+            detail = (", ".join(uncovered) if uncovered else
+                      "scenario has no model assets to delegate")
+            failures.append(
+                f"{spec.key}: declared numeric accuracy owners do not cover "
+                f"every scenario model asset: {detail}")
     return failures
 
 
@@ -1221,6 +1408,12 @@ def release_manifest_accuracy_contract_failures(
     tiered = tiered_tasks(manifest)
     catalog_paths = [str(asset.relative_path) for asset in catalog]
     failures: list[str] = []
+    scenarios_by_id = {row["id"]: row for row in manifest["scenarios"]}
+    eligible_scenarios = {
+        row["id"]: row for row in manifest["scenarios"]
+        if row["task"] in selected and scenario_runs_in_tier(
+            row, row["task"], tiered, full) and
+        _scenario_matches_model_filter(row, catalog_paths, model_filter)}
     for scenario in manifest["scenarios"]:
         task = scenario["task"]
         if task not in selected or not scenario_runs_in_tier(
@@ -1239,25 +1432,62 @@ def release_manifest_accuracy_contract_failures(
                        for path in catalog_paths for pattern in patterns):
                 continue
         gate = normalize_accuracy_gate(scenario)
-        if gate.get("reference") in ("cpu_reference", "backend_parity"):
-            failures.append(
-                f"{task}/{scenario['id']}: release profile requires an "
-                "independent upstream or golden accuracy reference; "
-                "backend parity does not establish semantic accuracy")
+        direct = release_accuracy_gate_contract_failures(
+            gate, getattr(args, "backend", ""),
+            f"{task}/{scenario['id']}")
+        if not direct:
             continue
-        checks = gate.get("checks", [])
-        has_numeric_threshold = any(
-            check.get("op") != "finite" and
-            (not getattr(args, "backend", "") or args.backend in
-             check.get("backends", [args.backend])) for check in checks)
-        if (not gate.get("structured", False) or
-                gate.get("reference") == "probe_invariant" or
-                not has_numeric_threshold):
+        owner_ids = scenario.get("accuracy_owner_scenarios", [])
+        if not owner_ids:
+            failures.extend(direct)
+            continue
+        if (not isinstance(owner_ids, list) or not owner_ids or
+                any(not isinstance(owner_id, str) or not owner_id
+                    for owner_id in owner_ids)):
             failures.append(
-                f"{task}/{scenario['id']}: release profile requires "
-                "structured accuracy with at least one numeric threshold; "
-                "probe_invariant and finite-only checks do not establish "
-                "accuracy acceptance")
+                f"{task}/{scenario['id']}: accuracy_owner_scenarios must be "
+                "a non-empty list of scenario ids")
+            continue
+        target_patterns = _scenario_accuracy_patterns(scenario)
+        target_paths = {
+            path for path in catalog_paths
+            if any(fnmatch.fnmatchcase(path, pattern)
+                   for pattern in target_patterns)}
+        owner_paths: set[str] = set()
+        owner_errors: list[str] = []
+        for owner_id in owner_ids:
+            owner = scenarios_by_id.get(owner_id)
+            if owner is None:
+                owner_errors.append(f"unknown owner {owner_id}")
+                continue
+            if owner["task"] != task:
+                owner_errors.append(
+                    f"owner {owner_id} belongs to {owner['task']}, not {task}")
+                continue
+            if owner_id not in eligible_scenarios:
+                owner_errors.append(
+                    f"owner {owner_id} is not selected for this task/model scope")
+                continue
+            owner_gate = normalize_accuracy_gate(owner)
+            owner_errors.extend(release_accuracy_gate_contract_failures(
+                owner_gate, getattr(args, "backend", ""),
+                f"{task}/{owner_id}"))
+            for pattern in _scenario_accuracy_patterns(owner):
+                owner_paths.update(
+                    path for path in catalog_paths
+                    if fnmatch.fnmatchcase(path, pattern))
+        uncovered = sorted(target_paths - owner_paths)
+        if not target_paths:
+            owner_errors.append(
+                "delegated scenario has no catalog model assets")
+        if uncovered:
+            owner_errors.append(
+                "numeric owners do not cover model assets: " +
+                ", ".join(uncovered))
+        if owner_errors:
+            failures.append(
+                f"{task}/{scenario['id']}: numeric accuracy delegation "
+                "failed: " + "; ".join(owner_errors))
     return failures
 
 
@@ -1539,6 +1769,8 @@ def expand_specs(manifest: dict[str, Any], args: argparse.Namespace,
                 require_fingerprint=raw.get("require_fingerprint", True),
                 report_path=scenario_report,
                 accuracy=normalize_accuracy_gate(raw),
+                accuracy_owner_scenarios=tuple(
+                    raw.get("accuracy_owner_scenarios", [])),
                 backend=args.backend,
                 vram_estimate_mib=(float(vram_estimate)
                                    if vram_estimate is not None else None),

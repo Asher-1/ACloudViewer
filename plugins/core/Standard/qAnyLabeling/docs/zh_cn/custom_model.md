@@ -1,5 +1,15 @@
 # 模型加载
 
+> **ACloudViewer runtime scope:** This imported guide describes the upstream
+> Python application's model/configuration workflows. In ACloudViewer,
+> select **Browse models...** to choose a task-owned GGUF from the AICore
+> catalogs, then use **Import GGUF...** for a compatible local conversion.
+> ONNX and TensorRT files are conversion/reference inputs; this plugin
+> does not execute them. Imported references retain the original file;
+> removing a reference does not delete it. Current original-checkpoint
+> coverage and acceptance limits are tracked in the
+> [AICore model matrix](../../MODEL_MATRIX.md).
+
 X-AnyLabeling 内置了多种通用模型，完整列表参见[模型列表](./model_zoo.md)。
 
 > [!TIP]
@@ -44,14 +54,14 @@ python export.py --weights yolov5s.pt --include onnx
 此外，强烈建议通过 [Netron](https://netron.app/) 在线工具导入上一步导出的 `*.onnx` 文件，检查输入和输出节点信息，确保维度等信息符合预期。
 
 <p align="center">
-  <img src="../../assets/resources/netron.png" alt="Netron">
+  <img src="../images/netron.png" alt="Netron">
 </p>
 
 **b. 模型配置**
 
 准备好 ONNX 文件后，在[模型列表](./model_zoo.md)中找到并复制对应模型的配置文件。
 
-以 [yolov5s.yaml](../../anylabeling/configs/auto_labeling/yolov5s.yaml) 为例，其内容如下：
+以 [yolov5s.yaml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/auto_labeling/yolov5s.yaml) 为例，其内容如下：
 
 ```YAML
 type: yolov5
@@ -83,7 +93,7 @@ classes:
 
 需要注意的是，以上字段并非所有模型都适用，具体可参考对应模型的定义。
 
-例如，我们可以看下 [YOLO](../../anylabeling/services/auto_labeling/__base__/yolo.py) 模型的实现，其额外提供了以下可选配置项：
+例如，我们可以看下 [YOLO](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/__base__/yolo.py) 模型的实现，其额外提供了以下可选配置项：
 
 | 字段 | 描述 |
 |------|------|
@@ -160,7 +170,7 @@ uv pip install tensorrt cuda-python
 
 - **配置模型**
 
-参考 [yolo26s_trt.yaml](../../anylabeling/configs/auto_labeling/yolo26s_trt.yaml) 配置，将 `model_path` 指向 `.engine` 文件，并显式指定 `engine: trt`：
+参考 [yolo26s_trt.yaml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/auto_labeling/yolo26s_trt.yaml) 配置，将 `model_path` 指向 `.engine` 文件，并显式指定 `engine: trt`：
 
 ```YAML
 type: yolo26
@@ -189,11 +199,11 @@ engine: trt
 
 导出 `ONNX` 模型，确保输出节点的维度为 `[1, C, H, W]`，其中 `C` 为总的类别数（包含背景类）。
 
-> ONNX 并非唯一可用格式，也可以根据适配器需要使用 PyTorch、OpenVINO 或 TensorRT。以 SAM 2 视频目标追踪为例，可参考[安装指南](../../examples/interactive_video_object_segmentation/sam2/README.md)、[配置文件](../../anylabeling/configs/auto_labeling/sam2_hiera_base_video.yaml)和[推理实现](../../anylabeling/services/auto_labeling/segment_anything_2_video.py)。
+> ONNX 并非唯一可用格式，也可以根据适配器需要使用 PyTorch、OpenVINO 或 TensorRT。以 SAM 2 视频目标追踪为例，可参考[安装指南](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam2/README.md)、[配置文件](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/auto_labeling/sam2_hiera_base_video.yaml)和[推理实现](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/segment_anything_2_video.py)。
 
 **b. 定义配置文件**
 
-首先，在[配置文件目录](../../anylabeling/configs/auto_labeling)下新增 `unet.yaml`：
+首先，在[配置文件目录](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/auto_labeling)下新增 `unet.yaml`：
 
 ```YAML
 type: unet
@@ -220,7 +230,7 @@ classes:
 
 **c. 添加配置文件**
 
-其次，将上述配置文件添加到[模型管理文件](../../anylabeling/configs/models.yaml)中：
+其次，将上述配置文件添加到[模型管理文件](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/models.yaml)中：
 
 ```yaml
 ...
@@ -233,13 +243,13 @@ classes:
 
 **d. 配置 UI 组件**
 
-根据模型需要，将模型类型添加到 [auto_labeling/__init__.py](../../anylabeling/services/auto_labeling/__init__.py) 中对应的 UI 控件列表。
+根据模型需要，将模型类型添加到 [auto_labeling/__init__.py](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/__init__.py) 中对应的 UI 控件列表。
 
 **e. 定义推理服务**
 
-在定义推理服务的过程中，继承 [Model](../../anylabeling/services/auto_labeling/model.py) 基类是关键步骤之一，它允许你实现特定于模型的前向推理逻辑。
+在定义推理服务的过程中，继承 [Model](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/model.py) 基类是关键步骤之一，它允许你实现特定于模型的前向推理逻辑。
 
-具体地，你可以在[模型推理服务目录](../../anylabeling/services/auto_labeling/)下新建一个 `unet.py` 文件，参考示例如下：
+具体地，你可以在[模型推理服务目录](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling)下新建一个 `unet.py` 文件，参考示例如下：
 
 ```python
 import logging
@@ -362,7 +372,7 @@ class UNet(Model):
 
 - 元数据 `Meta` 类中：
     - `required_config_names`：用于指定模型配置文件中必须包含的配置项，确保模型推理服务能够正确初始化。
-    - `widgets`：指定模型推理服务中需要显示的控件，如按钮、下拉框等，具体可参考此 [文件](../../anylabeling/services/auto_labeling/__init__.py) 中的定义。
+    - `widgets`：指定模型推理服务中需要显示的控件，如按钮、下拉框等，具体可参考此 [文件](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/__init__.py) 中的定义。
     - `output_modes`：指定模型推理服务中输出的形状类型，支持多边形、矩形和旋转框等。
     - `default_output_mode`：指定模型推理服务中默认的输出形状类型。
 - `predict_shapes` 和 `unload` 均属于抽象方法，分别用于定义模型推理过程和模型资源释放逻辑，因此一定需要实现。
@@ -370,11 +380,11 @@ class UNet(Model):
 
 **f. 添加至模型管理**
 
-完成上述步骤后，将模型类型（如 `unet`）添加到 [auto_labeling/__init__.py](../../anylabeling/services/auto_labeling/__init__.py) 的 `_CUSTOM_MODELS` 列表，并根据需要加入相应的 UI 控件列表。
+完成上述步骤后，将模型类型（如 `unet`）添加到 [auto_labeling/__init__.py](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/__init__.py) 的 `_CUSTOM_MODELS` 列表，并根据需要加入相应的 UI 控件列表。
 
 > **提示**: 如果你不知道如何实现对应的控件，可打开搜索面板，输入相应关键字，查看所有可用控件的实现逻辑。
 
-最后，移步至 [模型管理类文件](../../anylabeling/services/auto_labeling/model_manager.py) 中，在 `_load_model` 方法中按照如下方式初始化你的实例：
+最后，移步至 [模型管理类文件](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/model_manager.py) 中，在 `_load_model` 方法中按照如下方式初始化你的实例：
 
 
 ```python
@@ -430,7 +440,7 @@ class ModelManager(QObject):
 
 > 本章节将向您展示一些将自定义模型转换为 ONNX 模型的具体示例，以便您快速集成到 X-AnyLabeling 中。
 
-更多模型导出示例请参考 [`tools/onnx_exporter`](../../tools/onnx_exporter/) 目录。
+更多模型导出示例请参考 [`tools/onnx_exporter`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter) 目录。
 
 ## 图像分类
 
@@ -444,19 +454,19 @@ InternImage 引入了一个大规模卷积神经网络 (CNN) 模型，利用可�
 | 发表单位       | 上海人工智能实验室，清华大学，南京大学等                              |
 | 发表时间       | CVPR'23                                                          |
 
-请参考此 [教程](../../tools/onnx_exporter/export_internimage_model_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_internimage_model_onnx.py)。
 
 ### [PersonAttribute](https://github.com/PaddlePaddle/PaddleClas/blob/release/2.5/docs/zh_CN/models/PULC/PULC_person_attribute.md)
 
 本教程为用户提供了一种使用 PaddleClas PULC (实用超轻量图像分类) 快速构建轻量、高精度和实用的人员属性分类模型的方法。该模型可广泛用于行人分析场景、行人跟踪场景等。
 
-请参考此 [教程](../../tools/onnx_exporter/export_pulc_attribute_model_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_pulc_attribute_model_onnx.py)。
 
 ### [VehicleAttribute](https://github.com/PaddlePaddle/PaddleClas/blob/release/2.5/docs/zh_CN/models/PULC/PULC_vehicle_attribute.md)
 
 本教程为用户提供了一种使用 PaddleClas PULC (实用超轻量图像分类) 快速构建轻量、高精度和实用的车辆属性分类模型的方法。该模型可广泛用于车辆识别、道路监控等场景。
 
-请参考此 [教程](../../tools/onnx_exporter/export_pulc_attribute_model_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_pulc_attribute_model_onnx.py)。
 
 ## 目标检测
 
@@ -466,7 +476,7 @@ InternImage 引入了一个大规模卷积神经网络 (CNN) 模型，利用可�
 
 > 机构: Roboflow
 
-请参考此 [教程](../../tools/onnx_exporter/export_rfdetr_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_rfdetr_onnx.py)。
 
 ### [YOLOv5_OBB](https://github.com/hukaixuan19970627/yolov5_obb)
 
@@ -576,7 +586,7 @@ python3 ultralytics/utils/export_onnx.py
 | 发表单位       | 中国科学技术大学                                                    |
 | 发表时间       | ICLR'25 Spotlight                                                  |
 
-请参考[导出脚本](../../tools/onnx_exporter/export_dfine_onnx.py)。
+请参考[导出脚本](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_dfine_onnx.py)。
 
 ### [D-FINE-seg](https://github.com/ArgoHA/D-FINE-seg)
 
@@ -600,7 +610,7 @@ python3 ultralytics/utils/export_onnx.py
 | 发表单位       | 英特灵达 & 厦门大学                                 |
 | 发表时间       | Arxiv'25                                                 |
 
-请参考[导出脚本](../../tools/onnx_exporter/export_deimv2_onnx.py)。
+请参考[导出脚本](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_deimv2_onnx.py)。
 
 ## Segment Anything 系列
 
@@ -676,7 +686,7 @@ python3 ultralytics/utils/export_onnx.py
 | 发表单位       | IDEA-CVR，IDEA-Research                                             |
 | 发表时间       | Arxiv'23                                                            |
 
-请参考此 [教程](../../tools/onnx_exporter/export_grounding_dino_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_grounding_dino_onnx.py)。
 
 ### [YOLO-World](https://github.com/AILab-CVC/YOLO-World)
 
@@ -704,7 +714,7 @@ yolo export model=yolov8s-worldv2.pt format=onnx opset=13 simplify
 | 发表单位       | 卢布尔雅那大学                                                        |
 | 发表时间       | NeurIPS'24                                                        |
 
-请参考此 [教程](../../tools/onnx_exporter/export_geco_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_geco_onnx.py)。
 
 ## 图像标签
 
@@ -718,4 +728,4 @@ yolo export model=yolov8s-worldv2.pt format=onnx opset=13 simplify
 | 发表单位       | OPPO 研究院，IDEA-Research，AI Robotics                              |
 | 发表时间       | Arxiv'23                                                            |
 
-请参考此 [教程](../../tools/onnx_exporter/export_recognize_anything_model_onnx.py)。
+请参考此 [教程](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/tools/onnx_exporter/export_recognize_anything_model_onnx.py)。

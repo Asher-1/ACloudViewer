@@ -104,6 +104,8 @@ struct LetterboxInfo {
 
 // Model metadata from GGUF ----------------------------------------------------
 
+enum class ClassificationPreprocess { ResizeCrop, CropResize, ResizeImageNet };
+
 struct ModelMeta {
     std::string name;
     std::string task;  // "detect" | "segment" | "depth" | "pose" | "obb" |
@@ -123,7 +125,8 @@ struct ModelMeta {
     std::string pose_annotation_style;
     int ne = 0;                 // obb: one angle or 180 CSL bins
     bool angle_logits = false;  // OBB sigmoid/pi encoding; OBB26 uses radians
-    bool classify_crop_first = false;
+    ClassificationPreprocess classify_preprocess =
+            ClassificationPreprocess::ResizeCrop;
     int nl = 3;
     int imgsz = 640;
     int input_width = 640;

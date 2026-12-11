@@ -41,7 +41,7 @@ ${workspace}/xanylabeling_data/paddleocr/api_settings.json
 
 ### 本地部署（可选）
 
-如需在本地或私有环境中运行 PaddleOCR，可通过 [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server) 部署推理服务。安装依赖和启动服务的方法参见[多任务 OCR 示例](../../examples/optical_character_recognition/multi_task/README.md)。
+如需在本地或私有环境中运行 PaddleOCR，可通过 [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server) 部署推理服务。安装依赖和启动服务的方法参见[多任务 OCR 示例](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/document_parsing/paddleocr_vl/README.md)。
 
 请检查 X-AnyLabeling-Server 中是否存在 `ppocr_layoutstructv3_vl_1_5` 模型配置。如果您希望自行实现并集成 PaddleOCR 推理管道，请在模型配置中声明以下能力标识，客户端会据此判断该模型是否可用于 PaddleOCR 面板：
 

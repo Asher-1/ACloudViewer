@@ -16,8 +16,8 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_common_MultiViewResult(pybind11::module& ai) {
-    py::class_<aicore::MultiViewResult>(ai, "MultiViewResult")
-            .def_readonly("views", &aicore::MultiViewResult::views)
+    auto result = py::class_<aicore::MultiViewResult>(ai, "MultiViewResult");
+    result.def_readonly("views", &aicore::MultiViewResult::views)
             .def_readonly("width", &aicore::MultiViewResult::width)
             .def_readonly("height", &aicore::MultiViewResult::height)
             .def_readonly("pose_stride", &aicore::MultiViewResult::pose_stride)
@@ -26,6 +26,7 @@ void pybind_aicore_common_MultiViewResult(pybind11::module& ai) {
             .def_readonly("sh_degree", &aicore::MultiViewResult::sh_degree)
             .def_readonly("architecture",
                           &aicore::MultiViewResult::architecture)
+            .def_readonly("query_frame", &aicore::MultiViewResult::query_frame)
             .def_readonly("valid_sizes", &aicore::MultiViewResult::valid_sizes)
             .def_property_readonly("scale",
                                    [](const aicore::MultiViewResult& r) {
@@ -127,6 +128,33 @@ void pybind_aicore_common_MultiViewResult(pybind11::module& ai) {
                                         : 0,
                                 r.gaussian_stride);
                     });
+    using Result = aicore::MultiViewResult;
+    struct MotionField {
+        const char* name;
+        std::vector<float> Result::*member;
+        int components;
+    };
+    for (const auto& field :
+         {MotionField{"tracks", &Result::tracks, 2},
+          MotionField{"visibility", &Result::visibility, 1},
+          MotionField{"track_confidence", &Result::track_confidence, 1},
+          MotionField{"dynamic_mask", &Result::dynamic_mask, 1},
+          MotionField{"display_confidence", &Result::display_confidence, 1},
+          MotionField{"tracks_3d", &Result::tracks_3d, 3}}) {
+        result.def_property_readonly(field.name, [field](const Result& r) {
+            const auto& values = r.*(field.member);
+            auto a = planeArray(
+                    values, static_cast<py::ssize_t>(r.views) * r.height,
+                    static_cast<py::ssize_t>(r.width) * field.components);
+            if (!values.empty()) {
+                if (field.components == 1)
+                    a.resize({r.views, r.height, r.width});
+                else
+                    a.resize({r.views, r.height, r.width, field.components});
+            }
+            return a;
+        });
+    }
 }
 
 }  // namespace cloudViewer

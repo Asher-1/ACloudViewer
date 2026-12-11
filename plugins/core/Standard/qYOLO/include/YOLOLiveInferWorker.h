@@ -17,10 +17,10 @@
 
 #include "YOLOModelCatalog.h"
 
-namespace qyolo::track {
+namespace cloudViewer::tracking {
 struct Tracker;
 struct TrackConfig;
-}  // namespace qyolo::track
+}  // namespace cloudViewer::tracking
 
 struct aicore_yolo_ctx;
 struct aicore_reid_ctx;
@@ -49,7 +49,7 @@ public:
         QStringList classes;
         QString textModelPath;
         quint64 generation = 0;
-        // Multi-object tracking (qyolo::track port of the ultralytics
+        // Multi-object tracking (cloudViewer::tracking port of the ultralytics
         // trackers; detect/segment/pose/obb models). trackerType empty
         // disables tracking. Defaults mirror the official
         // ultralytics/cfg/trackers YAMLs.
@@ -86,10 +86,12 @@ public:
         QString error;
         /** Pipeline frame index of the source frame (mirrors Job). */
         int frameIndex = -1;
-        /** Non-fatal tracking diagnostics (e.g. the tracker was rejected
-         *  because this build lacks OpenCV): inference results are still
-         *  delivered, but without track ids. Empty = no warning. */
+        /** Non-fatal tracking diagnostics (e.g. invalid configuration):
+         *  inference results are still delivered, but without track ids.
+         *  Empty = no warning. */
         QString warning;
+        /** Actual explicit encoder backend; empty for auto/disabled ReID. */
+        QString reidDevice;
         bool ok = false;
         quint64 generation = 0;
         /** Stable track ids, index-aligned with detect.detections /
@@ -137,8 +139,8 @@ private:
      * tracker instance per stream: recreated when the config fingerprint or
      * the stream generation changes (source switch / seek / stop), mirroring
      * the plugin-worker contract for stale-state resets. */
-    std::unique_ptr<qyolo::track::Tracker> m_tracker;
-    std::unique_ptr<qyolo::track::TrackConfig> m_trackCfg;
+    std::unique_ptr<cloudViewer::tracking::Tracker> m_tracker;
+    std::unique_ptr<cloudViewer::tracking::TrackConfig> m_trackCfg;
     bool m_trackCfgValid = false;
     quint64 m_trackGeneration = 0;
     // Object-feature export state last requested from the context (the

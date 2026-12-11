@@ -7,8 +7,8 @@
 //
 // ReID C API: appearance-embedding extraction for multi-object tracking.
 //
-// The context wraps a classify-task YOLO GGUF (the official model="auto"
-// fallback encoder of the Ultralytics track mode) and exposes the pooled
+// The context wraps a native ReID GGUF or a classify-task YOLO GGUF. Native
+// encoders return their embedding output; classify encoders expose the pooled
 // feature feeding the final linear as the per-detection embedding vector.
 // Crops follow the official save_one_box semantics (gain 1.02, pad 10,
 // boundary clip) and are stretched to the model's square input, mirroring
@@ -47,14 +47,18 @@ AICORE_CAPI void aicore_reid_options_set_device(aicore_reid_options* opts,
 AICORE_CAPI void aicore_reid_options_set_threads(aicore_reid_options* opts,
                                                  int n_threads);
 
-/** Load a classify-task YOLO GGUF as a ReID encoder. Returns NULL on
- *  failure; inspect aicore_reid_last_error() for the reason. */
+/** Load a native ReID or classify-task YOLO GGUF as an encoder. A non-NULL
+ *  context may be unready and carry a queryable error; check is_ready.
+ *  Returns NULL if the context cannot be allocated. */
 AICORE_CAPI aicore_reid_ctx* aicore_reid_load_opts(
         const char* gguf_path, const aicore_reid_options* opts);
 /** Releases a context returned by aicore_reid_load_opts; safe on NULL. */
 AICORE_CAPI void aicore_reid_free(aicore_reid_ctx* ctx);
 /** Returns 1 only when the context owns a successfully loaded encoder. */
 AICORE_CAPI int aicore_reid_is_ready(const aicore_reid_ctx* ctx);
+/** Actual backend device name (e.g. "cpu", "cuda", "vulkan"), empty
+ *  without a loaded encoder. Borrowed until the context is freed. */
+AICORE_CAPI const char* aicore_reid_context_device(const aicore_reid_ctx* ctx);
 /** Returns the last error message of the context (empty when none). */
 AICORE_CAPI const char* aicore_reid_last_error(const aicore_reid_ctx* ctx);
 
@@ -77,7 +81,7 @@ AICORE_CAPI int aicore_reid_embed_dim(const aicore_reid_ctx* ctx);
  *  float array (count rows, aicore_reid_embed_dim values each, unnor-
  *  malized — the tracker's EMA owns normalization) and *out_count /
  *  *out_dim mirror the shape; free with aicore_reid_free_buffer. The
- *  result is valid until the next embed call or aicore_reid_free.
+ *  result remains caller-owned across subsequent calls and context release.
  *  Returns -1 on failure (inspect aicore_reid_last_error). */
 AICORE_CAPI int aicore_reid_embed_image(aicore_reid_ctx* ctx,
                                         const aicore_image_view* image,

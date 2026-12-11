@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "aicore/image_view.h"
 #include "cloudViewer/Macro.h"
@@ -22,7 +23,8 @@ class CLOUDVIEWER_API RfdetrSession {
 public:
     RfdetrSession(const std::string& model_path,
                   const std::string& device = "auto",
-                  int threads = 0);
+                  int threads = 0,
+                  const std::vector<uint32_t>& class_ids = {});
     ~RfdetrSession();
     SegmentationResult Detect(const aicore_image_view& image,
                               float threshold = 0.5f,

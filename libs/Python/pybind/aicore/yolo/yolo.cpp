@@ -24,19 +24,25 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
     yolo.def(py::init<const std::string&, const std::string&, int, float, float,
                       const std::string&, const std::vector<std::string>&,
                       const std::vector<std::array<float, 4>>&, bool, int,
-                      const std::string&>(),
+                      const std::string&, uint32_t,
+                      const std::array<int, 2>&>(),
              "model_path"_a, "device"_a = "auto", "threads"_a = 0,
              "confidence"_a = 0.25f, "iou"_a = 0.7f, "text_model_path"_a = "",
              "classes"_a = std::vector<std::string>{},
              "visual_prompts"_a = std::vector<std::array<float, 4>>{},
              "letterbox_auto"_a = true, "mask_policy"_a = 0,
-             "attention_accumulation"_a = "upstream",
+             "attention_accumulation"_a = "upstream", py::kw_only(),
+             "top_k"_a = 0, "input_size"_a = std::array<int, 2>{0, 0},
              "letterbox_auto=False uses the fixed model export canvas. "
              "Mask policies: 0 nearest, 1 bilinear logits, "
              "2 bilinear probabilities. attention_accumulation='upstream' "
              "keeps the backend default; 'f32' requests F32 accumulation for "
              "the two PSA matrix products without changing tensor storage. "
-             "This does not guarantee identical arithmetic across backends.",
+             "This does not guarantee identical arithmetic across backends. "
+             "top_k=0 preserves the model detection limit; "
+             "input_size=(width,height) "
+             "overrides the model canvas, with (0,0) retaining metadata. "
+             "The selected architecture must support the requested canvas.",
              py::call_guard<py::gil_scoped_release>())
             .def_property_readonly(
                     "attention_accumulation",

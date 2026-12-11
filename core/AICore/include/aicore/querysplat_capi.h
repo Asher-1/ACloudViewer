@@ -51,7 +51,8 @@ typedef struct aicore_querysplat_options aicore_querysplat_options;
 
 /** Creates a default options struct (device "auto", threads 0 = backend
  *  default, f32-accuracy ON = torch parity, image size 0 = decoder GGUF
- *  metadata resolution, TTO off, opacity threshold 0.05, grey background).
+ *  metadata resolution, configured TTO disabled, opacity threshold 0.05,
+ *  grey background).
  *  Release with aicore_querysplat_options_free. */
 AICORE_CAPI aicore_querysplat_options* aicore_querysplat_options_new(void);
 /** Releases an options struct created by aicore_querysplat_options_new. */
@@ -80,8 +81,9 @@ AICORE_CAPI void aicore_querysplat_options_set_image_size(
  *  "grey"). Consumed by render and TTO. */
 AICORE_CAPI void aicore_querysplat_options_set_bg_color(
         aicore_querysplat_options* opts, float r, float g, float b);
-/** TTO: number of optimization steps (default 20; 0 disables TTO — the
- *  feed-forward chain runs instead). */
+/** TTO: default number of optimization steps for run_tto(..., n_steps=0)
+ *  (default 0 = disabled). A positive run_tto argument can still explicitly
+ *  request a run. */
 AICORE_CAPI void aicore_querysplat_options_set_tto_steps(
         aicore_querysplat_options* opts, int steps);
 /** TTO AdamW learning rate (default 5e-3). */
@@ -257,8 +259,9 @@ AICORE_CAPI int aicore_querysplat_render_views(aicore_querysplat_ctx* ctx,
  *  run (the KV memories seed from it) and an sh0 checkpoint. On success
  *  *out_gaussians/*out_count expose the OPTIMIZED gaussian set (borrowed,
  *  same store contract as the result accessors) and *out_losses receives
- *  one (l1, ssim, lpips) triple per executed step (borrowed, n_steps
- *  entries). Returns 0 on success, -1 on invalid arguments, -2 on runtime
+ *  one (l1, ssim, lpips) triple per executed step (borrowed, resolved step
+ *  count entries). Passing n_steps=0 uses the options-level tto_steps value.
+ *  Returns 0 on success, -1 on invalid arguments, -2 on runtime
  *  errors. */
 typedef struct aicore_querysplat_tto_step {
     double l1;

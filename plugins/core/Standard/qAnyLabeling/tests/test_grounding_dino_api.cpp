@@ -201,6 +201,8 @@ TEST_F(GroundingDinoApiTest, DetectionRoundTripsRequestAndShapes) {
                     "\"objects\":["
                     "{\"bbox\":[10.9,20,110,120.5],\"category\":\"cat\","
                     "\"score\":0.9},"
+                    "{\"bbox\":[\"1\",\"2\",\"3\",\"4\"],"
+                    "\"category\":\"numeric strings\",\"score\":\"0.75\"},"
                     "{\"bbox\":[1,2,3],\"category\":\"short\",\"score\":0.5},"
                     "{\"bbox\":[1,2,3,4,5],\"category\":\"long\","
                     "\"score\":0.5},"
@@ -214,7 +216,8 @@ TEST_F(GroundingDinoApiTest, DetectionRoundTripsRequestAndShapes) {
                     QStringLiteral("GroundingDino_1_6_Edge"), 0.35f, 0.8f);
     EXPECT_TRUE((outcome.error.isEmpty())) << outcome.error.toStdString();
     EXPECT_TRUE((outcome.finishedCalls == 1)) << "finished is emitted once";
-    EXPECT_TRUE((outcome.shapes.size() == 2)) << "two objects are valid";
+    EXPECT_TRUE((outcome.shapes.size() == 3))
+            << "numeric and numeric-string objects are valid";
     EXPECT_TRUE((requestLines.size() == 4)) << "one POST and three polls";
     EXPECT_TRUE((bodies.size() == 1)) << "exactly one detection request";
     EXPECT_TRUE((tokenHeaders.size() == 4));
@@ -259,7 +262,7 @@ TEST_F(GroundingDinoApiTest, DetectionRoundTripsRequestAndShapes) {
             float(body.value(QStringLiteral("iou_threshold")).toDouble()),
             0.8f);
 
-    ASSERT_EQ(outcome.shapes.size(), 2);
+    ASSERT_EQ(outcome.shapes.size(), 3);
     const QJsonObject shape = outcome.shapes.at(0).toObject();
     EXPECT_EQ(shape.value(QStringLiteral("label")).toString(),
               QStringLiteral("cat"));
@@ -276,8 +279,24 @@ TEST_F(GroundingDinoApiTest, DetectionRoundTripsRequestAndShapes) {
         EXPECT_EQ(xy.at(0).toInt(), expected[i][0]) << "toward zero";
         EXPECT_EQ(xy.at(1).toInt(), expected[i][1]);
     }
+    const QJsonObject stringShape = outcome.shapes.at(1).toObject();
+    EXPECT_EQ(stringShape.value(QStringLiteral("label")).toString(),
+              QStringLiteral("numeric strings"));
+    EXPECT_TRUE(stringShape.value(QStringLiteral("score")).isDouble());
+    EXPECT_DOUBLE_EQ(stringShape.value(QStringLiteral("score")).toDouble(),
+                     0.75);
+    const QJsonArray stringPoints =
+            stringShape.value(QStringLiteral("points")).toArray();
+    ASSERT_EQ(stringPoints.size(), 4);
+    const int expectedStringPoints[4][2] = {{1, 2}, {3, 2}, {3, 4}, {1, 4}};
+    for (int i = 0; i < 4; ++i) {
+        const QJsonArray xy = stringPoints.at(i).toArray();
+        ASSERT_EQ(xy.size(), 2);
+        EXPECT_EQ(xy.at(0).toInt(), expectedStringPoints[i][0]);
+        EXPECT_EQ(xy.at(1).toInt(), expectedStringPoints[i][1]);
+    }
     // A zero score is not None, so the object is kept.
-    EXPECT_FLOAT_EQ(float(outcome.shapes.at(1)
+    EXPECT_FLOAT_EQ(float(outcome.shapes.at(2)
                                   .toObject()
                                   .value(QStringLiteral("score"))
                                   .toDouble()),

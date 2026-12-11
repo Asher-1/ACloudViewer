@@ -29,6 +29,8 @@ struct Config {
     float mean[3] = {0.485f, 0.456f, 0.406f};
     float std[3] = {0.229f, 0.224f, 0.225f};
     std::string backbone = "swin_v1_l";
+    // BiRefNet's PIL pipeline differs from the BRIA ONNX source pipeline.
+    bool birefnet = true;
 };
 
 class RmbgDeviceGraph;

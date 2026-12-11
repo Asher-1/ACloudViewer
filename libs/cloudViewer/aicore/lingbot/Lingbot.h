@@ -7,8 +7,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aicore/image_view.h"
@@ -27,10 +29,15 @@ public:
                    int scale_frames = 8,
                    int window_frames = 64,
                    int keyframe_interval = 1,
-                   const std::string& skyseg_path = "");
+                   const std::string& skyseg_path = "",
+                   int stream_capacity = 0);
     ~LingbotSession();
+    std::pair<int, int> ProcessedSize(const aicore_image_view& image);
     std::vector<MultiViewResult> Infer(
-            const std::vector<aicore_image_view>& images);
+            const std::vector<aicore_image_view>& images,
+            const std::vector<uint8_t>& sky_masks = {},
+            int mask_width = 0,
+            int mask_height = 0);
     void Reset();
     void Close();
 

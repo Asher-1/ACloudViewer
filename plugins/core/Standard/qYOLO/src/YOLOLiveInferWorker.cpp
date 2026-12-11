@@ -18,11 +18,11 @@
 #include <utility>
 
 #ifdef AICore_ENABLED
+#include "ObjectTracking.h"
 #include "aicore/reid_capi.h"
 #include "aicore/runtime_capi.h"
 #include "aicore/yolo_capi.h"
 #include "ecvAICoreRuntimeHelpers.h"
-#include "tracking/tracker.hpp"
 #endif
 
 namespace {
@@ -37,11 +37,12 @@ aicore_image_view imageView(const QImage& image) {
 // True when the tracker already holds this exact configuration. Any change
 // (tracker type, GMC method or the exposed thresholds) rebuilds the state
 // machine, which is equivalent to a reset.
-bool sameTrackConfig(const qyolo::track::TrackConfig& cfg,
+bool sameTrackConfig(const cloudViewer::tracking::TrackConfig& cfg,
                      const YOLOLiveInferWorker::Job& job) {
     return cfg.tracker_type == job.trackerType.toStdString() &&
            cfg.gmc_method == job.gmcMethod.toStdString() &&
            cfg.with_reid == job.withReid &&
+           cfg.model == job.reidModelPath.toStdString() &&
            cfg.track_high_thresh == job.trackHighThresh &&
            cfg.track_low_thresh == job.trackLowThresh &&
            cfg.new_track_thresh == job.newTrackThresh &&
@@ -215,6 +216,53 @@ void YOLOLiveInferWorker::runJobImpl(YOLOLiveInferWorker::Job job) {
         return;
     }
     result.task = m_loadedTask;
+
+    const bool trackable = result.task == QStringLiteral("detect") ||
+                           result.task == QStringLiteral("segment") ||
+                           result.task == QStringLiteral("pose") ||
+                           result.task == QStringLiteral("obb");
+    const bool useReid =
+            trackable && !job.trackerType.isEmpty() && job.withReid;
+    const QString reidPath = useReid ? job.reidModelPath : QString();
+    if (m_loadedReidPath != reidPath) {
+        aicore_reid_free(m_reidCtx);
+        m_reidCtx = nullptr;
+        m_loadedReidPath.clear();
+    }
+    if (!reidPath.isEmpty() && !m_reidCtx) {
+        aicore_reid_options* opts = aicore_reid_options_new();
+        if (!opts) {
+            result.error = tr("Failed to allocate ReID options.");
+            emit inferComplete(result);
+            return;
+        }
+        aicore_reid_options_set_device(opts, job.device.toUtf8().constData());
+        aicore_reid_options_set_threads(opts, job.threads);
+        m_reidCtx = aicore_reid_load_opts(reidPath.toUtf8().constData(), opts);
+        aicore_reid_options_free(opts);
+        if (!aicore_reid_is_ready(m_reidCtx)) {
+            const char* message = aicore_reid_last_error(m_reidCtx);
+            result.error = tr("ReID model load failed: %1")
+                                   .arg(message ? QString::fromUtf8(message)
+                                                : tr("No context created."));
+            aicore_reid_free(m_reidCtx);
+            m_reidCtx = nullptr;
+            emit inferComplete(result);
+            return;
+        }
+        m_loadedReidPath = reidPath;
+    }
+    if (m_reidCtx) {
+        result.reidDevice =
+                QString::fromUtf8(aicore_reid_context_device(m_reidCtx));
+    }
+    // The feature tap must be configured before this frame's inference.
+    // Explicit encoders own their appearance features independently.
+    const bool wantFeatExport = useReid && reidPath.isEmpty();
+    if (wantFeatExport != m_objFeatEnabled) {
+        aicore_yolo_set_detector_features(m_ctx, wantFeatExport ? 1 : 0);
+        m_objFeatEnabled = wantFeatExport;
+    }
 
     // TrackTrack loose-NMS recovery (upstream want_recovered semantics):
     // enabled only for the tracktrack tracker on the box tasks; zero cost
@@ -527,9 +575,9 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
     }
     if (!m_trackCfgValid) {
         m_trackWarning.clear();
-        auto cfg = std::make_unique<qyolo::track::TrackConfig>();
-        if (!qyolo::track::default_tracker_config(job.trackerType.toStdString(),
-                                                  *cfg)) {
+        auto cfg = std::make_unique<cloudViewer::tracking::TrackConfig>();
+        if (!cloudViewer::tracking::default_tracker_config(
+                    job.trackerType.toStdString(), *cfg)) {
             // Unknown type: surface once through the result warning, then
             // park on this config (no per-frame retry spam until the
             // config changes).
@@ -544,19 +592,18 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
         cfg->tracker_type = job.trackerType.toStdString();
         cfg->gmc_method = job.gmcMethod.toStdString();
         cfg->with_reid = job.withReid;
+        cfg->model = job.reidModelPath.toStdString();
         cfg->track_high_thresh = job.trackHighThresh;
         cfg->track_low_thresh = job.trackLowThresh;
         cfg->new_track_thresh = job.newTrackThresh;
         cfg->track_buffer = job.trackBuffer;
         cfg->match_thresh = job.matchThresh;
-        auto tracker = qyolo::track::create_tracker(*cfg);
+        auto tracker = cloudViewer::tracking::create_tracker(*cfg);
         if (!tracker) {
-            // Rejected (e.g. with an OpenCV-less build asking for an
-            // OpenCV-only GMC method): surface once, then park as above.
+            // Invalid tracker/configuration: surface once, then park as above.
             m_trackWarning = QStringLiteral(
                                      "Tracker rejected: type '%1' with GMC "
-                                     "'%2' (orb/sift/ecc need the plugin's "
-                                     "OpenCV build)")
+                                     "'%2' (invalid tracking configuration)")
                                      .arg(job.trackerType, job.gmcMethod);
             m_trackCfg = std::move(cfg);
             m_trackCfgValid = true;
@@ -587,14 +634,14 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
     const bool zoneActive =
             zone.isValid() && zone.width() > 0.0 && zone.height() > 0.0;
     const int n = static_cast<int>(result.detect.detections.size());
-    std::vector<qyolo::track::TrackDet> dets;
+    std::vector<cloudViewer::tracking::TrackDet> dets;
     if (task == QStringLiteral("obb")) {
         dets.reserve(static_cast<size_t>(result.detect.obbBoxes.size()));
         int idx = 0;
         for (const YOLOObbBox& b : result.detect.obbBoxes) {
             const int row = idx++;
             if (zoneActive && !zone.contains(b.cx, b.cy)) continue;
-            qyolo::track::TrackDet t;
+            cloudViewer::tracking::TrackDet t;
             t.cx = b.cx;
             t.cy = b.cy;
             t.w = b.w;
@@ -613,7 +660,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
             const float cx = (ks.det.x1 + ks.det.x2) * 0.5f;
             const float cy = (ks.det.y1 + ks.det.y2) * 0.5f;
             if (zoneActive && !zone.contains(cx, cy)) continue;
-            qyolo::track::TrackDet t;
+            cloudViewer::tracking::TrackDet t;
             t.cx = cx;
             t.cy = cy;
             t.w = ks.det.x2 - ks.det.x1;
@@ -631,7 +678,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
             const float cx = (d.x1 + d.x2) * 0.5f;
             const float cy = (d.y1 + d.y2) * 0.5f;
             if (zoneActive && !zone.contains(cx, cy)) continue;
-            qyolo::track::TrackDet t;
+            cloudViewer::tracking::TrackDet t;
             t.cx = cx;
             t.cy = cy;
             t.w = d.x2 - d.x1;
@@ -648,7 +695,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
     // of 4 owns padded rows — copy those to a compact buffer once; when
     // the rows are already compact the tracker borrows the QImage storage
     // synchronously inside update().
-    qyolo::track::RgbFrame frame;
+    cloudViewer::tracking::RgbFrame frame;
     std::vector<uint8_t> tightRgb;
     const QImage& img = job.rgb;
     if (!img.isNull() && img.format() == QImage::Format_RGB888) {
@@ -671,31 +718,21 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
         }
     }
 
-    qyolo::track::FrameInput input;
+    cloudViewer::tracking::FrameInput input;
     input.dets = dets;
     input.frame = frame.rgb != nullptr ? &frame : nullptr;
-    // Object-feature export toggle: flips the context-side switch only on
-    // change (the toggle rebuilds the graph plan on the next inference).
-    // A model reload resets the context, so the requested state is tracked
-    // alongside. Not needed when an explicit ReID encoder owns appearance
-    // features (the detector graph stays tap-free and lighter).
-    const bool wantFeatExport = job.withReid && job.reidModelPath.isEmpty();
-    if (wantFeatExport != m_objFeatEnabled) {
-        aicore_yolo_set_detector_features(m_ctx, wantFeatExport ? 1 : 0);
-        m_objFeatEnabled = wantFeatExport;
-    }
     // Appearance features for the tracker, two mutually exclusive sources:
     //  - explicit encoder (official model=<path>): the picked
     //    reid-yolo26{n..x}-{f32,f16,q8_0}.gguf runs per-detection embeds
-    //    on this worker (aicore_reid_embed_image) over the SAME tight RGB
-    //    frame the tracker receives;
+    //    on this worker (aicore_reid_embed_image) over the borrowed source
+    //    image with its actual stride;
     //  - model="auto" detector features (aicore_yolo_features_view):
     //    per-detection rows index-aligned with the FULL detection set;
     //    empty for end2end heads or when the export is off — the tracker
     //    then runs motion-only association (upstream "feats missing"
     //    semantics).
     if (job.withReid && m_reidCtx != nullptr) {
-        if (!dets.empty() && frame.rgb != nullptr) {
+        if (!dets.empty()) {
             std::vector<float> boxes;
             boxes.reserve(dets.size() * 4);
             for (const auto& d : dets) {
@@ -704,23 +741,27 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
                 boxes.push_back(d.cx + d.w * 0.5f);
                 boxes.push_back(d.cy + d.h * 0.5f);
             }
-            aicore_image_view view{};
-            view.data = frame.rgb;
-            view.width = frame.w;
-            view.height = frame.h;
-            view.row_stride_bytes = static_cast<size_t>(frame.w) * 3;
-            view.format = AICORE_IMAGE_RGB8;
+            const aicore_image_view view = imageView(job.rgb);
             float* emb = nullptr;
             int32_t ecount = 0, edim = 0;
-            if (aicore_reid_embed_image(m_reidCtx, &view, boxes.data(),
-                                        static_cast<int32_t>(dets.size()), &emb,
-                                        &ecount, &edim) == 0 &&
-                emb != nullptr && edim > 0) {
-                input.feats.resize(dets.size());
-                for (size_t i = 0; i < dets.size(); ++i) {
-                    input.feats[i].assign(emb + (size_t)i * edim,
-                                          emb + (size_t)(i + 1) * edim);
-                }
+            const int rc = aicore_reid_embed_image(
+                    m_reidCtx, &view, boxes.data(),
+                    static_cast<int32_t>(dets.size()), &emb, &ecount, &edim);
+            const std::unique_ptr<float, decltype(&aicore_reid_free_buffer)>
+                    embedding(emb, aicore_reid_free_buffer);
+            if (rc != 0 || !emb || edim <= 0 ||
+                ecount != static_cast<int32_t>(dets.size())) {
+                const char* message = aicore_reid_last_error(m_reidCtx);
+                result.ok = false;
+                result.error =
+                        tr("ReID embedding failed: %1")
+                                .arg(message ? QString::fromUtf8(message)
+                                             : tr("Invalid output shape."));
+                return;
+            }
+            input.feats.resize(dets.size());
+            for (size_t i = 0; i < dets.size(); ++i) {
+                input.feats[i].assign(emb + i * edim, emb + (i + 1) * edim);
             }
         }
     } else if (job.withReid && m_objFeatEnabled) {
@@ -751,7 +792,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
         input.dets_del.reserve(rn > 0 ? static_cast<size_t>(rn) : 0);
         for (int i = 0; i < rn; ++i) {
             const aicore_yolo_detection r = aicore_yolo_recovery_at(m_ctx, i);
-            qyolo::track::TrackDet t;
+            cloudViewer::tracking::TrackDet t;
             t.cx = (r.x1 + r.x2) * 0.5f;
             t.cy = (r.y1 + r.y2) * 0.5f;
             t.w = r.x2 - r.x1;
@@ -763,7 +804,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
             input.dets_del.push_back(t);
         }
     }
-    const std::vector<qyolo::track::TrackedBox> tracks =
+    const std::vector<cloudViewer::tracking::TrackedBox> tracks =
             m_tracker->update(input);
 
     QVector<int> ids;
@@ -773,7 +814,7 @@ void YOLOLiveInferWorker::applyTracking(const Job& job,
                                         ? result.detect.keypointSets.size()
                                         : n);
     ids.resize(rows > 0 ? rows : 0);
-    for (const qyolo::track::TrackedBox& tb : tracks) {
+    for (const cloudViewer::tracking::TrackedBox& tb : tracks) {
         if (tb.det.idx >= 0 && tb.det.idx < ids.size() && tb.track_id > 0) {
             ids[tb.det.idx] = tb.track_id;
         }

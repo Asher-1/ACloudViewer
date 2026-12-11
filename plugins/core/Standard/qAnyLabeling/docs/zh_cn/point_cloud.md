@@ -1,7 +1,7 @@
 # 3D 点云标注
 
 <p align="center">
-  <img src="../../assets/resources/pointcloud/pointcloud.png" alt="3D 点云标注工作区">
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/pointcloud/pointcloud-3d-seg.png" alt="3D 点云标注工作区">
 </p>
 
 ## 功能概览
@@ -154,7 +154,7 @@ dataset/
 
 原始畸变图像应使用其内参、外参及五参数畸变；已去畸变或校正的图像应使用处理后的内参和相机坐标系，设置 `distortion_model: "none"`，不能再次套用原始畸变参数。投影依次执行坐标变换、归一化、畸变和内参映射，剔除相机后方及图像外的点；尺寸不匹配时保留参考图像并禁用投影，不自动缩放内参。
 
-仓库提供同帧[点云](../../assets/pointcloud/0000000000.bin)、[图像](../../assets/pointcloud/0000000000.png)和[标定 JSON](../../assets/pointcloud/calibration.json)。基于示例 BIN 创建任务，将 `assets/pointcloud` 添加为相机图像目录，并选择其中的 `calibration.json` 即可查看叠加；其标定内容如下，仅适用于该样例对应的相机：
+仓库提供同帧[点云](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/velodyne/0000000000.bin)、[图像](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/image_02/0000000000.png)和[标定 JSON](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/calibration.json)。基于示例 BIN 创建任务，将 `assets/pointcloud` 添加为相机图像目录，并选择其中的 `calibration.json` 即可查看叠加；其标定内容如下，仅适用于该样例对应的相机：
 
 ```json
 {

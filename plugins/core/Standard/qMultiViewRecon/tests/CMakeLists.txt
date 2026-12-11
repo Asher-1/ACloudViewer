@@ -18,7 +18,6 @@ endfunction()
 add_executable( test_qmultiviewrecon_helpers test_multi_view_recon_helpers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconGeometry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
@@ -81,7 +80,6 @@ add_executable( test_qmultiviewrecon_dialog test_multi_view_recon_dialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconGeometry.cpp
 )
 set_target_properties( test_qmultiviewrecon_dialog PROPERTIES AUTOMOC ON )
 target_include_directories( test_qmultiviewrecon_dialog PRIVATE
@@ -186,7 +184,6 @@ add_executable( multi_view_recon_worker_parity_harness worker_parity_harness.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconWorker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconGeometry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
@@ -242,7 +239,6 @@ if( TARGET ${COLMAP_LIB_NAME} )
          ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp )
     add_executable( test_qmultiviewrecon_ba test_multi_view_recon_ba.cpp
         ${_MVR_BA_TEST_SRC}
-        ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconGeometry.cpp
     )
     target_include_directories( test_qmultiviewrecon_ba PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../include

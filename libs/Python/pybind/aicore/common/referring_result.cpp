@@ -34,6 +34,14 @@ void pybind_aicore_common_ReferringResult(pybind11::module& ai) {
             .def_readonly("matte_count", &aicore::ReferringResult::matte_count)
             .def_readonly("timings", &aicore::ReferringResult::timings)
             .def_property_readonly(
+                    "masks",
+                    [](const aicore::ReferringResult& r) {
+                        py::list masks;
+                        for (const auto& plane : r.masks)
+                            masks.append(planeArray(plane, r.height, r.width));
+                        return masks;
+                    })
+            .def_property_readonly(
                     "matte", [](const aicore::ReferringResult& r) {
                         return planeArray(r.matte, r.height, r.width);
                     });

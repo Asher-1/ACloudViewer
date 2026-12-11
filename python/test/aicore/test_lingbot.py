@@ -8,12 +8,28 @@
 
 import numpy as np
 import pytest
-from .signatures import check_recipe_signature
+from .signatures import check, check_recipe_signature
 from .inference import check_recipe_inference
 
 
 def test_recipe_signature(ai, recipe):
     check_recipe_signature(ai, recipe)
+
+
+def test_constructor_exposes_stream_capacity(ai):
+    check(ai.LingbotSession.__init__, {
+        "model_path": "model.gguf",
+        "device": "cpu",
+        "stream_capacity": 32,
+    })
+
+
+def test_infer_exposes_external_sky_masks(ai):
+    check(
+        ai.LingbotSession.infer, {
+            'images': [np.zeros((14, 14, 3), np.uint8)],
+            'sky_masks': np.full((1, 14, 14), 255, np.uint8),
+        })
 
 
 @pytest.mark.aicore_model

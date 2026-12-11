@@ -136,6 +136,7 @@ file(GLOB AICORE_TABLE_SOURCES CONFIGURE_DEPENDS ${AICORE_TABLE_SRC_DIR}/*.cpp)
 file(GLOB AICORE_YOLO_SOURCES CONFIGURE_DEPENDS ${AICORE_YOLO_SRC_DIR}/*.cpp)
 set(AICORE_REID_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/reid)
 file(GLOB AICORE_REID_SOURCES CONFIGURE_DEPENDS ${AICORE_REID_SRC_DIR}/*.cpp)
+file(GLOB AICORE_TRACKING_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/tracking/*.cpp)
 set(AICORE_ANYCALIB_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/anycalib)
 file(GLOB AICORE_ANYCALIB_SOURCES CONFIGURE_DEPENDS ${AICORE_ANYCALIB_SRC_DIR}/*.cpp)
 file(GLOB AICORE_SAM3_SOURCES CONFIGURE_DEPENDS ${AICORE_SAM3_SRC_DIR}/*.cpp)
@@ -246,6 +247,7 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_TABLE_SOURCES}
     ${AICORE_YOLO_SOURCES}
     ${AICORE_REID_SOURCES}
+    ${AICORE_TRACKING_SOURCES}
     ${AICORE_ANYCALIB_SOURCES}
     ${AICORE_SAM3_SOURCES}
     ${AICORE_TRELLIS_SOURCES}
@@ -378,6 +380,7 @@ endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
         ${AICORE_TASKS_SRC_DIR}/grounding/session.cpp
+        ${AICORE_TASKS_SRC_DIR}/sam3/sam3.cpp
         ${AICORE_TASKS_SRC_DIR}/rmbg/rmbg_graph.cpp
         ${AICORE_COMMON_SRC_DIR}/source_math.cpp
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
@@ -862,7 +865,7 @@ endif()
 
 set(_aicore_enabled_task_names
     aliked deeplsd depth dfine facedetect gaussian gkd lightglue lingbot loma
-    ocr openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation
+    ocr openpcdet querysplat reid tracking rfdetr rmbg sam3 sam3d tagging relation
     table trellis instantmesh yolo llm vision_language grounding vlx_seek wevisone)
 list(JOIN _aicore_enabled_task_names "," _aicore_enabled_tasks_csv)
 
@@ -888,6 +891,7 @@ if(AICore_BUILD_TESTS)
             ${AICORE_GKD_SOURCES}
             ${AICORE_LINGBOT_SOURCES}
             ${AICORE_REID_SOURCES}
+            ${AICORE_TRACKING_SOURCES}
             ${AICORE_OPENPCDET_SOURCES}
             ${AICORE_SAM3D_SOURCES}
             # asset-free answer parser contract only; the rest of the task

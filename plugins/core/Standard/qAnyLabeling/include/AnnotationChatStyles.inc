@@ -4559,10 +4559,206 @@ static const char* const style_text_227[] = {
         }
 )chatstyle",
 };
+static const char* const style_text_228[] = {
+    R"chatstyle(
+        QDialog {
+            background-color: #ffffff;
+            border-radius: 8px;
+        }
+
+        QLabel {
+            font-size: 13px;
+            background-color: transparent;
+            border-left: none;
+        }
+
+        QLineEdit {
+            border: 1px solid #E5E5E5;
+            border-radius: 8;
+            background-color: #F9F9F9;
+            font-size: 13px;
+            height: 36px;
+            padding-left: 4px;
+        }
+        QLineEdit:hover {
+            background-color: #DBDBDB;
+            border-radius: 8px;
+        }
+        QLineEdit:focus {
+            border: 3px solid "#60A5FA";
+            background-color: "#F9F9F9";
+        }
+
+
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #d2d2d7;
+            background-color: #F9F9F9;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0071e3;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #ffffff;
+            border: 1px solid #d2d2d7;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
+        }
+
+)chatstyle",
+};
+static const char* const style_text_229[] = {
+    R"chatstyle(
+        QDialog {
+            background-color: #1c1c1e;
+            border-radius: 8px;
+        }
+
+        QLabel {
+            font-size: 13px;
+            background-color: transparent;
+            border-left: none;
+        }
+
+        QLineEdit {
+            border: 1px solid #3a3a3c;
+            border-radius: 8;
+            background-color: #2c2c2e;
+            font-size: 13px;
+            height: 36px;
+            padding-left: 4px;
+        }
+        QLineEdit:hover {
+            background-color: #3a3a3c;
+            border-radius: 8px;
+        }
+        QLineEdit:focus {
+            border: 3px solid "#409CFF";
+            background-color: "#2c2c2e";
+        }
+
+
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #48484a;
+            background-color: #2c2c2e;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0A84FF;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #0A84FF;
+            border: 1px solid #0A84FF;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark-white.svg);
+        }
+
+)chatstyle",
+};
+static const char* const style_text_230[] = {
+    R"chatstyle(
+        QSpinBox {
+            padding: 5px 8px;
+            background: #F9F9F9;
+            border: 1px solid #d2d2d7;
+            border-radius: 6px;
+            min-height: 24px;
+            selection-background-color: #0071e3;
+        }
+        QSpinBox::up-button, QSpinBox::down-button {
+            width: 20px;
+            border: none;
+            background: #f0f0f0;
+        }
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+            background: #e0e0e0;
+        }
+        QSpinBox::up-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-up.svg);
+            width: 12px;
+            height: 12px;
+        }
+        QSpinBox::down-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-down.svg);
+            width: 12px;
+            height: 12px;
+        }
+)chatstyle",
+};
+static const char* const style_text_231[] = {
+    R"chatstyle(
+        QSpinBox {
+            padding: 5px 8px;
+            background: #2c2c2e;
+            border: 1px solid #48484a;
+            border-radius: 6px;
+            min-height: 24px;
+            selection-background-color: #0A84FF;
+        }
+        QSpinBox::up-button, QSpinBox::down-button {
+            width: 20px;
+            border: none;
+            background: #3a3a3c;
+        }
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+            background: #48484a;
+        }
+        QSpinBox::up-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-up.svg);
+            width: 12px;
+            height: 12px;
+        }
+        QSpinBox::down-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-down.svg);
+            width: 12px;
+            height: 12px;
+        }
+)chatstyle",
+};
+static const char* const style_text_232[] = {
+    R"chatstyle(
+        QMessageBox {
+            background-color: #ffffff;
+            border-radius: 10px;
+        }
+        QPushButton {
+            background-color: #f5f5f7;
+            border: 1px solid #d2d2d7;
+            border-radius: 8px;
+            font-weight: 500;
+            min-width: 100px;
+            height: 36px;
+        }
+        QPushButton:hover {
+            background-color: #e5e5e5;
+        }
+)chatstyle",
+};
+static const char* const style_text_233[] = {
+    R"chatstyle(
+        QMessageBox {
+            background-color: #1c1c1e;
+            border-radius: 10px;
+        }
+        QPushButton {
+            background-color: #2c2c2e;
+            border: 1px solid #48484a;
+            border-radius: 8px;
+            font-weight: 500;
+            min-width: 100px;
+            height: 36px;
+        }
+        QPushButton:hover {
+            background-color: #3a3a3c;
+        }
+)chatstyle",
+};
 // anylabeling/views/labeling/utils/theme.py SHA-256 d784333b2544b05d17f37360244784951dd6fb325ae719fa3a621f02407176fe
 // anylabeling/views/labeling/utils/style.py SHA-256 ee7759684f94a79d29a8aa9afa8c31c6919c6b6e169370a90907e0cbc50897b9
 // anylabeling/views/labeling/pointcloud/style.py SHA-256 8dc4084a75adfbe76cb16f48d657473f018e0aca8593bc253fdee4f6c8c0f763
-static const char* const style_text_228[] = {
+static const char* const style_text_234[] = {
     R"chatstyle(
         QDialog {
             background-color: #ffffff;
@@ -5180,7 +5376,7 @@ static const char* const style_text_228[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_229[] = {
+static const char* const style_text_235[] = {
     R"chatstyle(
         QDialog {
             background-color: #1c1c1e;
@@ -5798,103 +5994,103 @@ static const char* const style_text_229[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_230[] = {
+static const char* const style_text_236[] = {
     R"chatstyle(#1d1d1f)chatstyle",
 };
-static const char* const style_text_231[] = {
-    R"chatstyle(#f5f5f7)chatstyle",
-};
-static const char* const style_text_232[] = {
-    R"chatstyle(#86868b)chatstyle",
-};
-static const char* const style_text_233[] = {
-    R"chatstyle(#aeaeb2)chatstyle",
-};
-static const char* const style_text_234[] = {
-    R"chatstyle(#ffffff)chatstyle",
-};
-static const char* const style_text_235[] = {
-    R"chatstyle(#1c1c1e)chatstyle",
-};
-static const char* const style_text_236[] = {
-    R"chatstyle(#F9F9F9)chatstyle",
-};
 static const char* const style_text_237[] = {
-    R"chatstyle(#2c2c2e)chatstyle",
+    R"chatstyle(#f5f5f7)chatstyle",
 };
 static const char* const style_text_238[] = {
-    R"chatstyle(#f5f5f7)chatstyle",
+    R"chatstyle(#86868b)chatstyle",
 };
 static const char* const style_text_239[] = {
-    R"chatstyle(#2c2c2e)chatstyle",
+    R"chatstyle(#aeaeb2)chatstyle",
 };
 static const char* const style_text_240[] = {
-    R"chatstyle(#e5e5e5)chatstyle",
+    R"chatstyle(#ffffff)chatstyle",
 };
 static const char* const style_text_241[] = {
-    R"chatstyle(#3a3a3c)chatstyle",
+    R"chatstyle(#1c1c1e)chatstyle",
 };
 static const char* const style_text_242[] = {
-    R"chatstyle(#d5d5d5)chatstyle",
+    R"chatstyle(#F9F9F9)chatstyle",
 };
 static const char* const style_text_243[] = {
-    R"chatstyle(#48484a)chatstyle",
+    R"chatstyle(#2c2c2e)chatstyle",
 };
 static const char* const style_text_244[] = {
-    R"chatstyle(#E5E5E5)chatstyle",
+    R"chatstyle(#f5f5f7)chatstyle",
 };
 static const char* const style_text_245[] = {
-    R"chatstyle(#3a3a3c)chatstyle",
+    R"chatstyle(#2c2c2e)chatstyle",
 };
 static const char* const style_text_246[] = {
-    R"chatstyle(#c1c1c1)chatstyle",
+    R"chatstyle(#e5e5e5)chatstyle",
 };
 static const char* const style_text_247[] = {
-    R"chatstyle(#48484a)chatstyle",
+    R"chatstyle(#3a3a3c)chatstyle",
 };
 static const char* const style_text_248[] = {
-    R"chatstyle(#a8a8a8)chatstyle",
+    R"chatstyle(#d5d5d5)chatstyle",
 };
 static const char* const style_text_249[] = {
-    R"chatstyle(#636366)chatstyle",
+    R"chatstyle(#48484a)chatstyle",
 };
 static const char* const style_text_250[] = {
-    R"chatstyle(#0071e3)chatstyle",
+    R"chatstyle(#E5E5E5)chatstyle",
 };
 static const char* const style_text_251[] = {
-    R"chatstyle(#0A84FF)chatstyle",
+    R"chatstyle(#3a3a3c)chatstyle",
 };
 static const char* const style_text_252[] = {
-    R"chatstyle(#0077ED)chatstyle",
+    R"chatstyle(#c1c1c1)chatstyle",
 };
 static const char* const style_text_253[] = {
-    R"chatstyle(#409CFF)chatstyle",
+    R"chatstyle(#48484a)chatstyle",
 };
 static const char* const style_text_254[] = {
-    R"chatstyle(#0068D0)chatstyle",
+    R"chatstyle(#a8a8a8)chatstyle",
 };
 static const char* const style_text_255[] = {
-    R"chatstyle(#0071e3)chatstyle",
+    R"chatstyle(#636366)chatstyle",
 };
 static const char* const style_text_256[] = {
-    R"chatstyle(#60A5FA)chatstyle",
-};
-static const char* const style_text_257[] = {
-    R"chatstyle(#409CFF)chatstyle",
-};
-static const char* const style_text_258[] = {
     R"chatstyle(#0071e3)chatstyle",
 };
-static const char* const style_text_259[] = {
+static const char* const style_text_257[] = {
     R"chatstyle(#0A84FF)chatstyle",
 };
+static const char* const style_text_258[] = {
+    R"chatstyle(#0077ED)chatstyle",
+};
+static const char* const style_text_259[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
 static const char* const style_text_260[] = {
-    R"chatstyle(#ffffff)chatstyle",
+    R"chatstyle(#0068D0)chatstyle",
 };
 static const char* const style_text_261[] = {
-    R"chatstyle(#ffffff)chatstyle",
+    R"chatstyle(#0071e3)chatstyle",
 };
 static const char* const style_text_262[] = {
+    R"chatstyle(#60A5FA)chatstyle",
+};
+static const char* const style_text_263[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
+static const char* const style_text_264[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_265[] = {
+    R"chatstyle(#0A84FF)chatstyle",
+};
+static const char* const style_text_266[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_267[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_268[] = {
     R"chatstyle(
         QListWidget {
             background-color: #F9F9F9;
@@ -5931,7 +6127,7 @@ static const char* const style_text_262[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_263[] = {
+static const char* const style_text_269[] = {
     R"chatstyle(
         QListWidget {
             background-color: #2c2c2e;
@@ -5968,7 +6164,7 @@ static const char* const style_text_263[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_264[] = {
+static const char* const style_text_270[] = {
     R"chatstyle(
             QLineEdit {
                 background-color: #F9F9F9;
@@ -5983,7 +6179,7 @@ static const char* const style_text_264[] = {
             }
 )chatstyle",
 };
-static const char* const style_text_265[] = {
+static const char* const style_text_271[] = {
     R"chatstyle(
             QLineEdit {
                 background-color: #2c2c2e;
@@ -6115,23 +6311,26 @@ static const Style styles[] = {
 {"workspace_model_selection_scroll_area", {style_text_222, 1}, {style_text_223, 1}},
 {"workspace_toggle_positive", {style_text_224, 1}, {style_text_225, 1}},
 {"workspace_toggle_negative", {style_text_226, 1}, {style_text_227, 1}},
-{"pointcloud", {style_text_228, 3}, {style_text_229, 3}},
-{"pointcloud_theme_text", {style_text_230, 1}, {style_text_231, 1}},
-{"pointcloud_theme_text_secondary", {style_text_232, 1}, {style_text_233, 1}},
-{"pointcloud_theme_background", {style_text_234, 1}, {style_text_235, 1}},
-{"pointcloud_theme_background_secondary", {style_text_236, 1}, {style_text_237, 1}},
-{"pointcloud_theme_surface", {style_text_238, 1}, {style_text_239, 1}},
-{"pointcloud_theme_surface_hover", {style_text_240, 1}, {style_text_241, 1}},
-{"pointcloud_theme_surface_pressed", {style_text_242, 1}, {style_text_243, 1}},
-{"pointcloud_theme_border", {style_text_244, 1}, {style_text_245, 1}},
-{"pointcloud_theme_scrollbar", {style_text_246, 1}, {style_text_247, 1}},
-{"pointcloud_theme_scrollbar_hover", {style_text_248, 1}, {style_text_249, 1}},
-{"pointcloud_theme_primary", {style_text_250, 1}, {style_text_251, 1}},
-{"pointcloud_theme_primary_hover", {style_text_252, 1}, {style_text_253, 1}},
-{"pointcloud_theme_primary_pressed", {style_text_254, 1}, {style_text_255, 1}},
-{"pointcloud_theme_highlight", {style_text_256, 1}, {style_text_257, 1}},
-{"pointcloud_theme_selection", {style_text_258, 1}, {style_text_259, 1}},
-{"pointcloud_theme_selection_text", {style_text_260, 1}, {style_text_261, 1}},
-{"classes_filter_list", {style_text_262, 1}, {style_text_263, 1}},
-{"classes_filter_search", {style_text_264, 1}, {style_text_265, 1}},
+{"workspace_export_option", {style_text_228, 1}, {style_text_229, 1}},
+{"workspace_spinbox", {style_text_230, 1}, {style_text_231, 1}},
+{"workspace_msg_box", {style_text_232, 1}, {style_text_233, 1}},
+{"pointcloud", {style_text_234, 3}, {style_text_235, 3}},
+{"pointcloud_theme_text", {style_text_236, 1}, {style_text_237, 1}},
+{"pointcloud_theme_text_secondary", {style_text_238, 1}, {style_text_239, 1}},
+{"pointcloud_theme_background", {style_text_240, 1}, {style_text_241, 1}},
+{"pointcloud_theme_background_secondary", {style_text_242, 1}, {style_text_243, 1}},
+{"pointcloud_theme_surface", {style_text_244, 1}, {style_text_245, 1}},
+{"pointcloud_theme_surface_hover", {style_text_246, 1}, {style_text_247, 1}},
+{"pointcloud_theme_surface_pressed", {style_text_248, 1}, {style_text_249, 1}},
+{"pointcloud_theme_border", {style_text_250, 1}, {style_text_251, 1}},
+{"pointcloud_theme_scrollbar", {style_text_252, 1}, {style_text_253, 1}},
+{"pointcloud_theme_scrollbar_hover", {style_text_254, 1}, {style_text_255, 1}},
+{"pointcloud_theme_primary", {style_text_256, 1}, {style_text_257, 1}},
+{"pointcloud_theme_primary_hover", {style_text_258, 1}, {style_text_259, 1}},
+{"pointcloud_theme_primary_pressed", {style_text_260, 1}, {style_text_261, 1}},
+{"pointcloud_theme_highlight", {style_text_262, 1}, {style_text_263, 1}},
+{"pointcloud_theme_selection", {style_text_264, 1}, {style_text_265, 1}},
+{"pointcloud_theme_selection_text", {style_text_266, 1}, {style_text_267, 1}},
+{"classes_filter_list", {style_text_268, 1}, {style_text_269, 1}},
+{"classes_filter_search", {style_text_270, 1}, {style_text_271, 1}},
 };

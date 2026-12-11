@@ -5,23 +5,23 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// ReID real-model probe: contract + accuracy/stability/timing validation
-// against a ReID-encoder GGUF. Also the aicore-validate-all "reid" scenario
-// executable: the default row reuses the shared yolo_models classify asset
-// (legacy embed-tap flavor), and the reid-native-models rows cover the
-// authoritative reid-yolo26{n,s,m,l,x} encoders converted from the official
-// yolo26*-reid.onnx assets (task='reid' graphs; the graph output IS the
-// embedding).
+// Focused ReID model contract/stability diagnostic. The original-reference
+// Python scenarios own numeric accuracy acceptance: native task='reid' graphs
+// return the official encoder output; classify compatibility returns the pooled
+// feature before the final linear layer.
 //
 // Usage: test_reid_capi_load <model.gguf> <backend> [iters] [warmups]
 // Env fallback: AICORE_TEST_REID_GGUF / AICORE_TEST_DEVICE
 // (missing assets -> exit 77 skip).
 
 #include <QImage>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "aicore/reid_capi.h"
@@ -103,6 +103,17 @@ int main(int argc, char** argv) {
         failures++;
     }
     AICORE_CHECK(aicore_reid_last_error(ctx) == nullptr);
+    const std::string resolved = aicore_reid_context_device(ctx);
+    std::string requested = device;
+    std::transform(requested.begin(), requested.end(), requested.begin(),
+                   [](unsigned char ch) { return std::tolower(ch); });
+    requested = requested.substr(0, requested.find(':'));
+    AICORE_CHECK(!resolved.empty());
+    if (requested == "gpu") {
+        AICORE_CHECK(resolved != "cpu");
+    } else if (requested != "auto") {
+        AICORE_CHECK(resolved.find(requested) != std::string::npos);
+    }
     // Header contract: embed_dim is 0 until the first successful embed call
     // validates the graph output.
     AICORE_CHECK(aicore_reid_embed_dim(ctx) == 0);
@@ -169,7 +180,8 @@ int main(int argc, char** argv) {
         aicore_reid_free_buffer(out);
     }
 
-    aicore::test::printValidationResult("reid", device, first_hash, &pt);
+    aicore::test::printValidationResult("reid", resolved.c_str(), first_hash,
+                                        &pt);
 
     // ---- context destroy / recreate (cache-safety ladder) -------------------
     aicore_reid_free(ctx);
@@ -181,6 +193,7 @@ int main(int argc, char** argv) {
     aicore_reid_options_free(opts);
     AICORE_CHECK(ctx2 != nullptr && aicore_reid_is_ready(ctx2) == 1);
     if (ctx2 && aicore_reid_is_ready(ctx2)) {
+        AICORE_CHECK(resolved == aicore_reid_context_device(ctx2));
         out = nullptr;
         AICORE_CHECK(aicore_reid_embed_image(ctx2, &view, boxes.data(), count,
                                              &out, &n, &dim) == 0);
@@ -192,7 +205,7 @@ int main(int argc, char** argv) {
 
     aicore_reid_shutdown();
 
-    std::fprintf(stderr, "reid load ok: %s device=%s dim=%d\n", gguf, device,
-                 dim);
+    std::fprintf(stderr, "reid load ok: %s requested=%s resolved=%s dim=%d\n",
+                 gguf, device, resolved.c_str(), dim);
     return failures == 0 ? 0 : 1;
 }

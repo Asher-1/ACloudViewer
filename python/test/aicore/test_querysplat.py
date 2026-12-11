@@ -15,8 +15,14 @@ from .inference import check_recipe_inference
 def test_recipe_signature(ai, recipe):
     call = dict(recipe.get("call", {}))
     call.pop("tto_steps", None)
-    check(ai.QuerySplatSession.run_tto, {}, 1)
+    check(ai.QuerySplatSession.run_tto, {}, 0)
     check(ai.QuerySplatSession.render, {}, 1)
+    check(
+        ai.QuerySplatSession.__init__, {
+            "tto_steps": 2,
+            "tto_snapshot_steps": [0, 2],
+            "tto_snapshot_dir": "/tmp/querysplat-snapshots",
+        }, 2)
     check_recipe_signature(ai, recipe, call=call)
 
 
@@ -28,6 +34,7 @@ def test_recipe_signature(ai, recipe):
     ("tto_lpips_weight", -1),
     ("tto_lpips_weight", float("nan")),
     ("tto_lpips_weight", float("inf")),
+    ("tto_steps", -1),
 ])
 def test_invalid_tto_parameters_fail_before_model_loading(
         ai, tmp_path, name, value):
@@ -37,6 +44,18 @@ def test_invalid_tto_parameters_fail_before_model_loading(
                              device="cpu",
                              threads=4,
                              **{name: value})
+
+
+def test_tto_snapshots_require_an_existing_directory(ai, tmp_path):
+    with pytest.raises(ValueError, match="snapshot"):
+        ai.QuerySplatSession("absent-encoder.gguf",
+                             "absent-decoder.gguf",
+                             tto_snapshot_steps=[0])
+    with pytest.raises(ValueError, match="snapshot"):
+        ai.QuerySplatSession("absent-encoder.gguf",
+                             "absent-decoder.gguf",
+                             tto_snapshot_steps=[0],
+                             tto_snapshot_dir=str(tmp_path / "missing"))
 
 
 @pytest.mark.aicore_model
@@ -55,21 +74,33 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
     image = np.ascontiguousarray(
         np.asarray(cv.io.read_image(input_paths[0]))[:, :, :3])
     target = tmp_path / "session-gaussians.ply"
+    steps = recipe.get("call", {}).get("tto_steps", 0)
+    snapshot_dir = tmp_path / "querysplat-tto-snapshots"
+    snapshot_steps = (0, steps) if steps else ()
+    if steps:
+        snapshot_dir.mkdir()
     with ai.QuerySplatSession(
             **model_paths,
             **recipe.get("options", {}),
             device=request.config.getoption("--aicore-device"),
-            threads=request.config.getoption("--aicore-threads")) as session:
+            threads=request.config.getoption("--aicore-threads"),
+            image_size=(224, 224),
+            background=(0.15, 0.3, 0.45),
+            opacity_threshold=0.3,
+            tto_steps=steps,
+            tto_snapshot_steps=snapshot_steps,
+            tto_snapshot_dir=str(snapshot_dir) if steps else "") as session:
         with pytest.raises(ValueError, match="view"):
             session.render(0)
         with pytest.raises(ValueError, match="steps"):
-            session.run_tto(0)
+            session.run_tto(-1)
         with pytest.raises(RuntimeError, match="no result"):
             session.run_tto(1)
         with pytest.raises(RuntimeError):
             session.export_ply(str(target))
         assert not target.exists()
         result = session.infer([image])
+        assert (result.height, result.width) == (224, 224)
         gaussians = result.gaussians.copy()
         export_gaussians = gaussians
         rendered = session.render(0)
@@ -85,12 +116,11 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
         for view in (-1, result.views):
             with pytest.raises(ValueError, match="view"):
                 session.render(view)
-        steps = recipe.get("call", {}).get("tto_steps", 0)
         if steps:
             import json
             import time
             started = time.perf_counter()
-            refined = session.run_tto(steps)
+            refined = session.run_tto()
             elapsed = time.perf_counter() - started
             assert isinstance(refined, ai.QuerySplatTtoResult)
             assert len(refined.losses) == steps
@@ -104,6 +134,9 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
                          weight * loss_values[:, 2])
             if steps > 1:
                 assert composite[-1] < composite[0]
+            for step in snapshot_steps:
+                snapshot = snapshot_dir / f"gaussians_tto_step{step:04d}.ply"
+                assert snapshot.is_file() and snapshot.stat().st_size > 0
             export_gaussians = refined.gaussians
             assert export_gaussians.dtype == np.float32
             assert export_gaussians.shape == (refined.gaussian_count, 14)
@@ -140,8 +173,11 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
                            indent=2) + "\n",
                 encoding="utf-8")
             del refined
+        else:
+            with pytest.raises(ValueError, match="disabled"):
+                session.run_tto()
         session.export_ply(str(target))
-    # Exported PLY uses the public export's opacity threshold of 0.05.
+    # Exported PLY uses the public export's configured opacity threshold of 0.3.
     with target.open("rb") as stream:
         header = []
         while True:
@@ -157,7 +193,7 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
         properties = [line for line in header if line.startswith("property ")]
         assert all(line.startswith("property float ") for line in properties)
         values = np.fromfile(stream, dtype="<f4")
-    retained = export_gaussians[export_gaussians[:, 3] >= 0.05]
+    retained = export_gaussians[export_gaussians[:, 3] >= 0.3]
     assert count == len(retained) and count > 0
     assert values.size == count * len(properties)
     values = values.reshape(count, len(properties))
@@ -177,3 +213,15 @@ def test_single_view_render(ai, recipe, data_root, model_execution, request,
         session.render(0)
     with pytest.raises(RuntimeError, match="closed"):
         session.run_tto(1)
+
+
+@pytest.mark.parametrize("options", [
+    dict(image_size=(0, 224)),
+    dict(background=(0, float("nan"), 0)),
+    dict(background=(0, 0, 2)),
+    dict(opacity_threshold=-0.1)
+])
+def test_invalid_render_controls(ai, options):
+    with pytest.raises(ValueError):
+        ai.QuerySplatSession("absent-encoder.gguf", "absent-decoder.gguf",
+                             **options)

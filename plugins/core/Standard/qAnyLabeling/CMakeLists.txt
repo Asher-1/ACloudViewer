@@ -54,7 +54,7 @@ if(PLUGIN_STANDARD_QANYLABELING)
         ${CMAKE_SOURCE_DIR}/libs/CV_db/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../qSAM3/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../qRelateAnything/include)
-    target_link_libraries(${PROJECT_NAME} AICore CVPluginAPI video_base Qt::OpenGL Qt::Svg)
+    target_link_libraries(${PROJECT_NAME} AICore CVPluginAPI video_base tracking_base Qt::OpenGL Qt::Svg)
     target_link_libraries(${PROJECT_NAME} Qt${QT_VERSION_MAJOR}::Concurrent
         Qt${QT_VERSION_MAJOR}::Network Threads::Threads)
     # QtPdf is optional upstream too. Reuse the selected Qt prefix; do not

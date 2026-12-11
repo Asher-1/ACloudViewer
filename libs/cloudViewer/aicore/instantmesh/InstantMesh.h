@@ -32,7 +32,8 @@ public:
                         float guidance = 0,
                         int grid_resolution = 0,
                         int texture_resolution = 0,
-                        bool bake_texture = false);
+                        bool bake_texture = false,
+                        float grid_scale = 0);
     void Close();
 
 private:

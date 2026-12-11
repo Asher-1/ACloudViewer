@@ -196,14 +196,11 @@ struct CommandSam3dGenerate : public ccCommandLineInterface::Command {
                                           : QString());
             if (rmbg_cache) aicore_rmbg_free_buffer(rmbg_cache);
             QString rmbgModel;
-            for (const QString& name : {QStringLiteral("rmbg_q8.gguf"),
-                                        QStringLiteral("rmbg_f16.gguf")}) {
-                const QString candidate = rmbgDir.filePath(name);
-                if (QFileInfo::exists(candidate)) {
-                    rmbgModel = candidate;
-                    break;
-                }
-            }
+            const auto* entry =
+                    aicore_rmbg_model_at(aicore_rmbg_model_default_index());
+            const QString candidate =
+                    rmbgDir.filePath(QString::fromUtf8(entry->filename));
+            if (QFileInfo::exists(candidate)) rmbgModel = candidate;
             if (rmbgModel.isEmpty()) {
                 cmd.print(QObject::tr("RMBG model not found under %1 — images "
                                       "are used "

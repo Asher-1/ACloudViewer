@@ -27,6 +27,10 @@ bool isLocal(const QUrl& url);
 /** Catalog chat models as OpenAI /models entries: {id (catalog filename),
  *  name, vision, downloaded, owned_by}. Projectors are not listed. */
 QJsonArray models();
+/** Select the catalog-recommended vision model for a request. When
+ *  downloadedOnly is true, return only a verified model, preferring the
+ *  recommendation and then another verified vision model. */
+QString preferredVisionModel(bool downloadedOnly = false);
 
 /** A catalog file the model needs that is missing or unverified. */
 struct Asset {

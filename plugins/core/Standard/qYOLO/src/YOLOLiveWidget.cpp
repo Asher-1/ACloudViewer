@@ -180,8 +180,7 @@ void YOLOLiveWidget::setupUi() {
 
     // Row 4: multi-object tracking (detect/segment/pose/obb models). The
     // tracker types mirror the six official ultralytics/cfg/trackers YAMLs;
-    // GMC methods mirror utils/gmc.py (the extension methods need the
-    // plugin's OpenCV build — same gate as the upstream runtime).
+    // GMC methods are provided by the shared native AICore tracking task.
     auto* trackRow = new QHBoxLayout;
     trackRow->setSpacing(4);
     m_trackCheck = new QCheckBox(tr("Track"), this);
@@ -262,11 +261,9 @@ void YOLOLiveWidget::setupUi() {
     m_gmcCombo->addItem(QStringLiteral("sparseOptFlow"),
                         QStringLiteral("sparseOptFlow"));
     m_gmcCombo->addItem(QStringLiteral("none"), QStringLiteral("none"));
-#ifdef QYOLO_WITH_OPENCV
     m_gmcCombo->insertItem(1, QStringLiteral("orb"), QStringLiteral("orb"));
     m_gmcCombo->insertItem(2, QStringLiteral("sift"), QStringLiteral("sift"));
     m_gmcCombo->insertItem(3, QStringLiteral("ecc"), QStringLiteral("ecc"));
-#endif
     m_gmcCombo->setToolTip(
             tr("Global motion compensation (camera-motion estimate); "
                "used by botsort/deepocsort/tracktrack"));

@@ -82,8 +82,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "usage: %s MODEL DEVICE RESPONSIVE OUT_PLY|- [--ref REF "
                      "IS_GPS] [--video PATH STRIDE MAX_FRAMES] [--tracking "
-                     "QUERY] [--scene-zip PATH] [--raw-dir DIR] [--frames-dir "
-                     "DIR] IMAGE...\n",
+                     "QUERY] [--threads N] [--scene-zip PATH] [--raw-dir DIR] "
+                     "[--frames-dir DIR] IMAGE...\n",
                      argv[0]);
         return 2;
     }
@@ -119,6 +119,12 @@ int main(int argc, char** argv) {
         } else if (a == "--tracking" && next(&value)) {
             s.tracking = true;
             s.queryFrame = std::atoi(value.toLocal8Bit().constData());
+        } else if (a == "--threads" && next(&value)) {
+            s.threads = std::atoi(value.toLocal8Bit().constData());
+            if (s.threads < 1) {
+                std::fprintf(stderr, "--threads must be positive\n");
+                return 2;
+            }
         } else if (a == "--scene-zip" && next(&sceneZip)) {
         } else if (a == "--raw-dir" && next(&rawDir)) {
         } else if (a == "--frames-dir" && next(&framesDir)) {

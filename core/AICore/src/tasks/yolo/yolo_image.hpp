@@ -49,15 +49,14 @@ void letterbox_image(const Image& img,
                      std::vector<float>& out,
                      bool auto_pad = true);
 
-// Classification preprocessing (checkpoint-baked torchvision classify
-// transforms): resize the shortest edge to `size` (antialiased bilinear),
-// center-crop size x size, then a plain /255 (ImageNet mean/std are NOT
-// applied). crop_first selects the X-AnyLabeling square center-crop before
-// OpenCV-compatible linear resize. Output has the letterbox CHW F32 layout.
-void classify_preprocess(const Image& img,
-                         int size,
-                         std::vector<float>& out,
-                         bool crop_first = false);
+// Classification preprocessing is declared by the checkpoint: torchvision
+// shortest-edge resize and center crop, original square crop and OpenCV resize,
+// or full OpenCV resize with ImageNet normalization. Output is CHW F32.
+void classify_preprocess(
+        const Image& img,
+        int size,
+        std::vector<float>& out,
+        ClassificationPreprocess mode = ClassificationPreprocess::ResizeCrop);
 
 // Map boxes from the letterboxed canvas back to original image pixels. When
 // source image dims are given, the result is clipped into [0, w]x[0, h]

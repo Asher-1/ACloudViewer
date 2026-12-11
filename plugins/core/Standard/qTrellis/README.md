@@ -31,7 +31,7 @@ image ──► (RMBG-2.0 background removal, optional) ──► preprocess
 - **PBR textures** — per-vertex base color (imported as RGB colors),
   metallic / roughness / alpha (imported as scalar fields).
 - **AI background removal** — reuses the in-tree RMBG-2.0 engine
-  (`rmbg_f16.gguf`, shared with the qRMBG plugin; falls back to the
+  (`rmbg_q8_corrected.gguf`, shared with the qRMBG plugin; falls back to the
   solid-color heuristic when absent).
 - **GLB export** — UV-atlas-textured glTF 2.0 binary via `aicore_trellis_bake_glb`
   (xatlas + meshoptimizer, all CPU).
@@ -127,6 +127,6 @@ selectable in the dialog's Quantization combo.
 | Shape 512 | `slat_flow_f16.gguf` / `slat_flow_q8.gguf` / `slat_flow_f32.gguf`, `shape_dec_f16.gguf` / `shape_dec_f32.gguf` |
 | Shape 1024 | `slat_flow_1024_f16.gguf` / `slat_flow_1024_q8.gguf` / `slat_flow_1024_f32.gguf` |
 | PBR texturing | `shape_enc_f16.gguf`, `tex_dec_f16.gguf`, `tex_slat_flow_512_f16.gguf` / `tex_slat_flow_512_q8.gguf`, `tex_slat_flow_1024_f16.gguf` / `tex_slat_flow_1024_q8.gguf` |
-| Background removal | `rmbg_f16.gguf` (shared with qRMBG) |
+| Background removal | `rmbg_q8_corrected.gguf` (shared with qRMBG) |
 
 See [models/MODEL_CARD.md](models/MODEL_CARD.md) for details and licenses.

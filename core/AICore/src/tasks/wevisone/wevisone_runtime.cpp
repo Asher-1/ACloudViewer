@@ -647,7 +647,7 @@ bool WevisoneRuntime::load_decoder_weights(std::string* err) {
         return false;
     }
     // Physical backend comes from the lease resolved in load_models();
-    // graphs and buffers stay session-local (per-run gallocr / host pool).
+    // Graphs and backend buffers stay session-local (per-run gallocr).
     pixel_backend_ = cpu_mode_ ? cpu_lease_.handle() : gpu_lease_.handle();
     pixel_dev_ = ggml_backend_get_device(pixel_backend_);
     if (pixel_backend_ == nullptr || pixel_dev_ == nullptr) {
@@ -1530,23 +1530,17 @@ bool WevisoneRuntime::run_decoder_graph(
     const int64_t s1 = S;
     // ---- 4. decoder graph --------------------------------------------------
     ggml_context* dctx = nullptr;
-    // CPU computes in-place on context-owned tensors (selftest-style:
-    // no gallocr, no backend buffers) — this path is byte-exact and
-    // side-steps any gallocr view-lifetime interaction. GPU keeps the
-    // gallocr + backend path.
-    const bool host_path = cpu_mode_;
+    // Allocate tensor data through the backend graph allocator on every
+    // device. A fixed non-recycling host arena grows with every query and
+    // can exhaust its virtual pool while merely constructing the graph.
     {
-        const size_t estimate =
-                host_path ? (65536ull + 512ull * q)
-                                    << 20  // weights + inputs + all
-                                           // intermediates, no reuse
-                          : (128ull + 64ull * q) << 20;
-        ggml_init_params ip{estimate, nullptr, !host_path};
+        const size_t estimate = (128ull + 64ull * q) << 20;
+        ggml_init_params ip{estimate, nullptr, true};
         dctx = ggml_init(ip);
     }
     MaskDecoderInputs din;
     std::vector<std::pair<ggml_tensor*, std::vector<float>>> staged_in;
-    // Real-inference input snapshots: on the GPU path ggml_gallocr
+    // Real-inference input snapshots: ggml_gallocr
     // recycles input-tensor memory during compute, so any dump read AFTER
     // the graph ran shows whatever the last consumer wrote there (the
     // round-10 mask investigation hit exactly this — the boxes01/cnn/
@@ -1558,11 +1552,7 @@ bool WevisoneRuntime::run_decoder_graph(
         if (!opts_.dump_dir.empty()) input_snap[name] = v;
     };
     auto stage_input = [&](ggml_tensor* t, std::vector<float>&& host) {
-        if (host_path) {
-            std::memcpy(t->data, host.data(), host.size() * sizeof(float));
-        } else {
-            staged_in.emplace_back(t, std::move(host));
-        }
+        staged_in.emplace_back(t, std::move(host));
         return t;
     };
     din.cnn_image = ggml_new_tensor_3d(dctx, GGML_TYPE_F32, S, S, 3);
@@ -1638,11 +1628,7 @@ bool WevisoneRuntime::run_decoder_graph(
                 ggml_new_tensor(dctx, GGML_TYPE_F32, ti->n_dims,
                                 reinterpret_cast<const int64_t*>(ti->ne));
         ggml_set_name(t, name);
-        if (host_path) {
-            std::memcpy(t->data, f, ggml_nbytes(t));
-        } else {
-            staged_d.emplace_back(t, f);
-        }
+        staged_d.emplace_back(t, f);
         return t;
     };
     auto dwb = [&](const std::string& n) { return dw(n.c_str()); };
@@ -1858,45 +1844,19 @@ bool WevisoneRuntime::run_decoder_graph(
             static_cast<int32_t>(npy), n_embd_vit, n_embd, W, din, &dout, &derr,
             want_taps ? &taps : nullptr,
             opts_.taps_filter.empty() ? nullptr : opts_.taps_filter.c_str(),
-            // host compute path: op outputs stay valid in the non-recycling
-            // pool after graph_compute — tap them directly (no cpy nodes, whose
-            // insertion perturbs execution).
-            host_path);
+            false);
     if (dg == nullptr) {
         if (err != nullptr) *err = "decoder graph: " + derr;
         ggml_free(dctx);
         return false;
     }
-    if (host_path) {
-        // graph sanity: are the gather nodes present and in dependency order?
-        int n_gr = 0, n_cpy = 0;
-        const int nn = ggml_graph_n_nodes(dg);
-        for (int i = 0; i < nn; ++i) {
-            ggml_tensor* nd = ggml_graph_node(dg, i);
-            if (nd->op == GGML_OP_GET_ROWS) ++n_gr;
-            // this pinned ggml implements cast as a type-changing GGML_OP_CPY
-            if (nd->op == GGML_OP_CPY) ++n_cpy;
-        }
-        WWV_LOG_DEBUG("graph ops: %d get_rows, %d cpy/cast of %d nodes", n_gr,
-                      n_cpy, nn);
-        size_t total = 0;
-        for (int i = 0; i < nn; ++i) {
-            total += ggml_nbytes(ggml_graph_node(dg, i));
-        }
-        WWV_LOG_DEBUG("graph data pool need: %.1f GB (%d nodes)", total / 1e9,
-                      nn);
-    }
-
-    ggml_gallocr_t dgalloc = nullptr;
-    if (!host_path) {
-        dgalloc = ggml_gallocr_new(ggml_backend_dev_buffer_type(pixel_dev_));
-        if (!ggml_gallocr_alloc_graph(dgalloc, dg)) {
-            if (err != nullptr)
-                *err = "decoder graph alloc failed (device memory)";
-            ggml_gallocr_free(dgalloc);
-            ggml_free(dctx);
-            return false;
-        }
+    ggml_gallocr_t dgalloc =
+            ggml_gallocr_new(ggml_backend_dev_buffer_type(pixel_dev_));
+    if (!ggml_gallocr_alloc_graph(dgalloc, dg)) {
+        if (err != nullptr) *err = "decoder graph alloc failed (device memory)";
+        ggml_gallocr_free(dgalloc);
+        ggml_free(dctx);
+        return false;
     }
     // upload every staged host buffer (weights + inputs) after gallocr
     for (const auto& [t, host] : staged_in) {
@@ -1914,11 +1874,6 @@ bool WevisoneRuntime::run_decoder_graph(
         ggml_backend_tensor_set(t, host, 0, ggml_nbytes(t));
     }
     for (const auto& [t, v] : wwv_f32_leaves()) {
-        if (host_path) {
-            // no_alloc=false: the context owns the bytes, write in place.
-            std::memcpy(t->data, &v, sizeof(float));
-            continue;
-        }
         if (t->buffer == nullptr) {
             WWV_LOG_WARN("f32 leaf not in graph");
             continue;
@@ -1926,10 +1881,6 @@ bool WevisoneRuntime::run_decoder_graph(
         ggml_backend_tensor_set(t, &v, 0, sizeof(float));
     }
     for (const auto& [t, tab] : wwv_perm_staged()) {
-        if (host_path) {
-            std::memcpy(t->data, tab.data(), tab.size() * sizeof(int32_t));
-            continue;
-        }
         if (t->buffer == nullptr) {
             WWV_LOG_WARN("perm table not in graph");
             continue;
@@ -1937,10 +1888,6 @@ bool WevisoneRuntime::run_decoder_graph(
         ggml_backend_tensor_set(t, tab.data(), 0, tab.size() * sizeof(int32_t));
     }
     for (const auto& [t, v] : wwv_f32vec_staged()) {
-        if (host_path) {
-            std::memcpy(t->data, v.data(), v.size() * sizeof(float));
-            continue;
-        }
         if (t->buffer == nullptr) {
             WWV_LOG_WARN("f32 vec leaf not in graph");
             continue;
@@ -1956,7 +1903,7 @@ bool WevisoneRuntime::run_decoder_graph(
     // stage-boundary tap dumps for the torch-side bisect
     if (!opts_.dump_dir.empty()) {
         for (const auto& [name, t] : taps) {
-            if (!host_path && t->buffer == nullptr) {
+            if (t->buffer == nullptr) {
                 WWV_LOG_WARN("tap not in graph: %s", name.c_str());
                 continue;
             }
@@ -1965,11 +1912,7 @@ bool WevisoneRuntime::run_decoder_graph(
             // (W,H,C) vs (C,H,W)). Every interleave here corrupted dumps;
             // taps and stage dumps are raw memcpys only.
             std::vector<float> host(ggml_nelements(t));
-            if (host_path) {
-                std::memcpy(host.data(), t->data, host.size() * 4);
-            } else {
-                ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
-            }
+            ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
             const float* outv = host.data();
             const std::string base = opts_.dump_dir + "/tap_" + name;
             std::string sh;
@@ -2027,11 +1970,7 @@ bool WevisoneRuntime::run_decoder_graph(
                 n = snap->second.size();
             } else {
                 host.resize(ggml_nelements(t));
-                if (host_path) {
-                    std::memcpy(host.data(), t->data, host.size() * 4);
-                } else {
-                    ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
-                }
+                ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
                 src = host.data();
                 n = host.size();
             }
@@ -2065,11 +2004,7 @@ bool WevisoneRuntime::run_decoder_graph(
             const int64_t h = t->ne[1];
             const int64_t n = t->ne[3] > 0 ? t->ne[3] : 1;
             std::vector<float> host(ggml_nelements(t));
-            if (host_path) {
-                std::memcpy(host.data(), t->data, host.size() * 4);
-            } else {
-                ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
-            }
+            ggml_backend_tensor_get(t, host.data(), 0, host.size() * 4);
             // The (W, H, 1, q) ggml flat (x + W*y + W*H*q) IS the torch
             // (q, H, W) flat (q*H*W + y*W + x): the trailing query axis is
             // the slowest one on both sides — reversed-shape identity.
@@ -2101,22 +2036,18 @@ bool WevisoneRuntime::run_decoder_graph(
         }
     }
 
-    // ---- 5. matte extraction (first query; parity-first scope) ----
-    out->matte_width = static_cast<int32_t>(s1);
-    out->matte_height = static_cast<int32_t>(s1);
-    out->matte.assign(static_cast<size_t>(s1) * s1, 0.0f);
-    {
+    // ---- 5. matte extraction, preserving every decoded query ----
+    out->mattes.resize(q);
+    for (int32_t query = 0; query < q; ++query) {
         ggml_tensor* logits = dout.mask_logits_s1;  // (S, S, 1, q)
         std::vector<float> raw(static_cast<size_t>(s1) * s1);
         const size_t plane = static_cast<size_t>(s1) * s1;
-        if (host_path) {
-            std::memcpy(raw.data(), logits->data, plane * 4);
-        } else {
-            ggml_backend_tensor_get(logits, raw.data(), 0, plane * 4);
-        }
+        ggml_backend_tensor_get(logits, raw.data(), query * plane * 4,
+                                plane * 4);
         const int32_t ow = rgb.width;
         const int32_t oh = rgb.height;
-        out->matte.assign(static_cast<size_t>(ow) * oh, 0.0f);
+        auto& matte = out->mattes[query];
+        matte.assign(static_cast<size_t>(ow) * oh, 0.0f);
         for (int32_t y = 0; y < oh; ++y) {
             const float fy = (y + 0.5f) * static_cast<float>(s1) / oh - 0.5f;
             const int32_t y0 = std::clamp(static_cast<int32_t>(std::floor(fy)),
@@ -2149,12 +2080,13 @@ bool WevisoneRuntime::run_decoder_graph(
                         1.0f /
                         (1.0f +
                          std::exp(-raw[static_cast<size_t>(y1t) * s1 + x1t]));
-                out->matte[static_cast<size_t>(y) * ow + x] =
+                matte[static_cast<size_t>(y) * ow + x] =
                         a00 * (1 - wx) * (1 - wy) + a10 * wx * (1 - wy) +
                         a01 * (1 - wx) * wy + a11 * wx * wy;
             }
         }
     }
+    out->matte = out->mattes.front();
     out->masks_decoded = true;
     out->matte_width = rgb.width;
     out->matte_height = rgb.height;

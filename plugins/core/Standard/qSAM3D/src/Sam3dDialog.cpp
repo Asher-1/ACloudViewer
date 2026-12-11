@@ -200,17 +200,22 @@ Sam3dDialog::Sam3dDialog(QWidget* parent) : QDialog(parent) {
             tr("Remove background (RMBG; builds the object mask)"), this);
     m_rmbgCheck->setObjectName(QStringLiteral("removeBackground"));
     m_rmbgCheck->setChecked(true);
-    m_rmbgDtypeCombo = new QComboBox(this);
-    m_rmbgDtypeCombo->setObjectName(QStringLiteral("rmbgQuantization"));
-    m_rmbgDtypeCombo->addItem(QStringLiteral("q8_0"));
-    m_rmbgDtypeCombo->addItem(QStringLiteral("f16"));
-    m_rmbgDtypeCombo->setToolTip(
-            tr("RMBG model quantization (rmbg_q8.gguf / rmbg_f16.gguf; the\n"
-               "file is shared with the qRMBG plugin's model cache)."));
+    m_rmbgModelCombo = new QComboBox(this);
+    m_rmbgModelCombo->setObjectName(QStringLiteral("rmbgQuantization"));
+    for (int i = 0; i < aicore_rmbg_model_count(); ++i) {
+        const auto* entry = aicore_rmbg_model_at(i);
+        m_rmbgModelCombo->addItem(QString::fromUtf8(entry->display_name),
+                                  QString::fromUtf8(entry->filename));
+    }
+    m_rmbgModelCombo->setCurrentIndex(aicore_rmbg_model_default_index());
+    m_rmbgModelCombo->setSizeAdjustPolicy(
+            QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_rmbgModelCombo->setMinimumContentsLength(10);
+    m_rmbgModelCombo->setToolTip(
+            tr("Shared RMBG model from the qRMBG catalog and cache."));
     auto* rmbgRow = new QHBoxLayout;
     rmbgRow->addWidget(m_rmbgCheck, 1);
-    rmbgRow->addWidget(new QLabel(tr("Quantization:"), this));
-    rmbgRow->addWidget(m_rmbgDtypeCombo);
+    rmbgRow->addWidget(m_rmbgModelCombo);
     form->addRow(QString(), rmbgRow);
 
     // DB tree output selection (pipeline gating): the colored point cloud
@@ -705,7 +710,7 @@ Sam3dDialog::Settings Sam3dDialog::settings() const {
     s.samDedupIouThreshold = static_cast<float>(m_samDedupSpin->value());
     s.device = ecvAICoreUi::currentDeviceId(m_deviceCombo);
     s.dtypeIndex = m_dtypeCombo->currentIndex();
-    s.rmbgDtypeIndex = m_rmbgDtypeCombo->currentIndex();
+    s.rmbgModel = m_rmbgModelCombo->currentData().toString();
     s.steps = m_stepsSpin->value();
     s.slatSteps = m_slatStepsSpin->value();
     s.seed = m_seedSpin->value();
@@ -870,8 +875,7 @@ QStringList Sam3dDialog::requiredModelFiles(bool previewOnly) const {
         files = sam3dRequiredModels(QString::fromLatin1(kQuant[s.dtypeIndex]),
                                     s.outputTexturedMesh);
         if (s.conceptPrompts.isEmpty() && s.masksDir.isEmpty() && s.useRmbg) {
-            files << (s.rmbgDtypeIndex == 0 ? QStringLiteral("rmbg_q8.gguf")
-                                            : QStringLiteral("rmbg_f16.gguf"));
+            files << s.rmbgModel;
         }
     }
     // Supplied masks need no segmentation network. Preview needs no 3D/RMBG.

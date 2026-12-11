@@ -70,7 +70,7 @@ struct aicore_querysplat_options {
     int image_height = 0;  // 0,0 = decoder GGUF metadata resolution
     int image_width = 0;
     float bg_color[3] = {0.5f, 0.5f, 0.5f};
-    int tto_steps = 0;  // options-level TTO default; run_tto takes steps
+    int tto_steps = 0;  // run_tto(0) uses this configured step count
     double tto_lr = 5e-3;
     double tto_lpips_weight = 0.05;
     std::string tto_lpips_path;
@@ -99,6 +99,7 @@ struct aicore_querysplat_ctx {
     int f32_accuracy = 1;
     int image_height = 0, image_width = 0;
     float bg_color[3] = {0.5f, 0.5f, 0.5f};
+    int tto_steps = 0;
     double tto_lr = 5e-3;
     double tto_lpips_weight = 0.05;
     std::string tto_lpips_path;
@@ -552,6 +553,7 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
     ctx->image_height = o.image_height;
     ctx->image_width = o.image_width;
     std::memcpy(ctx->bg_color, o.bg_color, sizeof(ctx->bg_color));
+    ctx->tto_steps = o.tto_steps;
     ctx->tto_lr = o.tto_lr;
     ctx->tto_lpips_weight = o.tto_lpips_weight;
     ctx->tto_lpips_path = o.tto_lpips_path;
@@ -838,7 +840,7 @@ AICORE_CAPI int aicore_querysplat_run_tto(
         const float** out_gaussians,
         int64_t* out_count) {
     ScopedTaskLogTag taskLogTag;
-    if (!ctx || n_steps < 1 || !out_losses || !out_n_losses || !out_gaussians ||
+    if (!ctx || n_steps < 0 || !out_losses || !out_n_losses || !out_gaussians ||
         !out_count) {
         if (ctx) ctx->last_error = "invalid arguments (run_tto)";
         return -1;
@@ -846,6 +848,11 @@ AICORE_CAPI int aicore_querysplat_run_tto(
     if (!ctx->has_result) {
         ctx->last_error = "no result to optimize (run first)";
         return -2;
+    }
+    const int steps = n_steps > 0 ? n_steps : ctx->tto_steps;
+    if (steps < 1) {
+        ctx->last_error = "TTO is disabled (configured tto_steps is zero)";
+        return -1;
     }
     if (ctx->meta_cfg.gaussian_sh_degree != 0) {
         ctx->last_error =
@@ -868,7 +875,7 @@ AICORE_CAPI int aicore_querysplat_run_tto(
             return -2;
         }
     }
-    const int rc = run_tto_loop(ctx, (int)n_steps, lpips);
+    const int rc = run_tto_loop(ctx, steps, lpips);
     if (rc != 0) {
         // release the TTO graph/optimizer state (up to ~24 GB of device
         // memory) so the context stays usable for plain runs and the next

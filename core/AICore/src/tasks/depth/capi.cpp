@@ -786,27 +786,11 @@ AICORE_CAPI void aicore_depth_dense_result_free(aicore_depth_dense_result* r) {
     r->width = r->height = 0;
 }
 
-AICORE_CAPI int aicore_depth_depth_pose_multi(
-        aicore_depth_ctx* c,
-        const char** image_paths,
-        int n_images,
-        aicore_depth_multiview_result* out) {
-    if (!out) return -1;
-    std::memset(out, 0, sizeof(*out));
-    if (!c || !c->engine || !image_paths || n_images <= 0) {
-        if (c) c->last_error = "depth_multi: bad args";
-        return -1;
-    }
-    std::vector<aicore::depth::Image> imgs(n_images);
-    for (int i = 0; i < n_images; ++i) {
-        if (!image_paths[i] ||
-            !aicore::depth::load_image_rgb(image_paths[i], imgs[i])) {
-            c->last_error = "depth_multi: load image failed";
-            return -1;
-        }
-    }
+static int run_multiview_impl(aicore_depth_ctx* c,
+                              const std::vector<aicore::depth::Image>& imgs,
+                              aicore_depth_multiview_result* out) {
     int H = 0, W = 0;
-    const int n = n_images;
+    const int n = static_cast<int>(imgs.size());
     if (c->engine->is_nested()) {
         std::vector<aicore::depth::NestedOut> nested;
         if (!c->engine->depth_metric_multi(imgs, nested, H, W)) {
@@ -878,6 +862,54 @@ AICORE_CAPI int aicore_depth_depth_pose_multi(
     out->height = H;
     out->n_views = n_views;
     return 0;
+}
+
+AICORE_CAPI int aicore_depth_depth_pose_multi(
+        aicore_depth_ctx* c,
+        const char** image_paths,
+        int n_images,
+        aicore_depth_multiview_result* out) {
+    const auto started = aicore::capi::PipelineClock::now();
+    if (!out) return -1;
+    std::memset(out, 0, sizeof(*out));
+    if (!c || !c->engine || !image_paths || n_images <= 0) {
+        if (c) c->last_error = "depth_multi: bad args";
+        return -1;
+    }
+    std::vector<aicore::depth::Image> images(n_images);
+    for (int i = 0; i < n_images; ++i) {
+        if (!image_paths[i] ||
+            !aicore::depth::load_image_rgb(image_paths[i], images[i])) {
+            c->last_error = "depth_multi: load image failed";
+            return -1;
+        }
+    }
+    const int rc = run_multiview_impl(c, images, out);
+    if (rc == 0)
+        aicore::capi::record_pipeline_e2e(c->pipeline_timings, started);
+    return rc;
+}
+
+AICORE_CAPI int aicore_depth_depth_pose_images(
+        aicore_depth_ctx* c,
+        const aicore_image_view* views,
+        int n_images,
+        aicore_depth_multiview_result* out) {
+    const auto started = aicore::capi::PipelineClock::now();
+    if (!out) return -1;
+    std::memset(out, 0, sizeof(*out));
+    if (!c || !c->engine || !views || n_images <= 0) {
+        if (c) c->last_error = "depth_images: bad args";
+        return -1;
+    }
+    std::vector<aicore::depth::Image> images(n_images);
+    for (int i = 0; i < n_images; ++i)
+        if (!capi_borrow_image_view(c, &views[i], images[i], "depth_images"))
+            return -1;
+    const int rc = run_multiview_impl(c, images, out);
+    if (rc == 0)
+        aicore::capi::record_pipeline_e2e(c->pipeline_timings, started);
+    return rc;
 }
 
 AICORE_CAPI void aicore_depth_multiview_result_free(

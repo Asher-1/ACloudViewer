@@ -57,6 +57,16 @@ Widget::DrawResult StackedWidget::Draw(const DrawContext& context) {
     return DrawResult::NONE;
 }
 
+Widget::EventResult StackedWidget::Mouse(const MouseEvent& event) {
+    // Match Draw: hidden pages must not intercept the selected page's events.
+    const auto& children = GetChildren();
+    if (IsVisible() && impl_->selected_index_ >= 0 &&
+        impl_->selected_index_ < int(children.size())) {
+        return children[impl_->selected_index_]->Mouse(event);
+    }
+    return EventResult::IGNORED;
+}
+
 }  // namespace gui
 }  // namespace visualization
 }  // namespace cloudViewer

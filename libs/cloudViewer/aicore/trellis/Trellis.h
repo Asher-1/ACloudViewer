@@ -24,7 +24,10 @@ public:
     TrellisSession(const std::map<std::string, std::string>& paths,
                    const std::string& device = "auto",
                    int threads = 0,
-                   const std::string& rmbg_path = "");
+                   const std::string& rmbg_path = "",
+                   const std::string& shape_dec_placement = "auto",
+                   bool sdpa_exact = false,
+                   bool sdpa_flash = false);
     ~TrellisSession();
     MeshResult Generate(const aicore_image_view& image,
                         int pipeline = 0,

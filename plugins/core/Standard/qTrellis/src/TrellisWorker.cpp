@@ -8,6 +8,7 @@
 #include "TrellisWorker.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -22,6 +23,7 @@
 
 #include "TrellisModelCatalog.h"
 #include "aicore/backend_capi.h"
+#include "aicore/rmbg_capi.h"
 #include "aicore/runtime_capi.h"
 #include "aicore/trellis_capi.h"
 #include "ecvAICoreRuntimeHelpers.h"
@@ -526,19 +528,18 @@ bool TrellisWorker::resolveRmbgModel() {
     // RMBG is a shared AICore task dependency. Its physical cache belongs to
     // qRMBG, not to the TRELLIS pipeline weights.
     const QString cacheDir = TrellisHelpers::rmbgModelCacheDir();
-    for (const QString& name :
-         {QStringLiteral("rmbg_q8.gguf"), QStringLiteral("rmbg_f16.gguf")}) {
-        const QString path = cacheDir + QLatin1Char('/') + name;
-        if (QFile::exists(path)) {
-            m_settings.rmbgModelPath = path;
-            return true;
-        }
+    const auto* entry = aicore_rmbg_model_at(aicore_rmbg_model_default_index());
+    const QString filename = QString::fromUtf8(entry->filename);
+    const QString path = QDir(cacheDir).filePath(filename);
+    if (QFile::exists(path)) {
+        m_settings.rmbgModelPath = path;
+        return true;
     }
     emit logMessage(QStringLiteral("[TRELLIS] RMBG model not found in %1 "
-                                   "(download rmbg_q8.gguf / rmbg_f16.gguf "
-                                   "first, e.g. via the qRMBG plugin). Falling "
+                                   "(download %2 first, e.g. via "
+                                   "the qRMBG plugin). Falling "
                                    "back to solid-color background removal.")
-                            .arg(cacheDir));
+                            .arg(cacheDir, filename));
     m_settings.useRmbg = false;
     return true;
 }
@@ -600,7 +601,8 @@ bool TrellisWorker::runInference() {
         if (n > 9) paths.tex_flow_hr_gguf = keepAlive(9);
     }
 
-    if (m_settings.useRmbg) resolveRmbgModel();
+    if (m_settings.useRmbg && m_settings.rmbgModelPath.isEmpty())
+        resolveRmbgModel();
 
     // Same keep-alive requirement for the RMBG path: the options struct
     // copies the string immediately, but keep it unambiguous anyway.

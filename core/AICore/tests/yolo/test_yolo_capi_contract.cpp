@@ -162,6 +162,63 @@ TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
     EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, -1, nullptr), -1);
 }
 
+TEST(YoloCApiContract, DetectClassifyResultAndRecipeBoundaries) {
+    EXPECT_EQ(aicore_yolo_detect_classify_image(nullptr, nullptr, nullptr),
+              nullptr);
+    EXPECT_EQ(aicore_yolo_detect_classify_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_detect_classify_class_name(nullptr, 0), nullptr);
+    const auto row = aicore_yolo_detect_classify_at(nullptr, -1);
+    EXPECT_FLOAT_EQ(row.probability, 0);
+    EXPECT_FLOAT_EQ(row.detection.x2, 0);
+    aicore_yolo_detect_classify_result_free(nullptr);
+    ASSERT_EQ(aicore_yolo_detect_classify_pipeline_count(), 2);
+    EXPECT_EQ(aicore_yolo_detect_classify_pipeline_at(-1), nullptr);
+    EXPECT_EQ(aicore_yolo_detect_classify_pipeline_at(2), nullptr);
+    EXPECT_EQ(aicore_yolo_detect_classify_pipeline_by_id(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_detect_classify_pipeline_by_id("unknown"), nullptr);
+    for (int i = 0; i < aicore_yolo_detect_classify_pipeline_count(); ++i) {
+        const auto* recipe = aicore_yolo_detect_classify_pipeline_at(i);
+        ASSERT_NE(recipe, nullptr);
+        EXPECT_EQ(aicore_yolo_detect_classify_pipeline_by_id(recipe->id),
+                  recipe);
+        EXPECT_NE(aicore_yolo_model_by_filename(recipe->detector_filename),
+                  nullptr);
+        EXPECT_NE(aicore_yolo_model_by_filename(recipe->classifier_filename),
+                  nullptr);
+        EXPECT_FLOAT_EQ(recipe->confidence_threshold, .45f);
+        EXPECT_FLOAT_EQ(recipe->iou_threshold, .45f);
+    }
+}
+
+TEST(YoloCApiContract, OriginalObbTrackingRecipes) {
+    ASSERT_EQ(aicore_yolo_tracking_pipeline_count(), 2);
+    EXPECT_EQ(aicore_yolo_tracking_pipeline_at(-1), nullptr);
+    EXPECT_EQ(aicore_yolo_tracking_pipeline_at(2), nullptr);
+    EXPECT_EQ(aicore_yolo_tracking_pipeline_by_id(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_tracking_pipeline_by_id("unknown"), nullptr);
+    for (int i = 0; i < aicore_yolo_tracking_pipeline_count(); ++i) {
+        const auto* recipe = aicore_yolo_tracking_pipeline_at(i);
+        ASSERT_NE(recipe, nullptr);
+        EXPECT_EQ(aicore_yolo_tracking_pipeline_by_id(recipe->id), recipe);
+        const auto* model =
+                aicore_yolo_model_by_filename(recipe->detector_filename);
+        ASSERT_NE(model, nullptr);
+        EXPECT_STREQ(model->task, "obb");
+        EXPECT_FLOAT_EQ(model->confidence_threshold, .1f);
+        EXPECT_FLOAT_EQ(model->iou_threshold, .5f);
+        EXPECT_STREQ(recipe->tracker_type, "botsort");
+        EXPECT_STREQ(recipe->gmc_method, "sparseOptFlow");
+        EXPECT_FLOAT_EQ(recipe->track_high_threshold, .5f);
+        EXPECT_FLOAT_EQ(recipe->track_low_threshold, .1f);
+        EXPECT_FLOAT_EQ(recipe->new_track_threshold, .6f);
+        EXPECT_EQ(recipe->track_buffer, 30);
+        EXPECT_FLOAT_EQ(recipe->match_threshold, .8f);
+        EXPECT_EQ(recipe->fuse_score, 1);
+        EXPECT_FLOAT_EQ(recipe->proximity_threshold, .5f);
+        EXPECT_FLOAT_EQ(recipe->appearance_threshold, .25f);
+    }
+}
+
 TEST(YoloCApiContract, Sam2PipelinesReferenceExistingModelCatalogs) {
     ASSERT_EQ(aicore_yolo_sam2_pipeline_count(), 2);
     EXPECT_EQ(aicore_yolo_sam2_pipeline_at(-1), nullptr);
@@ -422,10 +479,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable), plus one hundred and thirty-one pinned source
+    // counts must be stable), plus one hundred and forty-two pinned source
     // conversion recipes.
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    EXPECT_EQ(n_total, 361);
+    EXPECT_EQ(n_total, 372);
     EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
     EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
@@ -442,14 +499,15 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     };
     const RoleCount kRoleCounts[] = {
             {AICORE_YOLO_ROLE_DETECTION,
-             120},  // 10 published + 23 x 3 + 5 x 2 + 11 F32 local
+             122},  // Includes Hyper-YOLO and frozen-vocabulary CC3M source F32
             {AICORE_YOLO_ROLE_DEPTH, 15},    // 5 depth x 3
-            {AICORE_YOLO_ROLE_SEGMENT, 33},  // 10 published + 1 local x 3
+            {AICORE_YOLO_ROLE_SEGMENT, 34},  // Includes Hyper-YOLO source F32
             {AICORE_YOLO_ROLE_POSE,
              27},  // 5 published + 3 local x 3 + 3 face F32
-            {AICORE_YOLO_ROLE_OBB, 36},  // 10 published + 2 local x 3
+            {AICORE_YOLO_ROLE_OBB,
+             42},  // 10 published + 2 local x 3 + 2 Car/Bus + 4 CSL source F32
             {AICORE_YOLO_ROLE_CLASSIFY,
-             38},  // 5 cls + 5 reid + 2 local x 3 + YOLOv5s x 2
+             40},  // Includes YOLOv5s and ResNet50 source F32/F16
             {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
             {AICORE_YOLO_ROLE_WORLD, 24},     // 4 published + 4 source x 3
             {AICORE_YOLO_ROLE_YOLOE, 30},     // 10 yoloe (incl. -pf) x 3
@@ -650,6 +708,36 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
                                               : std::strstr(filename, "-obb-")
                                                       ? 0.7f
                                                       : 0.45f);
+    }
+    for (const char* filename :
+         {"hyper-yolos-source-f32.gguf", "hyper-yolos-seg-source-f32.gguf",
+          "yolov8l-worldv2-cc3m-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        const bool cc3m = std::strstr(filename, "cc3m") != nullptr;
+        EXPECT_STREQ(entry->task,
+                     std::strstr(filename, "-seg-") ? "segment" : "detect");
+        EXPECT_STREQ(entry->download_url, "");
+        EXPECT_EQ(entry->text_input, 0);
+        EXPECT_FLOAT_EQ(entry->confidence_threshold, cc3m ? .1f : .25f);
+        EXPECT_FLOAT_EQ(entry->iou_threshold, cc3m ? .3f : .45f);
+    }
+    for (const char* filename : {"yolov8n-car-bus-obb-source-f32.gguf",
+                                 "yolo11s-car-bus-obb-source-f32.gguf",
+                                 "yolov5m-obb-csl-dotav15-source-f32.gguf",
+                                 "yolov5m-obb-csl-dotav20-source-f32.gguf",
+                                 "yolov5n-obb-drone-vehicle-source-f32.gguf",
+                                 "yolov5s-obb-csl-dotav10-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_STREQ(entry->task, "obb");
+        EXPECT_STREQ(entry->download_url, "");
+        const bool csl = std::strncmp(filename, "yolov5", 6) == 0;
+        EXPECT_FLOAT_EQ(entry->confidence_threshold, csl ? .25f : .1f);
+        EXPECT_FLOAT_EQ(entry->iou_threshold, csl ? .2f : .5f);
+        EXPECT_GT(entry->size_bytes, 0u);
+        ASSERT_NE(entry->sha256, nullptr);
+        EXPECT_EQ(std::strlen(entry->sha256), 64u);
     }
     // World entries are text-conditioned detectors; YOLOE entries are
     // text-conditioned segmenters; text towers are their own task.

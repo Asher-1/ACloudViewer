@@ -302,8 +302,7 @@ void InstantMeshDialog::buildGeneratePage(QWidget* page) {
     m_rmbgQuantCombo->setCurrentIndex(aicore_rmbg_model_default_index());
 #endif
     m_rmbgQuantCombo->setToolTip(
-            tr("RMBG-2.0 GGUF quantization (shared with the qRMBG plugin "
-               "cache)."));
+            tr("Shared RMBG model from the qRMBG catalog and cache."));
     modelLayout->addWidget(m_rmbgQuantCombo, 3, 1, 1, 3);
 
     // Long catalog labels belong in the popup, not the form's minimum width.
@@ -531,10 +530,10 @@ void InstantMeshDialog::loadSettings() {
     QString selectedRmbg =
             settings.value(QStringLiteral("rmbgModel")).toString();
     if (selectedRmbg.isEmpty() &&
-        settings.contains(QStringLiteral("rmbgQuant")))
-        selectedRmbg = settings.value(QStringLiteral("rmbgQuant")).toInt() == 1
-                               ? QStringLiteral("rmbg_f16.gguf")
-                               : QStringLiteral("rmbg_q8.gguf");
+        settings.contains(QStringLiteral("rmbgQuant")) &&
+        settings.value(QStringLiteral("rmbgQuant")).toInt() == 1) {
+        selectedRmbg = QStringLiteral("rmbg_f16.gguf");
+    }
     const int rmbgIndex = m_rmbgQuantCombo->findData(selectedRmbg);
     if (rmbgIndex >= 0) m_rmbgQuantCombo->setCurrentIndex(rmbgIndex);
     m_rmbgCheck->setChecked(

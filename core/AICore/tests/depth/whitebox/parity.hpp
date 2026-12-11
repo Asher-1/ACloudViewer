@@ -43,6 +43,11 @@ inline bool load_baseline(const std::string& path, const std::string& name,
 // Prints max/mean abs diff, worst element, and OK/FAIL to stderr.
 inline bool compare(const std::vector<float>& got, const std::vector<float>& ref,
                     const char* label, float atol, float rtol) {
+    if (!std::isfinite(atol) || !std::isfinite(rtol) || atol < 0 || rtol < 0) {
+        std::fprintf(stderr, "[%s] invalid comparison tolerance -> FAIL\n",
+                     label);
+        return false;
+    }
     if (got.size() != ref.size()) {
         std::fprintf(stderr, "[%s] size mismatch got=%zu ref=%zu\n",
                      label, got.size(), ref.size());
@@ -58,6 +63,11 @@ inline bool compare(const std::vector<float>& got, const std::vector<float>& ref
     double sumabs = 0.0;
     size_t worst = 0;
     for (size_t i = 0; i < got.size(); ++i) {
+        if (!std::isfinite(got[i]) || !std::isfinite(ref[i])) {
+            std::fprintf(stderr, "[%s] non-finite value at %zu -> FAIL\n",
+                         label, i);
+            return false;
+        }
         double d = std::fabs((double)got[i] - (double)ref[i]);
         sumabs += d;
         if (d > maxabs) { maxabs = d; worst = i; }

@@ -28,10 +28,11 @@ descriptions, the embedded model panel and the object list.*
 [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling), embedded in
 ACloudViewer as an AICore plugin. It combines versatile shape tools,
 automated labeling workflows, flexible multi-format import/export and video /
-point-cloud workspaces — and every AI assist runs **fully local** through the
-AICore GGML runtime: no Python environment and no cloud service are required
-for annotation, and every model is verified and downloaded through the shared
-AICore catalog/cache pipeline.
+point-cloud workspaces. Local AI assistance runs through the AICore GGML
+runtime; published model assets use the shared verified catalog/cache pipeline.
+Local conversions and imported GGUFs retain their per-model acceptance limits.
+Remote assistance uses the selected service, and optional training uses the
+existing external Python worker. Installation and upgrades follow ACloudViewer.
 
 ## Key Features
 
@@ -103,6 +104,15 @@ The embedded model panel (`Ctrl+A`) consumes the public AICore catalogs; the
 runtime catalog remains the single source of truth for selectable files
 ([MODEL_MATRIX.md](MODEL_MATRIX.md)).
 
+Current parity status (2026-12-10): the frozen upstream inventory contains
+204 configurations, 91 registered adapters and two custom-only loaders. The
+ledger has 185 configurations with declared checkpoint matches, 187 with
+verified source-role bindings and seventeen with unbound roles; these counts do
+not establish completed workflows. Complete numeric/backend, dual-Qt visual/interaction
+and native three-platform host delivery acceptance remain open. Python wheel
+bindings, tests and distribution belong to another workspace and are outside
+this plugin workstream. See [UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md).
+
 Only GGUF models with an AICore catalog entry are selectable for local
 inference. The upstream ONNX and TensorRT inventory is tracked as a migration
 backlog, not loaded as a second inference engine. The catalog-derived model
@@ -154,12 +164,14 @@ verified replacement is published and registered.
 | GroundingSAM2 | Native SwinT detection followed by SAM2.1; text, point and box prompts, polygon default, mask fineness and optional box cropping with 20% padding |
 | GroundingSAM | Original floating-point fused GroundingDINO followed by SAM-HQ ViT-L; text, point and box prompts, polygon default and cropped rotation output |
 
-Florence-2 and local GroundingDINO / CountGD currently expose reproducible
-local-conversion presets, without published GGUF download URLs. Their shared
-cache folders are `extract/florence2_models` and `extract/grounding_models`.
+Florence-2 and local GroundingDINO / CountGD expose reproducible
+local-conversion presets through the AICore catalog. The detector GGUFs use
+their catalog URLs and integrity digests; the original framework checkpoints
+remain separate reference assets for numerical comparison. Their shared cache
+folders are `extract/florence2_models` and `extract/grounding_models`.
 OpenVision resolves SAM2.1 from the existing `extract/sam3_models` catalog.
 CPU bring-up evidence and the remaining multi-image/backend release gates
-are tracked in [TODOS2.md](../../../../TODOS2.md).
+are tracked in [ENGINEERING.md](ENGINEERING.md).
 
 The WeVisOne-VL families and their mmproj / mask-decoder partners are
 published catalog rows (`aicore/wevisone_capi.h`, `aicore/asset_digests.h`)
@@ -184,7 +196,7 @@ owner. Independent OpenCV geometry, native CLI output and three real Run
 repetitions on each Qt major pass; this supersedes the pending rotation note
 above. GroundingSAM resolves the separate local SAM-HQ conversion from
 `extract/sam3_models`. Full backend acceptance and public model downloads remain
-tracked in [TODOS2.md](../../../../TODOS2.md).
+tracked in [ENGINEERING.md](ENGINEERING.md).
 
 Acceptance update (2026-12-02): Florence's complete developer-profile matrix
 passes all 56 consumers on each of CPU, CUDA and Vulkan, with independent
@@ -286,7 +298,7 @@ source-sensitive matrix precision. Existing SAM2 callers retain the native
 profile by default. SAM-HQ has separate model parameters and still-image
 capabilities within the same SAM task; it is excluded from video tracking.
 Research, exact model identities and current acceptance evidence are recorded
-in [TODOS2.md](../../../../TODOS2.md).
+in [UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md).
 
 SAM2 numerical update (2026-12-07): the X-AnyLabeling profile also uses the
 existing source-compatible score rounding before selecting a multimask.

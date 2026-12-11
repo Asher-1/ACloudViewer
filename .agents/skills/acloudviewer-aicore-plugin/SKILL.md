@@ -1,11 +1,12 @@
 ---
 name: acloudviewer-aicore-plugin
-description: ACloudViewer AICore architecture and plugin integration contract. Use for public C ABI, new inference tasks, model catalogs, plugin workers, batch CLI/JSON-RPC/MCP automation, image/result/timing paths, ggml patches, lifecycle fixes, parity tests, and performance work.
+description: ACloudViewer AICore architecture, plugin and Python wheel integration contract. Use for public C ABI, new inference tasks or model variants, model catalogs, plugin workers, C++ sessions, pybind interfaces, installed-wheel tests, executable examples, ImGui/Filament result visualization, batch CLI/JSON-RPC/MCP automation, lifecycle fixes, ggml patches, numerical parity and performance work.
 ---
 
 # ACloudViewer AICore Plugin Contract
 
-Use this skill whenever a change crosses `core/AICore/` and an AI plugin. The
+Use this skill whenever a change crosses `core/AICore/` and an AI plugin,
+CloudViewer facade, Python binding, wheel, test or example. The
 current public headers, CMake, task catalogs, ggml patch manifest, validation
 reports, and tests are the executable source of truth. This skill is the
 integration gate, not a replacement for those owners.
@@ -32,6 +33,11 @@ integration gate, not a replacement for those owners.
   flow, and plugin boundary check.
 - [plugin-workflow.md](references/plugin-workflow.md): classification, worker
   lifetime, live-frame completion, UI and automation workflow.
+- [python-wheel.md](references/python-wheel.md): mandatory task/variant delivery
+  through the C++ facade, pybind, installed-wheel tests, examples and shared GUI;
+  parameter coverage, native shutdown and artifact provenance.
+- [wheel-audit.md](references/wheel-audit.md): per-family native/wheel option
+  dispositions and the still-open sample/parity audit items.
 - `.agents/rules/acloudviewer-ggml-aicore.mdc`: ExternalProject, patch replay,
   backend loading, and platform constraints.
 - `.agents/rules/acloudviewer-plugin-dev.mdc`: Qt plugin structure and UI rules.
@@ -258,12 +264,18 @@ the plugin's manifest and documentation rather than in this general contract.
 | Existing-task consumer | Plugin target/registration, worker/UI, helper/workflow tests, docs |
 | Model variant | Catalog, stable URL/cache/digest, catalog dump, probe, structured manifest row, runner tests |
 | New task | Public header, task implementation, monolithic CMake/test closure, catalog/digest, probe, manifest, ABI tests |
+| Python task or model variant | Existing facade and pybind registration, owned typed results/options, native recipe consumer, installed-wheel task tests, zero-argument example and task-appropriate interactive visualization; [wheel gate](references/python-wheel.md) |
 | New plugin | CMake option/registration, `info.json`, resources, README, focused worker/UI tests |
 | Automation | Native batch command + `HELP RESULT_JSON` schema, `aicore.batch` whitelist, Python AI registry/CLI, `AICORE_BATCH_COMMANDS` test row, four generic MCP tools, L1–L5 tests, docs; CLI-Anything lands first ([plugin-workflow.md](references/plugin-workflow.md#automation-delivery)) |
 
 Do not claim coverage when any row is absent. A catalog model is incomplete
 until it is exposed by `test_catalog_dump_urls --json` and consumed by an
 expanded manifest scenario.
+
+A new public inference task also requires the Python delivery row unless the
+user explicitly excludes it. Extending an existing family requires auditing its
+Python modes, options, result fields and visualization, not merely adding a
+catalog entry. C++ availability alone does not complete a wheel integration.
 
 ## Unified C++ Test Integration
 
@@ -431,6 +443,12 @@ clock or from different model/input/quantization rows.
 - [ ] Context lifecycle, repeated inference, context recreation, cancellation,
       stale generation, and teardown are covered.
 - [ ] Every model has stable URL/cache/digest/catalog-dump/manifest consumer.
+- [ ] New/changed tasks and variants complete the [Python wheel gate](references/python-wheel.md):
+      facade, pybind, parameters/results, installed tests, zero-argument example,
+      task-specific visualization and native window/process shutdown.
+- [ ] Shared visualization changes have a general-use reproducer, unchanged
+      existing public interfaces and non-AICore regression evidence; task layout,
+      filters and exports remain in the example adapter.
 - [ ] Structured accuracy checks identify their reference and required metrics.
 - [ ] Real backend/model evidence exists; parity is not called truth.
 - [ ] Release performance has controlled A/B, p50/p95, and matching protocol.

@@ -16,12 +16,13 @@
 
 TEST(RMBGHelpers, ParseInfoJsonBasic) {
     const QByteArray json =
-            "{\"model\":\"RMBG-2.0 (BiRefNet-Swin-L)\",\"input_size\":1024,"
+            "{\"model\":\"BiRefNet-Swin-L "
+            "(ZhengPeng7/BiRefNet)\",\"input_size\":1024,"
             "\"backend\":\"cpu\",\"math_profile\":\"default\","
             "\"device\":\"cpu\",\"threads\":4}";
     RMBGRunResult out;
     ASSERT_TRUE(RMBGHelpers::parseInfoJson(json, &out));
-    EXPECT_TRUE(out.modelVariant.contains(QStringLiteral("RMBG-2.0")));
+    EXPECT_TRUE(out.modelVariant.contains(QStringLiteral("BiRefNet")));
     EXPECT_TRUE(out.inputSize == 1024);
     EXPECT_TRUE(out.backend == QStringLiteral("cpu"));
     EXPECT_TRUE(out.mathProfile == QStringLiteral("default"));
@@ -36,7 +37,7 @@ TEST(RMBGHelpers, ParseInfoJsonInvalid) {
 }
 
 TEST(RMBGHelpers, CatalogMirror) {
-    // Five published variants and the local RMBG-1.4 source conversion.
+    // Three supported release variants and three source-accurate conversions.
     const QVector<RMBGModelEntry> all = RMBGHelpers::catalogModels();
     ASSERT_EQ(all.size(), 6);
     bool foundRmbg = false;
@@ -65,6 +66,10 @@ TEST(RMBGHelpers, CatalogMirror) {
     }
     EXPECT_TRUE(foundRmbg);
     EXPECT_EQ(sourceCount, 3);
+    EXPECT_TRUE(RMBGHelpers::findModelByFilename(
+            QStringLiteral("rmbg_q8_corrected.gguf"), nullptr));
+    EXPECT_EQ(all[RMBGHelpers::catalogDefaultIndex()].filename,
+              QStringLiteral("rmbg_q8_corrected.gguf"));
 
     RMBGModelEntry entry;
     EXPECT_TRUE(RMBGHelpers::findModelByFilename(

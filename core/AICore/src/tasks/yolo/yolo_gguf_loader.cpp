@@ -246,8 +246,26 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
                     key_or(g, (prefix + ".angle_logits").c_str(), 0) != 0;
         }
         if (op.type == "classify") {
-            model->meta.classify_crop_first =
-                    key_or(g, (prefix + ".crop_first").c_str(), 0) != 0;
+            const std::string preprocessing =
+                    str_or(g, (prefix + ".preprocess").c_str(),
+                           key_or(g, (prefix + ".crop_first").c_str(), 0)
+                                   ? "crop_resize"
+                                   : "resize_crop");
+            if (preprocessing != "resize_imagenet" &&
+                preprocessing != "crop_resize" &&
+                preprocessing != "resize_crop") {
+                YOLO_LOG_ERROR("unknown classification preprocessing: %s",
+                               preprocessing.c_str());
+                gguf_free(g);
+                ggml_free(weight_ctx);
+                return nullptr;
+            }
+            model->meta.classify_preprocess =
+                    preprocessing == "resize_imagenet"
+                            ? ClassificationPreprocess::ResizeImageNet
+                    : preprocessing == "crop_resize"
+                            ? ClassificationPreprocess::CropResize
+                            : ClassificationPreprocess::ResizeCrop;
         }
         if ((op.type == "max_sigmoid_attn" &&
              gguf_find_tensor(g, (prefix + ".guide").c_str()) < 0) ||

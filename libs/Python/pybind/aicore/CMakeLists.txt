@@ -31,6 +31,7 @@ target_sources(pybind PRIVATE
     openpcdet/open_pc_det.cpp
     querysplat/query_splat.cpp
     reid/reid.cpp
+    tracking/tracking.cpp
     relation/relation.cpp
     rfdetr/rfdetr.cpp
     rmbg/rmbg.cpp

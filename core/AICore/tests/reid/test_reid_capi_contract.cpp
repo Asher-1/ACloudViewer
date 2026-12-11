@@ -31,6 +31,7 @@ TEST(ReidCApiContract, OptionsAndMissingPathErrorContexts) {
     aicore_reid_ctx* empty = aicore_reid_load_opts(nullptr, opts);
     EXPECT_NE(empty, nullptr);
     EXPECT_EQ(aicore_reid_is_ready(empty), 0);
+    EXPECT_STREQ(aicore_reid_context_device(empty), "");
     EXPECT_NE(aicore_reid_last_error(empty), nullptr);
     aicore_reid_ctx* blank = aicore_reid_load_opts("", opts);
     EXPECT_NE(blank, nullptr);
@@ -53,6 +54,7 @@ TEST(ReidCApiContract, OptionsAndMissingPathErrorContexts) {
 TEST(ReidCApiContract, NullContextQueriesAndBufferRelease) {
     /* NULL-safe queries. */
     EXPECT_EQ(aicore_reid_is_ready(nullptr), 0);
+    EXPECT_STREQ(aicore_reid_context_device(nullptr), "");
     EXPECT_EQ(aicore_reid_last_error(nullptr), nullptr);
     EXPECT_EQ(aicore_reid_embed_dim(nullptr), -1);
     aicore_pipeline_timings timings{};

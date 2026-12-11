@@ -22,13 +22,18 @@ void pybind_aicore_depth_Depth(pybind11::module& ai) {
             "and call infer() for each image; no constructor downloads.");
 
     depth.def(py::init<const std::string&, const std::string&, int,
-                       const std::string&>(),
+                       const std::string&, bool, bool, bool>(),
               "model_path"_a, "device"_a = "auto", "threads"_a = 0,
-              "metric_model_path"_a = "",
+              "metric_model_path"_a = "", py::kw_only(),
+              "force_joint_multiview"_a = false, "fused_graph"_a = true,
+              "keep_graph_buffers"_a = false,
               "Load the local depth model. An optional metric_model_path "
               "selects the native nested metric-depth composition. "
               "device='auto' permits native fallback; explicit unavailable "
-              "devices raise. threads=0 uses the native default.",
+              "devices raise. threads=0 uses the native default. "
+              "force_joint_multiview enables native cross-view attention; "
+              "fused_graph and keep_graph_buffers select native graph "
+              "policies.",
               py::call_guard<py::gil_scoped_release>())
             .def(
                     "infer",
@@ -44,6 +49,28 @@ void pybind_aicore_depth_Depth(pybind11::module& ai) {
                     "planes, camera parameters and native stage timings. "
                     "Check result.metric before interpreting depth in metric "
                     "units. Optional absent planes are empty arrays.");
+
+    depth.def(
+            "infer_multi",
+            [](aicore::DepthSession& session,
+               const std::vector<py::array>& images) {
+                std::vector<BorrowedImage> owners;
+                std::vector<aicore_image_view> views;
+                for (auto image : images) {
+                    owners.emplace_back(std::move(image));
+                    views.push_back(owners.back().view());
+                }
+                py::gil_scoped_release release;
+                return session.InferMulti(views);
+            },
+            "images"_a,
+            "Estimate a nonempty ordered image sequence using the native "
+            "multi-view "
+            "depth/pose pipeline. Requires a pose-capable model and equal "
+            "processed "
+            "view sizes. Returns owned MultiViewResult depth (N,H,W), original "
+            "row-major world-to-camera pose (N,12), w2c/cam2world (N,4,4) and "
+            "intrinsics (N,4) in fx,fy,cx,cy order. No temporary image files.");
 
     bindSessionLifetime(depth);
 }

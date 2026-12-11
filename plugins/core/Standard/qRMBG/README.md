@@ -2,17 +2,17 @@
 
 ![Plugin icon](images/qRMBG.svg)
 
-RMBG-2.0 (BiRefNet-Swin-L) background removal for ACloudViewer — **native C++ GGML**.
+BiRefNet and BRIA background removal for ACloudViewer — **native C++ GGML**.
 
 **User guide:** [docs/guides/plugins/qRMBG.md](../../../../docs/guides/plugins/qRMBG.md)
 
 ```
-Image/Video → borrowed image view → AICore RMBG-2.0 GGML → raw RGBA/alpha → ccImage / PNG export
+Image/Video → borrowed image view → AICore background-removal model → raw RGBA/alpha → ccImage / PNG export
 ```
 
 ![RMBG-2.0 one-click background removal](images/qRMBG.jpg)
 
-*Image tab — RMBG-2.0 F16 removes the background in one click; the transparent RGBA result is added to the DB tree (metadata includes alpha mean / foreground ratio) and can be saved as PNG.*
+*Image tab — the shared BiRefNet corrected Q8 model removes the background in one click; the transparent RGBA result is added to the DB tree (metadata includes alpha mean / foreground ratio) and can be saved as PNG.*
 
 ## Build
 
@@ -82,17 +82,20 @@ AICORE_TEST_RMBG_MAX_MEDIAN_MS=660 \
 ## Models
 
 See [models/MODEL_CARD.md](models/MODEL_CARD.md). The model combo lists three
-quantizations of the unified encoder+decoder GGUF:
+variants of the unified encoder+decoder BiRefNet GGUF:
+
+- [`rmbg_q8_corrected.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/trellis2-ggml/rmbg_q8_corrected.gguf)
+  (368,469,600 bytes) — shared Q8 + Q4 residual default
 
 - [`rmbg_f16.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/trellis2-ggml/rmbg_f16.gguf)
-  (~420 MB) — **default**
+  (~420 MB) — optional half precision
 - [`rmbg_f32.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/trellis2-ggml/rmbg_f32.gguf)
   (~840 MB) — float32 reference
-- [`rmbg_q8.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/trellis2-ggml/rmbg_q8.gguf)
-  (~245 MB) — 8-bit quant, smallest download
-
-(`rmbg_q8_0.gguf` / `rmbg_q4_K.gguf` are **not** published upstream; they are
-not offered in the model combo.)
+The original, uncorrected upstream Q8 artifact is excluded: its pinned BiRefNet CPU comparison has
+maximum alpha error 105 (limit 8), despite passing mean error and mask IoU.
+It is not offered in the model combo. The catalog also
+contains BRIA source conversions with separate CC BY-NC licensing; see the
+model card.
 
 ## Usage
 
@@ -126,3 +129,17 @@ Snapshot the current result into the DB tree with the capture button.
 
 - [RMBG-2.0](https://github.com/Bria-AI/RMBG-2.0) (upstream PyTorch)
 - [RMBG-2.0-GGML](https://github.com/Asher-1/RMBG-2.0-GGML) (upstream ggml)
+
+### Corrected shared Q8 default
+
+The shared catalog default is `rmbg_q8_corrected.gguf`: Q8_0 primary weights
+plus Q4_0 quantization-error residuals (368,469,600 bytes), reconstructed once
+by the RMBG loader before backend upload. It is smaller than the F16 file
+(441,451,648 bytes); this is a download-size claim, not a runtime-memory or
+speed claim. qRMBG, qSAM3D, qInstantMesh, qTrellis and the Python recipe read
+the shared default. Explicit F16/F32 selections remain available.
+
+This corrected artifact is distinct from the original failing Q8 release.
+It was published on 2026-12-10 without replacing existing assets. Its
+reproducible conversion and verification are documented
+in [the model card](models/MODEL_CARD.md#corrected-q8-artifact).

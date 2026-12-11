@@ -54,6 +54,7 @@ public:
     void UpdateBitmapSwapChain(int width, int height) override;
 
     void BeginFrame() override;
+    bool IsFrameStarted() const { return frame_started_; }
     void Draw() override;
     void RequestReadPixels(int width,
                            int height,

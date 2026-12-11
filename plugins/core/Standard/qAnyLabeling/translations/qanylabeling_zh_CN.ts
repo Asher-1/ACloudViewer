@@ -1932,11 +1932,6 @@ The task checks model compatibility when loading.</source>
             <translation>MM-Grounding-DINO</translation>
         </message>
         <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3919" />
-            <source>TODO: AICore grounding text result contract</source>
-            <translation>TODO：AICore 定位文本结果契约</translation>
-        </message>
-        <message>
             <location filename="../src/AnnotationWindow.cpp" line="3921" />
             <location filename="../src/AnnotationWindow.cpp" line="3967" />
             <source>PPOCR Rec</source>
@@ -2004,11 +1999,6 @@ The task checks model compatibility when loading.</source>
             <location filename="../src/AnnotationWindow.cpp" line="3994" />
             <source>Save Visualization Video</source>
             <translation>保存可视化视频</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3997" />
-            <source>TODO: upstream visualization video export workflow</source>
-            <translation>TODO：上游可视化视频导出工作流</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="3998" />
@@ -2163,11 +2153,6 @@ ACloudViewer 的 C++/Qt 适配层
             <location filename="../src/AnnotationWindow.cpp" line="4270" />
             <source>Shape Manager</source>
             <translation>对象管理器</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="4273" />
-            <source>TODO: upstream shape manager dialog</source>
-            <translation>TODO：上游形状管理器对话框</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4288" />
@@ -4502,6 +4487,41 @@ Failed: %3</source>
             <source>Segment the prompt box with 20% padding and restore image coordinates</source>
             <translation>在提示框周围增加 20% 边距进行分割，并还原原图坐标</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4073" />
+            <source>MP4 Video (*.mp4);;All Files (*)</source>
+            <translation>MP4 视频 (*.mp4);;所有文件 (*)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4087" />
+            <source>No shape types selected. Please select at least one shape type before exporting.</source>
+            <translation>未选择形状类型。请至少选择一种形状类型后再导出。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15279" />
+            <source>Place the converted classification model in %1</source>
+            <translation>请将转换后的分类模型放入 %1</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2744" />
+            <source>Reset Tracker</source>
+            <translation>重置跟踪器</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="3986" />
+            <source>Select Save File</source>
+            <translation>选择保存文件</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15293" />
+            <source>Verifying %1</source>
+            <translation>正在验证 %1</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4029" />
+            <source>Visualization Options</source>
+            <translation>可视化选项</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4977,6 +4997,36 @@ Failed: %3</source>
         <message>
             <source>Unsupported grounding output mode</source>
             <translation>不支持的定位分割输出模式</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2821" />
+            <source>Inference cancelled</source>
+            <translation>推理已取消</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3240" />
+            <source>Object tracking cancelled</source>
+            <translation>目标跟踪已取消</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3180" />
+            <source>Unable to create object tracker</source>
+            <translation>无法创建目标跟踪器</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2667" />
+            <source>Unable to load classification model</source>
+            <translation>无法加载分类模型</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2772" />
+            <source>Unsupported YOLO/MobileSAM output mode</source>
+            <translation>不支持 YOLO/MobileSAM 输出模式</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2785" />
+            <source>YOLO/MobileSAM requires an original SAM model</source>
+            <translation>YOLO/MobileSAM 需要原始 SAM 模型</translation>
         </message>
     </context>
     <context>

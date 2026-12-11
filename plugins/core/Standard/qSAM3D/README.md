@@ -23,7 +23,7 @@ non-commercial / GPL license opt-ins) is intentionally not enabled by default.
   - `ss_generator-q4_k.gguf`, `ss_decoder-q4_k.gguf`,
     `slat_generator-q4_k.gguf`, `slat_decoder_gs-q4_k.gguf`,
     `slat_decoder_mesh-q4_k.gguf` (mesh output only).
-- Optional: the shared **RMBG** model (`rmbg_q8.gguf` / `rmbg_f16.gguf` under
+- Optional: the shared **RMBG corrected Q8** model (`rmbg_q8_corrected.gguf` under
   the RMBG cache, downloadable via qRMBG) for automatic object-mask matting.
   Without it the source image is used as-is (or provide an image whose alpha
   channel is the binary mask).

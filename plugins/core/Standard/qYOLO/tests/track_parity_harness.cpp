@@ -28,9 +28,9 @@
 #include <string>
 #include <vector>
 
-#include "tracking/tracker.hpp"
+#include "ObjectTracking.h"
 
-using namespace qyolo::track;
+using namespace cloudViewer::tracking;
 
 int main() {
     TrackConfig cfg;

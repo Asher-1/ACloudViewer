@@ -10,7 +10,7 @@ import ast
 
 import numpy as np
 import pytest
-from .signatures import check_recipe_signature
+from .signatures import check, check_recipe_signature
 from .inference import check_recipe_inference
 
 
@@ -23,6 +23,14 @@ def test_recipe_signature(ai, recipe):
             args.args[-len(args.defaults):], args.defaults)
     }
     assert defaults == {'threshold': 0.5, 'top_k': 300}
+
+
+def test_constructor_exposes_class_filter(ai):
+    check(ai.RfdetrSession.__init__, {
+        "model_path": "model.gguf",
+        "device": "cpu",
+        "class_ids": [],
+    })
 
 
 @pytest.mark.aicore_model

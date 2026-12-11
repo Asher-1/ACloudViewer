@@ -65,6 +65,12 @@ AICORE_CAPI void aicore_sam3_options_set_threads(aicore_sam3_options* opts,
  *  SAM3, 1024 for SAM2.1). */
 AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
         aicore_sam3_options* opts, int img_size);
+/** Original SAM affine input canvas height, before padding to 1024 square.
+ *  Default 684 matches the standalone adapter; 682 matches YOLOv5-MobileSAM.
+ *  The canvas width stays 1024. Applies only to original SAM models.
+ *  Returns 0 on success, -1 for NULL options or heights outside [1, 1024]. */
+AICORE_CAPI int aicore_sam3_options_set_original_sam_input_height(
+        aicore_sam3_options* opts, int height);
 /** SAM2 execution contract. Native preserves the existing resize and backend
  *  attention choices. X-AnyLabeling reuses the same model and graph with
  *  float Pillow bilinear resizing and F32 matrix operands/accumulation.
@@ -101,9 +107,9 @@ AICORE_CAPI void aicore_sam3_options_set_recondition_every(
 AICORE_CAPI void aicore_sam3_options_set_fill_hole_area(
         aicore_sam3_options* opts, int area);
 
-/** Load a SAM3 GGUF (sam3 / sam3-visual / sam2 / sam2.1 / sam-hq family; the
- * model type is detected from GGUF metadata). Returns NULL on failure; inspect
- *  aicore_sam3_last_error() for the reason. */
+/** Load a SAM3 GGUF (sam3 / sam3-visual / sam2 / sam2.1 / sam-hq / sam family;
+ * the model type is detected from GGUF metadata). Returns NULL on failure;
+ * inspect aicore_sam3_last_error() for the reason. */
 AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
         const char* gguf_path, const aicore_sam3_options* opts);
 /** Releases a context returned by aicore_sam3_load_opts; safe on NULL. */
@@ -392,9 +398,10 @@ typedef struct aicore_sam3_model_entry {
     const char* download_url; /**< full URL, or NULL for local conversion */
     const char* display_name; /**< human-readable */
     const char* quant_note;   /**< quantization description */
-    const char* model_family; /**< sam3, sam3-visual, sam2.1, sam2 or sam-hq */
-    int64_t size_bytes;       /**< exact asset size */
-    int visual_only;          /**< 1 = no text prompt support */
+    const char*
+            model_family; /**< sam3, sam3-visual, sam2.1, sam2, sam-hq, sam */
+    int64_t size_bytes;   /**< exact asset size */
+    int visual_only;      /**< 1 = no text prompt support */
 } aicore_sam3_model_entry;
 
 /** Number of catalog entries. */

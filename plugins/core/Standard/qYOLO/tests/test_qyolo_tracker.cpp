@@ -5,28 +5,28 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Unit tests for the qYOLO multi-object tracker port (src/tracking).
-// Pure algorithm tests: no AICore, no Qt — the tracker consumes plain
-// detection vectors and an optional tightly-packed RGB8 frame.
+// Unit tests for the shared plugin multi-object tracker.
+// Public AICore association through the plugin transport; no Qt is needed.
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <vector>
 
-#include "tracking/tracker.hpp"
+#include "ObjectTracking.h"
 
 namespace {
 
-using qyolo::track::create_tracker;
-using qyolo::track::default_tracker_config;
-using qyolo::track::FrameInput;
-using qyolo::track::RgbFrame;
-using qyolo::track::TrackConfig;
-using qyolo::track::TrackDet;
-using qyolo::track::TrackedBox;
+using cloudViewer::tracking::create_tracker;
+using cloudViewer::tracking::default_tracker_config;
+using cloudViewer::tracking::FrameInput;
+using cloudViewer::tracking::RgbFrame;
+using cloudViewer::tracking::TrackConfig;
+using cloudViewer::tracking::TrackDet;
+using cloudViewer::tracking::TrackedBox;
 
 constexpr float kAxisAligned = -10.0f;
 
@@ -104,26 +104,51 @@ TEST(QyoloTrackerConfig, DefaultsMirrorOfficialYamls) {
 TEST(QyoloTrackerConfig, YamlOverride) {
     // Flat "key: value" map, same as the official tracker YAMLs; unknown
     // keys are ignored (Python getattr-with-default reads).
-    const std::string path = u8"qyolo_\u8ddf\u8e2a_\U0001f680 config.yaml";
+    const std::string path =
+            (std::filesystem::temp_directory_path() /
+             std::filesystem::u8path(
+                     std::to_string(std::chrono::steady_clock::now()
+                                            .time_since_epoch()
+                                            .count()) +
+                     u8"_qyolo_\u8ddf\u8e2a_\U0001f680 config.yaml"))
+                    .u8string();
     {
         std::ofstream out(std::filesystem::u8path(path));
+        ASSERT_TRUE(out.is_open());
         out << "tracker_type: bytetrack\n";
         out << "track_buffer: 77\n";
         out << "not_a_real_key: 1\n";
     }
     TrackConfig cfg;
-    EXPECT_TRUE(qyolo::track::load_tracker_config_yaml(path, cfg));
+    EXPECT_TRUE(cloudViewer::tracking::load_tracker_config_yaml(path, cfg));
     std::filesystem::remove(std::filesystem::u8path(path));
     EXPECT_EQ(cfg.tracker_type, "bytetrack");
     EXPECT_EQ(cfg.track_buffer, 77);
     // Untouched keys keep the current values (override semantics).
     EXPECT_FLOAT_EQ(cfg.track_high_thresh, 0.25f);
 
+    for (const auto* entry :
+         {"track_high_thresh: typo", "track_buffer: 30frames",
+          "fuse_score: tru", "track_buffer: 2147483648",
+          "track_high_thresh: nan", "track_high_thresh: 0.25junk"}) {
+        std::ofstream out(std::filesystem::u8path(path));
+        ASSERT_TRUE(out.is_open());
+        out << "tracker_type: botsort\n" << entry << '\n';
+        out.close();
+        EXPECT_FALSE(cloudViewer::tracking::load_tracker_config_yaml(path, cfg))
+                << entry;
+        EXPECT_EQ(cfg.tracker_type, "bytetrack");
+        EXPECT_EQ(cfg.track_buffer, 77);
+    }
+    std::filesystem::remove(std::filesystem::u8path(path));
+
     // Bare spec via resolve_tracker_config.
     TrackConfig resolved;
-    EXPECT_TRUE(qyolo::track::resolve_tracker_config("ocsort", resolved));
+    EXPECT_TRUE(
+            cloudViewer::tracking::resolve_tracker_config("ocsort", resolved));
     EXPECT_EQ(resolved.tracker_type, "ocsort");
-    EXPECT_FALSE(qyolo::track::resolve_tracker_config("bogus", resolved));
+    EXPECT_FALSE(
+            cloudViewer::tracking::resolve_tracker_config("bogus", resolved));
 }
 
 TEST(QyoloTrackerFactory, CreatesAllSixAndRejectsUnknown) {
@@ -141,6 +166,25 @@ TEST(QyoloTrackerFactory, CreatesAllSixAndRejectsUnknown) {
     EXPECT_EQ(create_tracker(cfg), nullptr);
 }
 
+TEST(QyoloTrackerFactory, OwnsConfigurationSnapshot) {
+    for (const char* type : {"bytetrack", "botsort"}) {
+        TrackConfig cfg;
+        ASSERT_TRUE(default_tracker_config(type, cfg));
+        cfg.gmc_method = "none";
+        auto tracker = create_tracker(cfg);
+        ASSERT_NE(tracker, nullptr);
+        // The worker's factory-local configuration may change or die before
+        // the next frame. It must not alter the running tracker's thresholds.
+        cfg.track_high_thresh = 1.0f;
+        cfg.new_track_thresh = 1.0f;
+        FrameInput input;
+        input.dets = {boxAt(10, 10, 20, 20)};
+        const auto tracks = tracker->update(input);
+        ASSERT_EQ(tracks.size(), 1u) << type;
+        EXPECT_GT(tracks[0].track_id, 0);
+    }
+}
+
 TEST(QyoloTrackerFactory, AcceptsReidOnFeatureFamily) {
     // Official with_reid semantics: the BoT-SORT family consumes the
     // FrameInput feature rows (model="auto" path); a featureless stream
@@ -155,14 +199,16 @@ TEST(QyoloTrackerFactory, AcceptsReidOnFeatureFamily) {
     EXPECT_NE(create_tracker(cfg), nullptr);
 }
 
-#ifndef QYOLO_WITH_OPENCV
-TEST(QyoloTrackerFactory, RejectsOpenCVOnlyGmcWithoutOpenCV) {
+TEST(QyoloTrackerFactory, NativeGmcMethodsDoNotRequireOpenCV) {
     TrackConfig cfg;
-    default_tracker_config("botsort", cfg);
-    cfg.gmc_method = "orb";
+    ASSERT_TRUE(default_tracker_config("botsort", cfg));
+    for (const char* method : {"none", "sparseOptFlow", "orb", "sift", "ecc"}) {
+        cfg.gmc_method = method;
+        EXPECT_NE(create_tracker(cfg), nullptr) << method;
+    }
+    cfg.gmc_method = "invalid";
     EXPECT_EQ(create_tracker(cfg), nullptr);
 }
-#endif
 
 TEST(QyoloTrackerReid, FeaturelessStreamDegradesGracefully) {
     // with_reid=true over a stream without features must run motion-only

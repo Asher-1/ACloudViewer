@@ -111,6 +111,7 @@ private:
         float confDefault = 0.25f;
         float iouDefault = -1.0f;
         QString segmenterFilename;
+        QString classifierFilename;
         QString groundingOutputDefault;
         // User-owned file; filename/family template metadata stays
         // catalog-owned.
@@ -450,6 +451,7 @@ private:
     bool m_automaticMasksConfirmed = false;
     QPushButton* m_replaceToggle = nullptr;
     QPushButton* m_classesFilterButton = nullptr;
+    QPushButton* m_resetTracker = nullptr;
     QStringList m_filterClasses;
     QPushButton* m_gkdSupportButton = nullptr;
     // Upstream gd_select_combobox and button_set_api_token.

@@ -31,8 +31,15 @@ bool integerField(const QJsonObject& object, const QString& key) {
 
 int videoFrameAt(qint64 ms, double fps) {
     if (!std::isfinite(fps) || fps <= 0) return 0;
-    return int(std::clamp(std::round(double(ms) * fps / 1000.0), 0.0,
-                          double(std::numeric_limits<int>::max())));
+    const double frame = double(ms) / 1000.0 * fps;
+    if (frame <= 0) return 0;
+    if (frame >= double(std::numeric_limits<int>::max()))
+        return std::numeric_limits<int>::max();
+    const double lower = std::floor(frame);
+    const double fraction = frame - lower;
+    // Python round() uses ties to even, independently of the FP rounding mode.
+    return int(lower) +
+           int(fraction > 0.5 || (fraction == 0.5 && (int(lower) % 2) != 0));
 }
 
 QString videoSidecarPath(const QString& videoPath) {
@@ -180,13 +187,25 @@ bool saveVideoSidecar(const QString& videoPath,
     const QString path = videoSidecarPath(videoPath);
     VideoSidecar existing;
     if (!loadVideoSidecar(videoPath, &existing, error)) return false;
+    const QFileInfo sidecarInfo(path);
+    if (!QDir().mkpath(sidecarInfo.absolutePath())) {
+        if (error)
+            *error = QStringLiteral("Cannot create sidecar directory: %1")
+                             .arg(sidecarInfo.absolutePath());
+        return false;
+    }
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         if (error) *error = file.errorString();
         return false;
     }
+    // The upstream writer always binds the sidecar to the video being saved.
+    // Do this at the serialization boundary so direct callers cannot persist
+    // a stale name after copying or renaming a video.
+    VideoSidecar normalized = sidecar;
+    normalized.video = QFileInfo(videoPath).fileName();
     const QByteArray payload =
-            QJsonDocument(sidecar.toJson()).toJson(QJsonDocument::Indented);
+            QJsonDocument(normalized.toJson()).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size() || !file.commit()) {
         if (error) *error = file.errorString();
         return false;

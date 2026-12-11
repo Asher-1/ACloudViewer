@@ -16,8 +16,18 @@ def test_recipe_signature(ai, recipe):
     check_recipe_signature(ai, recipe)
     if recipe["id"].startswith(
         ("yolo-source/", "yolo-source-seg/", "yolo-source-pose/",
-         "yolo-source-obb/", "doclayout-source/")):
+         "yolo-source-obb/", "yolo-source-csl-obb/", "doclayout-source/")):
         assert recipe["options"]["letterbox_auto"] is False
+    if recipe["id"].startswith("yolo-source-csl-obb/"):
+        assert recipe["method"] == "detect_oriented"
+        assert recipe["options"]["confidence"] == 0.25
+        assert recipe["options"]["iou"] == 0.2
+    if recipe["id"].startswith("yolo-source-carbus-obb/"):
+        assert recipe["options"] == {
+            "letterbox_auto": False,
+            "confidence": 0.1,
+            "iou": 0.5
+        }
     if recipe["id"].startswith("yolo-source-seg/"):
         assert recipe["options"]["mask_policy"] == 2
 
@@ -65,3 +75,41 @@ def test_recipe_inference(ai, recipe, data_root, model_execution, request,
                 assert result is not None
             with pytest.raises(RuntimeError, match="closed"):
                 _ = session.attention_accumulation
+
+
+@pytest.mark.parametrize("size", [(0, 320), (-1, 320), (320, -1)])
+def test_invalid_input_size(ai, size):
+    with pytest.raises(ValueError, match="input_size"):
+        ai.YoloSession("absent.gguf", input_size=size)
+
+
+@pytest.mark.aicore_model
+def test_canvas_and_top_k(ai, data_root, model_execution, request):
+    import cloudViewer as cv
+    from cloudViewer._aicore_examples import _prepare_recipe
+    recipe = next(r for r in ai.example_catalog()
+                  if r["id"].startswith("yolo-detect/") and r["default"])
+    models, paths = _prepare_recipe(ai, recipe, data_root, {}, {})
+    image = np.asarray(cv.io.read_image(paths[0]))
+    options = dict(device=request.config.getoption("--aicore-device"),
+                   threads=request.config.getoption("--aicore-threads"),
+                   input_size=(320, 320),
+                   letterbox_auto=False)
+    with ai.YoloSession(**models, **options) as session:
+        baseline = np.array([[d.x1, d.y1, d.x2, d.y2, d.score, d.class_id]
+                             for d in session.detect(image).detections])
+    with ai.YoloSession(**models, **options, top_k=1) as session:
+        limited = np.array([[d.x1, d.y1, d.x2, d.y2, d.score, d.class_id]
+                            for d in session.detect(image).detections])
+    assert len(baseline) > 1 and len(limited) == 1
+    np.testing.assert_allclose(limited[0],
+                               baseline[baseline[:, 4].argmax()],
+                               rtol=1e-5,
+                               atol=1e-5)
+    assert np.all(limited[:, [0, 2]] <= image.shape[1])
+    assert np.all(limited[:, [1, 3]] <= image.shape[0])
+
+
+def test_top_k_overflow(ai):
+    with pytest.raises(ValueError, match="top_k"):
+        ai.YoloSession("absent.gguf", top_k=2**31)

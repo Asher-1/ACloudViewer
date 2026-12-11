@@ -139,7 +139,8 @@ LineSetBuffersBuilder::Buffers LineSetBuffersBuilder::ConstructThinLines() {
     auto* indices = static_cast<IndexType*>(malloc(indices_bytes_count));
 
     const bool has_colors = geometry_.HasColors();
-    Eigen::Vector3d kWhite(1.0, 1.0, 1.0);
+    Eigen::Vector3d uniform_color =
+            ecvColor::Rgb::ToEigen(geometry_.getColor());
     size_t vertex_idx = 0;
     for (size_t i = 0; i < lines_count; ++i) {
         const auto& line = geometry_.lines_[i];
@@ -147,10 +148,8 @@ LineSetBuffersBuilder::Buffers LineSetBuffersBuilder::ConstructThinLines() {
         for (size_t j = 0; j < 2; ++j) {
             size_t index = line(j);
 
-            auto& color = kWhite;
-            if (has_colors) {
-                color = geometry_.colors_[i];
-            }
+            const auto& color =
+                    has_colors ? geometry_.colors_[i] : uniform_color;
             const auto& pos = geometry_.points_[index];
             LookupKey lookup_key(pos, color);
             auto found = index_lookup.find(lookup_key);
@@ -244,16 +243,14 @@ LineSetBuffersBuilder::Buffers LineSetBuffersBuilder::ConstructBuffers() {
     auto* indices = static_cast<IndexType*>(malloc(indices_bytes_count));
 
     const bool has_colors = geometry_.HasColors();
-    Eigen::Vector3d kWhite(1.0, 1.0, 1.0);
+    Eigen::Vector3d uniform_color =
+            ecvColor::Rgb::ToEigen(geometry_.getColor());
     size_t vertex_idx = 0;
     size_t index_idx = 0;
     for (size_t i = 0; i < lines_count; ++i) {
         const auto& line = geometry_.lines_[i];
 
-        auto& color = kWhite;
-        if (has_colors) {
-            color = geometry_.colors_[i];
-        }
+        const auto& color = has_colors ? geometry_.colors_[i] : uniform_color;
 
         const auto& pos1 = geometry_.points_[line(0)];
         const auto& pos2 = geometry_.points_[line(1)];

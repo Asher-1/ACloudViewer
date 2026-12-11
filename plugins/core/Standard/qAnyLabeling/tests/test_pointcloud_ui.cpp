@@ -8666,6 +8666,8 @@ TEST_F(PointCloudDisplayUpdatesTest, FailedRenderingRetainsDocumentAndDisplay) {
         workspace->restoreAll();
         workspace->findChild<QComboBox*>("PointCloudColorMode")
                 ->setCurrentIndex(color);
+        // Keep autosave unavailable from the edit onward, including GL events.
+        PermissionRestore guard(temporary.path(), kReadOnlyFolder);
         selectClass(10);
         setOperation("Assign");
         workspace->applySelection({0});
@@ -8686,7 +8688,6 @@ TEST_F(PointCloudDisplayUpdatesTest, FailedRenderingRetainsDocumentAndDisplay) {
         // Exceed the driver's dimension limit without allocating a huge image.
         view->setFixedSize(maximum + 1, 64);
         {
-            PermissionRestore guard(temporary.path(), kReadOnlyFolder);
             ModalDriver driver(workspace.get());
             driver.answer = QMessageBox::Discard;
             driver.start();

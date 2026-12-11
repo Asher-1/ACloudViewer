@@ -63,6 +63,38 @@ TEST_F(VideoSidecarTest, LoadsAndRewritesLegacyMinimalSchema) {
     EXPECT_TRUE(saveVideoSidecar(video, loaded, &error)) << error.toStdString();
 }
 
+TEST_F(VideoSidecarTest, FrameConversionRoundsHalfFramesToEven) {
+    EXPECT_EQ(videoFrameAt(100, 5), 0);
+    EXPECT_EQ(videoFrameAt(300, 5), 2);
+    EXPECT_EQ(videoFrameAt(500, 5), 2);
+    EXPECT_EQ(videoFrameAt(700, 5), 4);
+    EXPECT_EQ(videoFrameAt(99, 5), 0);
+    EXPECT_EQ(videoFrameAt(101, 5), 1);
+    EXPECT_EQ(videoFrameAt(1000, 29.97), 30);
+}
+
+TEST_F(VideoSidecarTest, SaveNormalizesVideoBasename) {
+    data.video = QStringLiteral("stale-source-name.mp4");
+    QString error;
+    ASSERT_TRUE(saveVideoSidecar(video, data, &error)) << error.toStdString();
+    VideoSidecar loaded;
+    ASSERT_TRUE(loadVideoSidecar(video, &loaded, &error))
+            << error.toStdString();
+    EXPECT_EQ(loaded.video, QStringLiteral("clip.mp4"));
+}
+
+TEST_F(VideoSidecarTest, SaveCreatesMissingParentDirectory) {
+    const QString nestedVideo =
+            folder.filePath(QStringLiteral("nested/clip.mp4"));
+    QString error;
+    ASSERT_TRUE(saveVideoSidecar(nestedVideo, data, &error))
+            << error.toStdString();
+    VideoSidecar loaded;
+    ASSERT_TRUE(loadVideoSidecar(nestedVideo, &loaded, &error))
+            << error.toStdString();
+    EXPECT_EQ(loaded.video, QStringLiteral("clip.mp4"));
+}
+
 TEST_F(VideoSidecarTest, RefusesToOverwriteForeignAnnotationSidecar) {
     QFile foreign(sidecar);
     ASSERT_TRUE(foreign.open(QIODevice::WriteOnly | QIODevice::Truncate));

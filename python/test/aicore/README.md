@@ -53,6 +53,35 @@ diagnostics and documented failing variants with qualified small replacements
 remain available by explicit ID but are excluded from that profile. Other
 default recipes still need independent numerical qualification; membership in
 the profile does not establish an accuracy pass or a runtime memory bound.
+The catalog keeps separate `default` and `batch_default` flags: direct task
+scripts can retain a usable no-argument model while the all-task batch profile
+omits a model family whose smallest complete composition is still too large.
+
+Nondefault-control regressions live in the existing task suites. Depth compares
+strided in-memory multi-view input against the installed runtime's path entry,
+checks camera inverses and exercises reconstruction export. Detection tests
+check score filtering, top-k/box limits and input dimensions; tracker tests
+exercise association, propagation and reset. SAM3D checks retained scene
+attributes, owned outputs and the optional PBR capability/error boundary.
+QuerySplat checks custom render dimensions/background, PLY opacity filtering,
+configured TTO steps and requested checkpoints; SAM3D exercises its strict
+attention, portable decoder, explicit Philox and MoGe cache controls during a
+repeated same-image call. InstantMesh and TRELLIS recipe tests pass explicit
+grid/placement/attention controls. Run these functional checks on each
+available wheel backend; they do
+not replace the independent numerical gate:
+
+```bash
+python -m pytest python/test/aicore -q --aicore-run-models \
+  --aicore-tasks=depth,openpcdet,yolo,sam3,lightglue --aicore-device=cpu \
+  -k 'multiview_matches_native_paths or detection_limits or canvas_and_top_k or tracker_controls_lifecycle or match_score_filter' \
+  --aicore-report=options-cpu.json --junitxml=options-cpu.xml
+```
+
+Repeat with `--aicore-device=vulkan` or `metal` when that native backend is
+available. Successful SAM3D PBR generation additionally requires its optional
+native CUDA/vendor build; the default CPU/Vulkan wheel must reject that request
+without creating an output file.
 
 For a CPU-only single-view QuerySplat TTO check, select its explicit recipe
 and the existing render/lifetime test. This uses the first registered input,
@@ -81,6 +110,10 @@ Pearson >= 0.9995 and per-view PSNR >= 20 dB gates. The functional test alone
 does not establish numerical accuracy, release sampling or performance.
 This CPU case is slow and consumes substantial host RAM; it does not qualify
 GPU TTO or establish a low-VRAM bound for the four-view recipe.
+On 2026-12-10, the installed CPU wheel completed this two-step, single-view
+case in 2320.81 s with four inference threads and a measured process high-water
+RSS of 34,238,680 kB (about 32.65 GiB). This is one host-specific functional
+observation; the 24.6 GiB graph estimate below is not a process-RSS limit.
 
 The numeric bridge expands `--aicore-models=default` to the selected recipes'
 exact native model IDs before invoking the existing validator. Tasks/models are
@@ -196,15 +229,26 @@ asset service. PyTorch, Pillow and OpenCV are reference-environment tools, not
 new wheel dependencies. A functional example or synthetic self-match does not
 qualify matcher accuracy. Failed quantized variants remain failures.
 
-The native `reid-native-nano-original-rgb` scenario compares F32/F16/Q8 with
-the pinned original YOLO26 nano ONNX encoder. Five RGB boxes cover interior,
-non-square, downsampled and border-clipped inputs. It requires cosine strictly
-greater than 0.99 for every box and exact repeated outputs. The original ONNX
-asset is prepared by the existing AICore service; the pinned Ultralytics source
-is supplied with `--reference ultralytics=/path/to/source`. This gate covers
-224-pixel RGB embeddings, not tracker BGR adapters or the 448-pixel profile.
-The public ReID tests separately check empty batches, input errors, NumPy
-ownership, repeat calls and use after session closure.
+The native `reid-native-original-rgb` scenario compares F32/F16/Q8 for each
+YOLO26 n/s/m/l/x encoder with its own pinned original ONNX. Five RGB boxes
+cover interior, non-square, downsampled and border-clipped inputs. It requires
+cosine strictly greater than 0.99 for every box and exact repeated outputs.
+The original ONNX asset is prepared by the existing AICore service; the pinned
+Ultralytics source is supplied with `--reference ultralytics=/path/to/source`.
+This gate covers 224-pixel RGB embeddings, not tracker BGR adapters or the
+448-pixel profile. Raw NPZ files retain the input, boxes, original embeddings
+and native outputs. The public ReID tests separately check empty batches,
+input errors, NumPy ownership, repeat calls, the resolved `session.device` and
+use after session closure.
+
+The separate `reid-classify-original-rgb` scenario covers the 24 registered
+YOLO classification GGUFs accepted by the same ReID context loader. It reads
+the pooled feature before the final linear classifier from the pinned original
+YOLO26 checkpoints or the original YOLOv5/v8/v11 ONNX graphs, then applies the
+same RGB crop path and strict per-box cosine gate. These remain classification
+models in the YOLO catalog; this compatibility does not identify them as the
+dedicated YOLO26 ReID encoder family above. The report records the source asset
+identity, selected backend, repeated outputs and recreated-context results.
 
 The `rfdetr-nano-source-*` scenarios use the pinned original Nano ONNX export
 for a positive image, an empty image and 300 low-threshold detections. The
@@ -281,9 +325,11 @@ separate native numerical gate.
 
 `test_querysplat.py::test_single_view_render` separately exercises one real
 input view, copied CHW render buffers, PLY coordinates, render bounds and
-closed-session errors. With the non-TTO recipe, it checks TTO errors before
-inference without running refinement. Select that exact recipe to keep this
-interface check independent of the multiview/TTO workload:
+closed-session errors. The explicit TTO recipe sets `tto_steps=2`, calls
+no-argument `run_tto()`, and verifies the configured seed/final PLY snapshots;
+the non-TTO recipe confirms that TTO remains disabled by default. Select the
+non-TTO recipe below to keep this interface check independent of the
+multiview/TTO workload:
 
 ```bash
 python -m pytest python/test/aicore/test_querysplat.py -q \

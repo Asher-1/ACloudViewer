@@ -72,7 +72,8 @@ MeshResult InstantMeshSession::Generate(const aicore_image_view& image,
                                         float guidance,
                                         int grid_resolution,
                                         int texture_resolution,
-                                        bool bake_texture) {
+                                        bool bake_texture,
+                                        float grid_scale) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context)
         throw std::runtime_error("InstantMeshSession is closed");
@@ -82,6 +83,7 @@ MeshResult InstantMeshSession::Generate(const aicore_image_view& image,
     params.seed = seed;
     params.guidance = guidance;
     params.grid_res = grid_resolution;
+    params.grid_scale = grid_scale;
     params.texture_res = texture_resolution;
     params.bake_texture = bake_texture;
     char error[2048]{};

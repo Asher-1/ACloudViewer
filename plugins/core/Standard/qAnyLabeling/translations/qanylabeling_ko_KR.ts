@@ -1932,11 +1932,6 @@ The task checks model compatibility when loading.</source>
             <translation>MM-Grounding-DINO</translation>
         </message>
         <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3919" />
-            <source>TODO: AICore grounding text result contract</source>
-            <translation>TODO: AICore 그라운딩 텍스트 결과 계약</translation>
-        </message>
-        <message>
             <location filename="../src/AnnotationWindow.cpp" line="3921" />
             <location filename="../src/AnnotationWindow.cpp" line="3967" />
             <source>PPOCR Rec</source>
@@ -2004,11 +1999,6 @@ The task checks model compatibility when loading.</source>
             <location filename="../src/AnnotationWindow.cpp" line="3994" />
             <source>Save Visualization Video</source>
             <translation>시각화 동영상 저장</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3997" />
-            <source>TODO: upstream visualization video export workflow</source>
-            <translation>TODO: 업스트림 시각화 비디오 내보내기 워크플로</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="3998" />
@@ -2163,11 +2153,6 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <location filename="../src/AnnotationWindow.cpp" line="4270" />
             <source>Shape Manager</source>
             <translation>도형 관리자</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="4273" />
-            <source>TODO: upstream shape manager dialog</source>
-            <translation>TODO: 업스트림 도형 관리자 대화상자</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4288" />
@@ -4502,6 +4487,41 @@ Failed: %3</source>
             <source>Segment the prompt box with 20% padding and restore image coordinates</source>
             <translation>프롬프트 상자에 20% 여백을 추가하여 분할한 후 원본 이미지 좌표로 복원합니다</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4073" />
+            <source>MP4 Video (*.mp4);;All Files (*)</source>
+            <translation>MP4 비디오 (*.mp4);;모든 파일 (*)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4087" />
+            <source>No shape types selected. Please select at least one shape type before exporting.</source>
+            <translation>도형 유형을 선택하지 않았습니다. 내보내기 전에 하나 이상 선택하세요.</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15279" />
+            <source>Place the converted classification model in %1</source>
+            <translation>변환된 분류 모델을 %1에 저장하세요</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2744" />
+            <source>Reset Tracker</source>
+            <translation>추적기 재설정</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="3986" />
+            <source>Select Save File</source>
+            <translation>저장 파일 선택</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15293" />
+            <source>Verifying %1</source>
+            <translation>%1 확인 중</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4029" />
+            <source>Visualization Options</source>
+            <translation>시각화 옵션</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4977,6 +4997,36 @@ Failed: %3</source>
         <message>
             <source>Unsupported grounding output mode</source>
             <translation>지원하지 않는 그라운딩 출력 모드</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2821" />
+            <source>Inference cancelled</source>
+            <translation>추론이 취소되었습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3240" />
+            <source>Object tracking cancelled</source>
+            <translation>객체 추적이 취소되었습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3180" />
+            <source>Unable to create object tracker</source>
+            <translation>객체 추적기를 만들 수 없습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2667" />
+            <source>Unable to load classification model</source>
+            <translation>분류 모델을 로드할 수 없습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2772" />
+            <source>Unsupported YOLO/MobileSAM output mode</source>
+            <translation>지원되지 않는 YOLO/MobileSAM 출력 모드입니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2785" />
+            <source>YOLO/MobileSAM requires an original SAM model</source>
+            <translation>YOLO/MobileSAM에는 원본 SAM 모델이 필요합니다</translation>
         </message>
     </context>
     <context>

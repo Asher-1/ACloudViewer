@@ -20,7 +20,9 @@ class CLOUDVIEWER_API LightGlueSession {
 public:
     LightGlueSession(const std::string& model_path,
                      const std::string& device = "auto",
-                     int threads = 0);
+                     int threads = 0,
+                     double min_score = 0.5,
+                     int matcher_type = 0);
     ~LightGlueSession();
     MatchResult Match(const FeatureResult& first, const FeatureResult& second);
     void Close();

@@ -21,6 +21,7 @@ struct MeshResult {
     int texture_width = 0, texture_height = 0, texture_channels = 0,
         grid_resolution = 0;
     std::vector<uint8_t> texture;
+    std::vector<uint8_t> pbr_glb;
     std::vector<float> centers, rgb, sh0, log_scale, opacity_logit, rotation,
             pose;
     aicore_pipeline_timings timings{};

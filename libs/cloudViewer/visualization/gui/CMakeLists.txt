@@ -67,12 +67,15 @@ cloudViewer_link_3rdparty_libraries(GUI)
 
 # --- build resources ----
 file(GLOB GUI_RESOURCE_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/Resources/*")
+set(GUI_APPLICATION_ICON "${CMAKE_SOURCE_DIR}/app/Resources/images/icon/cloudviewer_256.png")
 
 # copy GUI/Resources -> <output>/resources
 set(GUI_RESOURCE_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources")
 file(MAKE_DIRECTORY ${GUI_RESOURCE_DIR})
 file(COPY ${GUI_RESOURCE_SOURCE_FILES}
         DESTINATION ${GUI_RESOURCE_DIR})
+configure_file("${GUI_APPLICATION_ICON}"
+        "${GUI_RESOURCE_DIR}/cloudviewer_icon.png" COPYONLY)
 
 include(CloudViewerAddCompiledMaterials)
 
@@ -111,5 +114,6 @@ get_target_property(GUI_MATERIAL_COMPILED_FILES materials COMPILED_MATERIALS)
 # Export GUI_RESOURCE_FILES to parent CMake context (lib/cloudViewer/)
 set(GUI_RESOURCE_FILES
         ${GUI_RESOURCE_SOURCE_FILES} ${GUI_MATERIAL_COMPILED_FILES}
+        "${GUI_RESOURCE_DIR}/cloudviewer_icon.png"
         PARENT_SCOPE)
 set(GUI_RESOURCE_DIR ${GUI_RESOURCE_DIR} PARENT_SCOPE)

@@ -324,6 +324,8 @@ def main():
                      "japan_PP-OCRv3_rec_infer.onnx" if "japan" in args.stem
                      else "ch_PP-OCRv4_rec_infer.onnx"]
     source_paths = [args.assets / "ocr_onnx" / name for name in names]
+    if exact_v4:
+        source_paths[2] = args.assets / "ocr_onnx/v0.2.2" / names[2]
     pins = {row["name"]: row["sha256"] for row in sources["assets"]}
     for path in source_paths:
         if sha256(path) != pins[path.name]:
@@ -389,6 +391,8 @@ def main():
     library.aicore_ocr_context_create.argtypes = [C.POINTER(Options)]
     library.aicore_ocr_context_create.restype = C.c_void_p
     library.aicore_ocr_context_destroy.argtypes = [C.c_void_p]
+    library.aicore_ocr_context_device.argtypes = [C.c_void_p]
+    library.aicore_ocr_context_device.restype = C.c_char_p
     library.aicore_ocr_run.argtypes = [C.c_void_p, C.POINTER(View)]
     library.aicore_ocr_run.restype = C.c_void_p
     if args.selected_regions:
@@ -441,10 +445,14 @@ def main():
     options.clsthresh = preset.cls_thresh
     ctx = library.aicore_ocr_context_create(C.byref(options))
     if not ctx: raise RuntimeError(library.aicore_ocr_last_error().decode())
+    device = library.aicore_ocr_context_device(ctx).decode()
+    if args.backend.lower() not in device.lower():
+        library.aicore_ocr_context_destroy(ctx)
+        raise RuntimeError(f"requested {args.backend}, resolved {device}")
     if args.ground_truth:
         try:
             return evaluate_labeled_pages(args, system, library, ctx, preset, {
-                "backend": args.backend, "quant": args.quant, "source_revision": revision,
+                "backend": args.backend, "device": device, "quant": args.quant, "source_revision": revision,
                 "threads": args.threads,
                 "preset_id": preset.id.decode(), "preset_defaults_match": True,
                 "source_defaults": source_defaults,
@@ -518,7 +526,7 @@ def main():
                "source_count": len(expected), "repeats": len(attempts),
                "text_mismatches": max(sum(not row["same_text"] for row in a["rows"]) for a in attempts),
                "quad_error": max(row["quad_error"] for a in attempts for row in a["rows"])}
-    report = {**metrics, "attempts": attempts, "backend": args.backend, "source_revision": revision,
+    report = {**metrics, "attempts": attempts, "backend": args.backend, "device": device, "source_revision": revision,
               "source_dictionary": dictionary_identity,
               "threads": args.threads,
               "source_provider": sessions[0].get_providers()[0],

@@ -10,13 +10,15 @@ import cloudViewer as cv
 import numpy as np
 
 if __package__ in (None, ""):
-    from _common import parser_for, select_recipe, input_paths, read_image, show_result
+    from _common import (add_rmbg_options, parser_for, rmbg_options_from_args,
+                         select_recipe, input_paths, read_image, show_result)
 else:
-    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
+    from ._common import (add_rmbg_options, parser_for, rmbg_options_from_args,
+                          select_recipe, input_paths, read_image, show_result)
 
 
 def main(argv=None):
-    parser = parser_for("rmbg", __doc__)
+    parser = add_rmbg_options(parser_for("rmbg", __doc__))
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "rmbg")
     if recipe is None:
@@ -27,7 +29,8 @@ def main(argv=None):
 
     with cv.aicore.RmbgSession(model_path,
                                device=args.device,
-                               threads=args.threads) as session:
+                               threads=args.threads,
+                               **rmbg_options_from_args(args)) as session:
         for path in paths:
             image = read_image(path)
             result = session.infer(image)

@@ -12,14 +12,20 @@ import cloudViewer as cv
 import numpy as np
 
 if __package__ in (None, ""):
-    from _common import parser_for, select_recipe, input_paths, read_image, show_result
+    from _common import parser_for, select_recipe, input_paths, read_image, read_inputs, show_sequence, show_result
 else:
-    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
+    from ._common import parser_for, select_recipe, input_paths, read_image, read_inputs, show_sequence, show_result
 
 
 def main(argv=None):
     parser = parser_for("sam3", __doc__)
     parser.add_argument("--image-size", type=int, default=0)
+    parser.add_argument(
+        "--original-sam-input-height",
+        type=int,
+        default=684,
+        help="Original SAM affine canvas height (1..1024); 682 matches "
+        "YOLOv5-MobileSAM. Nondefault values require an original SAM model.")
     parser.add_argument("--sam2-profile",
                         type=int,
                         choices=(0, 1, 2),
@@ -30,9 +36,14 @@ def main(argv=None):
     parser.add_argument("--boxes", type=json.loads)
     parser.add_argument("--negative-boxes", type=json.loads, default=[])
     parser.add_argument("--multimask", action="store_true")
-    parser.add_argument("--score-threshold", type=float, default=0)
-    parser.add_argument("--nms-threshold", type=float, default=0)
+    parser.add_argument("--score-threshold", type=float, default=0.5)
+    parser.add_argument("--nms-threshold", type=float, default=0.1)
     parser.add_argument("--track", action="store_true")
+    parser.add_argument("--assoc-iou-threshold", type=float, default=0.1)
+    parser.add_argument("--hotstart-delay", type=int, default=15)
+    parser.add_argument("--max-keep-alive", type=int, default=30)
+    parser.add_argument("--recondition-every", type=int, default=16)
+    parser.add_argument("--fill-hole-area", type=int, default=16)
     parser.add_argument("--initial-mask",
                         help="uint8 0/255 mask for first tracked frame")
     parser.add_argument("--refine-points",
@@ -45,13 +56,23 @@ def main(argv=None):
     model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
                                          args.data_root)
     paths = input_paths(args, recipe)
-    with cv.aicore.SamSession(model_path,
-                              device=args.device,
-                              threads=args.threads,
-                              image_size=args.image_size,
-                              sam2_profile=args.sam2_profile) as session:
-        for index, path in enumerate(paths):
-            image = read_image(path)
+    images, metadata = read_inputs(args, paths)
+    results = []
+    with cv.aicore.SamSession(
+            model_path,
+            device=args.device,
+            threads=args.threads,
+            image_size=args.image_size,
+            original_sam_input_height=args.original_sam_input_height,
+            sam2_profile=args.sam2_profile,
+            score_threshold=args.score_threshold,
+            nms_threshold=args.nms_threshold,
+            assoc_iou_threshold=args.assoc_iou_threshold,
+            hotstart_delay=args.hotstart_delay,
+            max_keep_alive=args.max_keep_alive,
+            recondition_every=args.recondition_every,
+            fill_hole_area=args.fill_hole_area) as session:
+        for index, image in enumerate(images):
             boxes = args.boxes
             if boxes is None:
                 relative = recipe["call"].get("relative_box")
@@ -116,9 +137,11 @@ def main(argv=None):
                                          multimask=args.multimask,
                                          score_threshold=args.score_threshold,
                                          nms_threshold=args.nms_threshold)
-            show_result(args, recipe, result, [path], [image])
+            results.append(result)
         if args.track:
             session.reset_tracker()
+    if results:
+        show_sequence(args, recipe, results, paths, images, metadata)
     return 0
 
 

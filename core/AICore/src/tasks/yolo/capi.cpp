@@ -173,6 +173,11 @@ struct aicore_yolo_classify_result {
     std::vector<std::string> class_names;
 };
 
+struct aicore_yolo_detect_classify_result {
+    std::vector<aicore_yolo_classified_detection> rows;
+    std::vector<std::string> class_names;
+};
+
 using aicore::capi::dup_cstr;
 using aicore::capi::json_escape;
 
@@ -1237,6 +1242,7 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         cfg.conf_thres = ctx->conf_thres;
         cfg.iou_thres = ctx->iou_thres;
         cfg.max_det = ctx->top_k > 0 ? (int)ctx->top_k : s->model.meta.max_det;
+        cfg.class_filter = ctx->detection_class_filter;
         std::vector<yolo::OBBDetection> boxes = yolo::postprocess_obb(
                 raw, no, na, s->model.meta, s->anchors.data(),
                 s->anchor_strides.data(), cfg);
@@ -1350,7 +1356,7 @@ aicore_yolo_semantic_result* run_semantic(aicore_yolo_ctx* ctx,
     }
 }
 
-// Shared classify core: checkpoint-baked resize+crop preprocessing,
+// Shared classify core: checkpoint-declared preprocessing,
 // inference, softmax.
 aicore_yolo_classify_result* run_classify(aicore_yolo_ctx* ctx,
                                           const yolo::Image& image) {
@@ -1358,12 +1364,11 @@ aicore_yolo_classify_result* run_classify(aicore_yolo_ctx* ctx,
     try {
         const auto t_e2e = yolo::Clock::now();
         auto t0 = yolo::Clock::now();
-        // Classification uses the checkpoint-baked resize + center crop (no
-        // letterbox), so the canvas is the fixed square imgsz and the graph
-        // never rebuilds.
+        // Classification preprocessing always produces the checkpoint's fixed
+        // square canvas, including full resize for the ResNet composition.
         std::vector<float> input;
         yolo::classify_preprocess(image, s->model.meta.imgsz, input,
-                                  s->model.meta.classify_crop_first);
+                                  s->model.meta.classify_preprocess);
         if (!yolo::session_ensure_canvas(s, s->model.meta.imgsz,
                                          s->model.meta.imgsz)) {
             ctx->last_error = "graph rebuild for the classify canvas failed";
@@ -1575,10 +1580,12 @@ AICORE_CAPI int aicore_yolo_set_class_filter(aicore_yolo_ctx* ctx,
     if (!ctx) return -1;
     if (!ctx->engine ||
         (ctx->engine->model.meta.task != "detect" &&
-         ctx->engine->model.meta.task != "segment") ||
+         ctx->engine->model.meta.task != "segment" &&
+         ctx->engine->model.meta.task != "obb") ||
         ctx->engine->model.meta.has_text_input) {
         ctx->last_error =
-                "class filtering requires closed-set detection or segmentation";
+                "class filtering requires closed-set detection, segmentation "
+                "or OBB";
         return -1;
     }
     const auto& names = effective_class_names(ctx);
@@ -2380,6 +2387,118 @@ AICORE_CAPI aicore_yolo_classify_result* aicore_yolo_classify_image(
         return nullptr;
     }
     return run_classify(ctx, input);
+}
+
+AICORE_CAPI aicore_yolo_detect_classify_result*
+aicore_yolo_detect_classify_image(aicore_yolo_ctx* detector,
+                                  aicore_yolo_ctx* classifier,
+                                  const aicore_image_view* image) {
+    if (!detector) return nullptr;
+    detector->has_timings = false;
+    const auto start = yolo::Clock::now();
+    try {
+        auto require = [](bool valid, const char* message) {
+            if (!valid)
+                throw std::runtime_error(message && *message
+                                                 ? message
+                                                 : "detect/classify failed");
+        };
+        yolo::Image source;
+        require(detector != classifier && aicore_yolo_is_ready(detector) &&
+                        aicore_yolo_is_ready(classifier) &&
+                        image_from_view(image, &source),
+                "invalid detect/classify contexts or image view");
+        require(detector->engine->model.meta.task == "detect" &&
+                        classifier->engine->model.meta.task == "classify",
+                "detect/classify requires detector and classifier models");
+        require(!aicore_cancel_requested(), "cancelled");
+        if (aicore_yolo_detect_image(detector, image) != 0)
+            throw std::runtime_error(detector->last_error);
+        auto timing = detector->timings;
+        auto result = std::make_unique<aicore_yolo_detect_classify_result>();
+        result->class_names = effective_class_names(classifier);
+        result->rows.reserve(detector->last_detections.size());
+        for (const auto& detection : detector->last_detections) {
+            require(!aicore_cancel_requested(), "cancelled");
+            require(std::isfinite(detection.x1) &&
+                            std::isfinite(detection.y1) &&
+                            std::isfinite(detection.x2) &&
+                            std::isfinite(detection.y2) && detection.x1 >= 0 &&
+                            detection.y1 >= 0 && detection.x1 <= detection.x2 &&
+                            detection.y1 <= detection.y2 &&
+                            double(detection.x2) <= source.w &&
+                            double(detection.y2) <= source.h,
+                    "invalid source-image crop bounds");
+            const int x1 = int(detection.x1), y1 = int(detection.y1);
+            const int x2 = int(detection.x2), y2 = int(detection.y2);
+            require(x2 > x1 && y2 > y1, "empty source-image crop");
+            const aicore_image_view crop{
+                    source.rgb + size_t(y1) * source.row_stride_bytes +
+                            size_t(x1) * source.channels,
+                    x2 - x1, y2 - y1, source.row_stride_bytes, image->format};
+            std::unique_ptr<aicore_yolo_classify_result,
+                            decltype(&aicore_yolo_classify_result_free)>
+                    classified(aicore_yolo_classify_image(classifier, &crop),
+                               aicore_yolo_classify_result_free);
+            require(bool(classified), aicore_yolo_last_error(classifier));
+            require(!aicore_cancel_requested(), "cancelled");
+            require(!classified->probs.empty(),
+                    "classifier returned no classes");
+            for (const float probability : classified->probs)
+                require(std::isfinite(probability),
+                        "classifier returned non-finite probabilities");
+            const auto best = std::max_element(classified->probs.begin(),
+                                               classified->probs.end());
+            result->rows.push_back({{float(x1), float(y1), float(x2), float(y2),
+                                     detection.score, detection.class_id},
+                                    int32_t(best - classified->probs.begin()),
+                                    *best});
+            timing.preprocess_ms += classifier->timings.preprocess_ms;
+            timing.inference_ms += classifier->timings.inference_ms;
+        }
+        require(!aicore_cancel_requested(), "cancelled");
+        timing.e2e_ms = yolo::ms_since(start);
+        timing.postprocess_ms =
+                timing.e2e_ms - timing.preprocess_ms - timing.inference_ms;
+        timing.json_ms = 0;
+        detector->timings = timing;
+        detector->has_timings = true;
+        detector->last_error.clear();
+        return result.release();
+    } catch (const std::exception& error) {
+        detector->last_error = error.what();
+    } catch (...) {
+        detector->last_error = "unknown detect/classify composition error";
+    }
+    detector->has_timings = false;
+    return nullptr;
+}
+
+AICORE_CAPI int aicore_yolo_detect_classify_count(
+        const aicore_yolo_detect_classify_result* result) {
+    return result ? int(result->rows.size()) : 0;
+}
+
+AICORE_CAPI aicore_yolo_classified_detection aicore_yolo_detect_classify_at(
+        const aicore_yolo_detect_classify_result* result, int index) {
+    return result && index >= 0 && size_t(index) < result->rows.size()
+                   ? result->rows[size_t(index)]
+                   : aicore_yolo_classified_detection{};
+}
+
+AICORE_CAPI const char* aicore_yolo_detect_classify_class_name(
+        const aicore_yolo_detect_classify_result* result, int index) {
+    if (!result || index < 0 || size_t(index) >= result->rows.size())
+        return nullptr;
+    const int id = result->rows[size_t(index)].class_id;
+    return id >= 0 && size_t(id) < result->class_names.size()
+                   ? result->class_names[size_t(id)].c_str()
+                   : nullptr;
+}
+
+AICORE_CAPI void aicore_yolo_detect_classify_result_free(
+        aicore_yolo_detect_classify_result* result) {
+    delete result;
 }
 
 AICORE_CAPI int aicore_yolo_classify_count(

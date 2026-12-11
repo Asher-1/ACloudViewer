@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// RMBG-1.4 and RMBG-2.0 (BRIA background removal) C API. Extends the port of
+// BiRefNet and BRIA RMBG background-removal C API. Extends the port of
 // https://github.com/Asher-1/RMBG-2.0-GGML.
 //
 // The engine lives in core/AICore/src/tasks/rmbg/ and is accelerated by ggml
@@ -74,8 +74,8 @@ AICORE_CAPI void aicore_rmbg_options_set_normalized_linear_matting(
 
 /** Select the math profile (default "optimized"): one of "default",
  *  "optimized", "strict", "fast", "unsafe-fast".
- *  "optimized" — historical default: Vulkan coopmat whitelist + scalar
- *                 direct conv + F32 flash attention, cuBLAS TF32 on.
+ *  "optimized" — Vulkan scalar matmul + scalar direct conv + F32 flash
+ *                 attention, cuBLAS TF32 on with F32 convolution inputs.
  *  "strict"    — bit-stable FP32 (disables coopmat/dot-product/TF32).
  *  "fast"/"unsafe-fast" — every fast path enabled (no F16 guard rails).
  *  Replaces the RMBG_VULKAN_MODE / RMBG_STRICT_MATH / RMBG_VULKAN_*
@@ -111,7 +111,7 @@ AICORE_CAPI void aicore_rmbg_options_set_vulkan_deform_project(
 AICORE_CAPI void aicore_rmbg_options_set_vulkan_flash_attn(
         aicore_rmbg_options* opts, const char* mode);
 
-/** Load a unified RMBG-1.4 or RMBG-2.0 GGUF. Returns
+/** Load a supported BiRefNet or BRIA RMBG GGUF. Returns
  *  NULL on failure; inspect aicore_rmbg_last_error() for the reason. */
 AICORE_CAPI aicore_rmbg_ctx* aicore_rmbg_load_opts(
         const char* gguf_path, const aicore_rmbg_options* opts);

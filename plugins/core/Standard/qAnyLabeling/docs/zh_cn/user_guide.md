@@ -212,7 +212,7 @@ X-AnyLabeling 默认开启自动保存功能，用户在初次启动界面时，
 | `cuboid3d`    | 字典  | 仅 `cuboid` 使用的 3D 元数据，包含 `version`、`mode`、`vertices2d_order`、`depth_vector`、`source`，用于记录前后面映射和深度向量。 |
 
 
-特殊字段的定义参见 [Shape](../../anylabeling/views/labeling/shape.py) 类。
+特殊字段的定义参见 [Shape](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/views/labeling/shape.py) 类。
 
 当前，用户可通过左侧工具栏中的对应功能选项、画布右键菜单或快捷键创建以下对象：
 
@@ -233,13 +233,13 @@ X-AnyLabeling 默认开启自动保存功能，用户在初次启动界面时，
 **画笔模式**（`Ctrl+N`）：单击确定起点后，沿对象边缘移动鼠标即可自动添加顶点；移动回起点附近时会闭合轮廓并生成 `polygon`。
 
 <p align="center">
-  <img src="../../assets/resources/brush_polygon.gif" alt="在画笔模式下沿对象边界移动光标创建多边形">
+  <img src="../images/brush_polygon.gif" alt="在画笔模式下沿对象边界移动光标创建多边形">
 </p>
 
 **魔术棒**（`Shift+W`）：在目标上按住鼠标左键，可预览与起始像素连通且颜色相近的区域；保持按下并向任意方向拖动可增大颜色容差。释放左键只会保留预览，不会创建对象；单击右键可确认生成 `polygon`，按 `Esc` 可取消。
 
 <p align="center">
-  <img src="../../assets/resources/magic_wand.gif" alt="使用魔术棒根据连通的相似颜色区域创建多边形">
+  <img src="../images/magic_wand.gif" alt="使用魔术棒根据连通的相似颜色区域创建多边形">
 </p>
 
 ### 2.2 编辑对象
@@ -254,7 +254,7 @@ X-AnyLabeling 默认开启自动保存功能，用户在初次启动界面时，
 在编辑模式下，单击画布中的对象即可选中。被选中对象的边框和控制点会高亮显示，右侧 **Shapes** 面板中的对应条目也会同步选中，方便在密集标注场景中确认当前对象。
 
 <p align="center">
-  <img src="../../assets/resources/canvas_shape_selection.gif" alt="在密集标注的画布中依次选中不同对象">
+  <img src="../images/canvas_shape_selection.gif" alt="在密集标注的画布中依次选中不同对象">
 </p>
 
 其他针对特定对象的操作如下：
@@ -278,13 +278,13 @@ X-AnyLabeling 默认开启自动保存功能，用户在初次启动界面时，
 **遍历放大对象**（`Ctrl+Shift+N`）会按顺序将每个对象移至画布中心并放大显示，适合检查边界、顶点等标注细节。再次触发该功能即可切换到下一个对象。
 
 <p align="center">
-  <img src="../../assets/resources/zoom_shapes.gif" alt="逐个居中并放大显示对象">
+  <img src="../images/zoom_shapes.gif" alt="逐个居中并放大显示对象">
 </p>
 
 **遍历选中对象**（`Ctrl+Shift+C`）会在保持当前画布视图的同时，按顺序选中每个对象，适合快速检查或修改标签、属性及其他对象信息。再次触发该功能即可选中下一个对象。
 
 <p align="center">
-  <img src="../../assets/resources/loop_shapes.gif" alt="按顺序逐个选中对象">
+  <img src="../images/loop_shapes.gif" alt="按顺序逐个选中对象">
 </p>
 
 ### 2.3 编辑标签
@@ -379,19 +379,19 @@ X-AnyLabeling 支持调整当前图片的显示效果和标注对象的可见性
 **标注透明度：**拖动 **Opacity** 滑块可调整标注对象和掩码的透明度。标签文字始终保持清晰可见，方便辨认对象类别。
 
 <p align="center">
-  <img src="../../assets/resources/annotation_opacity.gif" alt="通过 Canvas Display 面板调整标注对象和掩码的透明度">
+  <img src="../images/annotation_opacity.gif" alt="通过 Canvas Display 面板调整标注对象和掩码的透明度">
 </p>
 
 **图片亮度：**拖动 **Brightness** 滑块可调亮或调暗底图，不会修改原始图片文件或标注数据。
 
 <p align="center">
-  <img src="../../assets/resources/image_brightness.gif" alt="通过 Canvas Display 面板调整图片亮度">
+  <img src="../images/image_brightness.gif" alt="通过 Canvas Display 面板调整图片亮度">
 </p>
 
 **图片对比度：**拖动 **Contrast** 滑块可增强或减弱底图的明暗层次，便于区分对象边界。
 
 <p align="center">
-  <img src="../../assets/resources/image_contrast.gif" alt="通过 Canvas Display 面板调整图片对比度">
+  <img src="../images/image_contrast.gif" alt="通过 Canvas Display 面板调整图片对比度">
 </p>
 
 如果想将此更改应用到全局，请勾选 `视图` 下拉选项中的 `保持当前亮度` 和 `保持当前对比度` 选项。
@@ -417,7 +417,7 @@ X-AnyLabeling 支持调整当前图片的显示效果和标注对象的可见性
 ### 3.5 导航器
 
 <p align="center">
-  <img src="../../assets/resources/navigator.png" alt="Crosshair Customization">
+  <img src="../images/navigator.png" alt="Crosshair Customization">
 </p>
 
 处理高分辨率图像时，可以通过导航器快速定位到图像的任意区域。
@@ -431,7 +431,7 @@ X-AnyLabeling 支持调整当前图片的显示效果和标注对象的可见性
 ### 3.6 对比视图
 
 <p align="center">
-  <img src="../../assets/resources/compare_view.gif" alt="Compare-View">
+  <img src="../images/compare_view.gif" alt="Compare-View">
 </p>
 
 对比视图可通过分屏界面并排比较两张图像，适用于以下场景：
@@ -474,8 +474,8 @@ X-AnyLabeling 支持导入和导出 YOLO 目标检测、实例分割、旋转框
 
 在导入/导出 YOLO 标注文件之前，需要准备一份标签配置文件，具体如下：
 
-1. 对于 YOLO 目标检测、实例分割和旋转框检测任务，请参考 [classes.txt](../../assets/classes.txt) 准备配置文件，每一行代表一个类别，编号从上至下从 0 开始依次递增。
-2. 对于 YOLO 关键点检测任务，请参考 [yolov8_pose.yaml](../../assets/yolov8_pose.yaml) 进行准备，其中 `has_visible` 参数请参考[官方定义](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format)。
+1. 对于 YOLO 目标检测、实例分割和旋转框检测任务，请参考 [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) 准备配置文件，每一行代表一个类别，编号从上至下从 0 开始依次递增。
+2. 对于 YOLO 关键点检测任务，请参考 [yolov8_pose.yaml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/yolov8_pose.yaml) 进行准备，其中 `has_visible` 参数请参考[官方定义](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format)。
 
 > 要导出 YOLO Pose 格式，需要为每组检测框及其关键点指定 `group_id`，以记录对象之间的从属关系。
 
@@ -499,7 +499,7 @@ X-AnyLabeling 支持导入和导出 YOLO 目标检测、实例分割、旋转框
 
 导出路径默认保存在当前图片目录的同级目录下的 `labels` 文件夹内。
 
-> YOLO 标签文件样式可参考 [demo.txt](../../assets/labels/demo.txt)。
+> YOLO 标签文件样式可参考 [demo.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labels/demo.txt)。
 
 ### 4.2 VOC标签
 
@@ -518,7 +518,7 @@ X-AnyLabeling 支持导入和导出检测及分割任务的 Pascal VOC 标签文
 
 导出路径默认保存在当前图片目录的同级目录下的 `Annotations` 文件夹内。
 
-> VOC 标签文件样式可参考 [demo.xml](../../assets/Annotations/demo.xml)。
+> VOC 标签文件样式可参考 [demo.xml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/Annotations/demo.xml)。
 
 ### 4.3 COCO标签
 
@@ -526,9 +526,9 @@ X-AnyLabeling 支持导入和导出目标检测、实例分割及关键点检测
 
 在导入/导出 COCO 标注文件之前，需要准备一份标签配置文件，具体如下：
 
-1. 对于 COCO 目标检测、实例分割任务，请参考 [classes.txt](../../assets/classes.txt) 准备配置文件，其中每一行代表一个类别，编号从上至下依次递增。
-2. 对于 COCO 关键点检测任务，请参考 [yolov8_pose.yaml](../../assets/yolov8_pose.yaml) 进行准备，其中 `has_visible` 参数请参考[官方定义](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format)。
-3. 对于 COCO 实例分割任务，请参考 [labels.txt](../../assets/labels.txt) 进行准备。
+1. 对于 COCO 目标检测、实例分割任务，请参考 [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) 准备配置文件，其中每一行代表一个类别，编号从上至下依次递增。
+2. 对于 COCO 关键点检测任务，请参考 [yolov8_pose.yaml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/yolov8_pose.yaml) 进行准备，其中 `has_visible` 参数请参考[官方定义](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format)。
+3. 对于 COCO 实例分割任务，请参考 [labels.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labels.txt) 进行准备。
 
 **导入任务**：
 
@@ -546,7 +546,7 @@ X-AnyLabeling 支持导入和导出目标检测、实例分割及关键点检测
 
 导出路径默认保存在当前图片目录的同级目录下的 `annotations` 文件夹内。
 
-> COCO 格式的对应标签文件样式可参考 [annotations](../../assets/annotations) 目录。
+> COCO 格式的对应标签文件样式可参考 [annotations](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/annotations) 目录。
 
 ### 4.4 DOTA标签
 
@@ -567,7 +567,7 @@ X-AnyLabeling 支持导入和导出 DOTA 标签文件（`*.txt`），每行格�
 
 导出路径默认保存在当前图片目录的同级目录下的 `labelTxt` 文件夹内。
 
-> DOTA 标签文件示例参见 [demo_obb.txt](../../assets/labelTxt/demo_obb.txt)。
+> DOTA 标签文件示例参见 [demo_obb.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labelTxt/demo_obb.txt)。
 
 ### 4.5 MASK标签
 
@@ -575,8 +575,8 @@ X-AnyLabeling 支持导入和导出语义分割掩码（`*.png`）。
 
 在导入/导出掩码标注文件之前，需要准备好配置文件，具体如下：
 
-1. 对于彩色图颜色映射表文件，可参考 [mask_color_map.json](../../assets/mask_color_map.json)。
-2. 对于灰度图颜色映射表文件，可参考 [mask_grayscale_map.json](../../assets/mask_grayscale_map.json)。
+1. 对于彩色图颜色映射表文件，可参考 [mask_color_map.json](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/mask_color_map.json)。
+2. 对于灰度图颜色映射表文件，可参考 [mask_grayscale_map.json](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/mask_grayscale_map.json)。
 
 可选的 `label_priority` 对象用于处理多边形重叠。整数越大，类别优先级越高；未配置的类别默认优先级为 `0`。优先级相同时按照 XLABEL `shapes` 数组中的标注层级处理，列表中靠后的形状显示在上层。未配置 `label_priority` 时，仅使用标注层级顺序。该过程只影响导出的语义掩码，不会修改原始标注。
 
@@ -607,7 +607,7 @@ X-AnyLabeling 支持导入和导出语义分割掩码（`*.png`）。
 
 X-AnyLabeling 支持一键导入/导出多目标跟踪任务相关的标签文件。
 
-在导入/导出标注文件之前，需要准备好标签配置文件，具体可参考 [classes.txt](../../assets/classes.txt)，其中每一行代表一个类别，编号由上往下依次递增。
+在导入/导出标注文件之前，需要准备好标签配置文件，具体可参考 [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt)，其中每一行代表一个类别，编号由上往下依次递增。
 
 **导出任务**：
 
@@ -622,7 +622,7 @@ X-AnyLabeling 支持一键导入/导出多目标跟踪任务相关的标签文�
 3. 上传准备好的配置文件。
 4. 选择标签文件（`gt.txt`）所在目录，点击确定即可。
 
-> 标签文件样式可参考 [MOT](../../assets/MOT/) 目录，其中包含三个子文件：`seqinfo.ini`、`det.txt` 和 `gt.txt`。
+> 标签文件样式可参考 [MOT](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/MOT) 目录，其中包含三个子文件：`seqinfo.ini`、`det.txt` 和 `gt.txt`。
 
 **seqinfo.ini**
 
@@ -696,20 +696,20 @@ X-AnyLabeling 支持一键导入/导出以下两种 PPOCR 任务的标签：
 2. `rec_gt.txt`: 识别结果
 3. `crop_img`: 识别结果对应的图片训练数据
 
-具体的标签文件样式可参考 [ppocr-rec](../../assets/ppocr/ppocr-rec/)。
+具体的标签文件样式可参考 [ppocr-rec](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ppocr/ppocr-rec)。
 
 对于**关键信息提取**任务，其导出路径默认保存在当前图片目录的同级目录下的 `ppocr-kie` 文件夹内，其包含：
 
 1. `class_list.txt`: 标签类别列表
 2. `ppocr_kie.json`: KIE 标注结果
 
-具体的标签文件样式可参考 [ppocr-kie](../../assets/ppocr/ppocr-kie/)。
+具体的标签文件样式可参考 [ppocr-kie](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ppocr/ppocr-kie)。
 
 ### 4.8 ODVG标签
 
 X-AnyLabeling 支持一键导入/导出 Grounding 任务相关的标签文件。
 
-在导入/导出 ODVG 标注文件之前，需要准备好一份标签配置文件，具体可参考 [classes.txt](../../assets/classes.txt)，其中每一行代表一个类别，编号从上至下依次递增。
+在导入/导出 ODVG 标注文件之前，需要准备好一份标签配置文件，具体可参考 [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt)，其中每一行代表一个类别，编号从上至下依次递增。
 
 **导入任务**：
 
@@ -724,7 +724,7 @@ X-AnyLabeling 支持一键导入/导出 Grounding 任务相关的标签文件。
 3. 上传准备好的配置文件。
 4. 选择保存路径点击确定即可。
 
-> ODVG 标签文件样式可参考 [ODVG](../../assets/ODVG)。
+> ODVG 标签文件样式可参考 [ODVG](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ODVG)。
 
 ### 4.9 VLM-R1-OVD标签
 
@@ -742,9 +742,9 @@ X-AnyLabeling 支持一键导入/导出 VLM-R1-OVD 标签文件。
 2. 选择对应的任务。
 3. 根据实际需要填写相应的配置项点击确定即可。
 
-其中，[classes.txt](../../assets/classes.txt) 文件用于指定需要导出的类别或短语提示。若不指定，则默认以每张图片为单位检测到所有类别或短语提示作为提示类别进行导出，并自动跳过空标签文件。
+其中，[classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) 文件用于指定需要导出的类别或短语提示。若不指定，则默认以每张图片为单位检测到所有类别或短语提示作为提示类别进行导出，并自动跳过空标签文件。
 
-> VLM-R1-OVD 标签文件导出示例可参考 [vlm_r1_ovd.jsonl](../../assets/vlm_r1_ovd.jsonl) 文件。
+> VLM-R1-OVD 标签文件导出示例可参考 [vlm_r1_ovd.jsonl](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/vlm_r1_ovd.jsonl) 文件。
 
 ### 4.10 MMGD标签
 
@@ -757,7 +757,7 @@ X-AnyLabeling 支持一键导入基于 [MM-Grounding-DINO](https://github.com/op
 3. 上传类别文件。
 4. 选择标签文件所在目录，并根据自己需求勾选感兴趣的类别并设置过滤阈值，点击确定即可。
 
-其中，[classes.txt](../../assets/classes.txt) 文件用于后续标签序号到类别名称的映射，每一行代表一个类别，编号从上至下从 0 开始依次递增。
+其中，[classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) 文件用于后续标签序号到类别名称的映射，每一行代表一个类别，编号从上至下从 0 开始依次递增。
 
 ## 5. 工具栏
 
@@ -804,7 +804,7 @@ X-AnyLabeling 支持一键导入基于 [MM-Grounding-DINO](https://github.com/op
 ### 5.3 标签管理器
 
 <p align="center">
-  <img src="../../assets/resources/label_manager.png" alt="用于重命名、删除、隐藏和调整标签颜色的标签管理器">
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/label_manager.png" alt="用于重命名、删除、隐藏和调整标签颜色的标签管理器">
 </p>
 
 当前，`X-AnyLabeling` 提供对标签对象的全局管理功能。用户可以通过以下操作进行管理：
@@ -832,7 +832,7 @@ X-AnyLabeling 支持一键导入基于 [MM-Grounding-DINO](https://github.com/op
 ### 5.4 对象类型转换器
 
 <p align="center">
-  <img src="../../assets/resources/shape_converter.png" alt="显示源对象类型、目标类型和批量转换进度的对象转换器">
+  <img src="../images/shape_converter.png" alt="显示源对象类型、目标类型和批量转换进度的对象转换器">
 </p>
 
 X-AnyLabeling 提供统一的 **Shape Converter（对象转换器）**。
@@ -859,7 +859,7 @@ X-AnyLabeling 提供统一的 **Shape Converter（对象转换器）**。
 ### 5.5 数字快捷键管理器
 
 <p align="center">
-  <img src="../../assets/resources/digit_shortcut_manager.png" alt="用于给数字键分配绘制模式和默认标签的数字快捷键管理器">
+  <img src="../images/digit_shortcut_manager.png" alt="用于给数字键分配绘制模式和默认标签的数字快捷键管理器">
 </p>
 
 数字快捷键管理器用于为数字键（0–9）配置绘制模式和默认标签。
@@ -900,7 +900,7 @@ digit_shortcuts:
 ### 5.7 对象管理器
 
 <p align="center">
-  <img src="../../assets/resources/shape_manager.png" alt="用于在指定帧范围内批量处理标注和选定对象的对象管理器">
+  <img src="../images/shape_manager.png" alt="用于在指定帧范围内批量处理标注和选定对象的对象管理器">
 </p>
 
 对象管理器用于视频帧序列的批量标注处理，通过 **工具 -> 对象管理器** 或快捷键 **Alt+S** 打开。
@@ -926,7 +926,7 @@ digit_shortcuts:
 ### 6.2 设置软件语言
 
 <p align="center">
-  <img src="../../assets/resources/supported_languages.png" alt="X-AnyLabeling 的中文、英文、日文和韩文界面">
+  <img src="../images/supported_languages.png" alt="X-AnyLabeling 的中文、英文、日文和韩文界面">
 </p>
 
 在界面上方菜单栏中，用户可点击 **语言** 下拉框，选择所需语言进行设置。目前支持 **中文**、**英文**、**日文** 和 **韩文** 四种语言。切换语言后，软件将自动重启，请确保在切换前保存好当前数据，以防数据丢失。
@@ -941,7 +941,7 @@ digit_shortcuts:
 现在大多数常用选项都可以直接在 `Settings`（`Ctrl+0`）中修改，而配置文件仍适用于手动编辑和高级自定义。若手动修改配置文件，建议关闭 X-AnyLabeling 后编辑，并在修改后重新启动软件使其生效。
 
 <p align="center">
-  <img src="../../assets/resources/settings_overview.png" alt="快捷键、常规选项、对象外观和画布行为的设置页面">
+  <img src="../images/settings_overview.png" alt="快捷键、常规选项、对象外观和画布行为的设置页面">
 </p>
 
 ### 7.1 快捷键设置
@@ -1178,64 +1178,64 @@ font_family: null  # null 表示使用系统默认字体，也可填写字体名
 
 ### 8.1 图像分类
 
-- 图像级分类：[链接](../../examples/classification/image-level/README.md)
-- 对象级分类：[链接](../../examples/classification/shape-level/README.md)
+- 图像级分类：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/image-level/README.md)
+- 对象级分类：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/shape-level/README.md)
 
 ### 8.2 目标检测
 
-- 水平目标检测：[链接](../../examples/detection/hbb/README.md)
-- 旋转目标检测：[链接](../../examples/detection/obb/README.md)
+- 水平目标检测：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+- 旋转目标检测：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/obb/README.md)
 
 ### 8.3 图像分割
 
-- 语义分割 & 实例分割：[链接](../../examples/segmentation/README.md)
+- 语义分割 & 实例分割：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/segmentation/README.md)
 
 ### 8.4 姿态估计
 
-- 关键点检测：[链接](../../examples/estimation/pose_estimation/README.md)
+- 关键点检测：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/pose_estimation/README.md)
 
 ### 8.5 人脸估计
 
-- 人脸检测与关键点：[链接](../../examples/estimation/face_estimation/README.md)
+- 人脸检测与关键点：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/face_estimation/README.md)
 
 ### 8.6 多目标跟踪
 
-- 多目标跟踪：[链接](../../examples/multiple_object_tracking/README.md)
+- 多目标跟踪：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/multiple_object_tracking/README.md)
 
 ### 8.7 深度估计
 
-- 深度估计：[链接](../../examples/estimation/depth_estimation/README.md)
+- 深度估计：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/depth_estimation/README.md)
 
 ### 8.8 光学字符识别
 
-- 文本检测与识别：[链接](../../examples/optical_character_recognition/text_recognition/README.md)
-- 关键信息提取：[链接](../../examples/optical_character_recognition/key_information_extraction/README.md)
+- 文本检测与识别：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/optical_character_recognition/text_recognition/README.md)
+- 关键信息提取：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/optical_character_recognition/key_information_extraction/README.md)
 
 ### 8.9 交互式视频目标分割
 
-- SAM 2 Video：[链接](../../examples/interactive_video_object_segmentation/sam2/README.md)
-- SAM 3 Video：[链接](../../examples/interactive_video_object_segmentation/sam3/README.md)
+- SAM 2 Video：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam2/README.md)
+- SAM 3 Video：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam3/README.md)
 
 ### 8.10 抠图
 
-- 图像抠图：[链接](../../examples/matting/image_matting/README.md)
+- 图像抠图：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/matting/image_matting/README.md)
 
 ### 8.11 视觉-语言
 
-- Rex-Omni: [链接](../../examples/vision_language/rexomni/README.md)
-- Florence 2：[链接](../../examples/vision_language/florence2/README.md)
+- Rex-Omni: [链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/rexomni/README.md)
+- Florence 2：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/florence2/README.md)
 - WeVisOne-VL（qAnyLabeling 本地模型）：参见插件 README 的 [Model panel](../../README.md#model-panel)
 
 ### 8.12 目标计数
 
-- GeCo：[链接](../../examples/counting/geco/README.md)
-- GeCo2：[链接](../../examples/counting/geco2/README.md)
+- GeCo：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/counting/geco/README.md)
+- GeCo2：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/counting/geco2/README.md)
 
 ### 8.13 视觉定位
 
-- YOLOE：[链接](../../examples/grounding/yoloe/README.md)
-- SAM 3：[链接](../../examples/grounding/sam3/README.md)
-- LocateAnything：[链接](../../examples/grounding/locateanything/README.md)
+- YOLOE：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/yoloe/README.md)
+- SAM 3：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/sam3/README.md)
+- LocateAnything：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/locateanything/README.md)
 
 ## 9. 模型
 
@@ -1250,6 +1250,6 @@ qAnyLabeling 模型面板中有两个作用于多个任务的控件，说明见�
 - 视觉问答：[链接](./vqa.md)
 - 图像分类器：[链接](./image_classifier.md)
 - 视频分类器：[链接](./video_classifier.md)
-- Ultralytics 训练平台：[链接](../../examples/training/ultralytics/README.md)
+- Ultralytics 训练平台：[链接](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/training/ultralytics/README.md)
 - 文档解析与智能文字识别：[链接](./paddle_ocr.md)
 - 3D 点云标注：[链接](./point_cloud.md)

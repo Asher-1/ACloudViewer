@@ -3,7 +3,6 @@ target_sources( ${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/qMultiViewRecon.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconModelCatalog.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconPi4Sampling.h
-        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconGeometry.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconReconstruction.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconBundleAdjust.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconSceneMeta.h

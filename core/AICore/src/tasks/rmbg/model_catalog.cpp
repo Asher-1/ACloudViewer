@@ -18,22 +18,21 @@ static constexpr const char* kDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
         "trellis2-ggml/";
 
-// 3 quantization suffixes. These must match the assets actually published in
-// the trellis2-ggml release (verified by the test_catalog_remote_assets test);
-// rmbg_q8_0.gguf / rmbg_q4_K.gguf do not exist upstream.
-static constexpr const char* kQuantSuffixes[] = {"f32", "f16", "q8"};
+static constexpr const char* kQuantSuffixes[] = {"f32", "f16", "q8_corrected"};
 
 static constexpr int kQuantCount =
         sizeof(kQuantSuffixes) / sizeof(kQuantSuffixes[0]);
 
 // Descriptive quant notes.
 static constexpr const char* kQuantNotes[] = {
-        "F32 \xe2\x80\x94 full precision reference",
-        "F16 \xe2\x80\x94 half precision (recommended)",
-        "Q8 \xe2\x80\x94 8-bit quant, best accuracy/size trade",
+        "F32 full precision reference",
+        "F16 half precision",
+        "Q8 with quantized residual correction (recommended)",
 };
 
-static constexpr const char* kLicenseNote =
+static constexpr const char* kBiRefNetLicenseNote =
+        "MIT; ZhengPeng7/BiRefNet weights";
+static constexpr const char* kBriaLicenseNote =
         "CC BY-NC 4.0 (non-commercial); commercial license from BRIA";
 
 struct ModelRow {
@@ -47,17 +46,17 @@ struct ModelRow {
 // Build the model list at init time.
 static std::vector<ModelRow> buildModels() {
     std::vector<ModelRow> rows;
-    rows.reserve(kQuantCount);
+    rows.reserve(kQuantCount + 3);
     for (int qi = 0; qi < kQuantCount; ++qi) {
         std::string filename =
                 std::string("rmbg_") + kQuantSuffixes[qi] + ".gguf";
         std::string url = std::string(kDownloadBase) + filename;
-        std::string display = std::string("RMBG-2.0 ") + kQuantNotes[qi];
+        std::string display = std::string("BiRefNet-Swin-L ") + kQuantNotes[qi];
         rows.push_back({aicore::capi::dup_cstr(filename.c_str()),
                         aicore::capi::dup_cstr(url.c_str()),
                         aicore::capi::dup_cstr(display.c_str()),
                         aicore::capi::dup_cstr(kQuantNotes[qi]),
-                        aicore::capi::dup_cstr(kLicenseNote)});
+                        aicore::capi::dup_cstr(kBiRefNetLicenseNote)});
     }
     rows.push_back({"bria-rmbg-1.4-source-f32.gguf", nullptr,
                     "RMBG-1.4 original-source F32", "F32 source conversion",
@@ -67,14 +66,14 @@ static std::vector<ModelRow> buildModels() {
                     "c07bef99b3df6209ad84a4af8e0e12953dac07ec/"
                     "bria-rmbg-2.0-source-f32.gguf",
                     "RMBG-2.0 original-source F32", "F32 source conversion",
-                    kLicenseNote});
+                    kBriaLicenseNote});
     rows.push_back({"bria-rmbg-2.0-source-dynamic-u8.gguf",
                     "https://huggingface.co/Asher-1/RMBG-2.0-GGUF/resolve/"
                     "c07bef99b3df6209ad84a4af8e0e12953dac07ec/"
                     "bria-rmbg-2.0-source-dynamic-u8.gguf",
                     "RMBG-2.0 original-source dynamic U8",
                     "Original dynamic U8 activation quantization",
-                    kLicenseNote});
+                    kBriaLicenseNote});
     return rows;
 }
 

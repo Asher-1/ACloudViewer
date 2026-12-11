@@ -48,7 +48,10 @@ def _selection(ai, tasks, models):
     ]
     missing = []
     if models == "default":
-        recipes = [item for item in recipes if item["default"]]
+        recipes = [
+            item for item in recipes
+            if item.get("batch_default", item["default"])
+        ]
         if tasks != "all":
             absent = selected_tasks - {item["task"] for item in recipes}
             if absent:
@@ -106,6 +109,91 @@ def _read_image(path, *, background=None):
                                             background * (1 - alpha)),
                                     dtype=np.uint8)
     return np.ascontiguousarray(image[:, :, :3])
+
+
+def _resize_pi4_frame(frame, max_size, target=None):
+    """Use the plugin's shared-size, multiple-of-16 Lanczos input sampling."""
+    import cv2
+
+    if max_size < 16:
+        raise ValueError('Pi4 input size must be at least 16')
+    if target is None:
+        height, width = frame.shape[:2]
+        scale = max_size / max(width, height)
+        target = tuple(
+            max(16,
+                round(side * scale / 16) * 16) for side in (width, height))
+    return cv2.resize(frame, target, interpolation=cv2.INTER_LANCZOS4)
+
+
+def _read_video(path,
+                *,
+                stride=1,
+                max_frames=150,
+                max_size=512,
+                sample_fps=None,
+                limit_before_stride=False):
+    """Decode RGB frames; max_frames=0 selects all sampled frames."""
+    import cv2
+    import numpy as np
+
+    if (stride < 1 or max_frames < 0 or
+        (max_size is not None and max_size < 16) or
+        (sample_fps is not None and sample_fps <= 0)):
+        raise ValueError(
+            'Video stride must be positive, frame limit nonnegative; size >= 16'
+        )
+    capture = cv2.VideoCapture(str(path))
+    images, indices, sampled_indices, target = [], [], [], None
+    try:
+        if not capture.isOpened():
+            raise ValueError('Cannot open video: ' + str(path))
+        fps = float(capture.get(cv2.CAP_PROP_FPS))
+        if not np.isfinite(fps) or fps <= 0:
+            if sample_fps is None:
+                raise ValueError('Video has no valid source frame rate')
+            fps = 30.0  # Same fallback as the LingBot plugin.
+        interval = max(1, int(fps / sample_fps + .5)) if sample_fps else 1
+        index = 0
+        while not max_frames or len(images) < max_frames:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            sampled_index = index // interval
+            if limit_before_stride and max_frames and sampled_index >= max_frames:
+                break
+            if index % interval == 0 and sampled_index % stride == 0:
+                resized = (_resize_pi4_frame(frame, max_size, target)
+                           if max_size is not None else frame)
+                target = resized.shape[1::-1]
+                images.append(np.ascontiguousarray(resized[:, :, ::-1]))
+                indices.append(index)
+                sampled_indices.append(sampled_index)
+            index += 1
+    finally:
+        capture.release()
+    if not images:
+        raise ValueError('Video contains no decodable sampled frames')
+    return images, dict(source_frame_indices=np.asarray(indices),
+                        sampled_frame_indices=np.asarray(sampled_indices),
+                        source_fps=fps,
+                        timestamps=np.asarray(indices, dtype=float) / fps)
+
+
+def _video_preset(ai, recipe, path, data_root):
+    """Read sampling from the same verified official catalog as the plugin."""
+    options = recipe.get('input_options', {})
+    if not options.get('catalog'):
+        return {}
+    identity = recipe['inputs'][0]['asset']
+    relative = Path(options['catalog'])
+    paths = ai.prepare_sample(identity, data_root)
+    catalog = next(
+        Path(p)
+        for p in paths
+        if Path(p).parts[-len(relative.parts):] == relative.parts)
+    return next((row for row in json.loads(catalog.read_text())
+                 if row['file'] == Path(path).name), {})
 
 
 def _prepare_recipe(ai, recipe, data_root, model_cache, sample_cache):
@@ -228,14 +316,37 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                     lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
             result = method(points.reshape(-1, dimension), **call)
         else:
-            images = ([] if recipe.get("feature_extractor") == "sift" else [
-                _read_image(
-                    path,
-                    background=255 if kind in ("GaussianSession",
-                                               "InstantMeshSession",
-                                               "TrellisSession") else None)
-                for path in input_paths
-            ])
+            video_metadata = {}
+            if kind in ('MultiViewReconSession', 'LingbotSession', 'SamSession',
+                        'YoloSession', 'TaggingSession',
+                        'RelationSession') and len(input_paths) == 1 and Path(
+                            input_paths[0]).suffix.lower() in ('.mp4', '.avi',
+                                                               '.mov', '.mkv',
+                                                               '.webm'):
+                # Preparation already verified every member of this bundle.
+                source = Path(input_paths[0])
+                sampling = recipe.get('input_options', {})
+                catalog = source.parent / Path(
+                    sampling.get('catalog', 'catalog.json')).name
+                preset = next((row for row in json.loads(catalog.read_text())
+                               if row['file'] == source.name),
+                              {}) if catalog.is_file() else {}
+                images, video_metadata = _read_video(
+                    source,
+                    stride=preset.get('stride', 1),
+                    max_frames=sampling.get('max_frames', 150),
+                    max_size=(options.get('image_size') or
+                              sampling.get('max_size', 512))
+                    if recipe.get('mode') == 'pi4' else None)
+            else:
+                images = ([] if recipe.get("feature_extractor") == "sift" else [
+                    _read_image(
+                        path,
+                        background=255 if kind in ("GaussianSession",
+                                                   "InstantMeshSession",
+                                                   "TrellisSession") else None)
+                    for path in input_paths
+                ])
             if kind == "Sam3DSession":
                 from cloudViewer import io
                 images = [
@@ -315,6 +426,16 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                 tto_steps = int(call.pop(
                     "tto_steps", 0)) if kind == "QuerySplatSession" else 0
                 result = method(images, **call)
+                if video_metadata:
+                    result = dict(
+                        frames=result) if kind == 'LingbotSession' else {
+                            name: item
+                            for name in dir(result)
+                            if not name.startswith('_') and not callable(
+                                item := getattr(result, name))
+                        }
+                    result.update(video_metadata)
+                    result['input_images'] = np.stack(images)
                 if kind == "QuerySplatSession":
                     tto = active.run_tto(tto_steps) if tto_steps else None
                     result = {
@@ -333,7 +454,14 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                                 landmark_model=extra["landmark_model"],
                                 **call)
             else:
-                result = method(images[0], **call)
+                if video_metadata:
+                    result = dict(sequence_results=[
+                        method(image, **call) for image in images
+                    ],
+                                  input_images=images,
+                                  **video_metadata)
+                else:
+                    result = method(images[0], **call)
         timings["inference_ms"] = (time.perf_counter() - started) * 1000
         return result
 
@@ -342,8 +470,16 @@ def _save_result(result, directory):
     import numpy as np
 
     arrays = {}
+    binaries = {}
 
     def encode(value):
+        if isinstance(value, bytes):
+            if not value:
+                return None
+            name = "asset_" + str(
+                len(binaries)) + (".glb" if value[:4] == b"glTF" else ".bin")
+            binaries[name] = value
+            return {"file": name, "size": len(value)}
         if isinstance(value, np.ndarray):
             key = "array_" + str(len(arrays))
             arrays[key] = value
@@ -379,6 +515,10 @@ def _save_result(result, directory):
     metadata.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n",
                         encoding="utf-8")
     outputs = [str(metadata)]
+    for name, value in binaries.items():
+        target = directory / name
+        target.write_bytes(value)
+        outputs.append(str(target))
     if arrays:
         archive = directory / "arrays.npz"
         np.savez_compressed(archive, **arrays)

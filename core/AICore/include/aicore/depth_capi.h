@@ -192,6 +192,14 @@ AICORE_CAPI int aicore_depth_depth_pose_multi(
         const char** image_paths,
         int n_images,
         aicore_depth_multiview_result* out);
+/* In-memory equivalent; images and their strided pixel storage are borrowed
+   for the call. Uses the same sequential/joint/nested pipeline and owned
+   result as the path entry point. */
+AICORE_CAPI int aicore_depth_depth_pose_images(
+        aicore_depth_ctx* ctx,
+        const aicore_image_view* images,
+        int n_images,
+        aicore_depth_multiview_result* out);
 /* Single-image 3D export. Runs the native depth+pose pipeline, captures the
    processed-resolution RGB colors, and writes a glTF-2.0 binary point cloud to
    out_glb. Returns 0 ok, -1 error (see aicore_depth_last_error). */

@@ -156,6 +156,7 @@ struct sam3_params {
                                             // the platform auto order
     int seed = 42;
     int encode_img_size = 0;  // 0 = model default; override input resolution
+    int original_sam_input_height = 684;
     aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
 };
 
