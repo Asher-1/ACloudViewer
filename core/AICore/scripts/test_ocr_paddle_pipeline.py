@@ -340,9 +340,11 @@ class GpuPageReferenceTest(unittest.TestCase):
     def test_onnx_page_provider_must_be_cuda_with_tf32_disabled(self):
         import run_ocr_source_pipeline as source
         session = Mock()
+        ort = Mock()
         for actual in (["CPUExecutionProvider"], ["CUDAExecutionProvider", "CPUExecutionProvider"]):
             session.get_providers.return_value = actual
-            with patch("onnxruntime.InferenceSession", return_value=session) as create:
+            with patch.dict(sys.modules, {"onnxruntime": ort}), \
+                    patch.object(ort, "InferenceSession", return_value=session) as create:
                 if actual[0] == "CPUExecutionProvider":
                     with self.assertRaisesRegex(RuntimeError, "silently fell back"):
                         source.source_session(Path("source.onnx"), 4, True)
