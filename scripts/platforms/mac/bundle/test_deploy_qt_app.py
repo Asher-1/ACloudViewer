@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,6 +26,10 @@ class DeployQtAppTests(unittest.TestCase):
                 "site-packages/numpy/_core/_multiarray_tests.so",
                 "site-packages/numpy-2.0.dist-info/METADATA",
                 "site-packages/numpy.libs/blas.dylib",
+                "site-packages/setuptools/__init__.py",
+                "site-packages/setuptools-75.0.dist-info/METADATA",
+                "site-packages/_distutils_hack/__init__.py",
+                "site-packages/distutils-precedence.pth",
                 "site-packages/pip/_internal/operations/build/__init__.py",
                 "site-packages/pip/_vendor/test/runtime.py",
                 "site-packages/pip-26.0.dist-info/entry_points.txt",
@@ -35,19 +41,49 @@ class DeployQtAppTests(unittest.TestCase):
                 "site-packages/numpy/_core/tests/test_math.py",
                 "site-packages/numpy/random/tests/data/sample.csv",
                 "site-packages/numpy/benchmarks/data.dat",
+                "site-packages/pytest/__init__.py",
+                "site-packages/_pytest/__init__.py",
+                "site-packages/pytest-7.4.4.dist-info/METADATA",
             )
             for name in (*keep, *omit):
                 path = source / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"fixture")
-            with patch("bundle_slim.load_release_packages", return_value=["numpy", "pip"]):
+            (source / "site-packages/setuptools/__init__.py").write_text(
+                "import _distutils_hack\nVERSION = _distutils_hack.VERSION\n",
+                encoding="utf-8",
+            )
+            (source / "site-packages/_distutils_hack/__init__.py").write_text(
+                'VERSION = "fixture"\n', encoding="utf-8")
+            (source / "site-packages/distutils-precedence.pth").write_text(
+                "import _distutils_hack\n", encoding="utf-8")
+            with patch("bundle_slim.load_release_packages",
+                       return_value=["numpy", "pip", "setuptools"]):
                 copy_python_stdlib(source, dest)
                 copy_release_site_packages(source / "site-packages", dest / "site-packages")
+            special_contents = {
+                "site-packages/setuptools/__init__.py": (
+                    b"import _distutils_hack\nVERSION = _distutils_hack.VERSION\n"),
+                "site-packages/_distutils_hack/__init__.py": b'VERSION = "fixture"\n',
+                "site-packages/distutils-precedence.pth": b"import _distutils_hack\n",
+            }
             for name in keep:
-                self.assertEqual((dest / name).read_bytes(), b"fixture", name)
+                self.assertEqual((dest / name).read_bytes(),
+                                 special_contents.get(name, b"fixture"), name)
             for name in omit:
                 self.assertFalse((dest / name).exists(), name)
                 self.assertTrue((source / name).exists(), name)
+            result = subprocess.run(
+                [sys.executable, "-S", "-c",
+                 "import site, sys; site.addsitedir(sys.argv[1]); "
+                 "sys.path.insert(0, sys.argv[1]); import setuptools; "
+                 "assert setuptools.VERSION == 'fixture'",
+                 str(dest / "site-packages")],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((dest / "site-packages/pytest").exists())
+            self.assertFalse((dest / "site-packages/_pytest").exists())
 
     def test_copies_cocoa_and_offscreen_platform_plugins(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

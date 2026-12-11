@@ -123,6 +123,16 @@ def _package_paths(src: Path, pkg: str) -> list[Path]:
     elif pkg_py.is_file():
         paths.append(pkg_py)
     paths.extend(sorted(src.glob(f"{pkg}-*.dist-info")))
+    if pkg == "setuptools":
+        distutils_hack_dir = src / "_distutils_hack"
+        distutils_hack_module = src / "_distutils_hack.py"
+        if distutils_hack_dir.is_dir():
+            paths.append(distutils_hack_dir)
+        elif distutils_hack_module.is_file():
+            paths.append(distutils_hack_module)
+        hook = src / "distutils-precedence.pth"
+        if hook.is_file():
+            paths.append(hook)
     return paths
 
 
@@ -133,8 +143,19 @@ def verify_release_site_packages(src: Path) -> None:
             continue
         if pkg == "wheel":
             continue
-        if not _package_paths(src, pkg):
+        has_setuptools = pkg != "setuptools" or (src / "setuptools").is_dir() or (
+            src / "setuptools.py"
+        ).is_file()
+        if not _package_paths(src, pkg) or not has_setuptools:
             missing.append(pkg)
+        if pkg == "setuptools":
+            has_distutils_hack = (src / "_distutils_hack").is_dir() or (
+                src / "_distutils_hack.py"
+            ).is_file()
+            if not has_distutils_hack:
+                missing.append("setuptools runtime module _distutils_hack")
+            if not (src / "distutils-precedence.pth").is_file():
+                missing.append("setuptools runtime hook distutils-precedence.pth")
     if missing:
         raise RuntimeError(
             "Missing site-packages for minimal python bundle: "

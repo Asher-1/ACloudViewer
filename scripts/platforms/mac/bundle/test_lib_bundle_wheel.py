@@ -22,6 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import lib_bundle_wheel as bundler  # noqa: E402
+import bundle_slim  # noqa: E402
 
 
 def encode_version(major, minor=0, patch=0):
@@ -312,6 +313,55 @@ class CMakePackagingTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("SDK archives in signed runtime bundle", result.stderr)
             self.assertEqual(archive.read_bytes(), b"signed resource")
+
+    def test_release_copy_keeps_setuptools_runtime_closure_without_pytest(self):
+        with tempfile.TemporaryDirectory(prefix="python runtime closure ") as tmp:
+            root = pathlib.Path(tmp)
+            source = root / "source"
+            dest = root / "installed"
+            (source / "setuptools").mkdir(parents=True)
+            (source / "_distutils_hack").mkdir()
+            (source / "setuptools-75.0.dist-info").mkdir()
+            (source / "setuptools" / "__init__.py").write_text(
+                "import _distutils_hack\nVERSION = _distutils_hack.VERSION\n",
+                encoding="utf-8",
+            )
+            (source / "_distutils_hack" / "__init__.py").write_text(
+                'VERSION = "fixture"\n', encoding="utf-8")
+            (source / "setuptools-75.0.dist-info" / "METADATA").write_text(
+                "Name: setuptools\n", encoding="utf-8")
+            (source / "distutils-precedence.pth").write_text(
+                "import _distutils_hack\n", encoding="utf-8")
+            (source / "pytest").mkdir()
+            (source / "pytest" / "__init__.py").write_text("\n", encoding="utf-8")
+            (source / "_pytest").mkdir()
+            (source / "_pytest" / "__init__.py").write_text("\n", encoding="utf-8")
+            with mock.patch.object(bundle_slim, "load_release_packages",
+                                   return_value=["setuptools"]):
+                bundle_slim.copy_release_site_packages(source, dest)
+
+            result = subprocess.run(
+                [sys.executable, "-S", "-c",
+                 "import site, sys; site.addsitedir(sys.argv[1]); "
+                 "sys.path.insert(0, sys.argv[1]); import setuptools; "
+                 "assert setuptools.VERSION == 'fixture'",
+                 str(dest)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((dest / "distutils-precedence.pth").is_file())
+            self.assertFalse((dest / "pytest").exists())
+            self.assertFalse((dest / "_pytest").exists())
+
+    def test_release_copy_rejects_incomplete_setuptools_runtime(self):
+        with tempfile.TemporaryDirectory(prefix="python runtime closure ") as tmp:
+            source = pathlib.Path(tmp) / "source"
+            (source / "setuptools").mkdir(parents=True)
+            (source / "setuptools" / "__init__.py").write_text("\n", encoding="utf-8")
+            with mock.patch.object(bundle_slim, "load_release_packages",
+                                   return_value=["setuptools"]):
+                with self.assertRaisesRegex(RuntimeError, "_distutils_hack"):
+                    bundle_slim.verify_release_site_packages(source)
 
     def test_aicore_has_one_canonical_runtime_copy_on_every_platform(self):
         repo = HERE.parents[3]
