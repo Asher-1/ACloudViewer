@@ -169,13 +169,10 @@ TEST_F(RmbgCApiContract, OptionsFailedLoadAndInferenceOutputOwnership) {
               -1);
 }
 
-TEST_F(RmbgCApiContract, PublishedCatalogHasThreeQuantizations) {
-    // Model catalog contract.
-    // 3 quantized variants: f32, f16, q8 (must match the trellis2-ggml
-    // release assets; rmbg_q8_0.gguf / rmbg_q4_K.gguf do not exist).
+TEST_F(RmbgCApiContract, PublishedCatalogHasSupportedQuantizations) {
     EXPECT_EQ(aicore_rmbg_model_count(), 6);
     static const char* kExpectedFilenames[] = {"rmbg_f32.gguf", "rmbg_f16.gguf",
-                                               "rmbg_q8.gguf"};
+                                               "rmbg_q8_corrected.gguf"};
     for (int i = 0; i < 3; ++i) {
         const aicore_rmbg_model_entry* e = aicore_rmbg_model_at(i);
         EXPECT_TRUE(e != nullptr && e->filename != nullptr &&
@@ -207,7 +204,10 @@ TEST_F(RmbgCApiContract, PublishedCatalogHasThreeQuantizations) {
     EXPECT_EQ(aicore_rmbg_model_at(6), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_f16.gguf"), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_f32.gguf"), nullptr);
-    EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_q8.gguf"), nullptr);
+    EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_q8_corrected.gguf"), nullptr);
+    EXPECT_STREQ(
+            aicore_rmbg_model_at(aicore_rmbg_model_default_index())->filename,
+            "rmbg_q8_corrected.gguf");
     EXPECT_EQ(aicore_rmbg_model_by_filename("nope.gguf"), nullptr);
     EXPECT_TRUE(aicore_rmbg_model_download_base() != nullptr &&
                 std::strstr(aicore_rmbg_model_download_base(),

@@ -41,11 +41,35 @@ void pybind_aicore_querysplat_QuerySplat(pybind11::module& ai) {
                     });
 
     querysplatsession.def(
-            py::init<const std::string&, const std::string&, const std::string&,
-                     int, bool, const std::string&, double, double>(),
+            py::init([](const std::string& encoder_path,
+                        const std::string& decoder_path,
+                        const std::string& device, int threads,
+                        bool f32_accuracy, const std::string& lpips_path,
+                        double tto_lr, double tto_lpips_weight,
+                        const std::array<int, 2>& image_size,
+                        const std::array<float, 3>& background,
+                        float opacity_threshold, int tto_steps,
+                        py::iterable snapshot_steps,
+                        const std::string& snapshot_dir) {
+                std::vector<int32_t> steps;
+                for (const auto& value : snapshot_steps)
+                    steps.push_back(py::cast<int32_t>(value));
+                py::gil_scoped_release release;
+                return std::unique_ptr<aicore::QuerySplatSession>(
+                        new aicore::QuerySplatSession(
+                                encoder_path, decoder_path, device, threads,
+                                f32_accuracy, lpips_path, tto_lr,
+                                tto_lpips_weight, image_size, background,
+                                opacity_threshold, tto_steps, steps,
+                                snapshot_dir));
+            }),
             "encoder_path"_a, "decoder_path"_a, "device"_a = "auto",
             "threads"_a = 0, "f32_accuracy"_a = true, "lpips_path"_a = "",
             py::kw_only(), "tto_lr"_a = 5e-3, "tto_lpips_weight"_a = 0.05,
+            "image_size"_a = std::array<int, 2>{0, 0},
+            "background"_a = std::array<float, 3>{0.5f, 0.5f, 0.5f},
+            "opacity_threshold"_a = 0.05f, "tto_steps"_a = 0,
+            "tto_snapshot_steps"_a = py::tuple(), "tto_snapshot_dir"_a = "",
             "Load existing local encoder/decoder GGUF files without downloads. "
             "device='auto' permits native fallback; an explicitly unavailable "
             "backend raises an error. threads=0 uses the native default. "
@@ -53,8 +77,13 @@ void pybind_aicore_querysplat_QuerySplat(pybind11::module& ai) {
             "including CPU TTO reduction order and GPU attention precision. "
             "tto_lr is the positive AdamW learning rate; tto_lpips_weight is "
             "nonnegative. Provide local LPIPS weights for run_tto() with a "
-            "positive LPIPS weight, or set tto_lpips_weight=0 to skip LPIPS.",
-            py::call_guard<py::gil_scoped_release>());
+            "positive LPIPS weight, or set tto_lpips_weight=0 to skip LPIPS. "
+            "image_size is (height,width), with (0,0) using decoder metadata. "
+            "background is RGB in [0,1] for rendering/TTO; opacity_threshold "
+            "controls native PLY export filtering. tto_steps configures the "
+            "default run_tto() count (0 disables configured TTO). "
+            "tto_snapshot_steps optionally saves PLY checkpoints (0 is the "
+            "feed-forward seed) under an existing tto_snapshot_dir.");
 
     bindSessionLifetime(querysplatsession);
 
@@ -79,9 +108,10 @@ void pybind_aicore_querysplat_QuerySplat(pybind11::module& ai) {
             "seeds subsequent render(), run_tto() and export_ply() calls.");
 
     querysplatsession.def(
-            "run_tto", &aicore::QuerySplatSession::RunTTO, "steps"_a,
-            "Refine the most recent reconstruction for a positive "
-            "number of steps. Requires successful infer() and "
+            "run_tto", &aicore::QuerySplatSession::RunTTO, "steps"_a = 0,
+            "Refine the most recent reconstruction. A positive steps argument "
+            "overrides the configured count; zero uses constructor tto_steps. "
+            "Requires successful infer() and "
             "LPIPS weights supplied at construction when their weight is "
             "positive. Returns "
             "owned final Gaussians and pre-update per-step "

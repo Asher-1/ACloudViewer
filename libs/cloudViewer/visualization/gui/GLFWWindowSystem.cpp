@@ -8,6 +8,8 @@
 #include "visualization/gui/GLFWWindowSystem.h"
 
 #include <GLFW/glfw3.h>
+#include <Image.h>
+#include <ImageIO.h>
 
 #include <iostream>
 #include <unordered_map>
@@ -168,8 +170,23 @@ GLFWWindowSystem::OSWindow GLFWWindowSystem::CreateOSWindow(Window* o3d_window,
     glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_FLOATING,
                    ((flags & FLAG_TOPMOST) != 0 ? GLFW_TRUE : GLFW_FALSE));
+#if defined(__linux__)
+    glfwWindowHintString(GLFW_X11_CLASS_NAME, "CloudViewer");
+    glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "cloudviewer");
+#endif
 
     auto* glfw_window = glfwCreateWindow(width, height, title, NULL, NULL);
+
+#if !defined(__APPLE__)
+    const auto icon = io::CreateImageFromFile(
+            std::string(Application::GetInstance().GetResourcePath()) +
+            "/cloudviewer_icon.png");
+    if (icon && icon->HasData() && icon->num_of_channels_ == 4 &&
+        icon->bytes_per_channel_ == 1) {
+        GLFWimage image{icon->width_, icon->height_, icon->data_.data()};
+        glfwSetWindowIcon(glfw_window, 1, &image);
+    }
+#endif
 
     glfwSetWindowUserPointer(glfw_window, o3d_window);
     glfwSetWindowSizeCallback(glfw_window, ResizeCallback);

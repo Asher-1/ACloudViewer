@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// ReID C API implementation: a classify-task YOLO session wrapped with the
+// ReID C API implementation: a native ReID or classify-task session with the
 // official appearance-embedding extraction semantics (save_one_box crops,
 // square stretch to the model input, pooled pre-linear feature readback).
 
@@ -211,6 +211,11 @@ AICORE_CAPI void aicore_reid_free(aicore_reid_ctx* ctx) {
 
 AICORE_CAPI int aicore_reid_is_ready(const aicore_reid_ctx* ctx) {
     return ctx != nullptr && ctx->engine != nullptr ? 1 : 0;
+}
+
+AICORE_CAPI const char* aicore_reid_context_device(const aicore_reid_ctx* ctx) {
+    if (ctx == nullptr || ctx->engine == nullptr) return "";
+    return ctx->engine->backend.device_name.c_str();
 }
 
 AICORE_CAPI const char* aicore_reid_last_error(const aicore_reid_ctx* ctx) {

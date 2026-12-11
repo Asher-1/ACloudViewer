@@ -342,7 +342,7 @@ int aicore_wevisone_result_has_masks(const aicore_wevisone_ctx* ctx) {
 
 int32_t aicore_wevisone_result_matte_count(const aicore_wevisone_ctx* ctx) {
     return aicore_wevisone_result_has_masks(ctx) != 0
-                   ? aicore_wevisone_result_box_count(ctx)
+                   ? static_cast<int32_t>(ctx->last.mattes.size())
                    : 0;
 }
 
@@ -351,7 +351,7 @@ int aicore_wevisone_result_matte_size(const aicore_wevisone_ctx* ctx,
                                       int32_t* out_width,
                                       int32_t* out_height) {
     if (ctx == nullptr || out_width == nullptr || out_height == nullptr ||
-        index != 0 || !ctx->last.masks_decoded) {
+        index < 0 || index >= aicore_wevisone_result_matte_count(ctx)) {
         return -1;
     }
     *out_width = ctx->last.matte_width;
@@ -361,9 +361,10 @@ int aicore_wevisone_result_matte_size(const aicore_wevisone_ctx* ctx,
 
 const float* aicore_wevisone_result_matte_data(const aicore_wevisone_ctx* ctx,
                                                int32_t index) {
-    if (ctx == nullptr || index != 0 || !ctx->last.masks_decoded)
+    if (ctx == nullptr || index < 0 ||
+        index >= aicore_wevisone_result_matte_count(ctx))
         return nullptr;
-    return ctx->last.matte.data();
+    return ctx->last.mattes[index].data();
 }
 
 int32_t aicore_wevisone_result_prompt_tokens(const aicore_wevisone_ctx* ctx) {
@@ -457,7 +458,7 @@ int32_t aicore_wevisone_result_matte_count_at(const aicore_wevisone_ctx* ctx,
                                               int32_t index) {
     const RunResult* res = batch_result(ctx, index);
     if (res == nullptr || !res->masks_decoded) return 0;
-    return static_cast<int32_t>(res->boxes.size());
+    return static_cast<int32_t>(res->mattes.size());
 }
 
 int aicore_wevisone_result_matte_size_at(const aicore_wevisone_ctx* ctx,
@@ -467,7 +468,8 @@ int aicore_wevisone_result_matte_size_at(const aicore_wevisone_ctx* ctx,
                                          int32_t* out_height) {
     const RunResult* res = batch_result(ctx, index);
     if (res == nullptr || out_width == nullptr || out_height == nullptr ||
-        matte_index != 0 || !res->masks_decoded) {
+        matte_index < 0 ||
+        matte_index >= aicore_wevisone_result_matte_count_at(ctx, index)) {
         return -1;
     }
     *out_width = res->matte_width;
@@ -478,10 +480,11 @@ int aicore_wevisone_result_matte_size_at(const aicore_wevisone_ctx* ctx,
 const float* aicore_wevisone_result_matte_data_at(
         const aicore_wevisone_ctx* ctx, int32_t index, int32_t matte_index) {
     const RunResult* res = batch_result(ctx, index);
-    if (res == nullptr || matte_index != 0 || !res->masks_decoded) {
+    if (res == nullptr || matte_index < 0 ||
+        matte_index >= aicore_wevisone_result_matte_count_at(ctx, index)) {
         return nullptr;
     }
-    return res->matte.data();
+    return res->mattes[matte_index].data();
 }
 
 int aicore_wevisone_result_render_png(const aicore_wevisone_ctx* ctx,

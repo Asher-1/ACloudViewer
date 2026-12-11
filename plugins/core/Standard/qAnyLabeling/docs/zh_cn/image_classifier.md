@@ -16,7 +16,7 @@ X-AnyLabeling 的图像分类器是独立的图像分类标注窗口，支持多
 
 图像分类器采用双面板设计，左侧为图像预览区，右侧为标注控制区。
 
-<img src="../../assets/resources/image_classifier/entire_panel.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/entire_panel.png" width="100%" />
 
 ## 左侧面板：图像预览区
 
@@ -67,17 +67,17 @@ classified/
 
 #### 图像分类模型预标注
 
-可先在主窗口使用图像分类模型进行单张或批量预标注，再打开图像分类器进行二次复核和修正。支持的模型及使用流程见[图像分类示例](../../examples/classification/image-level/README.md#model-assisted-classification)。
+可先在主窗口使用图像分类模型进行单张或批量预标注，再打开图像分类器进行二次复核和修正。支持的模型及使用流程见[图像分类示例](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/image-level/README.md#model-assisted-classification)。
 
 #### 多模态大模型预标注
 
 如需使用 AI 辅助功能，请先按照[聊天机器人文档](./chatbot.md)完成模型配置。
 
-<img src="../../assets/resources/vqa/chatbot.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/chatbot.png" width="100%" />
 
 完成配置后，点击标注组件区右侧的魔法棒图标即可打开 AI 对话框。
 
-<img src="../../assets/resources/image_classifier/assistance.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/assistance.png" width="100%" />
 
 软件内置了一套标准的提示词模板，会根据当前选择的模式（MultiClass 或 MultiLabel）自动调整提示内容。你可以直接使用或根据实际需求自定义。
 
@@ -125,12 +125,12 @@ Set ALL applicable categories to 'true', keep non-applicable ones as 'false'.
 
 ### 添加标签
 
-<img src="../../assets/resources/image_classifier/add_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/add_label.png" width="100%" />
 
 软件提供了两种添加标签的方式：
 
 1. **手动输入**：适用于少量标签的情况，直接在编辑框中输入标签名称，每行一个，且标签名之间不允许重复。
-2. **文件导入**：标签较多时，可提前准备 [classes.txt](../../assets/classes.txt)（每行一个标签），再通过左侧的上传按钮导入。文件内容会自动解析到编辑框中。
+2. **文件导入**：标签较多时，可提前准备 [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt)（每行一个标签），再通过左侧的上传按钮导入。文件内容会自动解析到编辑框中。
 
 确认标签列表无误后，点击添加按钮完成标签添加。
 
@@ -139,19 +139,19 @@ Set ALL applicable categories to 'true', keep non-applicable ones as 'false'.
 
 ### 删除标签
 
-<img src="../../assets/resources/image_classifier/delete_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/delete_label.png" width="100%" />
 
 删除标签组件用于移除已有的标签。你可以通过点击选择一个或多个标签（被选中的标签会以高亮显示），然后点击删除按钮。在确认对话框中再次确认后，系统将自动遍历当前任务中的所有标签文件，并删除所选标签相关的所有内容。
 
 ### 编辑标签
 
-<img src="../../assets/resources/image_classifier/edit_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/edit_label.png" width="100%" />
 
 标签编辑组件以表格形式展示，左侧列显示当前标签（只读），右侧列用于输入新的标签名称。要修改标签，只需双击右侧单元格进入编辑模式，输入新的标签名称即可。完成所有修改后，点击保存按钮使更改生效。
 
 ### 数据统计
 
-<img src="../../assets/resources/image_classifier/dataset_statistics.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/dataset_statistics.png" width="100%" />
 
 数据统计组件提供了当前任务的数据集统计信息，包括：
 

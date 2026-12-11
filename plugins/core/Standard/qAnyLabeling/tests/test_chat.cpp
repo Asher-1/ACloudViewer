@@ -319,6 +319,16 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
             client.complete(local, QJsonArray{message});
             REQUIRE(waitLong([&]() { return done == 1; }) &&
                     finalError.contains("does not accept images"));
+            // Exercise the smaller vision variant directly as a worker
+            // compatibility case; it is not the UI model-selection policy.
+            local.model = "SmolVLM-256M-Instruct-Q8_0.gguf";
+            if (LocalChatEngine::missingAssets(local.model, &missing, &error) &&
+                missing.isEmpty()) {
+                done = 0;
+                client.complete(local, QJsonArray{message});
+                REQUIRE(waitLong([&]() { return done == 1; }));
+                REQUIRE(finalError.isEmpty() && text.toLower().contains("red"));
+            }
         }
     }
     QTcpServer server;
@@ -327,6 +337,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     QVector<QJsonObject> receivedRequests;
     QByteArray headers;
     int response = 0, requests = 0, modelRequests = 0;
+    QVector<QPointer<QTcpSocket>> delayedReplies;
     // A concurrent editor writes this to the prepared sidecar while a
     // classification batch is in flight.
     QString concurrentEditPath;
@@ -363,19 +374,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
             }
             if (response == 4) return;  // timeout / cancellation.
             if (response == 7) {
-                QTimer::singleShot(150, socket, [socket]() {
-                    if (socket->state() != QAbstractSocket::ConnectedState)
-                        return;
-                    const QByteArray body =
-                            "{\"choices\":[{\"message\":{\"content\":"
-                            "\"Late hidden answer\"}}]}";
-                    socket->write(
-                            "HTTP/1.1 200 OK\r\nContent-Type: "
-                            "application/json\r\nContent-Length: " +
-                            QByteArray::number(body.size()) +
-                            "\r\nConnection: close\r\n\r\n" + body);
-                    socket->disconnectFromHost();
-                });
+                delayedReplies.append(socket);
                 return;
             }
             QByteArray body;
@@ -2475,6 +2474,23 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                 return modelRequests > beforeConcurrentDiscovery;
             }) &&
             activeChatClient->busy());
+    // Hold the replies until both requests are observed. A timer started by
+    // the first request can expire during discovery under CPU contention.
+    for (const auto& socket : delayedReplies) {
+        if (!socket) continue;
+        QTimer::singleShot(150, socket, [socket]() {
+            if (socket->state() != QAbstractSocket::ConnectedState) return;
+            const QByteArray body =
+                    "{\"choices\":[{\"message\":{\"content\":"
+                    "\"Late hidden answer\"}}]}";
+            socket->write(
+                    "HTTP/1.1 200 OK\r\nContent-Type: "
+                    "application/json\r\nContent-Length: " +
+                    QByteArray::number(body.size()) +
+                    "\r\nConnection: close\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        });
+    }
     QApplication::sendEvent(chat, &escape);
     REQUIRE(!chat->isVisible() && !activeChatClient->busy());
     QPointer<QDialog> closedChat(chat);

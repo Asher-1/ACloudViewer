@@ -23,7 +23,8 @@ struct RfdetrSession::Impl {
 
 RfdetrSession::RfdetrSession(const std::string& model_path,
                              const std::string& device,
-                             int threads)
+                             int threads,
+                             const std::vector<uint32_t>& class_ids)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -32,6 +33,9 @@ RfdetrSession::RfdetrSession(const std::string& model_path,
     if (!options) throw std::bad_alloc();
     aicore_rfdetr_options_set_device(options.get(), device.c_str());
     aicore_rfdetr_options_set_threads(options.get(), threads);
+    aicore_rfdetr_options_set_class_filter(
+            options.get(), class_ids.empty() ? nullptr : class_ids.data(),
+            class_ids.size());
     impl_->context.reset(
             aicore_rfdetr_load_opts(model_path.c_str(), options.get()));
     if (!aicore_rfdetr_is_ready(impl_->context.get()))

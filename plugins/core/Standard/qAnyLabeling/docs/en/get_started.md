@@ -1,5 +1,15 @@
 # Quick Start Guide
 
+> **ACloudViewer delivery:** qAnyLabeling is installed and upgraded with
+> ACloudViewer. Enable the plugin in the host build and open **Plugins >
+> X-AnyLabeling Annotation**; see the [plugin quick start](../../README.md#quick-start)
+> and [host build instructions](../../../../../../BUILD.md). Local annotation
+> inference uses the shared AICore GGUF catalogs. The standalone Python
+> installation steps below are upstream reference material. They are not
+> required to install this plugin; optional training uses the existing
+> external Python worker. Complete parity remains tracked in the
+> [acceptance audit](../../UPSTREAM_PARITY_AUDIT.md).
+
 ## 1. Installation and Deployment
 
 X-AnyLabeling provides multiple installation methods. You can install the official package directly via `pip` to get the latest stable version, install from source by cloning the official GitHub repository, or use the convenient GUI installer package.
@@ -8,12 +18,12 @@ X-AnyLabeling provides multiple installation methods. You can install the offici
 > **Advanced Features**: The following advanced features are only available through Git clone installation. Please refer to the corresponding documentation for configuration instructions.
 >
 > 0. **Remote Inference Service**: X-AnyLabeling-Server based remote inference service - [Installation Guide](https://github.com/CVHub520/X-AnyLabeling-Server)
-> 1. **Video Object Tracking**: Segment Anything video object tracking ([SAM 2](../../examples/interactive_video_object_segmentation/sam2/README.md) | [SAM 3](../../examples/interactive_video_object_segmentation/sam3/README.md))
-> 2. **Bounding Box Generation**: UPN-based bounding box generation - [Installation Guide](../../examples/detection/hbb/README.md)
-> 3. **Interactive Detection & Segmentation**: Interactive object detection and segmentation with visual and text prompts - [Installation Guide](../../examples/detection/hbb/README.md)
-> 4. **Smart Detection & Segmentation**: Detection and segmentation with visual prompts, text prompts, or prompt-free modes ([YOLOE](../../examples/grounding/yoloe/README.md) | [SAM 3](../../examples/grounding/sam3/README.md) | [LocateAnything](../../examples/grounding/locateanything/README.md))
-> 5. **One-Click Training Platform**: Ultralytics framework-based training platform - [Installation Guide](../../examples/training/ultralytics/README.md)
-> 6. **Multimodal Vision Model**: Rex-Omni based object detection, keypoint detection (person/hand/animal), OCR, Pointing, visual prompt localization - [Installation Guide](../../examples/vision_language/rexomni/README.md)
+> 1. **Video Object Tracking**: Segment Anything video object tracking ([SAM 2](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam2/README.md) | [SAM 3](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam3/README.md))
+> 2. **Bounding Box Generation**: UPN-based bounding box generation - [Installation Guide](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+> 3. **Interactive Detection & Segmentation**: Interactive object detection and segmentation with visual and text prompts - [Installation Guide](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+> 4. **Smart Detection & Segmentation**: Detection and segmentation with visual prompts, text prompts, or prompt-free modes ([YOLOE](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/yoloe/README.md) | [SAM 3](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/sam3/README.md) | [LocateAnything](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/locateanything/README.md))
+> 5. **One-Click Training Platform**: Ultralytics framework-based training platform - [Installation Guide](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/training/ultralytics/README.md)
+> 6. **Multimodal Vision Model**: Rex-Omni based object detection, keypoint detection (person/hand/animal), OCR, Pointing, visual prompt localization - [Installation Guide](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/rexomni/README.md)
 
 ### 1.1 Prerequisites
 
@@ -110,7 +120,7 @@ source .venv-cu13/bin/activate     # Linux
 
 ### 1.2 Installation
 
-![](../../assets/terminal_launch.gif)
+![](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/terminal_launch.gif)
 
 #### 1.2.1 Pip Installation
 
@@ -214,7 +224,7 @@ xanylabeling
 | `--no-auto-update-check`   | Disable automatic update checks on startup.                                                                   |
 
 > [!NOTE]
-> Please refer to the X-AnyLabeling [pyproject.toml](../../pyproject.toml) file for a list of dependencies. Note that all the examples above install all required dependencies.
+> Please refer to the X-AnyLabeling [pyproject.toml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/pyproject.toml) file for a list of dependencies. Note that all the examples above install all required dependencies.
 
 We also supports batch conversion between multiple annotation formats:
 

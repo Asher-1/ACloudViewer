@@ -264,17 +264,17 @@ bool run_inference(aicore_rmbg_ctx* ctx,
     std::vector<uint8_t> original_rgba;
     const auto preprocess_start = SteadyClock::now();
     if (image != nullptr) {
-        if (!rmbg::decode_preprocess_view(*image, ctx->model.cfg.input_size,
-                                          ctx->model.cfg.mean,
-                                          ctx->model.cfg.std, original_rgba,
-                                          width, height, input, err)) {
+        if (!rmbg::decode_preprocess_view(
+                    *image, ctx->model.cfg.input_size, ctx->model.cfg.mean,
+                    ctx->model.cfg.std, original_rgba, width, height, input,
+                    err, ctx->model.cfg.birefnet)) {
             return false;
         }
     } else {
         if (!rmbg::decode_preprocess(
                     encoded_bytes, encoded_len, ctx->model.cfg.input_size,
                     ctx->model.cfg.mean, ctx->model.cfg.std, original_rgba,
-                    width, height, input, err)) {
+                    width, height, input, err, ctx->model.cfg.birefnet)) {
             return false;
         }
     }
@@ -318,10 +318,10 @@ AICORE_CAPI int aicore_rmbg_remove_background_path(aicore_rmbg_ctx* ctx,
     }
     const auto postprocess_start = SteadyClock::now();
     std::vector<uint8_t> png;
-    if (!rmbg::encode_result_png(rgba, width, height, alpha,
-                                 ctx->model.cfg.input_size,
-                                 ctx->model.cfg.input_size, png, err,
-                                 ctx->normalized_linear_matting)) {
+    if (!rmbg::encode_result_png(
+                rgba, width, height, alpha, ctx->model.cfg.input_size,
+                ctx->model.cfg.input_size, png, err,
+                ctx->normalized_linear_matting, ctx->model.cfg.birefnet)) {
         ctx->last_error = err;
         return -1;
     }
@@ -363,10 +363,10 @@ AICORE_CAPI int aicore_rmbg_remove_background_image_view(
     }
     const auto postprocess_start = SteadyClock::now();
     std::vector<uint8_t> png;
-    if (!rmbg::encode_result_png(rgba, out_w, out_h, alpha,
-                                 ctx->model.cfg.input_size,
-                                 ctx->model.cfg.input_size, png, err,
-                                 ctx->normalized_linear_matting)) {
+    if (!rmbg::encode_result_png(
+                rgba, out_w, out_h, alpha, ctx->model.cfg.input_size,
+                ctx->model.cfg.input_size, png, err,
+                ctx->normalized_linear_matting, ctx->model.cfg.birefnet)) {
         ctx->last_error = err;
         return -1;
     }
@@ -424,12 +424,12 @@ AICORE_CAPI int aicore_rmbg_remove_background_rgba_image_view(
         return -1;
     }
     const auto postprocess_start = SteadyClock::now();
-    /* Same composite as the PNG path (bicubic alpha upsampled in-place), but
+    /* Same model-specific composite as the PNG path, but
      * without the encode/decode round-trip for in-memory consumers. */
-    if (!rmbg::compose_alpha(rgba, out_w, out_h, alpha,
-                             ctx->model.cfg.input_size,
-                             ctx->model.cfg.input_size, err,
-                             ctx->normalized_linear_matting)) {
+    if (!rmbg::compose_alpha(
+                rgba, out_w, out_h, alpha, ctx->model.cfg.input_size,
+                ctx->model.cfg.input_size, err, ctx->normalized_linear_matting,
+                ctx->model.cfg.birefnet)) {
         ctx->last_error = err;
         return -1;
     }
@@ -491,7 +491,8 @@ AICORE_CAPI int aicore_rmbg_alpha_mat_image_view(aicore_rmbg_ctx* ctx,
     std::vector<uint8_t> alpha8;
     if (!rmbg::upsample_alpha(alpha, ctx->model.cfg.input_size,
                               ctx->model.cfg.input_size, out_w, out_h, alpha8,
-                              err, ctx->normalized_linear_matting)) {
+                              err, ctx->normalized_linear_matting,
+                              ctx->model.cfg.birefnet)) {
         ctx->last_error = err;
         return -1;
     }
@@ -525,11 +526,14 @@ AICORE_CAPI int aicore_rmbg_alpha_mat_rgb(aicore_rmbg_ctx* ctx,
 
 AICORE_CAPI char* aicore_rmbg_info_json(aicore_rmbg_ctx* ctx) {
     if (ctx == nullptr || !ctx->model.graph_ready) return nullptr;
+    const char* model_name = ctx->model.cfg.birefnet
+                                     ? "BiRefNet-Swin-L (ZhengPeng7/BiRefNet)"
+                                     : "BRIA RMBG-2.0 (Swin-L)";
     std::ostringstream o;
     o << "{\"model\":\""
       << (ctx->model.cfg.backbone == "bria_rmbg_1_4"
                   ? "RMBG-1.4 (BRIA residual U-Net)"
-                  : "RMBG-2.0 (BiRefNet-Swin-L)")
+                  : model_name)
       << "\","
       << "\"input_size\":" << ctx->model.cfg.input_size << ","
       << "\"backend\":\"" << ctx->model.backend_name << "\","

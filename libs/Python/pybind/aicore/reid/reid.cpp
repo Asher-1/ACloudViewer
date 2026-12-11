@@ -28,6 +28,12 @@ void pybind_aicore_reid_Reid(pybind11::module& ai) {
              "to embed regions from multiple images.",
              py::call_guard<py::gil_scoped_release>());
 
+    reid.def_property_readonly(
+            "device", &aicore::ReidSession::Device,
+            "Actual inference backend selected by the runtime. Raises after "
+            "the session is closed.",
+            py::call_guard<py::gil_scoped_release>());
+
     reid.def(
             "embed",
             [](aicore::ReidSession& session, py::array image,

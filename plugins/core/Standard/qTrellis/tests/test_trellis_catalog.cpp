@@ -163,7 +163,7 @@ TEST(TrellisCatalog, HfMirror) {
     EXPECT_TRUE(TrellisHelpers::hfModelInfo("dino_q8.gguf", nullptr));
     EXPECT_TRUE(TrellisHelpers::hfModelInfo("ss_dec_q8.gguf", nullptr));
     EXPECT_TRUE(TrellisHelpers::hfModelInfo("rmbg_f16.gguf", nullptr));
-    EXPECT_TRUE(TrellisHelpers::hfModelInfo("rmbg_q8.gguf", nullptr));
+    EXPECT_TRUE(TrellisHelpers::hfModelInfo("rmbg_q8_corrected.gguf", nullptr));
     const QVector<TrellisModelEntry> all = TrellisHelpers::catalogModels();
     EXPECT_EQ(all.size(), 26);
     EXPECT_TRUE(std::any_of(

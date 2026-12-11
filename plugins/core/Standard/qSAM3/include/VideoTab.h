@@ -10,7 +10,7 @@
 // (examples/main_video.cpp). Layout:
 //   Row 1: Mode (Text | Box | Points) + text prompt + Open video +
 //          Play / Pause / Step / Reset
-//   Row 2: Model combo (all catalog families) + Load + Device + Backend
+//   Row 2: Model combo (video-capable families) + Load + Device + Backend
 //   Canvas: video frame with per-instance mask tints; click a mask to
 //           refine, drag a box / click points to add an instance
 //   Timeline: scrubber bar + per-instance presence bands (click to seek)

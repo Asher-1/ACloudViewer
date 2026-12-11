@@ -275,7 +275,8 @@ for name, arguments in (
         ("highlight_button", ()), ("double_spinbox", ()),
         ("lineedit", ()), ("model_selection_scroll_area", ()),
         ("toggle_positive", ("#90EE90",)),
-        ("toggle_negative", ("#FFB6C1",))):
+        ("toggle_negative", ("#FFB6C1",)),
+        ("export_option", ()), ("spinbox", ()), ("msg_box", ())):
     values = []
     for mode in ("LIGHT", "DARK"):
         pointcloud_module["THEME"] = constants[mode]

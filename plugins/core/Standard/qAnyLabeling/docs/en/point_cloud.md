@@ -1,7 +1,7 @@
 # 3D Point Cloud Annotation
 
 <p align="center">
-  <img src="../../assets/resources/pointcloud/pointcloud.png" alt="3D Point Cloud Workspace">
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/pointcloud/pointcloud-3d-seg.png" alt="3D Point Cloud Workspace">
 </p>
 
 ## Overview
@@ -154,7 +154,7 @@ Matrices are stored as arrays of rows and applied to column vectors: `X_camera =
 
 For original, distorted images, supply the corresponding intrinsics, extrinsics, and five distortion coefficients. For undistorted or rectified images, use the intrinsics and camera coordinate frame for the processed images, and set `distortion_model` to `"none"`; do not reapply the original distortion. Projection transforms points into camera coordinates, normalizes them, applies distortion, and maps them to pixels using the intrinsics. Points behind the camera or outside the image are excluded. An image size mismatch disables projection while leaving the reference image visible; intrinsics are not rescaled automatically.
 
-The repository includes a matching [point cloud](../../assets/pointcloud/0000000000.bin), [image](../../assets/pointcloud/0000000000.png), and [calibration JSON](../../assets/pointcloud/calibration.json). Create a task on the sample BIN, add `assets/pointcloud` as a camera image directory, and select its `calibration.json` to view the overlay. The calibration below applies only to the camera used for this sample:
+The repository includes a matching [point cloud](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/velodyne/0000000000.bin), [image](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/image_02/0000000000.png), and [calibration JSON](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/calibration.json). Create a task on the sample BIN, add `assets/pointcloud` as a camera image directory, and select its `calibration.json` to view the overlay. The calibration below applies only to the camera used for this sample:
 
 ```json
 {

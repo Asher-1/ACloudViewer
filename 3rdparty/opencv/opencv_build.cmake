@@ -29,7 +29,7 @@ set(SHARED_BUILD_OPENCV ON)
 # --- OpenCV optional modules (plugin consumers → BUILD_opencv_* / WITH_*) ---
 # Base (always when BUILD_OPENCV): core, imgproc, imgcodecs, highgui
 #
-# features2d + flann : qLightGlue (cv::SIFT in feature_extractor.cpp)
+# features2d + flann : qLightGlue (cv::SIFT)
 # videoio            : qSIBR (VideoCapture files), qFreeSplatter, qFaceDetect,
 #                      and every video_base consumer that reads video files:
 #                      qLingbotMap (--video_path parity), qYOLO / qRFDetr /
@@ -42,17 +42,10 @@ set(SHARED_BUILD_OPENCV ON)
 #                      files only)
 # objdetect+calib3d  : qFreeSplatter Haar fallback, qManualCalib
 # ml                 : q3DMASC
-# opencv_video       : qYOLO multi-object tracking (tracker GMC calls the
-#                      same cv2.calcOpticalFlowPyrLK as upstream
-#                      ultralytics/trackers/utils/gmc.py sparseOptFlow);
-#                      the historical consumer (qSIBR VideoUtils.cpp) was
-#                      excluded from the build instead
-# features2d/calib3d for qYOLO: orb/sift (features2d) and ecc
-#                      (calib3d findTransformECC) GMC methods, same cv2
-#                      routines as upstream
+# Tracking association and GMC are native AICore algorithms, including wheels.
 
 set(_opencv_features2d OFF)
-if(PLUGIN_STANDARD_QLIGHTGLUE OR PLUGIN_STANDARD_QYOLO)
+if(PLUGIN_STANDARD_QLIGHTGLUE)
     set(_opencv_features2d ON)
 endif()
 
@@ -92,16 +85,14 @@ if(PLUGIN_STANDARD_QMANUAL_CALIB OR PLUGIN_STANDARD_QFREESPLATTER)
 endif()
 # objdetect requires calib3d in OpenCV 4.7+ (ArUco was moved from contrib)
 set(_opencv_calib3d OFF)
-if(PLUGIN_STANDARD_QMANUAL_CALIB OR PLUGIN_STANDARD_QYOLO
-        OR _opencv_objdetect)
+if(PLUGIN_STANDARD_QMANUAL_CALIB OR _opencv_objdetect)
     set(_opencv_calib3d ON)
 endif()
 
-# Tracker GMC (qYOLO): sparseOptFlow needs the video module's optical flow.
+# Tracker GMC is native AICore. qSIBR's legacy VideoUtils.cpp also uses
+# optical-flow/ECC, but qSIBR excludes that file from sibr_video because it
+# requires the unavailable ximgproc contrib module.
 set(_opencv_video OFF)
-if(PLUGIN_STANDARD_QYOLO)
-    set(_opencv_video ON)
-endif()
 
 # photo: required by the SAM3D official PBR chain (cv::inpaint
 # INPAINT_TELEA texture-bake hole repair, texture_inpaint.cpp — the only

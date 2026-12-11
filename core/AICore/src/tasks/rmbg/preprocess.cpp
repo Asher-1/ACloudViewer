@@ -73,7 +73,8 @@ bool decode_preprocess(const void *bytes,
                        int &width,
                        int &height,
                        std::vector<float> &input_nchw,
-                       std::string &err) {
+                       std::string &err,
+                       bool birefnet) {
     if (!bytes || length <= 0 || size <= 0) {
         err = "invalid image input";
         return false;
@@ -88,7 +89,7 @@ bool decode_preprocess(const void *bytes,
                                   static_cast<size_t>(img.bytesPerLine()),
                                   AICORE_IMAGE_RGBA8};
     return decode_preprocess_view(image, size, mean, std, original_rgba, width,
-                                  height, input_nchw, err);
+                                  height, input_nchw, err, birefnet);
 }
 
 bool decode_preprocess_rgb(const uint8_t *rgb,
@@ -101,12 +102,13 @@ bool decode_preprocess_rgb(const uint8_t *rgb,
                            int &width,
                            int &height,
                            std::vector<float> &input_nchw,
-                           std::string &err) {
+                           std::string &err,
+                           bool birefnet) {
     const aicore_image_view image{
             rgb, rgb_w, rgb_h, rgb_w > 0 ? static_cast<size_t>(rgb_w) * 3 : 0,
             AICORE_IMAGE_RGB8};
     return decode_preprocess_view(image, size, mean, std, original_rgba, width,
-                                  height, input_nchw, err);
+                                  height, input_nchw, err, birefnet);
 }
 
 bool decode_preprocess_view(const aicore_image_view &image,
@@ -117,7 +119,8 @@ bool decode_preprocess_view(const aicore_image_view &image,
                             int &width,
                             int &height,
                             std::vector<float> &input_nchw,
-                            std::string &err) {
+                            std::string &err,
+                            bool birefnet) {
     int channels = 0;
     switch (image.format) {
         case AICORE_IMAGE_RGB8:
@@ -171,8 +174,17 @@ bool decode_preprocess_view(const aicore_image_view &image,
         err = "invalid image view";
         return false;
     }
-    std::vector<uint8_t> resized(static_cast<size_t>(size) * size * 3);
-    aicore::img::cv_resize_linear_u8(source, resized.data(), size, size, 3);
+    std::vector<uint8_t> resized;
+    if (birefnet) {
+        resized = aicore::img::resize_u8_antialias(
+                          source, size, size,
+                          aicore::img::ResampleFilter::Bilinear,
+                          aicore::img::ResampleImpl::kPil13)
+                          .rgb;
+    } else {
+        resized.resize(static_cast<size_t>(size) * size * 3);
+        aicore::img::cv_resize_linear_u8(source, resized.data(), size, size, 3);
+    }
     input_nchw.resize(static_cast<size_t>(3) * size * size);
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
@@ -195,7 +207,8 @@ bool upsample_alpha(const std::vector<float> &alpha,
                     int height,
                     std::vector<uint8_t> &out_alpha8,
                     std::string &err,
-                    bool normalized_linear) {
+                    bool normalized_linear,
+                    bool birefnet) {
     if (alpha_width <= 0 || alpha_height <= 0 || width <= 0 || height <= 0 ||
         alpha.size() != (size_t)alpha_width * alpha_height) {
         err = "invalid alpha matte shape";
@@ -230,6 +243,29 @@ bool upsample_alpha(const std::vector<float> &alpha,
         }
         return true;
     }
+    if (birefnet) {
+        // Upstream ToPILImage quantizes the sigmoid output BEFORE the PIL
+        // default bicubic resize. Resizing float alpha first changes edges.
+        std::vector<uint8_t> quantized(alpha.size());
+        for (size_t i = 0; i < alpha.size(); ++i)
+            quantized[i] = static_cast<uint8_t>(std::clamp(alpha[i], 0.f, 1.f) *
+                                                255.f);
+        const aicore_image_view matte{
+                quantized.data(), alpha_width, alpha_height,
+                static_cast<size_t>(alpha_width), AICORE_IMAGE_GRAY8};
+        aicore::img::Image source;
+        if (!aicore::img::image_from_view(matte, source)) {
+            err = "invalid alpha matte view";
+            return false;
+        }
+        const auto resized = aicore::img::resize_u8_antialias(
+                source, width, height, aicore::img::ResampleFilter::Bicubic,
+                aicore::img::ResampleImpl::kPil13);
+        out_alpha8.resize(static_cast<size_t>(width) * height);
+        for (size_t i = 0; i < out_alpha8.size(); ++i)
+            out_alpha8[i] = resized.rgb[i * 3];
+        return true;
+    }
     out_alpha8.resize((size_t)width * height);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -252,7 +288,8 @@ bool compose_alpha(std::vector<uint8_t> &rgba,
                    int alpha_width,
                    int alpha_height,
                    std::string &err,
-                   bool normalized_linear) {
+                   bool normalized_linear,
+                   bool birefnet) {
     if (width <= 0 || height <= 0 || alpha_width <= 0 || alpha_height <= 0 ||
         rgba.size() != (size_t)width * height * 4 ||
         alpha.size() != (size_t)alpha_width * alpha_height) {
@@ -261,7 +298,7 @@ bool compose_alpha(std::vector<uint8_t> &rgba,
     }
     std::vector<uint8_t> alpha8;
     if (!upsample_alpha(alpha, alpha_width, alpha_height, width, height, alpha8,
-                        err, normalized_linear))
+                        err, normalized_linear, birefnet))
         return false;
     for (size_t i = 0; i < alpha8.size(); ++i) {
         if (normalized_linear) {
@@ -286,11 +323,12 @@ bool encode_result_png(std::vector<uint8_t> &rgba,
                        int alpha_height,
                        std::vector<uint8_t> &png,
                        std::string &err,
-                       bool normalized_linear) {
+                       bool normalized_linear,
+                       bool birefnet) {
     /* Composite in-place: `rgba` is exclusively owned by the caller after the
      * request, so no defensive copy is needed (was a full-frame memcpy). */
     if (!compose_alpha(rgba, width, height, alpha, alpha_width, alpha_height,
-                       err, normalized_linear)) {
+                       err, normalized_linear, birefnet)) {
         return false;
     }
     png.clear();

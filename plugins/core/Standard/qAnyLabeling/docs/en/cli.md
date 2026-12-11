@@ -1,5 +1,12 @@
 # Command Line Interface
 
+> **ACloudViewer automation:** the `xanylabeling` commands below describe
+> the upstream standalone application. qAnyLabeling uses the host's
+> `cli-anything-acloudviewer` CLI/RPC/MCP toolchain. Discover task parameters
+> from the selected host binary's HELP schema before invoking them; see the
+> [host CLI reference](../../../../../../agent-integration/docs/CLI-QUICK-REFERENCE.md)
+> and [plugin acceptance audit](../../UPSTREAM_PARITY_AUDIT.md).
+
 X-AnyLabeling provides a powerful command-line interface for label format conversion and system management.
 
 > [!NOTE]

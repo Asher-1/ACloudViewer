@@ -35,8 +35,19 @@ Sam3DSession::Sam3DSession(const std::string& models_dir,
                            const std::string& moge_path,
                            int seed,
                            int ss_steps,
-                           int slat_steps)
+                           int slat_steps,
+                           bool scene_attributes,
+                           bool pbr,
+                           int pbr_texture_size,
+                           int pbr_steps,
+                           bool strict_ss_attention,
+                           bool gs_portable_attention,
+                           uint32_t philox_blocks,
+                           bool disable_moge_cache)
     : impl_(new Impl) {
+    if (pbr_texture_size < 0 || pbr_steps < 0)
+        throw std::invalid_argument(
+                "PBR texture size and steps must be nonnegative");
     if (!std::filesystem::is_directory(std::filesystem::u8path(models_dir)))
         throw std::invalid_argument("local model directory is unavailable");
     requireDevice(device);
@@ -63,6 +74,16 @@ Sam3DSession::Sam3DSession(const std::string& models_dir,
         aicore_sam3d_options_set_moge_gguf(options.get(), moge_path.c_str());
     aicore_sam3d_options_set_seed(options.get(), seed);
     aicore_sam3d_options_set_steps(options.get(), ss_steps, slat_steps);
+    aicore_sam3d_options_set_scene_attributes(options.get(), scene_attributes);
+    aicore_sam3d_options_set_pbr(options.get(), pbr, pbr_texture_size,
+                                 pbr_steps);
+    aicore_sam3d_options_set_strict_ss_attention(options.get(),
+                                                 strict_ss_attention);
+    aicore_sam3d_options_set_gs_portable_attention(options.get(),
+                                                   gs_portable_attention);
+    aicore_sam3d_options_set_philox_blocks(options.get(), philox_blocks);
+    aicore_sam3d_options_set_disable_moge_cache(options.get(),
+                                                disable_moge_cache);
     char error[2048]{};
     impl_->context.reset(
             aicore_sam3d_load_opts(options.get(), error, sizeof(error)));
@@ -70,6 +91,12 @@ Sam3DSession::Sam3DSession(const std::string& models_dir,
     if (!aicore_sam3d_is_ready(impl_->context.get()))
         throw std::runtime_error(
                 nativeError(aicore_sam3d_last_error(impl_->context.get())));
+}
+
+int Sam3DSession::GetCapabilities() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("Sam3DSession is closed");
+    return aicore_sam3d_caps(impl_->context.get());
 }
 
 MeshResult Sam3DSession::Generate(const aicore_image_view& image,
@@ -133,6 +160,9 @@ MeshResult Sam3DSession::Generate(const aicore_image_view& image,
                 multiViewElements(1, r.texture_height, r.texture_width) * 4;
         r.texture.assign(texture, texture + n);
     }
+    size_t glb_size = 0;
+    if (const auto* glb = aicore_sam3d_result_pbr_glb(raw, &glb_size))
+        r.pbr_glb.assign(glb, glb + glb_size);
     aicore_sam3d_last_pipeline_timings(impl_->context.get(), &r.timings);
     return r;
 }

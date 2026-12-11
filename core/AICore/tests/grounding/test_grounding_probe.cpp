@@ -332,6 +332,7 @@ int main(int argc, char** argv) {
         bool use_box = false, crop = false;
         double crop_padding = .2;
         int repeats = 2, warmups = 0, threads = 4;
+        int original_sam_input_height = 684;
         bool verify_contracts = false;
         for (int i = 1; i < argc; ++i) {
             const std::string argument = argv[i];
@@ -367,6 +368,8 @@ int main(int argc, char** argv) {
                 segmenter_sha = value;
             else if (argument == "--segmenter")
                 segmenter_path = value;
+            else if (argument == "--original-sam-input-height")
+                original_sam_input_height = std::stoi(value);
             else if (argument == "--crop-padding")
                 crop_padding = std::stod(value);
             else if (argument == "--point" || argument == "--negative-point") {
@@ -448,6 +451,9 @@ int main(int argc, char** argv) {
                                     file_hash(image_path),
                     "reference image or upstream identity does not match");
             if (!segmenter_path.empty()) {
+                require(expected.value("sam_input_height").toInt(684) ==
+                                original_sam_input_height,
+                        "reference SAM input canvas does not match");
                 QJsonArray points, negative_points, boxes;
                 for (const auto& point : positive)
                     points.append(QJsonArray{point.x, point.y});
@@ -600,6 +606,9 @@ int main(int argc, char** argv) {
             require(bool(sam_options), "cannot allocate SAM options");
             aicore_sam3_options_set_device(sam_options.get(), device.c_str());
             aicore_sam3_options_set_threads(sam_options.get(), threads);
+            require(aicore_sam3_options_set_original_sam_input_height(
+                            sam_options.get(), original_sam_input_height) == 0,
+                    "invalid original SAM input canvas height");
             require(aicore_sam3_options_set_sam2_profile(
                             sam_options.get(),
                             AICORE_SAM2_PROFILE_XANYLABELING) == 0,
@@ -771,6 +780,7 @@ int main(int argc, char** argv) {
             report["segmenter_sha256"] = segmenter_hash;
             report["device"] = actual_device;
             report["segmenter_backend"] = segmenter_backend;
+            report["sam_input_height"] = original_sam_input_height;
             report["contracts"] = verify_contracts;
             if (!expected.isEmpty()) {
                 const auto truth = expected["segments"].toArray();

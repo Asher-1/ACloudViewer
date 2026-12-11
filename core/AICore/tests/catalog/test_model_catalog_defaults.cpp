@@ -44,7 +44,7 @@ TEST(ModelCatalogDefaults, RmbgDefaultIsRecommended) {
     const aicore_rmbg_model_entry* e = aicore_rmbg_model_at(d);
     ASSERT_TRUE(e && e->quant_note);
     ASSERT_TRUE(noteHasRecommended(e->quant_note));
-    ASSERT_TRUE(std::strcmp(e->filename, "rmbg_f16.gguf") == 0);
+    ASSERT_TRUE(std::strcmp(e->filename, "rmbg_q8_corrected.gguf") == 0);
 }
 
 TEST(ModelCatalogDefaults, GkdDefaultIsRecommended) {

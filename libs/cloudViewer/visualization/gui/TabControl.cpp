@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "visualization/gui/Events.h"
 #include "visualization/gui/Theme.h"
 
 namespace cloudViewer {
@@ -107,6 +108,21 @@ TabControl::DrawResult TabControl::Draw(const DrawContext& context) {
     DrawImGuiPopEnabledState();
 
     return result;
+}
+
+Widget::EventResult TabControl::Mouse(const MouseEvent& event) {
+    if (!IsVisible()) {
+        return EventResult::IGNORED;
+    }
+    const auto& children = GetChildren();
+    if (impl_->current_index_ >= 0 &&
+        impl_->current_index_ < int(children.size())) {
+        auto child = children[impl_->current_index_];
+        if (child->GetFrame().Contains(event.x, event.y)) {
+            return child->Mouse(event);
+        }
+    }
+    return EventResult::DISCARD;
 }
 
 }  // namespace gui

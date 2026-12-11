@@ -1,5 +1,12 @@
 # 命令行界面（CLI）
 
+> **ACloudViewer automation:** the `xanylabeling` commands below describe
+> the upstream standalone application. qAnyLabeling uses the host's
+> `cli-anything-acloudviewer` CLI/RPC/MCP toolchain. Discover task parameters
+> from the selected host binary's HELP schema before invoking them; see the
+> [host CLI reference](../../../../../../agent-integration/docs/CLI-QUICK-REFERENCE.md)
+> and [plugin acceptance audit](../../UPSTREAM_PARITY_AUDIT.md).
+
 X-AnyLabeling 提供命令行界面，用于启动图形界面、查询系统信息和转换标签格式。
 
 > [!NOTE]

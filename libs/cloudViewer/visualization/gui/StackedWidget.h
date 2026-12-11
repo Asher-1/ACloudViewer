@@ -33,6 +33,7 @@ public:
     void Layout(const LayoutContext& context) override;
 
     Widget::DrawResult Draw(const DrawContext& context) override;
+    Widget::EventResult Mouse(const MouseEvent& event) override;
 
 private:
     struct Impl;

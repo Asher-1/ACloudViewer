@@ -28,6 +28,7 @@ struct ReferringResult {
     int prompt_tokens = 0, completion_tokens = 0, proposal_count = 0;
     int matte_count = 0, width = 0, height = 0;
     std::vector<float> matte;
+    std::vector<std::vector<float>> masks;
     aicore_pipeline_timings timings{};
 };
 

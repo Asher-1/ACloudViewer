@@ -12,9 +12,9 @@ import cloudViewer as cv
 import numpy as np
 
 if __package__ in (None, ""):
-    from _common import parser_for, select_recipe, input_paths, read_image, show_result
+    from _common import parser_for, select_recipe, input_paths, read_image, read_inputs, show_sequence, show_result
 else:
-    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
+    from ._common import parser_for, select_recipe, input_paths, read_image, read_inputs, show_sequence, show_result
 
 
 def main(argv=None):
@@ -38,6 +38,8 @@ def main(argv=None):
     model_path = "" if args.text_only else cv.aicore.prepare_model(
         recipe["models"]["model_path"], args.data_root)
     paths = [] if args.text_only else input_paths(args, recipe)
+    images, metadata = read_inputs(args, paths)
+    results = []
     models = recipe["models"]
     vocabulary = cv.aicore.prepare_model(
         models["vocabulary_path"],
@@ -67,8 +69,7 @@ def main(argv=None):
             result = session.encode_text(args.encode_text)
             show_result(args, recipe, result, [])
         if not args.text_only:
-            for path in paths:
-                image = read_image(path)
+            for image in images:
                 boxes = args.boxes
                 if boxes is None:
                     h, w = image.shape[:2]
@@ -81,8 +82,7 @@ def main(argv=None):
                                        boxes=boxes,
                                        scores=args.scores,
                                        masks=masks)
-                show_result(
-                    args, recipe,
+                results.append(
                     dict(input_boxes=boxes,
                          relations=result.relations,
                          predicates=result.predicates,
@@ -94,7 +94,9 @@ def main(argv=None):
                          predicate_spatial=result.predicate_spatial,
                          predicate_logits=result.predicate_logits,
                          pair_logits=result.pair_logits,
-                         timings=result.timings), [path], [image])
+                         timings=result.timings))
+    if results:
+        show_sequence(args, recipe, results, paths, images, metadata)
     return 0
 
 

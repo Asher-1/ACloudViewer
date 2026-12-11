@@ -97,8 +97,8 @@ public:
         //! <= 0 keeps the balanced plugin default (0.5).
         float samDedupIouThreshold = 0.5f;
         QString device = QStringLiteral("auto");
-        int dtypeIndex = 2;      //!< 0=f16 1=q8_0 2=q4_k
-        int rmbgDtypeIndex = 0;  //!< 0=q8_0 1=f16
+        int dtypeIndex = 2;  //!< 0=f16 1=q8_0 2=q4_k
+        QString rmbgModel;   //!< Empty selects the shared RMBG default.
         int steps = 25;
         //! Independent SLat sampler steps. The trajectory gate fixes 25; the
         //! official deployment pipeline distills SLat to 12 (rescale_t=1,
@@ -194,7 +194,7 @@ private:
     QLineEdit* m_outputDirEdit = nullptr;
     QComboBox* m_deviceCombo = nullptr;
     QComboBox* m_dtypeCombo = nullptr;
-    QComboBox* m_rmbgDtypeCombo = nullptr;
+    QComboBox* m_rmbgModelCombo = nullptr;
     QSpinBox* m_stepsSpin = nullptr;
     QSpinBox* m_slatStepsSpin = nullptr;
     QSpinBox* m_seedSpin = nullptr;

@@ -29,6 +29,7 @@
 #ifdef AICore_ENABLED
 #include "aicore/backend_capi.h"
 #include "aicore/inference_log.h"
+#include "aicore/rmbg_capi.h"
 #include "aicore/trellis_capi.h"
 #endif
 #include "ecvAICoreDeviceUiHelper.h"
@@ -290,7 +291,7 @@ void TrellisDialog::buildGeneratePage(QWidget* page) {
     m_rmbgCheck->setChecked(true);
     m_rmbgCheck->setToolTip(
             tr("Remove the background with the in-tree "
-               "RMBG-2.0 model (rmbg_f16.gguf) before "
+               "shared catalog default RMBG model before "
                "generation; falls back to the solid-color "
                "heuristic when the model is absent."));
     modelLayout->addWidget(m_rmbgCheck, 2, 2, 1, 2);
@@ -1023,12 +1024,9 @@ QStringList TrellisDialog::missingPresetFiles() const {
         if (!TrellisHelpers::isValidModelFile(p, name)) missing << name;
     }
     if (m_rmbgCheck->isChecked()) {
-        const QString rmbgName = TrellisHelpers::isValidModelFile(
-                                         rmbgCacheDir + QLatin1Char('/') +
-                                                 QStringLiteral("rmbg_q8.gguf"),
-                                         QStringLiteral("rmbg_q8.gguf"))
-                                         ? QStringLiteral("rmbg_q8.gguf")
-                                         : QStringLiteral("rmbg_f16.gguf");
+        const auto* entry =
+                aicore_rmbg_model_at(aicore_rmbg_model_default_index());
+        const QString rmbgName = QString::fromUtf8(entry->filename);
         const QString rmbg = rmbgCacheDir + QLatin1Char('/') + rmbgName;
         if (!TrellisHelpers::isValidModelFile(rmbg, rmbgName)) {
             missing << rmbgName;

@@ -20,11 +20,15 @@ void pybind_aicore_rfdetr_Rfdetr(pybind11::module& ai) {
             ai, "RfdetrSession",
             "Reusable RF-DETR detection/segmentation session.");
 
-    rfdetr.def(py::init<const std::string&, const std::string&, int>(),
+    rfdetr.def(py::init<const std::string&, const std::string&, int,
+                        const std::vector<uint32_t>&>(),
                "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+               "class_ids"_a = std::vector<uint32_t>{},
                "Load a local RF-DETR GGUF without downloading. "
                "device='auto' permits fallback; explicit unavailable devices "
-               "raise. threads=0 uses the native default. Mask output is "
+               "raise. threads=0 uses the native default. class_ids is an "
+               "optional class-ID whitelist; empty keeps all classes. Mask "
+               "output is "
                "available only for segmentation models.",
                py::call_guard<py::gil_scoped_release>());
 

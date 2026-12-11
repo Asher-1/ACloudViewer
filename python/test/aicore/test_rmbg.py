@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 import pytest
-from .signatures import check_recipe_signature
+from .signatures import check, check_recipe_signature
 from .inference import check_recipe_inference
 
 
@@ -62,3 +62,19 @@ def test_example_process_exit(recipe, data_root, model_execution, request,
         assert len(rows) == 1 and rows[0]["status"] == "ok"
         assert rows[0]["recipe"] == recipe["id"]
         assert all(Path(path).is_file() for path in rows[0]["outputs"])
+
+
+def test_constructor_exposes_native_inference_options(ai):
+    check(
+        ai.RmbgSession.__init__, {
+            "model_path": "model.gguf",
+            "device": "cpu",
+            "math_profile": "strict",
+            "normalized_linear_matting": True,
+            "cuda_f16_gemm": True,
+            "cuda_f16_min_stage": 1,
+            "cuda_nn_gemm": True,
+            "vulkan_qkv_layout": False,
+            "vulkan_deform_project": "coop",
+            "vulkan_flash_attn": "coop2",
+        })

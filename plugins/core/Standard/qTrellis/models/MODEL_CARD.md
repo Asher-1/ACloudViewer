@@ -46,9 +46,14 @@ and is not queried at runtime.
 | `tex_slat_flow_512_q8.gguf`  | 1,418,308,864 B | PBR: texture flow, 512 (q8) |
 | `tex_slat_flow_1024_f16.gguf`| 2,615,421,184 B | PBR: texture flow, 1024 (f16) |
 | `tex_slat_flow_1024_q8.gguf` | 1,418,308,864 B | PBR: texture flow, 1024 (q8) |
+| `rmbg_q8_corrected.gguf` | 368,469,600 B | Shared background-removal default; published in `trellis2-ggml` |
 | `rmbg_f16.gguf`         | 441,451,648 B     | Background removal (shared with qRMBG) |
 | `rmbg_f32.gguf`         | 882,846,304 B     | Background removal, f32 reference |
-| `rmbg_q8.gguf`          | 258,974,848 B     | Background removal (q8) |
+
+The earlier shared RMBG default was F16; F32 remains its reference. The
+published Q8 RMBG artifact is excluded from selectable models because its
+pinned BiRefNet CPU maximum alpha error is 105 (limit 8), despite passing
+mean error and mask IoU.
 
 ## Presets
 
@@ -92,3 +97,13 @@ automatically before a run. Integrity checking is layered:
 - The 64³ occupancy decoder (dense conv3d) always runs on the CPU; the shape
   decoder is auto-placed on the GPU when VRAM permits
   (`aicore_trellis_options_set_shape_dec_placement`).
+
+### Shared RMBG default update
+
+RMBG-dependent callers now resolve `aicore_rmbg_model_default_index()` rather
+than choosing a local F16 filename. The catalog selects the corrected Q8
+artifact, whose Q4 residuals repair the original Q8 weight error before
+backend upload. See [the RMBG model card](../../qRMBG/models/MODEL_CARD.md#corrected-q8-artifact)
+for format, digest, reproduction and publication evidence. This row uses
+the RMBG catalog's GitHub release location; it is a shared dependency exception
+to the TRELLIS pipeline weights' Hugging Face source above.

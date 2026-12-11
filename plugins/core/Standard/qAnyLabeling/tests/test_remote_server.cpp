@@ -342,6 +342,41 @@ TEST_F(RemoteServerTest, PredictionRoundTripsShapeFields) {
     }
 }
 
+TEST_F(RemoteServerTest, UnsavedImageUsesRgbPngDataUri) {
+    bool finished = false;
+    QEventLoop loop;
+    QObject::connect(&client, &RemoteServerClient::predictFinished, &loop,
+                     [&](const QJsonArray&, const QString& error) {
+                         EXPECT_TRUE(error.isEmpty());
+                         finished = true;
+                         loop.quit();
+                     });
+
+    QImage image(1, 1, QImage::Format_ARGB32);
+    image.setPixelColor(0, 0, QColor(12, 34, 56, 78));
+    client.predict(image, QString(), QStringLiteral("demo-det"), {});
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    ASSERT_TRUE(finished);
+    const int bodyStart = lastPredictBody.indexOf("\r\n\r\n");
+    ASSERT_GE(bodyStart, 0);
+    const QJsonObject request =
+            QJsonDocument::fromJson(lastPredictBody.mid(bodyStart + 4))
+                    .object();
+    const QString uri = request.value(QStringLiteral("image")).toString();
+    const QString prefix = QStringLiteral("data:image/png;base64,");
+    ASSERT_TRUE(uri.startsWith(prefix));
+    QImage decoded;
+    ASSERT_TRUE(decoded.loadFromData(
+            QByteArray::fromBase64(uri.mid(prefix.size()).toLatin1()), "PNG"));
+    const QColor pixel = decoded.pixelColor(0, 0);
+    EXPECT_EQ(pixel.red(), 12);
+    EXPECT_EQ(pixel.green(), 34);
+    EXPECT_EQ(pixel.blue(), 56);
+    EXPECT_EQ(pixel.alpha(), 255);
+}
+
 TEST_F(RemoteServerTest, InvalidPredictionSettlesBothResultConsumersOnce) {
     int results = 0;
     int finished = 0;
@@ -722,12 +757,18 @@ TEST_F(RemoteServerTest, InvalidArtifactsDoNotCreateOutput) {
     QTemporaryDir folder;
     ASSERT_TRUE(folder.isValid());
     const QString source = folder.filePath(QStringLiteral("image.jpg"));
+    QByteArray base64WithInvalidCharacter =
+            pngBytes(QImage(2, 2, QImage::Format_RGB32)).toBase64();
+    base64WithInvalidCharacter.insert(8, '!');
     const QJsonArray invalid{
             QJsonObject{{"kind", "../outside"}, {"png_base64", ""}},
             QJsonObject{
                     {"kind", "alpha"},
                     {"png_base64",
                      QString::fromLatin1(QByteArray("invalid").toBase64())}},
+            QJsonObject{{"kind", "alpha"},
+                        {"png_base64",
+                         QString::fromLatin1(base64WithInvalidCharacter)}},
             cutoutArtifacts({QImage(2, 2, QImage::Format_RGB32)}).at(0)};
     for (const auto& artifact : invalid)
         EXPECT_TRUE((RemoteServerClient::saveArtifacts({artifact}, source)

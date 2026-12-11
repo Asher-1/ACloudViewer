@@ -17,6 +17,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -135,15 +136,6 @@ bool exportVisualizationVideo(
         if (error) *error = message;
         return false;
     };
-#ifndef HAS_OPENCV_FACE_CAPTURE
-    Q_UNUSED(outputPath)
-    Q_UNUSED(fps)
-    Q_UNUSED(frameCount)
-    Q_UNUSED(renderFrame)
-    Q_UNUSED(progress)
-    return fail(
-            QStringLiteral("OpenCV video export is unavailable in this build"));
-#else
     if (QFileInfo(outputPath)
                         .suffix()
                         .compare(QStringLiteral("mp4"), Qt::CaseInsensitive) !=
@@ -160,6 +152,148 @@ bool exportVisualizationVideo(
         return fail(QStringLiteral("Cannot create temporary video"));
     const QString encoded =
             temporary.filePath(QStringLiteral("visualization.mp4"));
+#ifndef HAS_OPENCV_FACE_CAPTURE
+    if (progress && !progress(0, frameCount))
+        return fail(QStringLiteral("Export cancelled"));
+    const QString ffmpeg =
+            QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty())
+        return fail(QStringLiteral("FFmpeg is unavailable in this build"));
+
+    QProcess encoder;
+    encoder.setProcessChannelMode(QProcess::SeparateChannels);
+    const auto stopEncoder = [&encoder]() {
+        if (encoder.state() != QProcess::NotRunning) {
+            encoder.kill();
+            encoder.waitForFinished();
+        }
+    };
+    QByteArray diagnostics;
+    const auto collectDiagnostics = [&]() {
+        diagnostics += encoder.readAllStandardError();
+        constexpr int maxDiagnosticBytes = 8192;
+        if (diagnostics.size() > maxDiagnosticBytes)
+            diagnostics.remove(0, diagnostics.size() - maxDiagnosticBytes);
+    };
+    const auto encoderFailure = [&]() {
+        collectDiagnostics();
+        stopEncoder();
+        const QString detail = QString::fromLocal8Bit(diagnostics).trimmed();
+        return fail(detail.isEmpty()
+                            ? QStringLiteral("FFmpeg could not encode MP4")
+                            : QStringLiteral("FFmpeg could not encode MP4: %1")
+                                      .arg(detail));
+    };
+
+    QString firstFrameError;
+    const auto firstFrame = renderFrame(0, &firstFrameError);
+    if (firstFrame.isNull())
+        return fail(firstFrameError.isEmpty()
+                            ? QStringLiteral("Unable to render frame 1")
+                            : firstFrameError);
+    const QImage firstRgb = firstFrame.convertToFormat(QImage::Format_RGB888);
+    if (firstRgb.isNull())
+        return fail(QStringLiteral("Unable to convert frame 1 to RGB"));
+    const QSize size = firstRgb.size();
+    if (size.width() % 2 || size.height() % 2)
+        return fail(QStringLiteral("MP4 frames require even width and height"));
+
+    QStringList arguments{
+            QStringLiteral("-hide_banner"),
+            QStringLiteral("-loglevel"),
+            QStringLiteral("error"),
+            QStringLiteral("-y"),
+            QStringLiteral("-f"),
+            QStringLiteral("rawvideo"),
+            QStringLiteral("-pixel_format"),
+            QStringLiteral("rgb24"),
+            QStringLiteral("-video_size"),
+            QStringLiteral("%1x%2").arg(size.width()).arg(size.height()),
+            QStringLiteral("-framerate"),
+            QString::number(fps),
+            QStringLiteral("-i"),
+            QStringLiteral("pipe:0"),
+            QStringLiteral("-an"),
+            QStringLiteral("-c:v"),
+            QStringLiteral("mpeg4"),
+            QStringLiteral("-q:v"),
+            QStringLiteral("2"),
+            QStringLiteral("-threads"),
+            QStringLiteral("4"),
+            QStringLiteral("-pix_fmt"),
+            QStringLiteral("yuv420p"),
+            encoded};
+    encoder.start(ffmpeg, arguments);
+    if (!encoder.waitForStarted(5000))
+        return fail(QStringLiteral("Unable to start FFmpeg: %1")
+                            .arg(encoder.errorString()));
+
+    const qint64 rowBytes = qint64(size.width()) * 3;
+    for (int index = 0; index < frameCount; ++index) {
+        if (index > 0 && progress && !progress(index, frameCount)) {
+            stopEncoder();
+            return fail(QStringLiteral("Export cancelled"));
+        }
+        QImage image;
+        if (index == 0) {
+            image = firstRgb;
+        } else {
+            QString renderError;
+            image = renderFrame(index, &renderError)
+                            .convertToFormat(QImage::Format_RGB888);
+            if (image.isNull()) {
+                stopEncoder();
+                return fail(
+                        renderError.isEmpty()
+                                ? QStringLiteral("Unable to render frame %1")
+                                          .arg(index + 1)
+                                : renderError);
+            }
+            if (image.size() != size) {
+                stopEncoder();
+                return fail(QStringLiteral(
+                        "All video frames must have the same dimensions"));
+            }
+        }
+        for (int row = 0; row < size.height(); ++row) {
+            qint64 written = 0;
+            const char* pixels =
+                    reinterpret_cast<const char*>(image.constScanLine(row));
+            while (written < rowBytes) {
+                const qint64 count =
+                        encoder.write(pixels + written, rowBytes - written);
+                if (count <= 0) return encoderFailure();
+                written += count;
+                while (encoder.bytesToWrite() > 0) {
+                    if (!encoder.waitForBytesWritten(5000))
+                        return encoderFailure();
+                    collectDiagnostics();
+                }
+                if (encoder.state() == QProcess::NotRunning)
+                    return encoderFailure();
+            }
+        }
+    }
+    if (progress && !progress(frameCount, frameCount)) {
+        stopEncoder();
+        return fail(QStringLiteral("Export cancelled"));
+    }
+    encoder.closeWriteChannel();
+    while (encoder.state() != QProcess::NotRunning) {
+        encoder.waitForFinished(50);
+        collectDiagnostics();
+        if (encoder.state() != QProcess::NotRunning && progress &&
+            !progress(frameCount, frameCount)) {
+            stopEncoder();
+            return fail(QStringLiteral("Export cancelled"));
+        }
+    }
+    collectDiagnostics();
+    if (encoder.exitStatus() != QProcess::NormalExit ||
+        encoder.exitCode() != 0 || QFileInfo(encoded).size() <= 0)
+        return encoderFailure();
+    return finalizeVideo(encoded, outputPath, error);
+#else
     cv::VideoWriter writer;
     QSize size;
     try {

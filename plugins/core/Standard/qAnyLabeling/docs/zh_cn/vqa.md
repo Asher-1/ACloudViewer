@@ -22,7 +22,7 @@ X-AnyLabeling 的视觉问答工具用于标注多模态图像问答数据集。
 
 视觉问答工具采用双面板设计，左侧为图像预览区域，右侧为标注控制区域。
 
-<img src="../../assets/resources/vqa/entire_panel.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/entire_panel.png" width="100%" />
 
 ## 左侧面板：图像预览区
 
@@ -51,17 +51,17 @@ X-AnyLabeling 的视觉问答工具用于标注多模态图像问答数据集。
 | 下拉菜单 | QComboBox | 适用于选项较多的单选场景，支持自定义选项列表 |
 
 <div style="display: flex; justify-content: space-between;">
-  <img src="../../assets/resources/vqa/add_compone.png" width="56%" />
-  <img src="../../assets/resources/vqa/del_compone.png" width="43%" />
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/add_compone.png" width="56%" />
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/del_compone.png" width="43%" />
 </div>
 
 文本输入框组件支持 AI 辅助标注。使用前，请先按照[聊天机器人文档](./chatbot.md)完成模型配置。
 
-<img src="../../assets/resources/vqa/chatbot.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/chatbot.png" width="100%" />
 
 完成配置后，点击标题栏右侧的魔法棒图标即可打开 AI 对话框。
 
-<img src="../../assets/resources/vqa/assistance.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/assistance.png" width="100%" />
 
 系统支持纯文本和图文多模态智能提示功能，提供以下特殊引用符：
 
@@ -92,11 +92,11 @@ X-AnyLabeling 的视觉问答工具用于标注多模态图像问答数据集。
 
 为了提高标注效率和提示词的复用性，我们还提供了强大的提示模板库功能。系统预置了一些常用的基础提示模板，同时用户也可以根据具体项目需求，灵活地添加、编辑和删除自定义提示词。这些模板可以帮助用户快速构建高质量的提示，提升标注效率。
 
-<img src="../../assets/resources/vqa/add_template.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/add_template.png" width="100%" />
 
 鼠标悬停在提示文本上方时，系统会以悬浮提示的形式展示完整的提示内容，方便快速预览。对于用户自定义的提示词，你可以通过双击提示文本字段来快速编辑和修改提示的标题与具体内容。
 
-<img src="../../assets/resources/vqa/template_gallery.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/template_gallery.png" width="100%" />
 
 # 数据
 
@@ -128,7 +128,7 @@ X-AnyLabeling 采用自动保存机制，确保您的标注工作不会丢失。
 - **基础字段**：包含图像文件名称以及相应的宽高信息
 - **自定义组件字段**：包含所有已配置的自定义组件及其对应的标注数据
 
-<img src="../../assets/resources/vqa/export.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/export.png" width="100%" />
 
 导出数据默认采用 `JSONL` 格式，每行包含一条完整的标注记录。以下是导出文件的示例内容：
 

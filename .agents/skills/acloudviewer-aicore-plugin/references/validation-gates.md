@@ -38,6 +38,18 @@ reported as `probe_legacy`; it is accepted only by the developer profile, is
 not a numeric threshold, and must not be used as release or upstream-accuracy
 evidence.
 
+When a probe prints a JSON summary and writes a JSON report containing the same
+metrics, use explicit paths in both `checks` and `require_metrics`; duplicate
+leaf names are deliberately ambiguous. Exercise the real stdout-plus-report
+shape in the manifest contract test, including a failing numeric value. Keep
+the manifest immutable while a gate runs; use a frozen `--manifest` snapshot
+when further edits are needed, and rerun any gate that detected source drift.
+
+Tensor comparators must reject non-finite candidate and reference elements
+before computing errors; `abs(NaN) > tolerance` is false and can otherwise
+report a false pass. Reject non-finite or negative tolerances as well. Keep a
+model-free regression for invalid values on both sides of the comparison.
+
 Use `upstream` or a pinned `golden` reference for semantic correctness. Use
 `cpu_reference` only for a backend parity claim. Use `probe_invariant` for
 finite/non-empty/role/geometry conditions implemented by the probe and record
@@ -122,6 +134,14 @@ pinned `golden` numeric reference for every selected scenario. Backend-only
 checks cannot qualify. The runner rejects these contracts before preparation
 or inference and records `execution_started=false`; a failed preflight is not
 an executed numerical matrix.
+When one structural or integration row is covered by a sibling numerical row,
+the manifest may name `accuracy_owner_scenarios`. Every owner must be selected
+in the same strict run, belong to the same task, carry its own independent
+numeric gate for the selected backend, and collectively cover every model
+asset in the delegated row. The structural row still runs and must pass;
+authentication, repeatability, positive detection or box counts, and timing
+checks do not count as numerical accuracy evidence. Selecting a delegated row
+without its owners fails before downloads.
 Baseline comparison requires identical backend, profile, tier, input/model
 digests, host identity, and sampling protocol. It compares p50/p95 and other
 timing fields with both relative and absolute noise floors.
@@ -155,6 +175,46 @@ only published tier (loma, deeplsd, facedetect, lightglue).
 Parity is not upstream truth. A stable output hash is not semantic accuracy.
 Weight quantization is not evidence of lower activation/KV memory or lower
 latency; inspect the graph reservation and report the requested frame/window.
+
+Stored-precision graph parity and checkpoint accuracy are separate claims.
+Verify converted GGUF weights against the pinned checkpoint, but do not copy
+the candidate's dequantized weights into a reference used to certify original
+checkpoint accuracy. Keep the original reference weights and numeric limits;
+record quantization failures without relabeling graph parity as accuracy.
+
+When the framework also reproduces a quantized artifact's failure, repair the
+artifact instead of switching the whole family to float or changing the
+reference. Keep its original filename/digest and failed receipt distinguishable
+from the replacement. If correction needs residual tensors or retained float
+layers, declare the mixed format, reconstruct at the weight owner before every
+backend upload, and test malformed/missing pairs. Pin the new digest and
+reproduction tool; verify the unchanged independent gate on all affected
+backends and the installed wheel. Publication and fresh-cache preparation are
+separate acceptance items; a validated local file does not prove its URL works.
+
+Authenticate checkpoint lineage before choosing an upstream reference. The
+release `rmbg_f16/f32.gguf` files contain ZhengPeng7/BiRefNet weights;
+`bria-rmbg-*-source-*.gguf` files contain BRIA ONNX exports. Their shared
+backbone does not make their weights or image pipelines interchangeable.
+Inspect GGUF metadata and pin the matching framework source and weight digest.
+Read its actual input and output transforms, including interpolation defaults
+and whether uint8 conversion precedes resizing. Test default and strict math
+profiles separately; a strict pass does not certify the default profile.
+
+Locate the first divergent tensor before changing numeric policy. Freeze the
+reference's optimized graph before adding intermediate outputs, then disable
+further optimization for the capture; adding outputs can otherwise change
+fusion and make the diagnostic compare different operators. Distinguish
+centered RMS, Welford LayerNorm and residual SkipLayerNorm reduction/affine
+arithmetic. Reuse the corresponding existing `source_math` implementation
+instead of adding another normalization helper. Isolate one backend dispatch
+choice at a time and rerun the default profile plus other checkpoint consumers
+after the owner fix; a strict-only pass or identical backend hashes is not a fix.
+
+Small golden references consumed by a release gate belong in the repository
+with provenance and a verified digest. A temporary reference directory is a
+local receipt, not a durable runtime dependency of the manifest; verify the
+repository-owned path in the runner tests and rerun the numerical consumer.
 
 ## New Task / Model Gate
 

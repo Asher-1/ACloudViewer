@@ -6,7 +6,6 @@
 # ----------------------------------------------------------------------------
 
 import glob
-import numpy as np
 import cloudViewer as cv3d
 import cloudViewer.visualization.gui as gui
 import cloudViewer.visualization.rendering as rendering
@@ -150,6 +149,8 @@ class Settings:
         self.sun_color = gui.Color(1, 1, 1)
 
         self.apply_material = True  # clear to False after processing
+        self.use_original_material = True
+        self.show_textures = True
         self._materials = {
             Settings.LIT: rendering.MaterialRecord(),
             Settings.UNLIT: rendering.MaterialRecord(),
@@ -188,6 +189,7 @@ class AppWindow:
     MENU_OPEN = 1
     MENU_EXPORT = 2
     MENU_QUIT = 3
+    MENU_EXPORT_RESULT = 4
     MENU_SHOW_SETTINGS = 11
     MENU_ABOUT = 21
 
@@ -198,18 +200,33 @@ class AppWindow:
         Settings.LIT, Settings.UNLIT, Settings.NORMALS, Settings.DEPTH
     ]
 
-    def __init__(self, width, height):
+    def __init__(self,
+                 width,
+                 height,
+                 *,
+                 window=None,
+                 scene=None,
+                 on_material=None):
+        """Build the standard controls, optionally embedded in another viewer.
+
+        Embedded callers own layout and menus. on_material receives this editor
+        to keep per-object textures and semantic point colors under their owner.
+        """
+        standalone = window is None
+        self._on_material = on_material
+        self._model = None
         self.settings = Settings()
         resource_path = gui.Application.instance.resource_path
         self.settings.new_ibl_name = resource_path + "/" + AppWindow.DEFAULT_IBL
 
-        self.window = gui.Application.instance.create_window(
+        self.window = window or gui.Application.instance.create_window(
             "CloudViewer", width, height)
         w = self.window  # to make the code more concise
 
         # 3D widget
-        self._scene = gui.SceneWidget()
-        self._scene.scene = rendering.CloudViewerScene(w.renderer)
+        self._scene = scene if scene is not None else gui.SceneWidget()
+        if scene is None:
+            self._scene.scene = rendering.CloudViewerScene(w.renderer)
         self._scene.set_on_sun_direction_changed(self._on_sun_dir)
 
         # ---- Settings panel ----
@@ -229,7 +246,8 @@ class AppWindow:
         # between items in the widget, and a margins parameter, which specifies
         # the spacing of the left, top, right, bottom margins. (This acts like
         # the 'padding' property in CSS.)
-        self._settings_panel = gui.Vert(
+        panel_layout = gui.ScrollableVert if standalone else gui.Vert
+        self._settings_panel = panel_layout(
             0, gui.Margins(0.25 * em, 0.25 * em, 0.25 * em, 0.25 * em))
 
         # Create a collapsable vertical widget, which takes up enough vertical
@@ -377,6 +395,20 @@ class AppWindow:
         self._material_prefab.set_on_selection_changed(self._on_material_prefab)
         self._material_color = gui.ColorEdit()
         self._material_color.set_on_value_changed(self._on_material_color)
+        self._original_material = gui.Checkbox("Use model material")
+        self._original_material.set_on_checked(self._on_original_material)
+        self._show_textures = gui.Checkbox("Show textures")
+        self._show_textures.set_on_checked(self._on_show_textures)
+        material_settings.add_child(self._original_material)
+        material_settings.add_child(self._show_textures)
+        self._metallic = gui.Slider(gui.Slider.DOUBLE)
+        self._metallic.set_limits(0, 1)
+        self._metallic.set_on_value_changed(
+            lambda value: self._on_material_scalar('base_metallic', value))
+        self._roughness = gui.Slider(gui.Slider.DOUBLE)
+        self._roughness.set_limits(0, 1)
+        self._roughness.set_on_value_changed(
+            lambda value: self._on_material_scalar('base_roughness', value))
         self._point_size = gui.Slider(gui.Slider.INT)
         self._point_size.set_limits(1, 10)
         self._point_size.set_on_value_changed(self._on_point_size)
@@ -388,6 +420,10 @@ class AppWindow:
         grid.add_child(self._material_prefab)
         grid.add_child(gui.Label("Color"))
         grid.add_child(self._material_color)
+        grid.add_child(gui.Label("Metallic"))
+        grid.add_child(self._metallic)
+        grid.add_child(gui.Label("Roughness"))
+        grid.add_child(self._roughness)
         grid.add_child(gui.Label("Point size"))
         grid.add_child(self._point_size)
         material_settings.add_child(grid)
@@ -403,62 +439,49 @@ class AppWindow:
         # callback. The on_layout callback should set the frame
         # (position + size) of every child correctly. After the callback is
         # done the window will layout the grandchildren.
+        if not standalone:
+            self._apply_settings()
+            return
         w.set_on_layout(self._on_layout)
         w.add_child(self._scene)
         w.add_child(self._settings_panel)
 
-        # ---- Menu ----
-        # The menu is global (because the macOS menu is global), so only create
-        # it once, no matter how many windows are created
-        if gui.Application.instance.menubar is None:
-            if isMacOS:
-                app_menu = gui.Menu()
-                app_menu.add_item("About", AppWindow.MENU_ABOUT)
-                app_menu.add_separator()
-                app_menu.add_item("Quit", AppWindow.MENU_QUIT)
-            file_menu = gui.Menu()
-            file_menu.add_item("Open...", AppWindow.MENU_OPEN)
-            file_menu.add_item("Export Current Image...", AppWindow.MENU_EXPORT)
-            if not isMacOS:
-                file_menu.add_separator()
-                file_menu.add_item("Quit", AppWindow.MENU_QUIT)
-            settings_menu = gui.Menu()
-            settings_menu.add_item("Lighting & Materials",
-                                   AppWindow.MENU_SHOW_SETTINGS)
-            settings_menu.set_checked(AppWindow.MENU_SHOW_SETTINGS, True)
-            help_menu = gui.Menu()
-            help_menu.add_item("About", AppWindow.MENU_ABOUT)
-
-            menu = gui.Menu()
-            if isMacOS:
-                # macOS will name the first menu item for the running application
-                # (in our case, probably "Python"), regardless of what we call
-                # it. This is the application menu, and it is where the
-                # About..., Preferences..., and Quit menu items typically go.
-                menu.add_menu("Example", app_menu)
-                menu.add_menu("File", file_menu)
-                menu.add_menu("Settings", settings_menu)
-                # Don't include help menu unless it has something more than
-                # About...
-            else:
-                menu.add_menu("File", file_menu)
-                menu.add_menu("Settings", settings_menu)
-                menu.add_menu("Help", help_menu)
-            gui.Application.instance.menubar = menu
-
-        # The menubar is global, but we need to connect the menu items to the
-        # window, so that the window can call the appropriate function when the
-        # menu item is activated.
-        w.set_on_menu_item_activated(AppWindow.MENU_OPEN, self._on_menu_open)
-        w.set_on_menu_item_activated(AppWindow.MENU_EXPORT,
-                                     self._on_menu_export)
-        w.set_on_menu_item_activated(AppWindow.MENU_QUIT, self._on_menu_quit)
-        w.set_on_menu_item_activated(AppWindow.MENU_SHOW_SETTINGS,
-                                     self._on_menu_toggle_settings_panel)
-        w.set_on_menu_item_activated(AppWindow.MENU_ABOUT, self._on_menu_about)
-        # ----
-
+        self.setup_menu()
         self._apply_settings()
+
+    def setup_menu(self, *, file_items=None, on_settings=None, on_help=None):
+        """Share the native menu layout with embedded inference viewers."""
+        w = self.window
+        file_items = file_items or [
+            ("Open...", self.MENU_OPEN, self._on_menu_open),
+            ("Export Current Image...", self.MENU_EXPORT, self._on_menu_export),
+            ("Quit", self.MENU_QUIT, self._on_menu_quit)
+        ]
+        file_menu = gui.Menu()
+        for title, identifier, callback in file_items:
+            file_menu.add_item(title, identifier)
+            w.set_on_menu_item_activated(identifier, callback)
+        settings_menu = gui.Menu()
+        settings_menu.add_item("Show Settings", self.MENU_SHOW_SETTINGS)
+        settings_menu.set_checked(self.MENU_SHOW_SETTINGS, True)
+        help_menu = gui.Menu()
+        help_menu.add_item("Help / About", self.MENU_ABOUT)
+        menu = gui.Menu()
+        if isMacOS:
+            app_menu = gui.Menu()
+            app_menu.add_item("About", self.MENU_ABOUT)
+            app_menu.add_item("Quit", self.MENU_QUIT)
+            menu.add_menu("CloudViewer", app_menu)
+            w.set_on_menu_item_activated(self.MENU_QUIT, self._on_menu_quit)
+        menu.add_menu("File", file_menu)
+        menu.add_menu("Settings", settings_menu)
+        menu.add_menu("Help", help_menu)
+        gui.Application.instance.menubar = menu
+        w.set_on_menu_item_activated(
+            self.MENU_SHOW_SETTINGS, on_settings or
+            self._on_menu_toggle_settings_panel)
+        w.set_on_menu_item_activated(self.MENU_ABOUT, on_help or
+                                     self._on_menu_about)
 
     def _apply_settings(self):
         bg_color = [
@@ -486,7 +509,18 @@ class AppWindow:
         self._scene.scene.scene.enable_sun_light(self.settings.use_sun)
 
         if self.settings.apply_material:
-            self._scene.scene.update_material(self.settings.material)
+            if self._on_material is not None:
+                self._on_material(self)
+            elif self._model is not None:
+                model = rendering.TriangleMeshModel()
+                model.meshes = self._model.meshes
+                model.materials = [
+                    self.material_for_source(m) for m in self._model.materials
+                ]
+                self._scene.scene.remove_geometry('__model__')
+                self._scene.scene.add_model('__model__', model)
+            else:
+                self._scene.scene.update_material(self.settings.material)
             self.settings.apply_material = False
 
         self._bg_color.color_value = self.settings.bg_color
@@ -498,14 +532,46 @@ class AppWindow:
         self._sun_intensity.int_value = self.settings.sun_intensity
         self._sun_dir.vector_value = self.settings.sun_dir
         self._sun_color.color_value = self.settings.sun_color
-        self._material_prefab.enabled = (
-            self.settings.material.shader == Settings.LIT)
+        override = not self.settings.use_original_material
+        lit = self.settings.material.shader == Settings.LIT
+        self._original_material.checked = not override
+        self._show_textures.checked = self.settings.show_textures
+        self._material_prefab.enabled = override and lit
+        self._material_color.enabled = override
+        self._metallic.enabled = override and lit
+        self._roughness.enabled = override and lit
+        self._metallic.double_value = self.settings.material.base_metallic
+        self._roughness.double_value = self.settings.material.base_roughness
+        self._shader.selected_index = AppWindow.MATERIAL_SHADERS.index(
+            self.settings.material.shader)
         c = gui.Color(self.settings.material.base_color[0],
                       self.settings.material.base_color[1],
                       self.settings.material.base_color[2],
                       self.settings.material.base_color[3])
         self._material_color.color_value = c
         self._point_size.double_value = self.settings.material.point_size
+        self._scene.force_redraw()
+
+    def material_for_source(self, source):
+        """Change display controls without losing any source material maps."""
+        material = rendering.MaterialRecord()
+        for name in dir(source):
+            if not name.startswith('_'):
+                setattr(material, name, getattr(source, name))
+        if not self.settings.use_original_material:
+            for name in ('base_color', 'base_metallic', 'base_roughness',
+                         'base_reflectance', 'base_clearcoat',
+                         'base_clearcoat_roughness', 'base_anisotropy'):
+                setattr(material, name, getattr(self.settings.material, name))
+        if not self.settings.show_textures:
+            for name in dir(material):
+                if name.endswith('_img'):
+                    setattr(material, name, None)
+        material.shader = self.settings.material.shader
+        if material.shader in (Settings.LIT, Settings.UNLIT):
+            if material.has_alpha or material.base_color[3] < 1:
+                material.shader += 'Transparency'
+        return material
 
     def _on_layout(self, layout_context):
         # The on_layout callback should set the frame (position + size) of every
@@ -600,6 +666,21 @@ class AppWindow:
         self.settings.material.base_color = [
             color.red, color.green, color.blue, color.alpha
         ]
+        self.settings.apply_material = True
+        self._apply_settings()
+
+    def _on_original_material(self, checked):
+        self.settings.use_original_material = checked
+        self.settings.apply_material = True
+        self._apply_settings()
+
+    def _on_show_textures(self, checked):
+        self.settings.show_textures = checked
+        self.settings.apply_material = True
+        self._apply_settings()
+
+    def _on_material_scalar(self, name, value):
+        setattr(self.settings.material, name, value)
         self.settings.apply_material = True
         self._apply_settings()
 
@@ -701,31 +782,19 @@ class AppWindow:
 
     def load(self, path):
         self._scene.scene.clear_geometry()
+        self._model = None
 
         geometry = None
         geometry_type = cv3d.io.read_file_geometry_type(path)
 
         mesh = None
         if geometry_type & cv3d.io.CONTAINS_TRIANGLES:
-            mesh = cv3d.io.read_triangle_mesh(path)
-        if mesh is not None:
-            if mesh.size() == 0:
-                print(
-                    "[WARNING] Contains 0 triangles, will read as point cloud")
+            mesh = cv3d.io.read_triangle_model(path)
+            if not mesh.meshes:
                 mesh = None
-            else:
-                mesh.compute_vertex_normals()
-                if not mesh.has_colors():
-                    mesh.paint_uniform_color([1, 1, 1])
-                geometry = mesh
-            # Make sure the mesh has texture coordinates
-            if not mesh.has_triangle_uvs():
-                uv = np.array([[0.0, 0.0]] * (3 * mesh.size()))
-                mesh.triangle_uvs = cv3d.utility.Vector2dVector(uv)
-        else:
+        if mesh is None:
             print("[Info]", path, "appears to be a point cloud")
 
-        if geometry is None:
             cloud = None
             try:
                 cloud = cv3d.io.read_point_cloud(path)
@@ -740,11 +809,17 @@ class AppWindow:
             else:
                 print("[WARNING] Failed to read points", path)
 
-        if geometry is not None:
+        if geometry is not None or mesh is not None:
             try:
-                self._scene.scene.add_geometry("__model__", geometry,
-                                               self.settings.material)
-                bounds = geometry.get_axis_aligned_bounding_box()
+                if mesh is not None:
+                    self._model = mesh
+                    self._scene.scene.add_model('__model__', mesh)
+                    self.settings.apply_material = True
+                    self._apply_settings()
+                else:
+                    self._scene.scene.add_geometry('__model__', geometry,
+                                                   self.settings.material)
+                bounds = self._scene.scene.bounding_box
                 self._scene.setup_camera(60, bounds, bounds.get_center())
             except Exception as e:
                 print(e)

@@ -29,6 +29,17 @@ def main(argv=None):
     parser.add_argument("--steps", type=int, default=12)
     parser.add_argument("--guidance", type=float, default=7.5)
     parser.add_argument("--texture-steps", type=int, default=12)
+    parser.add_argument("--shape-dec-placement",
+                        choices=("auto", "cpu", "gpu"),
+                        default="auto")
+    sdpa = parser.add_mutually_exclusive_group()
+    sdpa.add_argument("--sdpa-exact",
+                      action="store_true",
+                      help="Use the native exact attention policy")
+    sdpa.add_argument(
+        "--sdpa-flash",
+        action="store_true",
+        help="Opt into flash attention; may change numerical precision")
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "trellis")
     if recipe is None:
@@ -46,7 +57,10 @@ def main(argv=None):
     with cv.aicore.TrellisSession(weights,
                                   device=args.device,
                                   threads=args.threads,
-                                  rmbg_path=rmbg) as session:
+                                  rmbg_path=rmbg,
+                                  shape_dec_placement=args.shape_dec_placement,
+                                  sdpa_exact=args.sdpa_exact,
+                                  sdpa_flash=args.sdpa_flash) as session:
         for path in paths:
             image = read_image(path, background=255)
             result = session.generate(image,

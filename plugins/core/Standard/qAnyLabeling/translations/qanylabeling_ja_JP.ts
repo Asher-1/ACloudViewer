@@ -1932,11 +1932,6 @@ The task checks model compatibility when loading.</source>
             <translation>MM-Grounding-DINO</translation>
         </message>
         <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3919" />
-            <source>TODO: AICore grounding text result contract</source>
-            <translation>TODO：AICore グラウンディングテキスト結果契約</translation>
-        </message>
-        <message>
             <location filename="../src/AnnotationWindow.cpp" line="3921" />
             <location filename="../src/AnnotationWindow.cpp" line="3967" />
             <source>PPOCR Rec</source>
@@ -2004,11 +1999,6 @@ The task checks model compatibility when loading.</source>
             <location filename="../src/AnnotationWindow.cpp" line="3994" />
             <source>Save Visualization Video</source>
             <translation>可視化動画を保存</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="3997" />
-            <source>TODO: upstream visualization video export workflow</source>
-            <translation>TODO：上流の可視化動画書き出しワークフロー</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="3998" />
@@ -2163,11 +2153,6 @@ AICore GGML タスクで動作。</translation>
             <location filename="../src/AnnotationWindow.cpp" line="4270" />
             <source>Shape Manager</source>
             <translation>図形マネージャー</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="4273" />
-            <source>TODO: upstream shape manager dialog</source>
-            <translation>TODO：上流の図形マネージャダイアログ</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4288" />
@@ -4502,6 +4487,41 @@ Failed: %3</source>
             <source>Segment the prompt box with 20% padding and restore image coordinates</source>
             <translation>プロンプト枠に 20% の余白を追加して分割し、元画像の座標に戻します</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4073" />
+            <source>MP4 Video (*.mp4);;All Files (*)</source>
+            <translation>MP4 動画 (*.mp4);;すべてのファイル (*)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4087" />
+            <source>No shape types selected. Please select at least one shape type before exporting.</source>
+            <translation>形状タイプが選択されていません。エクスポートする前に少なくとも 1 つ選択してください。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15279" />
+            <source>Place the converted classification model in %1</source>
+            <translation>変換済みの分類モデルを %1 に配置してください</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2744" />
+            <source>Reset Tracker</source>
+            <translation>トラッカーをリセット</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="3986" />
+            <source>Select Save File</source>
+            <translation>保存先ファイルを選択</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="15293" />
+            <source>Verifying %1</source>
+            <translation>%1 を検証中</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="4029" />
+            <source>Visualization Options</source>
+            <translation>可視化オプション</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4977,6 +4997,36 @@ Failed: %3</source>
         <message>
             <source>Unsupported grounding output mode</source>
             <translation>未対応のグラウンディング出力モード</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2821" />
+            <source>Inference cancelled</source>
+            <translation>推論がキャンセルされました</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3240" />
+            <source>Object tracking cancelled</source>
+            <translation>オブジェクト追跡がキャンセルされました</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="3180" />
+            <source>Unable to create object tracker</source>
+            <translation>オブジェクトトラッカーを作成できません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2667" />
+            <source>Unable to load classification model</source>
+            <translation>分類モデルを読み込めません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2772" />
+            <source>Unsupported YOLO/MobileSAM output mode</source>
+            <translation>YOLO/MobileSAM の出力モードはサポートされていません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="2785" />
+            <source>YOLO/MobileSAM requires an original SAM model</source>
+            <translation>YOLO/MobileSAM には元の SAM モデルが必要です</translation>
         </message>
     </context>
     <context>

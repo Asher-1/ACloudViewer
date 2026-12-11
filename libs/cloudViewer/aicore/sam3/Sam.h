@@ -35,7 +35,15 @@ public:
                const std::string& device = "auto",
                int threads = 0,
                int image_size = 0,
-               int sam2_profile = 0);
+               int sam2_profile = 0,
+               float score_threshold = 0.5f,
+               float nms_threshold = 0.1f,
+               float assoc_iou_threshold = 0.1f,
+               int hotstart_delay = 15,
+               int max_keep_alive = 30,
+               int recondition_every = 16,
+               int fill_hole_area = 16,
+               int original_sam_input_height = 684);
     ~SamSession();
     PromptSegmentationResult Segment(
             const aicore_image_view& image,

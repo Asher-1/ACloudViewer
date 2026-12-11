@@ -19,7 +19,8 @@
 //   f32-strict) FREE_SPLATTER_PARITY_ROWERR  max per-row norm err (default
 //   1e-2) FREE_SPLATTER_MAX_BLOCKS     cap blocks (engine-internal) for a fast
 //   subset
-// For an f16 or Vulkan gguf, widen the gates (e.g. COS=0.999 ROWERR=0.05).
+// F16 weights and GPU execution must preserve activation precision; neither
+// alone justifies widening these gates against the matching upstream fixture.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

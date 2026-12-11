@@ -107,38 +107,17 @@ void source_affine_norm(ggml_tensor *dst,
     for (int64_t row = ith; row < rows; row += nth) {
         const float *values = input + row * columns;
         float *result = output + row * columns;
-        if (kind == 1 || kind == 4) {
-            if (kind == 1)
-                aicore::source_math::centered_normalize(values, result, columns,
-                                                        1e-5f);
-            else
-                aicore::source_math::welford_normalize(values, result, columns,
-                                                       1e-5f);
-            for (int c = 0; c < columns; ++c)
-                result[c] = result[c] * scale[c] + bias[c];
-            continue;
-        }
-        if (kind != 2) {
-            aicore::source_math::affine_normalize(values, result, scale, bias,
-                                                  columns, 1e-5f);
-            continue;
-        }
-        float mean = 0.f;
-        for (int c = 0; c < columns; ++c) mean += values[c];
-        mean /= columns;
-        float square[8] = {};
-        for (int c = 0; c < columns; ++c) {
-            const float value = values[c] - mean;
-            square[c % 8] = std::fma(value, value, square[c % 8]);
-        }
-        const float variance =
-                ((square[0] + square[4]) + (square[2] + square[6])) +
-                ((square[1] + square[5]) + (square[3] + square[7]));
-        const float inverse = 1.f / std::sqrt(variance / columns + 1e-5f);
-        for (int c = 0; c < columns; ++c) {
-            const float normalized = (values[c] - mean) * inverse;
-            result[c] = normalized * scale[c] + bias[c];
-        }
+        if (kind == 1)
+            aicore::source_math::centered_normalize(values, result, columns,
+                                                    1e-5f);
+        else if (kind == 4)
+            aicore::source_math::residual_normalize(values, result, columns,
+                                                    1e-5f);
+        else
+            aicore::source_math::welford_normalize(values, result, columns,
+                                                   1e-5f);
+        for (int c = 0; c < columns; ++c)
+            result[c] = result[c] * scale[c] + bias[c];
     }
 }
 
@@ -372,39 +351,15 @@ struct GraphBuilder {
         return constant(GGML_TYPE_F32, {ne0, ne1}, data, "zero");
     }
 
-    // Historical RMBG_VK_COOPMAT_MATMUL whitelist of the optimized profile
-    // (substring semantics unchanged): layers whose numerics tolerate the
-    // cooperative-matrix F32 accumulation on CM1 hardware.
-    static bool tensor_core_whitelisted(const std::string &hint) {
-        static const char *const kTokens[] = {
-                "bb_layers_0", "bb_layers_1", "bb_layers_2",
-                "bb_layers_3", "sq0_",        "db4_",
-                "db3_",        "db2_",        "db1_"};
-        for (const char *token : kTokens) {
-            if (hint.find(token) != std::string::npos) return true;
-        }
-        return false;
-    }
-
-    // Name the mul_mat output so the ggml patch can route it (Vulkan reads
-    // these marks; other backends ignore them):
-    //   "rmbg_scalar_*" -> always run the exact scalar matmul pipelines;
-    //   "rmbg_tc_*"     -> cooperative F32 path on CM1/plain devices, forced
-    //                      scalar on coopmat2 (whose F32 matmul converts
-    //                      operands to F16); optimized-profile whitelist only;
-    //   "rmbg_mm_*"     -> neutral, normal fast dispatch (fast/default).
-    // strict_math pins every matmul to scalar; the optimized profile pins
-    // everything outside the whitelist. This replaces the per-matmul
-    // RMBG_VK_COOPMAT_MATMUL env whitelist, whose process-global state
-    // leaked into unrelated tasks and crashed qTrellis DINO on coopmat2.
+    // Vulkan consumes these graph-local marks; other backends ignore them.
+    // The legacy cooperative whitelist exceeded the original BRIA F32 alpha
+    // error bound. Optimized retains direct convolution and flash attention,
+    // but uses scalar matmul like strict. Fast/default keep normal dispatch.
     ggml_tensor *mark_matmul(ggml_tensor *out, const std::string &hint) {
         if (!out) return nullptr;
-        const char *mark = "rmbg_mm_";
-        if (opts.math_profile == "optimized") {
-            mark = tensor_core_whitelisted(hint) ? "rmbg_tc_" : "rmbg_scalar_";
-        } else if (opts.strict_math) {
-            mark = "rmbg_scalar_";
-        }
+        const char *mark = opts.math_profile == "optimized" || opts.strict_math
+                                   ? "rmbg_scalar_"
+                                   : "rmbg_mm_";
         char name[GGML_MAX_NAME];
         std::snprintf(name, sizeof(name), "%s%s", mark, hint.c_str());
         ggml_set_name(out, name);
@@ -433,14 +388,15 @@ struct GraphBuilder {
         ggml_tensor *beta = weight(prefix + "bias");
         if (!gamma || !beta) return nullptr;
         if (source_quantized) {
-            // The pinned export uses unfused patch normalization, one
-            // simplified norm, standalone norms and a final residual norm.
-            // Their reduction and affine arithmetic are observably different.
-            const intptr_t profile = prefix == "bb_patch_embed_norm_" ? 1
-                                     : prefix == "bb_layers_0_blocks_0_norm1_"
-                                             ? 2
-                                     : prefix == "bb_norm3_" ? 4
-                                                             : 3;
+            // Patch normalization and the first centered RMS norm preserve
+            // scalar variance reduction and division. Standard LayerNorm uses
+            // Welford; the final SkipLayerNorm uses E[x²] - E[x]² instead.
+            const intptr_t profile =
+                    prefix == "bb_patch_embed_norm_" ||
+                                    prefix == "bb_layers_0_blocks_0_norm1_"
+                            ? 1
+                    : prefix == "bb_norm3_" ? 4
+                                            : 3;
             return ggml_map_custom3(ctx, ggml_cont(ctx, x), gamma, beta,
                                     source_affine_norm, GGML_N_TASKS_MAX,
                                     reinterpret_cast<void *>(profile));
@@ -561,9 +517,12 @@ struct GraphBuilder {
         }
         // CUDA: F16 im2col + F16 weights keep the conv GEMM on the F16
         // matrix-unit path (same rationale as the Metal branch above; the
-        // GeForce F16 rate is twice the TF32 rate). Default on the fast
-        // profile; strict_math keeps the pure-F32 im2col decomposition.
-        if (use_cuda_custom && !opts.strict_math && !quantized.second) {
+        // GeForce F16 rate is twice the TF32 rate). Only the fast profiles
+        // permit this extra input rounding; optimized and strict keep F32.
+        if (use_cuda_custom &&
+            (opts.math_profile == "fast" ||
+             opts.math_profile == "unsafe-fast") &&
+            !quantized.second) {
             ggml_tensor *w16 = weight_f16(prefix + "weight");
             if (w16) {
                 ggml_tensor *col16 =

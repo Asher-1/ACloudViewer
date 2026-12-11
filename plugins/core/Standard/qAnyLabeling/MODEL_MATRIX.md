@@ -1,5 +1,58 @@
 # qAnyLabeling AICore model matrix
 
+The current 204-configuration acceptance index and workflow backlog are in
+the [current open-scope audit](UPSTREAM_PARITY_AUDIT.md#current-open-scope-index--2026-12-10).
+There are 185 configurations with declared checkpoint matches, 187 with
+verified source-role bindings and seventeen with unbound roles; these are
+binding counts, not completed parity counts. The dated continuations below
+retain their original candidate and execution scope.
+
+### YOLO11s OBB checkpoint identity — 2026-12-10
+
+The frozen tracker config misspells the release URL filename. Its English and
+Chinese model-zoo entries at the same upstream revision list the canonical
+`yolov11s_obb_car_bus.onnx` attachment. The shared AICore asset catalog pins
+those bytes and the local source-F32 conversion; two independent CPU
+comparisons against the frozen ONNX adapter pass on the bus fixture. The
+source-role binding and this one detector scenario are verified. Full
+detector-plus-BoT-SORT video parity, additional thresholds and inputs,
+CUDA/Vulkan, quantization, Qt workflows and host delivery remain open. The
+serial state-C-API and three-repeat Qt5 workflow gate is queued because the
+previous CTest body passed while `paseo-heavy` returned 125 for an uncollected
+Xvfb process; that run is incomplete.
+
+### OpenVision current owner reconciliation — 2026-12-10
+
+`open_vision-r20241010` has a native owner now. The public AICore grounding
+catalog binds the upstream FSC147 detector role to
+`openvision-countgd-f32.gguf`, the `openvision` pipeline binds the SAM2.1
+segmenter role to `sam2.1_hiera_large_f16.gguf`, and qAnyLabeling exposes the
+same source controls through its picker, worker and batch command. The source
+checkpoint reference is retained in the AICore sample-asset manifest. This
+reconciles the stale “confirmed-missing local family” wording; the matrix
+entry remains unqualified until original-checkpoint numeric comparison,
+backend/quantization coverage and full UI/lifecycle evidence are complete.
+
+### YOLOv5-MobileSAM canvas parity — 2026-12-10
+
+The frozen YOLOv5-MobileSAM preset uses a `682x1024` SAM canvas, while the
+standalone original-SAM adapter uses `684x1024`. The shared SAM owner now
+accepts this original-SAM-only height as an option; its default remains 684.
+Independent ONNX references for point, box, mixed and negative prompts pass
+for both canvases on CPU, CUDA and Vulkan: 48 candidate process attempts, all
+with minimum mask IoU 1.0, maximum mask-score error `1.02e-6`, and zero box
+error. The existing GUI composition preserves the five expected YOLOv5
+detections and polygon controls, and passes three repetitions on each actual
+Qt5/Qt6 host. This closes the selected MobileSAM geometry and workflow cases;
+other SAM variants, images, quantizations, services, and full 204-row parity
+remain open. Evidence: `/tmp/opencode/qany-mobile-geometry-20261210/`.
+
+The four 682 prompt rows are also re-run from the checked-in validation
+manifest on CPU, CUDA and Vulkan (12/12 rows, two inferences per row). Each
+report matches manifest SHA-256
+`7cf394c7ecf28808ae084d8239749e829e68319cddb9d538dfe941f07abbfa8e` and the
+candidate runtime identity. These remain SAM geometry component rows; the
+YOLO detector is not part of their numeric comparison.
 
 ### Continuation v668-v680: exact YOLO-NAS reuse and current backend evidence
 
@@ -1449,8 +1502,9 @@ now:
    only when `dfine` becomes the second consumer.
 
 Historical summary only: **25 wired, 28 composite, 3 remote/policy, 4 confirmed missing
-families, 40 served-by-equivalent** (corrected 2026-11-28:
-`open_vision` moved from the remote table to the missing local families).
+families, 40 served-by-equivalent** (the 2026-11-28 classification is retained
+for provenance; `open_vision` is now superseded by the native-owner
+reconciliation at the top of this file).
 
 ### Wired through public AICore catalogs
 
@@ -1499,9 +1553,15 @@ families, 40 served-by-equivalent** (corrected 2026-11-28:
 | `grounding_dino`, `groundingdino_swinb_cogcoor`, `groundingdino_swint_ogc` | Local text-prompted detector: BERT text tower plus a deformable-DETR head; the deformable attention is already implemented task-privately in the `rfdetr` decoder (corrected 2026-11-29), so the open items are the first-party converter, task contract and gates |
 | `dfine`, `dfine_seg` | D-FINE dense o2o detector; same deformable-attention implementation (already present, corrected 2026-11-29), then the P0-P3 ladder |
 | `florence2` | Local VLM: DaViT vision encoder with an encoder-decoder language head; libmtmd does not carry the architecture, so this is a first-party converter plus task contract, gated on the upstream framework checkpoints |
-| `open_vision` | Local counting / visual-prompting model: `open_vision_fsc147.pth` with the SAM2.1 ONNX encoder/decoder and a BERT text encoder (`configs/auto_labeling/open_vision.yaml`); needs the first-party converter plus a composed task contract, gated on the upstream checkpoints. Corrected 2026-11-28: it was listed as a remote/policy type |
+| `open_vision` | Native AICore OpenVision/CountGD owner with the SAM2.1 composition and public qAnyLabeling picker/batch path. Exact original-checkpoint comparison, backend/quantization gates and complete workflow evidence remain open. |
 
 ### Served by catalog equivalent (no conversion planned)
+
+> Historical scope decision, superseded by the approved complete-equivalence
+> requirement. The alternatives below do not qualify any original checkpoint,
+> source preprocessing, specialized output or composition. Use the dated
+> **Complete 204-configuration checkpoint — 2026-12-09** for current source-role
+> declarations and explicitly scoped execution evidence.
 
 | Source type | Serving catalog row |
 |---|---|
@@ -2318,15 +2378,14 @@ cpp} (namespace aicore::img); facedetect keeps a using-shim header (its
   quantized-conv verification round would be needed first. Landing notes: spec node names must be
   the ONNX OUTPUT names (not node names), gguf-py reverses shapes on
   write (pass ONNX-shaped arrays), and ints arrays land as INT32.
-- [ ] `open_vision`: corrected 2026-11-28 — it is not a remote pipeline.
-  Upstream `open_vision.yaml` is a local model (`open_vision_fsc147.pth`,
-  SAM2.1 ONNX encoder/decoder, `bert-base-uncased` text encoder), so it is a
-  confirmed-missing local family (see the type-coverage tables above): a
-  first-party converter plus a composed task contract are required before a
-  picker entry can exist. Source-specific multi-model combinations that no
-  AICore task contract expresses stay disabled with their official name; mapping
-  one onto AICore must not add a private downloader, backend or scheduler to
-  the plugin.
+- [ ] `open_vision`: the native AICore owner and picker path are now present;
+  `open_vision_fsc147.pth`, the SAM2.1 encoder/decoder roles and the
+  `bert-base-uncased` source role are recorded in the source-asset and model
+  manifests. The composed owner still needs independent original-checkpoint
+  numeric comparison, all declared backend/quantization rows and complete UI
+  lifecycle evidence before this configuration can be marked complete. This
+  replaces the stale “confirmed-missing local family” conclusion without
+  relaxing the acceptance gate.
   (remote_server was previously listed here but is fully landed — see the
   remote-server parity entry below.)
 - [x] OCR fixture pin-chain repair (DONE 2026-10-08): the 15 regenerated
@@ -3235,3 +3294,408 @@ The published legacy SAM2 Q8 artifacts remain unchanged. None of these local
 conversion or import receipts substitutes for a qualified public catalog
 entry. Missing assets, unsupported workflows and platform delivery remain
 explicit gaps.
+
+### 204-configuration evidence checkpoint — 2026-12-09
+
+The pinned source remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+All 204 registered configurations and 91 adapter classes are listed below.
+The custom-only `grounding_sam` and `yolov5_car_plate` loaders remain in scope
+outside this registered count; their custom-asset and complete workflow
+acceptance is not established by this configuration declaration audit.
+The current declaration audit matches complete source-role dependencies for
+173 configurations; 31 remain unbound, including two real-service workflows.
+This checkpoint adds six bindings relative to its initial 167: original
+PPOCR v4/Japanese classifier URLs, Hyper-YOLO detection/segmentation, CC3M and MobileSAM.
+Declarations are not executed-model or full parity acceptance. Every row still
+has unfinished full-input, composition, automation or delivery acceptance.
+`Declared` means all roles occur together in a manifest scenario; it does not
+mean every source file or model was executed. The current-evidence column
+lists only this checkpoint's added model evidence; `—` retains earlier receipts
+without promoting them to a complete current-candidate result. A service row
+requires a real endpoint workflow, regardless of hermetic protocol tests.
+Integration targets in unbound rows identify responsibility only; they do not
+claim that the named runtime implements or qualifies that original model.
+
+| Source configuration | Adapter | Source dependency declaration | Task / integration owner | Current evidence added |
+| --- | --- | --- | --- | --- |
+| `ch_chinese_cht_en_japan_ppocr_v5-r20250912` | `ppocr_v5` | Declared | ocr | — |
+| `ch_chinese_cht_en_japan_ppocr_v6_medium-r20260619` | `ppocr_v6` | Declared | ocr | — |
+| `ch_chinese_cht_en_japan_ppocr_v6_small-r20260619` | `ppocr_v6` | Declared | ocr | — |
+| `ch_chinese_cht_en_japan_ppocr_v6_tiny-r20260619` | `ppocr_v6` | Declared | ocr | — |
+| `ch_ppocr_v4-r20230915` | `ppocr_v4` | Declared | ocr | CPU original OCR pipeline pass; CUDA original OCR pipeline pass; VULKAN original OCR pipeline pass |
+| `clrnet_tusimple_r18-r20230901` | `clrnet` | Unbound: model_path | AICore lane result contract required | — |
+| `damo_yolo_l-r20231001` | `damo_yolo` | Declared | dfine | — |
+| `damo_yolo_m-r20231001` | `damo_yolo` | Declared | dfine | — |
+| `damo_yolo_s-r20231001` | `damo_yolo` | Declared | dfine | — |
+| `damo_yolo_t-r20231001` | `damo_yolo` | Declared | dfine | — |
+| `deimv2_dinov3_m_coco-r20251001` | `deimv2` | Declared | dfine | — |
+| `deimv2_dinov3_s_coco-r20251001` | `deimv2` | Declared | dfine | — |
+| `deimv2_hgnetv2_n_coco-r20251001` | `deimv2` | Declared | dfine | — |
+| `depth_anything_v2_vit_b-r20240721` | `depth_anything_v2` | Declared | depth | — |
+| `depth_anything_v2_vit_l-r20240721` | `depth_anything_v2` | Declared | depth | — |
+| `depth_anything_v2_vit_s-r20240721` | `depth_anything_v2` | Declared | depth | — |
+| `depth_anything_vit_b-r20240124` | `depth_anything` | Declared | depth | — |
+| `depth_anything_vit_l-r20240124` | `depth_anything` | Declared | depth | — |
+| `depth_anything_vit_s-r20240124` | `depth_anything` | Declared | depth | — |
+| `dfine_l_obj2coco-r20250514` | `dfine` | Declared | dfine | — |
+| `dfine_m_obj2coco-r20250514` | `dfine` | Declared | dfine | — |
+| `dfine_s_obj2coco-r20250514` | `dfine` | Declared | dfine | — |
+| `dfine_seg_l_coco-r20260812` | `dfine_seg` | Declared | dfine | — |
+| `dfine_seg_m_coco-r20260812` | `dfine_seg` | Declared | dfine | — |
+| `dfine_seg_n_coco-r20260812` | `dfine_seg` | Declared | dfine | — |
+| `dfine_seg_s_coco-r20260812` | `dfine_seg` | Declared | dfine | — |
+| `dfine_seg_x_coco-r20260812` | `dfine_seg` | Declared | dfine | — |
+| `dfine_x_obj2coco-r20250514` | `dfine` | Declared | dfine | — |
+| `doclayout_yolo-r20241024` | `doclayout_yolo` | Declared | yolo | — |
+| `edge_sam-r20231213` | `edge_sam` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `edge_sam_with_chinese_clip-r20240131` | `edge_sam` | Unbound: decoder_model_path, encoder_model_path, img_extra_path, img_model_path, txt_extra_path, txt_model_path | sam3 (integration target; source roles unbound) | — |
+| `efficientvit_sam_l0_vit_h-r20230920` | `efficientvit_sam` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `efficientvit_sam_l1_vit_h-r20230920` | `efficientvit_sam` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `florence2_large_ft` | `florence2` | Declared | florence2 | — |
+| `geco_sam_hq_vit_h-r20250330` | `geco` | Unbound: decoder_model_path, encoder_data_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `gold_yolo_l-r20231001` | `gold_yolo` | Declared | yolo | — |
+| `gold_yolo_m-r20231001` | `gold_yolo` | Declared | yolo | — |
+| `gold_yolo_n-r20231001` | `gold_yolo` | Declared | yolo | — |
+| `gold_yolo_s-r20231001` | `gold_yolo` | Declared | yolo | — |
+| `grounding_dino_api-r20250415` | `grounding_dino_api` | Protocol mock 9/9; real service unverified | qAnyLabeling/GroundingDinoApiClient | — |
+| `groundingdino_swinb_cogcoor_quant-r20231024` | `grounding_dino` | Declared | grounding | — |
+| `groundingdino_swint_ogc_quant-r20231024` | `grounding_dino` | Declared | grounding | — |
+| `groundingdino_swint_sam2_large-r20240806` | `grounding_sam2` | Declared | grounding | — |
+| `hyper_yolos-r20241216` | `yolov8` | Declared | yolo | CPU 4/4; CUDA 4/4; VULKAN 4/4; Qt5 UI 3/3; Qt6 UI 3/3; Qt5/Qt6 CLI original comparison pass |
+| `hyper_yolos_seg-r20241216` | `yolov8_seg` | Declared | yolo | CPU 4/4; CUDA 4/4; VULKAN 4/4; Qt5 UI 3/3; Qt6 UI 3/3; Qt5/Qt6 CLI original comparison pass |
+| `internimage_l_22kto1k_384-r20230520` | `internimage_cls` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `japan_ppocr-r20240803` | `ppocr_v4` | Declared | ocr | CPU original OCR pipeline pass; CUDA original OCR pipeline pass; VULKAN original OCR pipeline pass |
+| `mobile_sam_vit_h-r20230810` | `segment_anything` | Declared | sam3 | CPU original MobileSAM 4/4; CUDA original MobileSAM 4/4; VULKAN original MobileSAM 4/4; Qt5 UI 3/3; Qt6 UI 3/3; Qt5/Qt6 CLI original mask comparison pass |
+| `open_vision-r20241010` | `open_vision` | Native owner; exact original-role binding recorded | grounding | Picker/cache path and default rectangle/keyword controls in `test_run_path.cpp`; numeric, backend and full lifecycle acceptance open |
+| `pulc_person_attribute-r20231111` | `pulc_attribute` | Declared | attribute | — |
+| `pulc_vehicle_attribute-r20231111` | `pulc_attribute` | Declared | attribute | — |
+| `ram_plus_swin_large_14m-r20240728` | `ram` | Declared | tagging, yolo | — |
+| `ram_swin_large_14m-r20231024` | `ram` | Declared | tagging, yolo | — |
+| `remote_server-r20251101` | `remote_server` | Protocol mock 12/12; real service unverified | qAnyLabeling/RemoteServerClient | — |
+| `rfdetr_base-r20250426` | `rfdetr` | Declared | rfdetr | — |
+| `rfdetr_base_coco-r20250426` | `rfdetr` | Declared | rfdetr | — |
+| `rfdetr_large-r20250426` | `rfdetr` | Declared | rfdetr | — |
+| `rfdetr_medium-r20250814` | `rfdetr` | Declared | rfdetr | — |
+| `rfdetr_nano-r20250814` | `rfdetr` | Declared | rfdetr | — |
+| `rfdetr_seg_preview-r20251104` | `rfdetr_seg` | Declared | rfdetr | — |
+| `rfdetr_small-r20250814` | `rfdetr` | Declared | rfdetr | — |
+| `rio_detr_l_diorr-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_l_dota_1_ss-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_m_diorr-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_m_dota_1_ss-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_n_diorr-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_n_dota_1_ss-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_s_diorr-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_s_dota_1_ss-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_x_diorr-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rio_detr_x_dota_1_ss-r20260808` | `rio_detr` | Declared | dfine | — |
+| `rmbg_v14-r20240908` | `rmbg` | Declared | rmbg | — |
+| `rmbg_v20-r20250530` | `rmbg` | Declared | rmbg | — |
+| `rmbg_v20_quant-r20250530` | `rmbg` | Declared | rmbg | — |
+| `rtdetr_l-r20250517` | `u_rtdetr` | Declared | dfine | — |
+| `rtdetr_r50-r20230520` | `rtdetr` | Declared | dfine | — |
+| `rtdetr_x-r20250517` | `u_rtdetr` | Declared | dfine | — |
+| `rtdetrv2l-r20240730` | `rtdetrv2` | Declared | dfine | — |
+| `rtdetrv2m-r20240730` | `rtdetrv2` | Declared | dfine | — |
+| `rtdetrv2m7x-r20240730` | `rtdetrv2` | Declared | dfine | — |
+| `rtdetrv2s-r20240730` | `rtdetrv2` | Declared | dfine | — |
+| `rtdetrv2x-r20240730` | `rtdetrv2` | Declared | dfine | — |
+| `rtmdet_m_coco_person_rtmo_m-r20240112` | `rtmdet_pose` | Unbound: det_model_path, pose_model_path | yolo (integration target; source roles unbound) | — |
+| `sam2_hiera_base-r20240801` | `segment_anything_2` | Declared | grounding, yolo | — |
+| `sam2_hiera_base_video-r20240901` | `segment_anything_2_video` | Declared | sam3 | — |
+| `sam2_hiera_large-r20240801` | `segment_anything_2` | Declared | grounding | — |
+| `sam2_hiera_large_video-r20240901` | `segment_anything_2_video` | Declared | sam3 | — |
+| `sam2_hiera_small-r20240801` | `segment_anything_2` | Declared | grounding | — |
+| `sam2_hiera_small_video-r20240901` | `segment_anything_2_video` | Declared | sam3 | — |
+| `sam2_hiera_tiny-r20240801` | `segment_anything_2` | Declared | grounding | — |
+| `sam2_hiera_tiny_video-r20240901` | `segment_anything_2_video` | Declared | sam3 | — |
+| `sam3_vit_h-r20260426` | `segment_anything_3` | Unbound: decoder_model_data_path, decoder_model_path, encoder_model_data_path, encoder_model_path, language_encoder_data_path, language_encoder_path | sam3 (integration target; source roles unbound) | — |
+| `sam_hq_vit_b-r20231111` | `sam_hq` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `sam_hq_vit_h_quant-r20231111` | `sam_hq` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `sam_hq_vit_l-r20231111` | `sam_hq` | Unbound: encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `sam_hq_vit_l_quant-r20231111` | `sam_hq` | Declared | grounding | — |
+| `sam_med2d_vit_b-r20230901` | `sam_med2d` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `scrfd_10g_bnkps` | `scrfd` | Declared | facedetect | — |
+| `segment_anything_vit_b-r20230810` | `segment_anything` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `segment_anything_vit_b_quant-r20230810` | `segment_anything` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `segment_anything_vit_h_quant-r20230810` | `segment_anything` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `segment_anything_vit_l-r20230810` | `segment_anything` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `segment_anything_vit_l_quant-r20230810` | `segment_anything` | Unbound: decoder_model_path, encoder_model_path | sam3 (integration target; source roles unbound) | — |
+| `upn-r20241128` | `upn` | Unbound: model_path | grounding (integration target; source roles unbound) | — |
+| `yolo11s-r20240930` | `yolo11` | Declared | yolo | — |
+| `yolo11s_cls-r20240930` | `yolo11_cls` | Declared | reid, yolo | — |
+| `yolo11s_det_botsort-r20240930` | `yolo11_det_track` | Declared | yolo | — |
+| `yolo11s_obb-r20240930` | `yolo11_obb` | Declared | yolo | — |
+| `yolo11s_obb_botsort-r20240930` | `yolo11_obb_track` | Source role verified; selected CPU comparison only | yolo | `yolo11s-car-bus-obb-source-bus-f32` |
+| `yolo11s_pose-r20240930` | `yolo11_pose` | Declared | yolo | — |
+| `yolo11s_pose_botsort-r20240930` | `yolo11_pose_track` | Declared | yolo | — |
+| `yolo11s_sahi-r20260418` | `yolo11_sahi` | Declared | yolo | — |
+| `yolo11s_seg-r20240930` | `yolo11_seg` | Declared | yolo | — |
+| `yolo11s_seg_botsort-r20240930` | `yolo11_seg_track` | Declared | yolo | — |
+| `yolo12l-r20250514` | `yolo12` | Declared | yolo | — |
+| `yolo12m-r20250514` | `yolo12` | Declared | yolo | — |
+| `yolo12n-r20250514` | `yolo12` | Declared | yolo | — |
+| `yolo12s-r20250514` | `yolo12` | Declared | yolo | — |
+| `yolo12x-r20250514` | `yolo12` | Declared | yolo | — |
+| `yolo26s-obb-r20260127` | `yolo26_obb` | Declared | yolo | — |
+| `yolo26s-pose-r20260127` | `yolo26_pose` | Declared | yolo | — |
+| `yolo26s-r20260127` | `yolo26` | Declared | yolo | — |
+| `yolo26s-seg-r20260127` | `yolo26_seg` | Declared | yolo | — |
+| `yolo26s_trt-r20260419` | `yolo26` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `yolo26s_det_tracktrack-r20260620` | `yolo26_det_track` | Declared | yolo | — |
+| `yolo26s_obb_tracktrack-r20260620` | `yolo26_obb_track` | Declared | yolo | — |
+| `yolo26s_pose_tracktrack-r20260620` | `yolo26_pose_track` | Declared | yolo | — |
+| `yolo26s_sahi-r20260418` | `yolo26_sahi` | Declared | yolo | — |
+| `yolo26s_seg_tracktrack-r20260620` | `yolo26_seg_track` | Declared | yolo | — |
+| `yolo_nas_l-r20230615` | `yolo_nas` | Declared | dfine | — |
+| `yolo_nas_m-r20230615` | `yolo_nas` | Declared | dfine | — |
+| `yolo_nas_s-r20230615` | `yolo_nas` | Declared | dfine | — |
+| `yoloe_11s-r20250524` | `yoloe` | Unbound: embedding_model_path, model_path, model_pf_path | yolo (integration target; source roles unbound) | — |
+| `yoloe_v8l-r20250524` | `yoloe` | Unbound: embedding_model_path, model_path, model_pf_path | yolo (integration target; source roles unbound) | — |
+| `yolov10b-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov10l-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov10m-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov10n-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov10s-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov10x-r20240525` | `yolov10` | Declared | yolo | — |
+| `yolov5l-r20230520` | `yolov5` | Declared | yolo | — |
+| `yolov5m-r20230520` | `yolov5` | Declared | yolo | — |
+| `yolov5m_obb_csl_dotav15-r20231024` | `yolov5_obb` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `yolov5m_obb_csl_dotav20-r20231024` | `yolov5_obb` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `yolov5m_ram-r20231101` | `yolov5_ram` | Declared | yolo | — |
+| `yolov5n-r20230520` | `yolov5` | Declared | yolo | — |
+| `yolov5n_obb_drone_vehicle-r20231024` | `yolov5_obb` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `yolov5s-r20230520` | `yolov5` | Declared | yolo | — |
+| `yolov5s_cls-r20231220` | `yolov5_cls` | Declared | reid, yolo | — |
+| `yolov5s_det_botsort-r20240816` | `yolov5_det_track` | Declared | yolo | — |
+| `yolov5s_mobile_sam_vit_h-r20230920` | `yolov5_sam` | Detector, encoder and decoder roles map to pinned upstream assets; no complete detector-to-mask composition scenario is declared | qAnyLabeling worker (YOLO detect -> SAM box prompt) | 682 geometry passes CPU/CUDA/Vulkan; Qt5/Qt6 GUI passes three repetitions each; independent original composite comparison still open |
+| `yolov5s_obb_csl_dotav10-r20231024` | `yolov5_obb` | Unbound: model_path | yolo (integration target; source roles unbound) | — |
+| `yolov5s_resnet50-r20230520` | `yolov5_resnet` | Declared | yolo | — |
+| `yolov5s_sahi-r20241118` | `yolov5_sahi` | Declared | yolo | — |
+| `yolov5s_seg-r20231027` | `yolov5_seg` | Declared | yolo | — |
+| `yolov5x-r20230520` | `yolov5` | Declared | yolo | — |
+| `yolov6l_mbla-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov6lite_l_face-r20230520` | `yolov6_face` | Declared | yolo | — |
+| `yolov6lite_m_face-r20230520` | `yolov6_face` | Declared | yolo | — |
+| `yolov6lite_s_face-r20230520` | `yolov6_face` | Declared | yolo | — |
+| `yolov6m_mbla-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov6s-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov6s6-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov6s_mbla-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov6x_mbla-r20230520` | `yolov6` | Declared | yolo | — |
+| `yolov7-r20230520` | `yolov7` | Declared | yolo | — |
+| `yolov8l-r20230520` | `yolov8` | Declared | yolo | — |
+| `yolov8l_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8l_seg-r20230620` | `yolov8_seg` | Declared | yolo | — |
+| `yolov8l_worldv2-r20240529` | `yolow` | Declared | yolo | — |
+| `yolov8l_worldv2_cc3m-r20240529` | `yolow` | Declared | yolo | CPU 4/4; CUDA 4/4; VULKAN 4/4; Qt5 UI 3/3; Qt6 UI 3/3; Qt5/Qt6 CLI original comparison pass |
+| `yolov8m-r20230520` | `yolov8` | Declared | yolo | — |
+| `yolov8m_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8m_seg-r20230620` | `yolov8_seg` | Declared | yolo | — |
+| `yolov8m_seg_bytetrack-r20240816` | `yolov8_seg_track` | Declared | yolo | — |
+| `yolov8m_worldv2-r20240529` | `yolow` | Declared | yolo | — |
+| `yolov8n-r20230520` | `yolov8` | Declared | yolo | — |
+| `yolov8n_obb_botsort-r20240816` | `yolov8_obb_track` | Declared | yolo | — |
+| `yolov8n_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8n_pose-r20231103` | `yolov8_pose` | Declared | yolo | — |
+| `yolov8n_seg-r20230620` | `yolov8_seg` | Declared | yolo | — |
+| `yolov8s-r20230520` | `yolov8` | Declared | yolo | — |
+| `yolov8s_cls-r20231220` | `yolov8_cls` | Declared | reid, yolo | — |
+| `yolov8s_det_botsort-r20240816` | `yolov8_det_track` | Declared | yolo | — |
+| `yolov8s_obb-r20240111` | `yolov8_obb` | Declared | yolo | — |
+| `yolov8s_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8s_sahi-r20231008` | `yolov8_sahi` | Declared | yolo | — |
+| `yolov8s_sam2_hiera_base-r20250218` | `yolov8_sam2` | Declared | yolo | — |
+| `yolov8s_seg-r20230620` | `yolov8_seg` | Declared | yolo | — |
+| `yolov8s_worldv2-r20240529` | `yolow` | Declared | yolo | — |
+| `yolov8s_worldv2_ram_plus-r20240529` | `yolow_ram` | Declared | yolo | — |
+| `yolov8x-r20230520` | `yolov8` | Declared | yolo | — |
+| `yolov8x6_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8x_oiv7-r20240529` | `yolov8` | Declared | yolo | — |
+| `yolov8x_pose_p6-r20231103` | `yolov8_pose` | Declared | yolo | — |
+| `yolov8x_pose_p6_botsort-r20240816` | `yolov8_pose_track` | Declared | yolo | — |
+| `yolov8x_seg-r20230620` | `yolov8_seg` | Declared | yolo | — |
+| `yolov8x_worldv2-r20240529` | `yolow` | Declared | yolo | — |
+| `yolov9_gelan_c-r20240224` | `yolov9` | Declared | yolo | — |
+| `yolov9_gelan_e-r20240224` | `yolov9` | Declared | yolo | — |
+| `yolov9c-r20240224` | `yolov9` | Declared | yolo | — |
+| `yolov9e-r20240224` | `yolov9` | Declared | yolo | — |
+| `yolox_l_dwpose_ucoco-r20230820` | `yolox_dwpose` | Unbound: det_model_path, pose_model_path | yolo (integration target; source roles unbound) | — |
+| `yolox_s-r20230520` | `yolox` | Declared | dfine | — |
+
+### Current MobileSAM checkpoint — 2026-12-09
+
+This continues the complete 204-row checkpoint above: 173 original-role
+configuration declarations now match, with 31 still unbound. The change is
+`mobile_sam_vit_h-r20230810`, bound to its exact original v0.2.0 encoder and
+decoder, a reproducible local F32 GGUF and four independent original-mask
+scenarios. All 12 CPU/CUDA/Vulkan scenario rows pass unchanged numeric gates.
+Its actual plugin path passes three times on each Qt major; both host CLI
+point masks also match the independent source exactly. The full selected
+44-test suite passes 264 executions after both actual host rebuilds.
+
+The standalone result does not qualify `yolov5s_mobile_sam_vit_h-r20230920`:
+its complete detector/segmenter composition remains unbound. Other SAM/HQ
+historical failures and later selected passes retain their original scope;
+current complete variant acceptance requires matching/recreated receipts.
+The current unrestricted full gate has 54 preflight accuracy-contract failures;
+the complete source-bound inventory task selection has 13. Both are failures,
+not executed full matrices. Native three-platform installation and real-service
+acceptance remain unfinished. Overall parity remains incomplete.
+
+Current per-configuration receipts and explicit open gaps:
+`/tmp/opencode/qany-full-closure-20261209/configuration-acceptance-mobile.json`.
+MobileSAM raw source, conversion, numeric and GUI evidence is in its `sam/`
+subdirectory; see the corresponding engineering continuation for commands.
+
+Final current-candidate numeric requalification also passes all 42 earlier
+Hyper-YOLO/CC3M/PPOCR scenario/backend rows. Combined with MobileSAM, this is 54
+selected original-source rows, not a complete model matrix. Their current
+receipts are `sam/requalified/{hyper,ocr}/` and
+`sam/all-selected-numeric-tests.json` under the evidence root above. After the
+shared video selector change, its four affected tests pass three times on each
+Qt major (24 executions); the preceding 264-test receipt keeps its earlier
+scope. The shared video picker excludes original SAM/HQ, which have no video
+memory tracker. All current open per-configuration gaps remain explicit in
+the machine-readable acceptance report.
+
+### Current source and acceptance delta — 2026-12-09
+
+The regenerated upstream inventory remains 204 configurations / 91 adapters;
+178 configurations have declared local bindings and 26 remain unbound. The
+per-configuration ledger is `/tmp/opencode/qany-original-sam-20261209/configuration-acceptance.json`.
+It is the current acceptance state, not a claim that the declaration count is
+feature completion.
+
+The five original SAM variants (`vit-b-quant`, `vit-b`, `vit-l-quant`, `vit-l`,
+`vit-h-quant`) have exact source encoder/decoder declarations, local
+source-preserving GGUF conversions, independent goldens and current Qt5/Qt6
+CLI comparisons. Four prompt scenarios per variant are selected for CPU,
+CUDA and Vulkan validation. The original SAM and SAM-HQ families remain
+excluded from the video-memory selector because they do not provide the
+required video tracker. Standalone MobileSAM acceptance does not qualify the
+unbound YOLOv5 MobileSAM detector/segmenter composition.
+
+The selected rows do not close the complete matrix. Current full preflight
+failures, remaining source roles, native Windows/macOS installation, real
+service endpoints, all input/quantization combinations and upgrade evidence
+remain explicit open requirements.
+
+
+### Original CSL OBB continuation — 2026-12-09
+
+The current manifest declares 182 of the 204 frozen configurations; the 22
+remaining source bindings and all incomplete acceptance surfaces remain open.
+This is a declaration count, not a completed-function count. Four original
+YOLOv5 CSL checkpoints now have pinned source assets, source-preserving F32
+conversions, local catalog identities and twelve independent source scenarios:
+DOTA 1.5 medium, DOTA 2.0 medium, DroneVehicle nano and DOTA 1.0 small. Their
+source confidence/IoU defaults are 0.25/0.2. The installed Python recipe uses
+the existing `YoloSession.detect_oriented` owner with those defaults and the
+pinned harbor fixture; no additional inference runtime is introduced.
+
+All twelve CPU diagnostic cases pass against the frozen X-AnyLabeling ONNX
+adapters: normal, zero-image and confidence 0.8 for each checkpoint. Normal
+counts are 648, 628, 247 and 513, with maximum ordered vertex error below
+0.00014 pixels. These explicit-path probes use the immutable pre-catalog
+runtime; they do not qualify a subsequently rebuilt delivery artifact. Logs,
+commands, source/conversion identities and reports are under
+`/tmp/opencode/qany-original-sam-20261209/csl/`, with execution receipts in
+`csl-numeric-cpu-execution.json` and `csl-extended-cpu-execution.json`.
+
+The existing plugin workflow test now covers catalog defaults, ordered
+replacement, reopening, source control visibility, confidence changes,
+empty-image save and image restoration for these four entries. The source
+YOLOv5OBB adapter does not expose a Classes control; the plugin must retain
+that hidden state. Dual-Qt rebuilt workflows,
+CUDA/Vulkan numerical rows, installed-wheel execution, published conversions
+and native installation acceptance remain unqualified at this checkpoint.
+
+### SAM-HQ catalog and current declaration checkpoint — 2026-12-09
+
+The latest inventory declares 185 of the frozen 204 configurations, leaving
+19 without complete source-role bindings. This supersedes the earlier 178
+and 182 declaration checkpoints; none of these counts measures complete
+behavioral acceptance. The regenerated per-configuration ledger remains
+`/tmp/opencode/qany-original-sam-20261209/configuration-acceptance.json`.
+
+The standalone SAM-HQ source entries are
+`sam-hq-vit-b-source-f32.gguf`, `sam-hq-vit-l-source-f32.gguf`,
+`sam-hq-vit-l-source-q8-f32.gguf` and
+`sam-hq-vit-h-source-q8-f32.gguf`. Source `q8` denotes the original ONNX
+dynamic activation quantization retained by the F32 container; it does not
+qualify native Q8_0 or other quantization levels. Sixteen independent prompt
+scenarios and four real plugin workflow selections are registered. Initial
+ViT-H negative-only accuracy fails the unchanged 0.98 IoU / 0.005 score
+contract; registration and successful process exit cannot close that row.
+
+Published model preparation, installed-wheel and visualization acceptance,
+complete backend matrices and native three-platform host delivery remain
+separate open requirements. See the engineering continuation for exact
+candidate identities, passing focused receipts and retained failed attempts.
+
+### Stuck acceptance follow-up — 2026-12-10
+
+For the frozen upstream revision `52017c623014d5c8f23bce90761d9f1df9a8a9e1`,
+the corrected native Qt5 runner now passes the four selected SAM-HQ plugin
+workflows three times (12/12 executions, actual outer exit 0); the frozen Qt6
+candidate independently passes the same 12/12 selection. The Qt5 receipt
+records 12 waited-for Xvfb children and unchanged runtime, plugin and test
+binary identities. The earlier native launcher exit 125 remains INCOMPLETE.
+See [the current parity audit](UPSTREAM_PARITY_AUDIT.md) and its
+receipt-regression evidence.
+
+The current generated ledger still has 204/204 configurations incomplete:
+185 configurations have declared checkpoint matches, 187 have verified
+source-role bindings, seventeen retain unbound roles, and none has full
+current-candidate acceptance. The frozen YOLOv5s/MobileSAM source composition
+now passes one independent ONNX comparison on each current Qt candidate: five
+ordered labels match and all five mask IoUs are 1.0 against the 0.98 minimum;
+the native plugin workflow passes three repetitions per Qt major. Eight
+selected GUI receipts also qualify four SAM-HQ configurations across Qt5 and
+Qt6. These scoped receipts do not establish complete visual, lifecycle,
+model-matrix or native-host delivery parity. The current release declaration
+preflight also reports ten unmet independent numeric contracts per CPU, CUDA
+and Vulkan selection. These are metadata findings, not executed model results.
+
+Paddle export dependency detection now enforces the inspected Ultralytics
+8.4.135 x86-64 requirement `paddlepaddle>=3.0.0,<3.3.0`. The installed 3.3.1
+environment is correctly rejected by the metadata check; real training,
+export and output comparison remain unqualified. A standalone regression test
+is registered in the qAnyLabeling CTest definitions and directly passed with
+mocked package metadata for the compatible and out-of-range versions. CTest
+discovery was regenerated in the Qt5 `build_app` tree and the test passed;
+Qt6 CTest discovery and real model export remain unverified.
+The frozen upstream application checks presence only; this candidate adds the
+version constraint as an early check derived from its installed exporter.
+
+
+### Published PULC projection and Qt5 acceptance scope — 2026-12-11
+
+The older local-only PULC rows are superseded by the owning public attribute
+catalog's pinned F32 download URLs and GGUF digests. qAnyLabeling now projects
+those fields in GUI and batch paths, using the shared downloader and cache.
+This is an implementation correction; the repaired Qt5 full gate and cold
+person/vehicle download checks are pending. No additional configuration is
+marked fully accepted. Local Qt6 gates are excluded from this continuation
+at the user's request; the user owns Qt6 acceptance elsewhere, and wheel
+work remains assigned to another workspace.
+
+The repaired Qt5 focused run subsequently passed the PULC person/vehicle cold
+download, checksum and attribute batch checks, together with OCR, FFmpeg and
+sample-data checks. Its fifth entry, the original YOLOv8n car/bus OBB workflow,
+failed before inference because its exact GGUF had not been prepared. The
+attempt remains incomplete; the corrected serial retry and full Qt5 selection
+have not yet supplied a complete receipt. Evidence is retained in
+`/tmp/opencode/qany-qt5-full-20261211/qt5-verified/`.
+
+### Frozen configuration identifier review — 2026-12-11
+
+Eight table identifiers were corrected against the frozen upstream inventory:
+Florence2 large FT, Remote Server, quantized SAM ViT-B, and five YOLO26s rows.
+The table now has 204 unique identifiers with no missing or additional entries
+relative to upstream `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+This review changes configuration identity only; model, numeric, workflow,
+service and visual acceptance states are unchanged. The exact corrections and
+set comparison are recorded in
+`/tmp/opencode/qany-qt5-full-20261211/matrix-id-review-corrected.json`.

@@ -256,8 +256,8 @@ AICORE_CAPI int aicore_wevisone_result_has_masks_at(
 /** Per-index matte count. */
 AICORE_CAPI int32_t aicore_wevisone_result_matte_count_at(
         const aicore_wevisone_ctx* ctx, int32_t index);
-/** Per-index matte dimensions. 0 on success, -1 out of range. Only matte
- *  index 0 is retained (the upstream RunResult contract). */
+/** Per-index matte dimensions. 0 on success, -1 out of range. Every decoded
+ *  query is retained at the original image dimensions. */
 AICORE_CAPI int aicore_wevisone_result_matte_size_at(
         const aicore_wevisone_ctx* ctx,
         int32_t index,
@@ -265,8 +265,7 @@ AICORE_CAPI int aicore_wevisone_result_matte_size_at(
         int32_t* out_width,
         int32_t* out_height);
 /** Borrowed row-major f32 alpha of matte \p matte_index of result \p index;
- *  valid until the next run/run_batch. NULL out of range (only matte index
- *  0 is retained — the upstream RunResult contract). */
+ *  valid until the next run/run_batch. NULL out of range. */
 AICORE_CAPI const float* aicore_wevisone_result_matte_data_at(
         const aicore_wevisone_ctx* ctx, int32_t index, int32_t matte_index);
 
@@ -290,19 +289,17 @@ AICORE_CAPI int aicore_wevisone_result_box(const aicore_wevisone_ctx* ctx,
 /** 1 when the answer carried <OBJ> tokens and the pixel decoder ran. */
 AICORE_CAPI int aicore_wevisone_result_has_masks(
         const aicore_wevisone_ctx* ctx);
-/** Number of decoded mattes (== box count when masks were decoded). */
+/** Number of decoded query mattes (items carrying an <OBJ> token). */
 AICORE_CAPI int32_t
 aicore_wevisone_result_matte_count(const aicore_wevisone_ctx* ctx);
-/** Matte \p index dimensions. Returns 0 on success, -1 when out of range.
- *  Only matte index 0 is retained (the upstream RunResult contract). */
+/** Matte \p index dimensions. Returns 0 on success, -1 when out of range. */
 AICORE_CAPI int aicore_wevisone_result_matte_size(
         const aicore_wevisone_ctx* ctx,
         int32_t index,
         int32_t* out_width,
         int32_t* out_height);
 /** Borrowed row-major f32 alpha of matte \p index in [0, 1] (w*h floats);
- *  valid until the next run call. NULL when out of range (only matte index
- *  0 is retained — the upstream RunResult contract). */
+ *  valid until the next run call. NULL when out of range. */
 AICORE_CAPI const float* aicore_wevisone_result_matte_data(
         const aicore_wevisone_ctx* ctx, int32_t index);
 /** Token counts of the most recent run. */

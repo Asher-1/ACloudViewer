@@ -32,8 +32,16 @@ YoloSession::YoloSession(
         const std::vector<std::array<float, 4>>& visual_prompts,
         bool letterbox_auto,
         int mask_policy,
-        const std::string& attention_accumulation)
+        const std::string& attention_accumulation,
+        uint32_t top_k,
+        const std::array<int, 2>& input_size)
     : impl_(new Impl) {
+    if (top_k > INT32_MAX)
+        throw std::invalid_argument("top_k exceeds the native detection limit");
+    if (input_size != std::array<int, 2>{0, 0} &&
+        (input_size[0] <= 0 || input_size[1] <= 0))
+        throw std::invalid_argument(
+                "input_size must be (0,0) or positive (width,height)");
     requireLocalModel(model_path);
     requireDevice(device);
     NativeOwner<aicore_yolo_options, aicore_yolo_options_free> options(
@@ -43,6 +51,9 @@ YoloSession::YoloSession(
     aicore_yolo_options_set_threads(options.get(), threads);
     aicore_yolo_options_set_conf_thres(options.get(), confidence);
     aicore_yolo_options_set_iou_thres(options.get(), iou);
+    aicore_yolo_options_set_top_k(options.get(), top_k);
+    aicore_yolo_options_set_input_size(options.get(), input_size[0],
+                                       input_size[1]);
     aicore_yolo_options_set_letterbox_auto(options.get(), letterbox_auto);
     int accumulation;
     if (attention_accumulation == "upstream") {

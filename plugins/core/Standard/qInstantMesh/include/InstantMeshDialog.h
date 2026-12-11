@@ -141,7 +141,7 @@ private:
     QComboBox* m_presetCombo = nullptr;
     QComboBox* m_quantCombo = nullptr;  // f16 (default) / q8 / f32
     QCheckBox* m_rmbgCheck = nullptr;
-    QComboBox* m_rmbgQuantCombo = nullptr;  // q8 (default) / f16
+    QComboBox* m_rmbgQuantCombo = nullptr;  // Shared RMBG catalog identity.
     QLabel* m_modelStatus = nullptr;
     QPushButton* m_downloadBtn = nullptr;
 

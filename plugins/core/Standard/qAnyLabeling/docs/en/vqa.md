@@ -22,7 +22,7 @@ On startup, the system automatically loads the default configuration from the fo
 
 The VQA tool adopts a dual-panel layout: the left panel displays image previews, while the right one provides annotation controls.
 
-<img src="../../assets/resources/vqa/entire_panel.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/entire_panel.png" width="100%" />
 
 ## Left Panel – Image Preview
 
@@ -51,17 +51,17 @@ The VQA tool adopts a dual-panel layout: the left panel displays image previews,
 | Dropdown Menu | QComboBox    | For single-choice tasks with many options, supports custom lists      |
 
 <div style="display: flex; justify-content: space-between;">
-  <img src="../../assets/resources/vqa/add_compone.png" width="56%" />
-  <img src="../../assets/resources/vqa/del_compone.png" width="43%" />
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/add_compone.png" width="56%" />
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/del_compone.png" width="43%" />
 </div>
 
 Text input components support AI-assisted annotation. Before using this feature, follow the configuration instructions in the [Chatbot guide](./chatbot.md).
 
-<img src="../../assets/resources/vqa/chatbot.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/chatbot.png" width="100%" />
 
 Once configured, you can open the AI assistant dialog by clicking the magic wand (🪄) icon in the title bar.
 
-<img src="../../assets/resources/vqa/assistance.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/assistance.png" width="100%" />
 
 The system supports both text-only and multimodal prompts with various reference tokens:
 
@@ -88,11 +88,11 @@ Reference other components: Generate answer based on question "@widget.question"
 
 To further enhance efficiency and reusability, the tool includes a prompt template gallery. Predefined templates are available for common use cases, and users can freely add, edit, or delete custom templates. Templates help build high-quality prompts quickly, improving annotation speed and consistency.
 
-<img src="../../assets/resources/vqa/add_template.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/add_template.png" width="100%" />
 
 Hovering over a template displays the full content in a tooltip for quick preview. For custom templates, double-clicking a template field allows you to edit the title and content.
 
-<img src="../../assets/resources/vqa/template_gallery.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/template_gallery.png" width="100%" />
 
 # Data Management
 
@@ -124,7 +124,7 @@ After completing annotation tasks, click the `Export Labels` button to export th
 * **Basic Fields**: Image filename, width, and height
 * **Custom Component Fields**: All configured components and their corresponding data
 
-<img src="../../assets/resources/vqa/export.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/export.png" width="100%" />
 
 Exported data is saved in `JSONL` format, with one record per line. Example output:
 

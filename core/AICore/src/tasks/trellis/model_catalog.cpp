@@ -23,8 +23,7 @@ static constexpr const char* kTrellisLicense =
         "MIT (TRELLIS.2-4B-GGUF / TRELLIS-image-large-GGUF)";
 static constexpr const char* kDinoLicense =
         "DINOv3 License (built with DINOv3)";
-static constexpr const char* kRmbgLicense =
-        "CC BY-NC 4.0 (non-commercial); commercial license from BRIA";
+static constexpr const char* kRmbgLicense = "MIT (ZhengPeng7/BiRefNet weights)";
 
 #define TRELLIS_URL(file) \
     "https://huggingface.co/Asher-1/Trellis2-models/resolve/main/" file
@@ -221,7 +220,7 @@ static const aicore_trellis_model_entry kModels[] = {
                       "c8a3cbf5"),
 
         TRELLIS_ENTRY("rmbg_f32.gguf",
-                      "RMBG-2.0 f32",
+                      "BiRefNet-Swin-L f32",
                       "F32 full precision reference",
                       kRmbgLicense,
                       "rmbg",
@@ -229,21 +228,20 @@ static const aicore_trellis_model_entry kModels[] = {
                       "73fa93582743128e392b6e5b6be821e5b67361dcd5a5c0deca0ae407"
                       "7e4c0ddd"),
         TRELLIS_ENTRY("rmbg_f16.gguf",
-                      "RMBG-2.0 f16",
+                      "BiRefNet-Swin-L f16",
                       "F16 half precision",
                       kRmbgLicense,
                       "rmbg",
                       441451648,
                       "50aaf0c7570df97b3767909394d9a63c93effe9f01dc863b17fa69d5"
                       "f76eb8e3"),
-        TRELLIS_ENTRY("rmbg_q8.gguf",
-                      "RMBG-2.0 q8",
-                      "Q8 8-bit quant",
-                      kRmbgLicense,
-                      "rmbg",
-                      258974848,
-                      "a2f432614d91057614c59745d40a1770b1a84455f5f853174629b05f"
-                      "c7c8e079"),
+        {"rmbg_q8_corrected.gguf",
+         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
+         "trellis2-ggml/rmbg_q8_corrected.gguf",
+         "BiRefNet-Swin-L Q8 with residual correction",
+         "Q8 primary weights with Q4 quantization-error residuals",
+         kRmbgLicense, "rmbg", 368469600ULL,
+         "5560f8e7d91fde4936be1b388b3f04ffc1a9394b0ecb3f841c02bb450f192bbe"},
 };
 
 #undef TRELLIS_ENTRY

@@ -12,6 +12,7 @@
 #include "ecvCommandLineInterface.h"
 
 #ifdef AICore_ENABLED
+#include <aicore/rmbg_capi.h>
 #include <aicore/trellis_capi.h>
 
 #include <QFile>
@@ -164,9 +165,11 @@ struct CommandTrellisGenerate : public ccCommandLineInterface::Command {
         }
         QString rmbgPath;
         if (useRmbg) {
+            const auto* entry =
+                    aicore_rmbg_model_at(aicore_rmbg_model_default_index());
             rmbgPath = B::resolveModelPath(s.args.str("RMBG_MODEL"),
                                            TrellisHelpers::rmbgModelCacheDir(),
-                                           QStringLiteral("rmbg_q8.gguf"));
+                                           QString::fromUtf8(entry->filename));
             // The RMBG owner catalog is consumed by qRMBG. Here an absent
             // optional model is left to the worker's documented solid-color
             // fallback unless the caller explicitly supplied RMBG_MODEL.

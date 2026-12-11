@@ -29,12 +29,20 @@ void pybind_aicore_openpcdet_OpenPCDet(pybind11::module& ai) {
             "Reusable LiDAR or camera/LiDAR detection session.");
 
     openpcdetsession.def(
-            py::init<const std::string&, const std::string&, int>(),
-            "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            py::init<const std::string&, const std::string&, int, float, float,
+                     int>(),
+            "model_path"_a, "device"_a = "auto", "threads"_a = 0, py::kw_only(),
+            "score_threshold"_a = std::numeric_limits<float>::quiet_NaN(),
+            "nms_threshold"_a = std::numeric_limits<float>::quiet_NaN(),
+            "max_boxes"_a = 0,
             "Load a local OpenPCDet GGUF without downloading. "
             "device='auto' permits fallback; explicit unavailable devices "
             "raise. threads=0 uses the native default. The loaded model "
-            "selects the LiDAR or camera/LiDAR input contract.",
+            "selects the LiDAR or camera/LiDAR input contract. score_threshold "
+            "controls native filtering; omitted score/NMS thresholds (NaN) "
+            "preserve native per-model visualization defaults. max_boxes=0 "
+            "preserves the model limit. These apply before result "
+            "visualization.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(openpcdetsession);

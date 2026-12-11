@@ -27,7 +27,8 @@ public:
                     const std::string& device = "auto",
                     int threads = 0,
                     int maximum_tokens = 4096,
-                    bool decode_masks = true);
+                    bool decode_masks = true,
+                    const std::string& mkl_log_lib = "");
     ~WeVisOneSession();
     std::vector<ReferringResult> Infer(
             const std::vector<aicore_image_view>& images,

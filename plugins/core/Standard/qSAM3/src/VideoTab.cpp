@@ -572,8 +572,10 @@ void VideoTab::populateModelCombo() {
     for (int i = 0; i < n; ++i) {
         const auto* entry = aicore_sam3_model_at(i);
         if (!entry || !entry->filename) continue;
-        // SAM-HQ provides still-image masks without a video-memory tracker.
-        if (qstrcmp(entry->model_family, "sam-hq") == 0) continue;
+        // Original SAM and SAM-HQ have no video-memory tracker.
+        if (qstrcmp(entry->model_family, "sam") == 0 ||
+            qstrcmp(entry->model_family, "sam-hq") == 0)
+            continue;
         const QString file = cacheDir + QLatin1Char('/') +
                              QString::fromUtf8(entry->filename);
         QFileInfo fi(file);

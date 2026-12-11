@@ -34,6 +34,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
+#include <QGridLayout>
 #include <QIcon>
 #include <QImage>
 #include <QInputDialog>
@@ -77,6 +78,7 @@
 #include <QTranslator>
 #include <QTreeWidget>
 #include <QUrl>
+#include <QVBoxLayout>
 #include <QtEndian>
 #include <cstdio>
 #include <cstdlib>
@@ -1670,10 +1672,19 @@ int main(int argc, char** argv) {
     });
     browseModels->click();
     if (!customRemovalPassed || !QFileInfo::exists(customPath) ||
-        !QSettings().value("qAnyLabeling/customModels").toList().isEmpty()) {
+        !QSettings().value("qAnyLabeling/customModels").toList().isEmpty() ||
+        models->currentIndex() != -1) {
         std::fprintf(stderr,
                      "Removing a custom reference deleted user data or "
-                     "retained the reference\n");
+                     "retained the reference or selection\n");
+        return 1;
+    }
+    auto* runButton = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationRunModel"));
+    if (!runButton || runButton->isEnabled()) {
+        std::fprintf(stderr,
+                     "Removing the selected custom model left inference "
+                     "enabled\n");
         return 1;
     }
     // Cached-file deletion has a cancel path and never removes sibling files.
@@ -1727,6 +1738,83 @@ int main(int argc, char** argv) {
         std::fprintf(
                 stderr,
                 "Model cache deletion/cancellation affected the wrong file\n");
+        return 1;
+    }
+    bool activeCacheRemovalPassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        if (!tree) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                firstFilename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() == 1) {
+            tree->setCurrentItem(rows.front());
+            dialog->accept();
+        } else {
+            dialog->reject();
+        }
+    });
+    qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
+    browseModels->click();
+    restoreDataRoot();
+    const bool cachedModelSelected =
+            models->currentText() == QStringLiteral("Florence-2-large-ft") &&
+            quantization->currentData().toString() == firstFilename &&
+            runButton->isEnabled();
+    bool activeCacheDeletionDialogPassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        auto* removeModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelRemove")
+                                   : nullptr;
+        if (!tree || !removeModel) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                firstFilename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() != 1) {
+            dialog->reject();
+            return;
+        }
+        tree->setCurrentItem(rows.front());
+        if (!removeModel->isEnabled()) {
+            dialog->reject();
+            return;
+        }
+        const QString path = QDir(cacheDirectory).filePath(firstFilename);
+        QTimer::singleShot(0, []() {
+            auto* question = qobject_cast<QMessageBox*>(
+                    QApplication::activeModalWidget());
+            if (question && question->button(QMessageBox::Yes))
+                question->button(QMessageBox::Yes)->click();
+        });
+        removeModel->click();
+        activeCacheDeletionDialogPassed =
+                !QFileInfo::exists(path) && !removeModel->isEnabled();
+        dialog->reject();
+    });
+    qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
+    browseModels->click();
+    restoreDataRoot();
+    activeCacheRemovalPassed =
+            cachedModelSelected && activeCacheDeletionDialogPassed &&
+            models->currentIndex() == -1 && !runButton->isEnabled() &&
+            !QFileInfo::exists(QDir(cacheDirectory).filePath(firstFilename));
+    if (!activeCacheRemovalPassed) {
+        std::fprintf(stderr,
+                     "Removing the selected cached model did not clear the "
+                     "selection and inference action\n");
         return 1;
     }
     bool groundingServicePickerPassed = false;
@@ -2278,6 +2366,13 @@ int main(int argc, char** argv) {
     auto* visualizationVideo = window->findChild<QAction*>(
             QStringLiteral("AnnotationVisualizationVideoAction"));
     if (!visualizationVideo) return 1;
+#ifdef QAL_TEST_EXPECT_VISUALIZATION_VIDEO
+    if (!visualizationVideo->isEnabled()) {
+        std::fprintf(stderr,
+                     "visualization video action disabled with an encoder\n");
+        return 1;
+    }
+#endif
     if (visualizationVideo->isEnabled()) {
         if (!sidecar.open(QIODevice::ReadOnly)) return 1;
         const QByteArray annotationBeforeExport = sidecar.readAll();
@@ -2301,27 +2396,101 @@ int main(int argc, char** argv) {
                         dialog->findChild<QCheckBox*>("VisualizationSkipEmpty");
                 auto* destination =
                         dialog->findChild<QLineEdit*>("VisualizationVideoPath");
+                auto* layout = qobject_cast<QVBoxLayout*>(dialog->layout());
+                auto* shapeGrid = dialog->findChild<QGridLayout*>(
+                        "VisualizationVideoShapeGrid");
+                auto* optionGrid = dialog->findChild<QGridLayout*>(
+                        "VisualizationVideoOptionGrid");
+                int shapeRow = -1, shapeColumn = -1;
+                int skipRow = -1, skipColumn = -1;
+                int rowSpan = 0, columnSpan = 0;
+                auto* cuboid = dialog->findChild<QCheckBox*>(
+                        "VisualizationType_cuboid");
+                if (auto* grid = qobject_cast<QGridLayout*>(shapeGrid)) {
+                    const int index = cuboid ? grid->indexOf(cuboid) : -1;
+                    if (index >= 0)
+                        grid->getItemPosition(index, &shapeRow, &shapeColumn,
+                                              &rowSpan, &columnSpan);
+                }
+                if (auto* grid = qobject_cast<QGridLayout*>(optionGrid)) {
+                    const int index = skip ? grid->indexOf(skip) : -1;
+                    if (index >= 0)
+                        grid->getItemPosition(index, &skipRow, &skipColumn,
+                                              &rowSpan, &columnSpan);
+                }
+                auto* ok =
+                        dialog->findChild<QPushButton*>("VisualizationVideoOk");
+                auto* cancel = dialog->findChild<QPushButton*>(
+                        "VisualizationVideoCancel");
                 const QString sourceDefaultPath =
                         QDir::cleanPath(directory.path() +
                                         QStringLiteral("/../visualizations/") +
                                         QFileInfo(directory.path()).fileName() +
                                         QStringLiteral("_visualization.mp4"));
-                controlsMatch = fps && rectangle && skip && destination &&
-                                fps->value() == 25 && fps->minimum() == 1 &&
-                                fps->maximum() == 120 &&
-                                !rectangle->isChecked() && !skip->isChecked() &&
-                                destination->text() == sourceDefaultPath;
+                controlsMatch =
+                        fps && rectangle && skip && destination && layout &&
+                        dialog->minimumWidth() == 520 &&
+                        layout->contentsMargins() == QMargins(24, 24, 24, 24) &&
+                        layout->spacing() == 16 && shapeRow == 2 &&
+                        shapeColumn == 2 && skipRow == 2 && skipColumn == 1 &&
+                        ok && cancel && ok->text() == QStringLiteral("OK") &&
+                        cancel->text() == QStringLiteral("Cancel") &&
+                        dialog->findChild<QLabel*>(
+                                "VisualizationVideoOptionsTitle") &&
+                        fps->value() == 25 && fps->minimum() == 1 &&
+                        fps->maximum() == 120 && !rectangle->isChecked() &&
+                        !skip->isChecked() &&
+                        destination->text() == sourceDefaultPath;
                 if (!controlsMatch) {
                     dialog->reject();
                     return;
+                }
+                const QString artifacts =
+                        QString::fromLocal8Bit(qgetenv("QAL_UI_ARTIFACT_DIR"));
+                if (!artifacts.isEmpty() && pass == 0) {
+                    QDir output(artifacts);
+                    output.mkpath(QStringLiteral("."));
+                    dialog->grab().save(output.filePath(
+                            QStringLiteral("visualization-video.png")));
+                    QJsonArray widgets;
+                    for (auto* widget : dialog->findChildren<QWidget*>()) {
+                        QString text;
+                        if (auto* label = qobject_cast<QLabel*>(widget))
+                            text = label->text();
+                        if (auto* button =
+                                    qobject_cast<QAbstractButton*>(widget))
+                            text = button->text();
+                        if (text.isEmpty() &&
+                            !qobject_cast<QLineEdit*>(widget) &&
+                            !qobject_cast<QSpinBox*>(widget))
+                            continue;
+                        const QPoint position = widget->mapTo(dialog, QPoint());
+                        widgets.append(QJsonObject{
+                                {"kind", widget->metaObject()->className()},
+                                {"text", text},
+                                {"x", position.x()},
+                                {"y", position.y()},
+                                {"width", widget->width()},
+                                {"height", widget->height()},
+                                {"font", widget->font().toString()}});
+                    }
+                    QFile geometry(output.filePath(QStringLiteral(
+                            "visualization-video-geometry.json")));
+                    if (geometry.open(QIODevice::WriteOnly))
+                        geometry.write(
+                                QJsonDocument(
+                                        QJsonObject{
+                                                {"qt", qVersion()},
+                                                {"width", dialog->width()},
+                                                {"height", dialog->height()},
+                                                {"widgets", widgets}})
+                                        .toJson());
                 }
                 rectangle->setChecked(true);
                 skip->setChecked(pass == 0);
                 fps->setValue(pass == 0 ? 25 : 17);
                 destination->setText(videoPath);
-                dialog->findChild<QDialogButtonBox*>()
-                        ->button(QDialogButtonBox::Ok)
-                        ->click();
+                ok->click();
             });
             visualizationVideo->trigger();
             QFile video(videoPath);
@@ -4673,67 +4842,90 @@ int main(int argc, char** argv) {
     }
     // ACloudViewer extension, asset-gated: AI Describe runs the local VLM
     // over the open image and stores the caption as the image description.
-    // Without a downloaded catalog vision model this block skips — the real
-    // model/accuracy gates live in the AICore llm validation matrix.
-    QString visionModel;
-    {
-        for (const auto& value : LocalChatEngine::models()) {
-            const auto entry = value.toObject();
-            if (entry.value(QStringLiteral("vision")).toBool() &&
-                entry.value(QStringLiteral("downloaded")).toBool()) {
-                visionModel = entry.value(QStringLiteral("id")).toString();
+    // The real model/accuracy gates live in the AICore llm validation matrix.
+    const QString visionModel = LocalChatEngine::preferredVisionModel();
+    QString recommendedVisionModel;
+    for (const auto& value : LocalChatEngine::models()) {
+        const auto entry = value.toObject();
+        if (entry.value(QStringLiteral("vision")).toBool() &&
+            entry.value(QStringLiteral("name"))
+                    .toString()
+                    .endsWith(QStringLiteral("(recommended)"),
+                              Qt::CaseInsensitive)) {
+            recommendedVisionModel =
+                    entry.value(QStringLiteral("id")).toString();
+            break;
+        }
+    }
+    if (!recommendedVisionModel.isEmpty() &&
+        visionModel != recommendedVisionModel) {
+        std::fprintf(stderr,
+                     "AI Describe did not select the recommended "
+                     "vision model: got=%s expected=%s\n",
+                     visionModel.toUtf8().constData(),
+                     recommendedVisionModel.toUtf8().constData());
+        return 1;
+    }
+    QVector<LocalChatEngine::Asset> visionAssets;
+    QString visionAssetError;
+    bool localVisionAssetsAvailable =
+            !visionModel.isEmpty() &&
+            LocalChatEngine::missingAssets(visionModel, &visionAssets,
+                                           &visionAssetError);
+    for (const auto& asset : visionAssets)
+        localVisionAssetsAvailable =
+                localVisionAssetsAvailable && QFileInfo::exists(asset.path);
+    if (!localVisionAssetsAvailable) {
+        std::fprintf(stderr,
+                     "AI Describe e2e skipped: recommended vision assets "
+                     "are not present locally\n");
+    } else {
+        auto* status =
+                window->findChild<QLabel*>(QStringLiteral("AnnotationStatus"));
+        auto* objects = window->findChild<QListWidget*>(
+                QStringLiteral("AnnotationObjects"));
+        auto* descriptionEditor = window->findChild<QPlainTextEdit*>(
+                QStringLiteral("AnnotationDescription"));
+        if (!aiDescribe || !status || !objects || !descriptionEditor) return 1;
+        objects->clearSelection();
+        const QString previousCaption = descriptionEditor->toPlainText();
+        aiDescribe->trigger();
+        QString last;
+        for (int waited = 0; waited < 2400; ++waited) {
+            QEventLoop loop;
+            QTimer::singleShot(100, &loop, &QEventLoop::quit);
+            loop.exec();
+            last = status->text();
+            if (last.startsWith(QStringLiteral("AI Describe")) &&
+                !last.contains(QStringLiteral("running")) &&
+                !last.contains(QStringLiteral("Downloading")))
                 break;
-            }
         }
-        if (visionModel.isEmpty()) {
+        if (!last.startsWith(QStringLiteral("AI Describe:"))) {
             std::fprintf(stderr,
-                         "AI Describe e2e skipped: no downloaded vision "
-                         "model\n");
-        } else {
-            auto* status = window->findChild<QLabel*>(
-                    QStringLiteral("AnnotationStatus"));
-            auto* objects = window->findChild<QListWidget*>(
-                    QStringLiteral("AnnotationObjects"));
-            if (!aiDescribe || !status || !objects) return 1;
-            objects->clearSelection();
-            aiDescribe->trigger();
-            QString last;
-            for (int waited = 0; waited < 2400; ++waited) {
-                QEventLoop loop;
-                QTimer::singleShot(100, &loop, &QEventLoop::quit);
-                loop.exec();
-                last = status->text();
-                if (last.startsWith(QStringLiteral("AI Describe")) &&
-                    !last.contains(QStringLiteral("running")) &&
-                    !last.contains(QStringLiteral("Downloading")))
-                    break;
-            }
-            if (!last.startsWith(QStringLiteral("AI Describe:"))) {
-                std::fprintf(stderr,
-                             "AI Describe e2e failed: status=\"%s\" "
-                             "model=%s\n",
-                             last.toUtf8().constData(),
-                             visionModel.toUtf8().constData());
-                return 1;
-            }
-            save->trigger();
-            QFile described(sidecarPath);
-            if (!described.open(QIODevice::ReadOnly)) return 1;
-            const QString caption =
-                    QJsonDocument::fromJson(described.readAll())
-                            .object()
-                            .value(QStringLiteral("description"))
-                            .toString();
-            described.close();
-            if (caption.isEmpty()) {
-                std::fprintf(stderr,
-                             "AI Describe e2e failed: empty stored "
-                             "description\n");
-                return 1;
-            }
-            std::fprintf(stdout, "AI Describe caption: %s\n",
-                         caption.toUtf8().constData());
+                         "AI Describe e2e failed: status=\"%s\" "
+                         "model=%s\n",
+                         last.toUtf8().constData(),
+                         visionModel.toUtf8().constData());
+            return 1;
         }
+        save->trigger();
+        QFile described(batch.filePath(QStringLiteral("0.json")));
+        if (!described.open(QIODevice::ReadOnly)) return 1;
+        const QString caption = QJsonDocument::fromJson(described.readAll())
+                                        .object()
+                                        .value(QStringLiteral("description"))
+                                        .toString();
+        described.close();
+        if (caption.isEmpty() || caption == previousCaption ||
+            caption != descriptionEditor->toPlainText()) {
+            std::fprintf(stderr,
+                         "AI Describe e2e failed: the active image's fresh "
+                         "description was not stored\n");
+            return 1;
+        }
+        std::fprintf(stdout, "AI Describe caption: %s\n",
+                     caption.toUtf8().constData());
     }
     // Region pass: open an image whose sidecar pre-registers one shape,
     // select its object row, and the per-shape pass must store a fresh crop

@@ -41,7 +41,7 @@ By default, `${workspace}` is the user's home directory, `~`. If X-AnyLabeling i
 
 ### Local Deployment (Optional)
 
-To run PaddleOCR locally or in a private environment, deploy an inference service with [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server). See the [multi-task OCR example](../../examples/optical_character_recognition/multi_task/README.md) for dependency installation and startup instructions.
+To run PaddleOCR locally or in a private environment, deploy an inference service with [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server). See the [multi-task OCR example](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/document_parsing/paddleocr_vl/README.md) for dependency installation and startup instructions.
 
 Make sure X-AnyLabeling-Server has been updated to the latest version, and check that the `ppocr_layoutstructv3_vl_1_5` model configuration is available. If you want to implement and integrate your own PaddleOCR inference pipeline, declare the following capability flag in the model configuration. The client uses this flag to determine whether the model can be used in the PaddleOCR panel:
 

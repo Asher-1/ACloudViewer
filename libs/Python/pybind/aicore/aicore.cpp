@@ -45,6 +45,7 @@
 #include "pybind/aicore/sam3d/sam3_d.h"
 #include "pybind/aicore/table/table.h"
 #include "pybind/aicore/tagging/tagging.h"
+#include "pybind/aicore/tracking/tracking.h"
 #include "pybind/aicore/trellis/trellis.h"
 #include "pybind/aicore/vlx_seek/vlx_seek.h"
 #include "pybind/aicore/wevisone/we_vis_one.h"
@@ -70,6 +71,7 @@ void pybind_aicore(pybind11::module& m) {
     pybind_aicore_aliked_Aliked(ai);
     pybind_aicore_lightglue_LightGlue(ai);
     pybind_aicore_reid_Reid(ai);
+    pybind_aicore_tracking_Tracking(ai);
     pybind_aicore_tagging_Tagging(ai);
     pybind_aicore_llm_Llm(ai);
     pybind_aicore_depth_Depth(ai);

@@ -242,15 +242,21 @@ bool model::forward(const float *images,
 
     const char *backend_name = ggml_backend_reg_name(
             ggml_backend_dev_backend_reg(ggml_backend_get_device(be.be)));
-    const bool cuda_f32_attention =
-            ggml_common::registry_backend_id(backend_name) == "cuda" &&
-            layers.front().wk->type != GGML_TYPE_F16;
+    const std::string backend_id =
+            ggml_common::registry_backend_id(backend_name);
+    const bool bounded_f32_attention = backend_id == "cpu" ||
+                                       backend_id == "cuda" ||
+                                       backend_id == "vulkan";
+    // The 2DGS rotation head amplifies long F32 reductions across 24 blocks.
+    const bool stable_2dgs_reductions =
+            h.use_2dgs && (backend_id == "cuda" || backend_id == "vulkan");
     constexpr int64_t query_chunk = 512;
     const size_t graph_nodes =
-            8192 + (cuda_f32_attention
-                            ? layers.size() *
-                                      ((S + query_chunk - 1) / query_chunk) * 12
-                            : 0);
+            (stable_2dgs_reductions ? 32768 : 8192) +
+            (bounded_f32_attention
+                     ? layers.size() * ((S + query_chunk - 1) / query_chunk) *
+                               12
+                     : 0);
     ggml_init_params gp = {
             ggml_tensor_overhead() * graph_nodes +
                     ggml_graph_overhead_custom(graph_nodes, false),
@@ -274,11 +280,44 @@ bool model::forward(const float *images,
         return t;
     };
     auto layernorm = [&](ggml_tensor *x, ggml_tensor *w) {
-        return ggml_mul(ctx, ggml_norm(ctx, x, eps), w);
+        ggml_tensor *normalized = ggml_norm(ctx, x, eps);
+        if (stable_2dgs_reductions && backend_id == "cuda")
+            ggml_norm_set_hint(normalized, GGML_HINT_STRICT_F32);
+        return ggml_mul(ctx, normalized, w);
     };
     auto linear = [&](ggml_tensor *w, ggml_tensor *x) {
-        // Preserve F32 operands; GPU accumulation alone permits F16 staging.
-        return ggml_common::mul_mat(ctx, w, x, w->type == GGML_TYPE_F32);
+        // Quantization belongs to the stored weights, not the activations.
+        // The transformer amplifies Q8 activation rounding across its blocks;
+        // dequantize weights and retain F32 operands on every backend.
+        if (!stable_2dgs_reductions)
+            return ggml_common::mul_mat(ctx, w, x, true);
+
+        // Short dot products and a balanced sum bound accumulation error.
+        // Cast before slicing: quantized tensor strides count whole blocks.
+        if (w->type != GGML_TYPE_F32) w = ggml_cast(ctx, w, GGML_TYPE_F32);
+        constexpr int64_t reduction_chunk = 128;
+        std::vector<ggml_tensor *> partials;
+        for (int64_t k = 0; k < w->ne[0]; k += reduction_chunk) {
+            const int64_t count = std::min(reduction_chunk, w->ne[0] - k);
+            ggml_tensor *wk =
+                    ggml_cont(ctx, ggml_view_2d(ctx, w, count, w->ne[1],
+                                                w->nb[1], k * w->nb[0]));
+            ggml_tensor *xk = ggml_cont(
+                    ctx,
+                    ggml_view_4d(ctx, x, count, x->ne[1], x->ne[2], x->ne[3],
+                                 x->nb[1], x->nb[2], x->nb[3], k * x->nb[0]));
+            partials.push_back(ggml_common::mul_mat(ctx, wk, xk, true));
+        }
+        while (partials.size() > 1) {
+            std::vector<ggml_tensor *> next;
+            for (size_t i = 0; i < partials.size(); i += 2)
+                next.push_back(
+                        i + 1 < partials.size()
+                                ? ggml_add(ctx, partials[i], partials[i + 1])
+                                : partials[i]);
+            partials.swap(next);
+        }
+        return partials.front();
     };
 
     // input image, view-major NCHW -> ne=[W,H,C,N] (w fastest), data set after
@@ -335,17 +374,18 @@ bool model::forward(const float *images,
         ggml_tensor *kp = ggml_permute(ctx, k3, 0, 2, 1, 3);
         ggml_tensor *vp = ggml_permute(ctx, v3, 0, 2, 1, 3);
         ggml_tensor *attn = nullptr;
-        if (cuda_f32_attention) {
-            // CUDA flash attention converts F32 K/V to F16 internally.
-            // Bound the score buffer while retaining F32 operands throughout.
+        if (bounded_f32_attention) {
+            // Retain F32 operands and bounded score storage. Contiguous
+            // head batches are required by Vulkan's batched matrix multiply.
+            kp = ggml_cont(ctx, kp);
             ggml_tensor *vt = ggml_cont(ctx, ggml_transpose(ctx, vp));
             for (int64_t start = 0; start < S; start += query_chunk) {
                 const int64_t count = std::min(query_chunk, S - start);
                 ggml_tensor *queries =
                         ggml_view_3d(ctx, qp, dh, count, nh, qp->nb[1],
                                      qp->nb[2], start * qp->nb[1]);
-                ggml_tensor *scores =
-                        ggml_common::mul_mat(ctx, kp, queries, true);
+                ggml_tensor *scores = ggml_common::mul_mat(
+                        ctx, kp, ggml_cont(ctx, queries), true);
                 ggml_tensor *probabilities =
                         ggml_soft_max_ext(ctx, scores, nullptr, scale, 0.0f);
                 ggml_tensor *chunk =
@@ -355,14 +395,8 @@ bool model::forward(const float *images,
             attn = ggml_cont(ctx, ggml_permute(ctx, attn, 0, 2, 1, 3));
             attn = ggml_reshape_2d(ctx, attn, nh * dh, S);
         } else {
-            // Preserve F32 K/V unless the model itself uses F16 weights.
-            // The latter can use GPU tensor cores with F32 accumulation.
-            if (!be.is_cpu() && l.wk->type == GGML_TYPE_F16) {
-                kp = ggml_cast(ctx, kp, GGML_TYPE_F16);
-                vp = ggml_cast(ctx, vp, GGML_TYPE_F16);
-            } else {
-                vp = ggml_cont(ctx, vp);  // FA requires V contiguous
-            }
+            // K/V are F32 activations, including models with F16 weights.
+            vp = ggml_cont(ctx, vp);  // FA requires V contiguous
             ggml_tensor *fa = ggml_flash_attn_ext(ctx, qp, kp, vp, nullptr,
                                                   scale, 0.0f, 0.0f);
             ggml_flash_attn_ext_set_prec(fa, GGML_PREC_F32);

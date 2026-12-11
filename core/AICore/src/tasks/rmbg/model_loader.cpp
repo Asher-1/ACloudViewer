@@ -36,7 +36,7 @@ namespace {
 // step overwriting the RMBG_VK_DIRECT_CONV variable.
 void apply_profile_to_graph(const std::string &profile, GraphOptions &opts) {
     // Carried on the options so the graph builder can bake the Vulkan matmul
-    // dispatch marks (rmbg_scalar_* / rmbg_tc_*) into the graph; no env vars.
+    // dispatch marks (rmbg_scalar_* / rmbg_mm_*) into the graph; no env vars.
     opts.math_profile = profile;
     if (profile == "strict") {
         opts.vulkan_direct_conv = false;
@@ -128,6 +128,7 @@ bool load_gguf(const char *path,
     const bool bria = weights.get_tensor("conv_in_weight") != nullptr;
     if (bria) {
         out.cfg.backbone = "bria_rmbg_1_4";
+        out.cfg.birefnet = false;
         for (int i = 0; i < 3; ++i) {
             out.cfg.mean[i] = 0.5f;
             out.cfg.std[i] = 1.f;
@@ -150,6 +151,10 @@ bool load_gguf(const char *path,
     gguf_context *ctx =
             ggml_common::open_gguf_file(path, /*no_alloc=*/true, &meta, "rmbg");
     if (ctx) {
+        // The source converter records the authenticated BRIA ONNX digest;
+        // release/split BiRefNet files use rmbg.backbone instead.
+        if (gguf_find_key(ctx, "rmbg.source_sha256") >= 0)
+            out.cfg.birefnet = false;
         const int k_size = gguf_find_key(ctx, "rmbg.input_size");
         if (k_size >= 0)
             out.cfg.input_size = (int)gguf_get_val_u32(ctx, k_size);

@@ -16,7 +16,7 @@ To open the Image Classifier window, first load an image directory in the main w
 
 The Image Classifier features a dual-panel design with the image preview area on the left and the annotation control panel on the right.
 
-<img src="../../assets/resources/image_classifier/entire_panel.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/entire_panel.png" width="100%" />
 
 ## Left Panel - Image Preview Area
 
@@ -68,17 +68,17 @@ Use the category search box for case-insensitive keyword matching. Separate mult
 
 #### Image Classification Models
 
-Run single-image or batch pre-annotation with image classification model in the main window, then open the Image Classifier to review and correct the predictions. See the [image classification example](../../examples/classification/image-level/README.md#model-assisted-classification) for supported models and the workflow.
+Run single-image or batch pre-annotation with image classification model in the main window, then open the Image Classifier to review and correct the predictions. See the [image classification example](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/image-level/README.md#model-assisted-classification) for supported models and the workflow.
 
 #### Vision Language Models
 
 Before using AI assistance, configure a model as described in the [Chatbot guide](./chatbot.md).
 
-<img src="../../assets/resources/vqa/chatbot.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/vqa/chatbot.png" width="100%" />
 
 Once configured, click the magic-wand icon on the right side of the annotation area to open the AI dialog.
 
-<img src="../../assets/resources/image_classifier/assistance.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/assistance.png" width="100%" />
 
 The software includes a built-in standard prompt template that automatically adjusts based on the current mode (MultiClass or MultiLabel). You can use it directly or customize according to your specific requirements.
 
@@ -126,7 +126,7 @@ Set ALL applicable categories to 'true', keep non-applicable ones as 'false'.
 
 ### Object-level MultiTask
 
-Annotate or load objects in the main window, select **MultiTask**, and use the **Attributes...** button beside the object selector to load an [attributes JSON file](../../examples/classification/shape-level/attributes.json). Configuration keys must match object labels; `__widget_types__` selects dropdowns, radio buttons, text inputs or `group_id` selectors. For example:
+Annotate or load objects in the main window, select **MultiTask**, and use the **Attributes...** button beside the object selector to load an [attributes JSON file](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/shape-level/attributes.json). Configuration keys must match object labels; `__widget_types__` selects dropdowns, radio buttons, text inputs or `group_id` selectors. For example:
 
 ```json
 {
@@ -151,12 +151,12 @@ The progress dialog can be cancelled and reports completed, skipped and failed i
 
 ### Add Labels
 
-<img src="../../assets/resources/image_classifier/add_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/add_label.png" width="100%" />
 
 The software provides two methods for adding labels:
 
 1. **Manual Input**: Suitable for small numbers of labels. Enter label names directly in the text field, one per line. Label names must be unique.
-2. **File Import**: Suitable for large numbers of labels. Prepare a [classes.txt](../../assets/classes.txt) file in advance (one label per line) and import it using the upload button on the left. The file content will be automatically parsed into the text field.
+2. **File Import**: Suitable for large numbers of labels. Prepare a [classes.txt](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) file in advance (one label per line) and import it using the upload button on the left. The file content will be automatically parsed into the text field.
 
 After confirming the label list is correct, click the Add button to complete the label addition.
 
@@ -165,19 +165,19 @@ After confirming the label list is correct, click the Add button to complete the
 
 ### Delete Labels
 
-<img src="../../assets/resources/image_classifier/delete_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/delete_label.png" width="100%" />
 
 The delete labels component allows you to remove existing labels. Select one or more labels by clicking (selected labels will be highlighted), then click the delete button. After confirming in the confirmation dialog, the system will automatically traverse all label files in the current task and remove all content related to the selected labels.
 
 ### Edit Labels
 
-<img src="../../assets/resources/image_classifier/edit_label.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/edit_label.png" width="100%" />
 
 The label editing component displays labels in table format, with current labels shown in the left column (read-only) and editable new label names in the right column. To modify a label, double-click the right cell to enter edit mode and input the new label name. After completing all modifications, click the Save button to apply the changes.
 
 ### Dataset Statistics
 
-<img src="../../assets/resources/image_classifier/dataset_statistics.png" width="100%" />
+<img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/image_classifier/dataset_statistics.png" width="100%" />
 
 The dataset statistics component provides statistical information about the current task's dataset, including:
 

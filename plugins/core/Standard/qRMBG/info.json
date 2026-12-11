@@ -4,7 +4,7 @@
   "group": "aicore",
   "name": "RMBG Remove Background",
   "icon": ":/CC/plugin/qRMBG/images/qRMBG.svg",
-  "description": "RMBG-2.0 (BiRefNet-Swin-L) background removal with transparent output via native GGML inference.",
+  "description": "BiRefNet and BRIA background removal with transparent output via native GGML inference.",
   "authors": [
     {
       "name": "ACloudViewer Contributors"
@@ -23,6 +23,10 @@
     {
       "text": "BRIA RMBG-2.0",
       "url": "https://huggingface.co/briaai/RMBG-2.0"
+    },
+    {
+      "text": "ZhengPeng7 BiRefNet",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet"
     },
     {
       "text": "Models",

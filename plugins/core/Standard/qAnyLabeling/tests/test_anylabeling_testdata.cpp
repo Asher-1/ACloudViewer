@@ -94,9 +94,11 @@ TEST(AnyLabelingTestData, MetadataAndPinnedDigest) {
     EXPECT_EQ(QString::fromLatin1(entry->sha256), info.anchor.digestHex);
     EXPECT_EQ(entry->size_bytes, 13429923u);
     EXPECT_EQ(QString::fromUtf8(entry->download_url), info.downloadUrl);
-    // Plugin UI demo data: no AICore probe consumes it, so the catalog
-    // task list (gate download scope) must stay empty.
-    EXPECT_EQ(entry->task_count, 0u);
+    // These formal model scenarios consume pinned members of the UI bundle.
+    QStringList tasks;
+    for (size_t index = 0; index < entry->task_count; ++index)
+        tasks.append(QString::fromUtf8(entry->tasks[index]));
+    EXPECT_EQ(tasks, (QStringList{"attribute", "reid", "yolo"}));
     EXPECT_GT(entry->member_count, 0u);
 }
 

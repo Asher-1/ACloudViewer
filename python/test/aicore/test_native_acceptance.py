@@ -163,7 +163,8 @@ def test_native_numeric_acceptance(request, tmp_path):
             tasks = config.getoption("--aicore-tasks")
             selected_tasks = (None if tasks == "all" else set(tasks.split(",")))
             recipes = [
-                row for row in cv.aicore.example_catalog() if row["default"] and
+                row for row in cv.aicore.example_catalog()
+                if row.get("batch_default", row["default"]) and
                 (selected_tasks is None or row["task"] in selected_tasks)
             ]
             value = ",".join(sorted({row["primary_model"] for row in recipes}))

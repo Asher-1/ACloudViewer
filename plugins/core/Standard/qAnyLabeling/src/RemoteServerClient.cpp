@@ -70,6 +70,30 @@ QByteArray encodePng(const QImage& image) {
     return image.save(&buffer, "PNG") ? png : QByteArray();
 }
 
+bool isStrictBase64(const QByteArray& encoded) {
+    if (encoded.size() % 4 != 0) return false;
+    const int firstPadding = encoded.indexOf('=');
+    const int dataEnd = firstPadding < 0 ? encoded.size() : firstPadding;
+    if (firstPadding >= 0) {
+        const int padding = encoded.size() - firstPadding;
+        if (padding > 2 || firstPadding < encoded.size() - 2) return false;
+        if ((padding == 1 && firstPadding % 4 != 3) ||
+            (padding == 2 && firstPadding % 4 != 2))
+            return false;
+        for (int index = firstPadding; index < encoded.size(); ++index)
+            if (encoded.at(index) != '=') return false;
+    }
+    for (int index = 0; index < dataEnd; ++index) {
+        const char value = encoded.at(index);
+        const bool alphabet = (value >= 'A' && value <= 'Z') ||
+                              (value >= 'a' && value <= 'z') ||
+                              (value >= '0' && value <= '9') || value == '+' ||
+                              value == '/';
+        if (!alphabet) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 RemoteServerClient::RemoteServerClient(QObject* parent) : QObject(parent) {}
@@ -204,7 +228,7 @@ QString RemoteServerClient::dataUri(const QImage& image,
         QByteArray png;
         QBuffer buffer(&png);
         buffer.open(QIODevice::WriteOnly);
-        image.save(&buffer, "PNG");
+        image.convertToFormat(QImage::Format_RGB888).save(&buffer, "PNG");
         base64 = png.toBase64();
     }
     return QStringLiteral("data:%1;base64,%2")
@@ -381,12 +405,13 @@ QString RemoteServerClient::saveArtifacts(const QJsonArray& artifacts,
             entry.kind != QLatin1String("mask") &&
             entry.kind != QLatin1String("cutout"))
             return {};
-        // base64.b64decode(validate=True): a malformed payload decodes to
-        // nothing and fails the PNG magic check below.
-        entry.content = QByteArray::fromBase64(
-                artifact.value(QStringLiteral("png_base64"))
-                        .toString()
-                        .toLatin1());
+        // Python's base64.b64decode(validate=True) rejects whitespace and
+        // non-alphabet bytes instead of silently ignoring them.
+        const QByteArray encoded = artifact.value(QStringLiteral("png_base64"))
+                                           .toString()
+                                           .toLatin1();
+        if (!isStrictBase64(encoded)) return {};
+        entry.content = QByteArray::fromBase64(encoded);
         static const QByteArray kPngMagic =
                 QByteArray::fromHex("89504e470d0a1a0a");
         if (!entry.content.startsWith(kPngMagic)) return {};

@@ -45,6 +45,10 @@ SAM_HQ_STANDALONE_SOURCE = "anylabeling/services/auto_labeling/sam_hq.py"
 SAM_HQ_STANDALONE_SHA256 = "5f9ebc99e1af3b2e8b9ce0832e5405b51080da775737b521c665463cbd200b0f"
 SAM_SOURCE = "anylabeling/services/auto_labeling/sam_onnx.py"
 SAM_SOURCE_SHA256 = "3b179cbcdd2ffd0d8f3f2171aa8f63ff1c53df31360fbde4a27f34d633a6730a"
+SAM_BASE_SOURCE = "anylabeling/services/auto_labeling/__base__/sam.py"
+SAM_BASE_SHA256 = "5d6d98fd45fd240d6febc25cd405254f1737911fabc3c5035bb03a9d9871190f"
+YOLO_SAM_CONFIG = "anylabeling/configs/auto_labeling/yolov5s_mobile_sam_vit_h.yaml"
+YOLO_SAM_CONFIG_SHA256 = "73835da932ddff532e21018d3a22d313db0955c43f982e510e04f073dd9f74cd"
 SAM_SOURCE_VARIANTS = {
     "vit-b":
         ("04591a344ef042b4519ca98c6084ad14df8795d6d48be8d58e37966f47536aac",
@@ -315,7 +319,10 @@ def reference_digests(args):
     if args.family == "sam":
         if args.variant not in SAM_SOURCE_VARIANTS:
             raise ValueError("original SAM requires a pinned source variant")
-        return (SAM_SOURCE_SHA256, *SAM_SOURCE_VARIANTS[args.variant])
+        if args.sam_adapter == "yolov5" and args.variant != "mobile":
+            raise ValueError("the pinned YOLOv5-SAM adapter requires MobileSAM")
+        source = SAM_BASE_SHA256 if args.sam_adapter == "yolov5" else SAM_SOURCE_SHA256
+        return (source, *SAM_SOURCE_VARIANTS[args.variant])
     if args.family == "sam-hq":
         if bool(args.encoder_sha256) != bool(args.decoder_sha256):
             raise ValueError("both SAM-HQ source digests must be provided")
@@ -402,6 +409,10 @@ def pack_captures(args, prompt):
                 capture["prompt"] != expected_prompt):
             raise ValueError("incompatible segmenter source capture: " +
                              str(path))
+        if args.family == "sam" and args.sam_adapter == "yolov5":
+            if (capture.get("sam_input_height") != 682 or
+                    capture.get("config_sha256") != YOLO_SAM_CONFIG_SHA256):
+                raise ValueError("incompatible YOLOv5-SAM canvas or config")
         if args.crop and (capture["pipeline_sha256"] != PIPELINE_SHA256 or
                           capture["crop_padding"] != args.crop_padding):
             raise ValueError("source crop pipeline or padding mismatch")
@@ -469,6 +480,9 @@ def pack_captures(args, prompt):
         captures=provenance)
     if detector:
         report["detector_capture_sha256"] = sha256(args.detector_reference)
+    if args.family == "sam" and args.sam_adapter == "yolov5":
+        report.update(sam_input_height=682,
+                      config_sha256=YOLO_SAM_CONFIG_SHA256)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 
 
@@ -584,6 +598,8 @@ def main():
     parser.add_argument("--sam-hq-adapter",
                         choices=("grounding", "standalone"),
                         default="grounding")
+    parser.add_argument("--sam-adapter", choices=("standalone", "yolov5"),
+                        default="standalone")
     parser.add_argument(
         "--candidate-model-sha256",
         help="Bind a packed camera or AMG source capture to one GGUF")
@@ -610,6 +626,8 @@ def main():
                         default=[],
                         help="Source-image x1,y1,x2,y2")
     args = parser.parse_args()
+    if args.sam_adapter != "standalone" and args.family != "sam":
+        parser.error("--sam-adapter yolov5 requires --family sam")
     prompt = []
     for value in args.point:
         point = [float(number) for number in value.split(",")]
@@ -656,7 +674,8 @@ def main():
     if sam_image and args.crop:
         raise ValueError(
             "the pinned SAM/SAM-HQ adapters have no SAM2 crop mode")
-    source_name = (SAM_SOURCE if args.family == "sam" else
+    source_name = ((SAM_BASE_SOURCE if args.sam_adapter == "yolov5" else
+                    SAM_SOURCE) if args.family == "sam" else
                    (SAM_HQ_STANDALONE_SOURCE if args.sam_hq_adapter ==
                     "standalone" else SAM_HQ_SOURCE) if sam_hq else SOURCE)
     source_digest, encoder_digest, decoder_digest = reference_digests(args)
@@ -714,8 +733,30 @@ def main():
         exec(
             compile(ast.Module(body=[owner], type_ignores=[]), str(source_path),
                     "exec"), namespace)
-        model = namespace["SegmentAnythingONNX"](str(args.encoder),
-                                                 str(args.decoder))
+        if args.family == "sam" and args.sam_adapter == "yolov5":
+            import yaml
+
+            config_path = args.source / YOLO_SAM_CONFIG
+            if sha256(config_path) != YOLO_SAM_CONFIG_SHA256:
+                raise ValueError("the pinned YOLOv5-SAM config changed")
+            config = yaml.safe_load(config_path.read_text())
+
+            def engine(path):
+                session = cpu_session(str(path))
+
+                def infer(blob, inputs=None, extract=True):
+                    values = session.run(None, inputs if inputs is not None else
+                                         {session.get_inputs()[0].name: blob})
+                    return values[0] if extract else values
+
+                return SimpleNamespace(get_ort_inference=infer)
+
+            model = namespace["SegmentAnythingONNX"](
+                engine(args.encoder), engine(args.decoder), config["target_size"],
+                (config["max_height"], config["max_width"]))
+        else:
+            model = namespace["SegmentAnythingONNX"](str(args.encoder),
+                                                     str(args.decoder))
     else:
         specification = importlib.util.spec_from_file_location(
             "sam2_upstream_reference", args.source / source_name)
@@ -856,6 +897,9 @@ def main():
                           width=binary.shape[1],
                           height=binary.shape[0],
                           sha256=sha256(mask_path))
+    if args.family == "sam" and args.sam_adapter == "yolov5":
+        report.update(sam_input_height=model.input_size[0],
+                      config_sha256=YOLO_SAM_CONFIG_SHA256)
     args.output.write_text(json.dumps(report, indent=2) + "\n",
                            encoding="utf-8")
 

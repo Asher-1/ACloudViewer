@@ -79,6 +79,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyleOptionFocusRect>
 #include <QStylePainter>
@@ -1137,20 +1138,10 @@ void AnnotationWindow::openImage(const QString& file) { openFile(file); }
 
 // The Describe action runs the local vision model of the public llm catalog
 // on the current image and stores the caption as the image-level
-// description. The catalog default (SmolVLM 500M Q8_0) is the recommended
-// vision row; a downloaded vision model wins over it, and a missing model
-// goes through ChatServiceClient's shared verified-download path.
+// description. The recommended row is selected for new requests; missing or
+// unverified assets go through ChatServiceClient's shared verified path.
 static QString vlmDescribeModel() {
-    const auto models = LocalChatEngine::models();
-    QString fallback;
-    for (const auto& value : models) {
-        const auto entry = value.toObject();
-        if (!entry.value(QStringLiteral("vision")).toBool()) continue;
-        const auto id = entry.value(QStringLiteral("id")).toString();
-        if (entry.value(QStringLiteral("downloaded")).toBool()) return id;
-        if (fallback.isEmpty()) fallback = id;
-    }
-    return fallback;
+    return LocalChatEngine::preferredVisionModel();
 }
 
 void AnnotationWindow::runVlmDescribe() {
@@ -2321,6 +2312,27 @@ void AnnotationWindow::createUi() {
                     idle && local &&
                     (!model->localPath.isEmpty() || QFileInfo::exists(path)));
         };
+        const auto releaseModelForPath = [this, &dialog](const QString& path) {
+            if (!m_worker || !m_thread || !m_thread->isRunning() ||
+                !QMetaObject::invokeMethod(m_worker, "releaseModelForPath",
+                                           Qt::BlockingQueuedConnection,
+                                           Q_ARG(QString, path))) {
+                QMessageBox::warning(&dialog, tr("Cannot delete model"),
+                                     tr("The cached file is in use or cannot "
+                                        "be removed:\n%1")
+                                             .arg(path));
+                return false;
+            }
+            return true;
+        };
+        const auto clearSelectedModel = [this]() {
+            ++m_promptRevision;
+            ++m_generation;
+            clearAutoLabelingMarks();
+            m_canvas->setTool(QStringLiteral("edit"));
+            m_model->setCurrentIndex(-1);
+            updateInstruction();
+        };
         connect(m_worker, &AnnotationWorker::finished, &dialog,
                 [updateSelection](const AnnotationInference&) {
                     updateSelection();
@@ -2373,6 +2385,11 @@ void AnnotationWindow::createUi() {
             if (!model || !removeModel->isEnabled()) return;
             if (!model->localPath.isEmpty()) {
                 const QString family = model->family;
+                const QString path = model->localPath;
+                const bool selected =
+                        family == m_model->currentText() &&
+                        model->filename == m_quant->currentData().toString();
+                if (!releaseModelForPath(path)) return;
                 m_models.erase(std::remove_if(m_models.begin(), m_models.end(),
                                               [&](const Model& item) {
                                                   return item.family == family;
@@ -2380,6 +2397,7 @@ void AnnotationWindow::createUi() {
                                m_models.end());
                 saveCustomModels();
                 m_model->removeItem(m_model->findText(family));
+                if (selected) clearSelectedModel();
                 dialog.reject();
                 return;
             }
@@ -2399,13 +2417,25 @@ void AnnotationWindow::createUi() {
                                    .filePath(model->filename +
                                              QStringLiteral(".download.lock")));
             lock.setStaleLockTime(0);
-            if (!lock.tryLock(0) || !QFile::remove(path)) {
+            if (!lock.tryLock(0)) {
                 QMessageBox::warning(&dialog, tr("Cannot delete model"),
                                      tr("The cached file is in use or cannot "
                                         "be removed:\n%1")
                                              .arg(path));
                 return;
             }
+            const bool selected =
+                    model->family == m_model->currentText() &&
+                    model->filename == m_quant->currentData().toString();
+            if (!releaseModelForPath(path)) return;
+            if (!QFile::remove(path)) {
+                QMessageBox::warning(&dialog, tr("Cannot delete model"),
+                                     tr("The cached file is in use or cannot "
+                                        "be removed:\n%1")
+                                             .arg(path));
+                return;
+            }
+            if (selected) clearSelectedModel();
             tree->currentItem()->setText(1, tr("Not cached"));
             tree->currentItem()->setToolTip(1, path);
             updateSelection();
@@ -2741,6 +2771,17 @@ void AnnotationWindow::createUi() {
     connect(m_replaceToggle, &QPushButton::toggled, this,
             &AnnotationWindow::updateReplaceToggle);
     updateReplaceToggle(false);
+    m_resetTracker = new QPushButton(tr("Reset Tracker"), modelPanel);
+    m_resetTracker->setObjectName(QStringLiteral("AnnotationResetTracker"));
+    m_resetTracker->setVisible(false);
+    connect(m_resetTracker, &QPushButton::clicked, this, [this] {
+        if (m_quant->currentData() == QStringLiteral("remote-server")) {
+            if (m_remoteClient) m_remoteClient->setResetTracker();
+        } else if (m_worker) {
+            QMetaObject::invokeMethod(m_worker, "resetTracker",
+                                      Qt::QueuedConnection);
+        }
+    });
     m_classesFilterButton = new QPushButton(tr("Classes"), modelPanel);
     m_classesFilterButton->setObjectName(
             QStringLiteral("AnnotationClassesFilter"));
@@ -3129,6 +3170,7 @@ void AnnotationWindow::createUi() {
     modelRow->addWidget(m_ocrAngleClassifier);
     modelRow->addWidget(m_replaceToggle);
     modelRow->addWidget(m_classesFilterButton);
+    modelRow->addWidget(m_resetTracker);
     modelRow->addWidget(m_maskFineness);
     modelRow->addWidget(m_maskFinenessLabel);
     modelLayout->addWidget(m_modelControlsScroll);
@@ -3960,24 +4002,47 @@ void AnnotationWindow::saveVisualizationVideo() {
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("AnnotationVisualizationVideo"));
     dialog.setWindowTitle(tr("Visualization Video Options"));
-    auto* form = new QFormLayout(&dialog);
+    dialog.setMinimumWidth(520);
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    dialog.setStyleSheet(chatStyle("workspace_export_option", dark));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(24, 24, 24, 24);
+    layout->setSpacing(16);
+    auto* pathTitle = new QLabel(tr("Save Path"), &dialog);
+    pathTitle->setObjectName(QStringLiteral("VisualizationVideoPathTitle"));
+    layout->addWidget(pathTitle);
     auto* output = new QLineEdit(defaultPath, &dialog);
     output->setObjectName(QStringLiteral("VisualizationVideoPath"));
-    auto* browse = new QPushButton(tr("Browse..."), &dialog);
-    auto* pathRow = new QWidget(&dialog);
-    auto* pathLayout = new QHBoxLayout(pathRow);
-    pathLayout->setContentsMargins(0, 0, 0, 0);
+    output->setPlaceholderText(tr("Select Save File"));
+    auto* browse = new QPushButton(tr("Browse"), &dialog);
+    browse->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+    auto* pathLayout = new QHBoxLayout;
+    pathLayout->setSpacing(8);
     pathLayout->addWidget(output);
     pathLayout->addWidget(browse);
-    form->addRow(tr("Save Path"), pathRow);
+    layout->addLayout(pathLayout);
+    auto* videoGrid = new QGridLayout;
+    videoGrid->setHorizontalSpacing(12);
+    videoGrid->setVerticalSpacing(12);
+    videoGrid->setColumnStretch(0, 1);
+    auto* fpsLabel = new QLabel(tr("FPS:"), &dialog);
+    fpsLabel->setObjectName(QStringLiteral("VisualizationVideoFpsTitle"));
     auto* fps = new QSpinBox(&dialog);
     fps->setObjectName(QStringLiteral("VisualizationVideoFps"));
     fps->setRange(1, 120);
     fps->setValue(25);
-    form->addRow(tr("FPS:"), fps);
-    auto* typeWidget = new QWidget(&dialog);
-    auto* typeLayout = new QGridLayout(typeWidget);
-    typeLayout->setContentsMargins(0, 0, 0, 0);
+    fps->setStyleSheet(chatStyle("workspace_spinbox", dark));
+    videoGrid->addWidget(fpsLabel, 0, 0);
+    videoGrid->addWidget(fps, 0, 1);
+    layout->addLayout(videoGrid);
+    auto* shapeTypesTitle = new QLabel(tr("Shape Types"), &dialog);
+    shapeTypesTitle->setObjectName(
+            QStringLiteral("VisualizationVideoShapeTypesTitle"));
+    layout->addWidget(shapeTypesTitle);
+    auto* typeLayout = new QGridLayout;
+    typeLayout->setObjectName(QStringLiteral("VisualizationVideoShapeGrid"));
+    typeLayout->setHorizontalSpacing(12);
+    typeLayout->setVerticalSpacing(8);
     QVector<QCheckBox*> types;
     for (const QString& type :
          {QStringLiteral("polygon"), QStringLiteral("rectangle"),
@@ -3990,7 +4055,16 @@ void AnnotationWindow::saveVisualizationVideo() {
         typeLayout->addWidget(box, types.size() / 3, types.size() % 3);
         types.append(box);
     }
-    form->addRow(tr("Shape Types"), typeWidget);
+    layout->addLayout(typeLayout);
+    auto* optionsTitle = new QLabel(tr("Visualization Options"), &dialog);
+    optionsTitle->setObjectName(
+            QStringLiteral("VisualizationVideoOptionsTitle"));
+    layout->addWidget(optionsTitle);
+    auto* optionsLayout = new QGridLayout;
+    optionsLayout->setObjectName(
+            QStringLiteral("VisualizationVideoOptionGrid"));
+    optionsLayout->setHorizontalSpacing(12);
+    optionsLayout->setVerticalSpacing(8);
     auto options = m_canvas->visualizationOptions();
     const QStringList optionNames{tr("Save Labels"), tr("Save Scores"),
                                   tr("Save Group IDs"), tr("Save Texts"),
@@ -4003,28 +4077,48 @@ void AnnotationWindow::saveVisualizationVideo() {
         auto* box = new QCheckBox(optionNames[i], &dialog);
         box->setChecked(defaults[i]);
         box->setObjectName(QStringLiteral("VisualizationOption_%1").arg(i));
-        form->addRow(box);
+        optionsLayout->addWidget(box, i / 2, i % 2);
         toggles.append(box);
     }
     auto* skipEmpty = new QCheckBox(tr("Skip Empty Files"), &dialog);
     skipEmpty->setObjectName(QStringLiteral("VisualizationSkipEmpty"));
-    form->addRow(skipEmpty);
-    auto* buttons = new QDialogButtonBox(
-            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    form->addRow(buttons);
+    optionsLayout->addWidget(skipEmpty, toggles.size() / 2, toggles.size() % 2);
+    layout->addLayout(optionsLayout);
+    auto* buttons = new QHBoxLayout;
+    buttons->setContentsMargins(0, 8, 0, 0);
+    buttons->setSpacing(8);
+    auto* cancel = new QPushButton(tr("Cancel"), &dialog);
+    cancel->setObjectName(QStringLiteral("VisualizationVideoCancel"));
+    cancel->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+    auto* ok = new QPushButton(tr("OK"), &dialog);
+    ok->setObjectName(QStringLiteral("VisualizationVideoOk"));
+    ok->setStyleSheet(chatStyle("workspace_ok_btn", dark));
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    buttons->addWidget(ok);
+    layout->addLayout(buttons);
     connect(browse, &QPushButton::clicked, &dialog, [&]() {
-        const QString path = QFileDialog::getSaveFileName(
+        QString path = QFileDialog::getSaveFileName(
                 &dialog, tr("Save Visualization Video"), output->text(),
-                tr("MP4 Video (*.mp4)"));
+                tr("MP4 Video (*.mp4);;All Files (*)"), nullptr,
+                QFileDialog::DontUseNativeDialog);
+        if (!path.isEmpty() &&
+            !path.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive))
+            path += QStringLiteral(".mp4");
         if (!path.isEmpty()) output->setText(path);
     });
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(ok, &QPushButton::clicked, &dialog, [&]() {
         if (std::none_of(types.cbegin(), types.cend(),
                          [](QCheckBox* box) { return box->isChecked(); })) {
-            QMessageBox::warning(
-                    &dialog, tr("Shape Types Required"),
-                    tr("Select at least one shape type before exporting."));
+            QMessageBox message(&dialog);
+            message.setIcon(QMessageBox::Warning);
+            message.setWindowTitle(tr("Shape Types Required"));
+            message.setText(
+                    tr("No shape types selected. Please select at least "
+                       "one shape type before exporting."));
+            message.setStyleSheet(chatStyle("workspace_msg_box", dark));
+            message.exec();
             return;
         }
         dialog.accept();
@@ -7194,8 +7288,7 @@ void AnnotationWindow::createActions() {
             if (!action->isSeparator())
                 action->setIcon(newIcon(QStringLiteral("tag")));
 
-    // Preserve the upstream top-level order. Commands without a complete
-    // local implementation remain visible as explicit TODO entries.
+    // Preserve the upstream top-level order.
     QMenu* toolMenu = menuBar()->addMenu(tr("Tool"));
     // Upstream places the AI/annotation workflow launchers under a dedicated
     // Workflow menu between Tool and Train (label_widget.py menus.workflow).
@@ -7220,14 +7313,18 @@ void AnnotationWindow::createActions() {
     visualizationVideoAction->setIcon(newIcon(QStringLiteral("video")));
     visualizationVideoAction->setObjectName(
             QStringLiteral("AnnotationVisualizationVideoAction"));
-    visualizationVideoAction->setEnabled(false);
+    const bool visualizationVideoAvailable =
+#ifdef HAS_OPENCV_FACE_CAPTURE
+            true;
+#else
+            !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
+#endif
+    visualizationVideoAction->setEnabled(visualizationVideoAvailable);
+    if (!visualizationVideoAvailable)
+        visualizationVideoAction->setToolTip(
+                tr("An MP4 encoder is required to save visualization video"));
     connect(visualizationVideoAction, &QAction::triggered, this,
             &AnnotationWindow::saveVisualizationVideo);
-#ifndef HAS_OPENCV_FACE_CAPTURE
-    visualizationVideoAction->setEnabled(false);
-    visualizationVideoAction->setToolTip(
-            tr("OpenCV video export is unavailable in this build"));
-#endif
     auto* trainAction = trainMenu->addAction(tr("Ultralytics"));
     trainAction->setIcon(newIcon(QStringLiteral("cpu-ai")));
     trainAction->setToolTip(tr("Open the Ultralytics training platform"));
@@ -7696,23 +7793,6 @@ void AnnotationWindow::createActions() {
                       QStringLiteral("auto_labeling_finish_object"),
                       QKeySequence(Qt::Key_F), tr("AI"),
                       [this]() { finishAutoLabelingObject(); });
-    // Entries whose upstream features have no AICore contract yet keep their
-    // official source names and icons, but are explicitly disabled instead of
-    // exposing a fake behavior.
-    const auto addUnsupported = [this, viewMenu, &registerShortcut](
-                                        const QString& text, const QString& id,
-                                        const QKeySequence& key) {
-        QAction* action = new QAction(text, this);
-        action->setObjectName(QStringLiteral("AnnotationTODO_") + id);
-        action->setShortcut(key);
-        registerShortcut(action, id, tr("Dialog"));
-        action->setEnabled(false);
-        const QString tip = tr("Reserved for a future AICore contract.");
-        action->setToolTip(tip);
-        action->setStatusTip(tip);
-        viewMenu->addAction(action);
-        return action;
-    };
     for (const auto& entry :
          {qMakePair(QStringLiteral("open_chatbot"), tr("ChatBot")),
           qMakePair(QStringLiteral("open_vqa"), tr("VQA"))}) {
@@ -8872,6 +8952,40 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
+    const auto mobileDetector = std::find_if(
+            m_models.cbegin(), m_models.cend(), [](const Model& model) {
+                return model.filename ==
+                               QStringLiteral("yolov5s-source-f32.gguf") &&
+                       model.task == QStringLiteral("detect");
+            });
+    const auto* mobileSam =
+            aicore_sam3_model_by_filename("sam-mobile-source-f32.gguf");
+    if (mobileDetector != m_models.cend() && mobileSam) {
+        Model model = *mobileDetector;
+        model.family = QStringLiteral("YOLOv5s-MobileSAM (ViT-Huge)");
+        model.task = QStringLiteral("yolov5-sam-mobile");
+        model.segmenterFilename = QString::fromUtf8(mobileSam->filename);
+        model.groundingOutputDefault = QStringLiteral("polygon");
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
+    for (int i = 0; i < aicore_yolo_tracking_pipeline_count(); ++i) {
+        const auto* recipe = aicore_yolo_tracking_pipeline_at(i);
+        const auto* entry =
+                aicore_yolo_model_by_filename(recipe->detector_filename);
+        if (!entry) continue;
+        Model model;
+        model.filename = QString::fromUtf8(entry->filename);
+        model.url = QString::fromUtf8(entry->download_url ? entry->download_url
+                                                          : "");
+        model.quant = quantization(model.filename);
+        model.task = QString::fromUtf8(recipe->id);
+        model.family = QString::fromUtf8(recipe->display_name);
+        model.confDefault = entry->confidence_threshold;
+        model.iouDefault = entry->iou_threshold;
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
     for (int i = 0; i < aicore_rfdetr_model_count(); ++i) {
         const aicore_rfdetr_model_entry* entry = aicore_rfdetr_model_at(i);
         if (!entry || !entry->filename) continue;
@@ -9010,8 +9124,7 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
-    // Local attribute recipes come from the owning task; no URL means no
-    // published asset.
+    // Attribute model facts come from the owning public task catalog.
     for (int i = 0; i < aicore_attribute_preset_count(); ++i) {
         const auto* preset = aicore_attribute_preset_at(i);
         if (!preset) continue;
@@ -9020,6 +9133,10 @@ void AnnotationWindow::populateModels() {
         model.family = QString::fromUtf8(preset->display_name);
         model.quant = quantization(model.filename);
         model.task = QStringLiteral("attribute");
+        if (preset->struct_size >= sizeof(*preset)) {
+            model.url = QString::fromUtf8(preset->download_url);
+            model.digestHex = QByteArray(preset->sha256);
+        }
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
@@ -9100,6 +9217,26 @@ void AnnotationWindow::populateModels() {
         model.segmenterFilename =
                 QString::fromUtf8(pipeline->segmenter_filename);
         model.groundingOutputDefault = QStringLiteral("polygon");
+        model.confDefault = pipeline->confidence_threshold;
+        model.iouDefault = pipeline->iou_threshold;
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
+    for (int index = 0; index < aicore_yolo_detect_classify_pipeline_count();
+         ++index) {
+        const auto* pipeline = aicore_yolo_detect_classify_pipeline_at(index);
+        const auto detector = std::find_if(
+                m_models.cbegin(), m_models.cend(),
+                [pipeline](const Model& model) {
+                    return model.filename ==
+                           QString::fromUtf8(pipeline->detector_filename);
+                });
+        if (detector == m_models.cend()) continue;
+        Model model = *detector;
+        model.family = QString::fromUtf8(pipeline->display_name);
+        model.task = QString::fromUtf8(pipeline->id);
+        model.classifierFilename =
+                QString::fromUtf8(pipeline->classifier_filename);
         model.confDefault = pipeline->confidence_threshold;
         model.iouDefault = pipeline->iou_threshold;
         m_models.append(model);
@@ -9290,6 +9427,8 @@ void AnnotationWindow::refreshQuantizations() {
     const bool yoloSam2 =
             selected != m_models.cend() &&
             selected->task.startsWith(QStringLiteral("yolov8-sam2-"));
+    const bool yoloMobileSam = selected != m_models.cend() &&
+                               annotationIsYoloMobileSam(selected->task);
     const bool dfineSeg = selected != m_models.cend() &&
                           selected->task == QStringLiteral("dfine-segment");
     const bool rfdetrSeg = selected != m_models.cend() &&
@@ -9301,12 +9440,12 @@ void AnnotationWindow::refreshQuantizations() {
     const bool remote = selected != m_models.cend() &&
                         selected->task == QStringLiteral("remote-server");
     m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg ||
-                                  yoloSam2 || sam);
+                                  yoloSam2 || yoloMobileSam || sam);
     {
         const QSignalBlocker blocker(m_groundingOutput);
         m_groundingOutput->clear();
-        if (!remote &&
-            (groundingSam || dfineSeg || rfdetrSeg || yoloSam2 || sam))
+        if (!remote && (groundingSam || dfineSeg || rfdetrSeg || yoloSam2 ||
+                        yoloMobileSam || sam))
             m_groundingOutput->addItem(tr("Polygon"),
                                        QStringLiteral("polygon"));
         m_groundingOutput->addItem(tr("Rectangle"),
@@ -9374,10 +9513,14 @@ void AnnotationWindow::refreshQuantizations() {
         m_relateOptionsButton->setVisible(selected != m_models.cend() &&
                                           selected->task ==
                                                   QStringLiteral("relate"));
+    const bool detectClassify = selected != m_models.cend() &&
+                                aicore_yolo_detect_classify_pipeline_by_id(
+                                        selected->task.toUtf8().constData());
     m_confidence->setEnabled(!featureOnly && !ignoresConfidence);
     // The upstream RMBG adapter declares only Run; matting has no score gate.
     m_confidence->setVisible(selected != m_models.cend() &&
-                             selected->task != QStringLiteral("rmbg"));
+                             selected->task != QStringLiteral("rmbg") &&
+                             !detectClassify);
     m_confidence->setToolTip(
             featureOnly ? tr("ALIKED returns its strongest keypoints")
             : ignoresConfidence
@@ -9422,7 +9565,7 @@ void AnnotationWindow::refreshQuantizations() {
                                    ? selected->confDefault
                                    : 0.25);
     m_iou->setVisible(selected != m_models.cend() &&
-                      selected->iouDefault >= 0.0f);
+                      selected->iouDefault >= 0.0f && !detectClassify);
     if (selected != m_models.cend() && selected->iouDefault >= 0.0f)
         m_iou->setValue(selected->iouDefault);
     // Upstream update_visible_widgets: a declared widget is shown per model.
@@ -9430,8 +9573,13 @@ void AnnotationWindow::refreshQuantizations() {
     m_replaceToggle->setVisible(
             hasModel &&
             annotationHasReplaceToggle(selected->task, selected->filename));
+    m_resetTracker->setVisible(hasModel &&
+                               aicore_yolo_tracking_pipeline_by_id(
+                                       selected->task.toUtf8().constData()));
     m_classesFilterButton->setVisible(
-            hasModel && (selected->task == QStringLiteral("detect") ||
+            hasModel && (aicore_yolo_tracking_pipeline_by_id(
+                                 selected->task.toUtf8().constData()) ||
+                         selected->task == QStringLiteral("detect") ||
                          selected->task == QStringLiteral("segment") ||
                          selected->task.startsWith(QStringLiteral("dfine-")) ||
                          selected->task.startsWith(QStringLiteral("rfdetr-"))));
@@ -9453,7 +9601,11 @@ void AnnotationWindow::refreshQuantizations() {
         if (model.quant == preferred) recommended = m_quant->count() - 1;
     }
     m_quant->setCurrentIndex(recommended);
-    findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))->show();
+    if (auto* runButton =
+                findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))) {
+        runButton->show();
+        runButton->setEnabled(hasModel);
+    }
     m_remoteModel->setVisible(remote);
     m_remoteTask->setVisible(remote && m_remoteTask->count() > 0);
     m_quant->setVisible(!remote);
@@ -14431,6 +14583,7 @@ void AnnotationWindow::updateRemoteControls() {
             {QStringLiteral("edit_iou"), m_iou},
             {QStringLiteral("edit_text"), m_samText},
             {QStringLiteral("button_classes_filter"), m_classesFilterButton},
+            {QStringLiteral("button_reset_tracker"), m_resetTracker},
             {QStringLiteral("toggle_preserve_existing_annotations"),
              m_replaceToggle},
             {QStringLiteral("mask_fineness_slider"), m_maskFineness},
@@ -14805,6 +14958,7 @@ void AnnotationWindow::runPromptPreview() {
     if (!isVisible() || m_image.isNull() || m_batchRunning ||
         m_automaticMasksRequested || model == m_models.cend() ||
         (model->task != QStringLiteral("sam3-pvs") &&
+         !annotationIsYoloMobileSam(model->task) &&
          model->task != QStringLiteral("grounding-sam") &&
          model->task != QStringLiteral("grounding-sam2") &&
          model->task != QStringLiteral("openvision")) ||
@@ -14840,6 +14994,7 @@ void AnnotationWindow::runDetection() {
         return;
     }
     const bool sam = found->task == QStringLiteral("sam3-pvs");
+    const bool yoloMobileSam = annotationIsYoloMobileSam(found->task);
     const bool depthModel = found->task.startsWith(QStringLiteral("depth"));
     const bool gkd = found->task == QStringLiteral("gkd");
     const bool face = found->task == QStringLiteral("facedetect");
@@ -15131,6 +15286,41 @@ void AnnotationWindow::runDetection() {
                     ? ecvAssetIntegrity::PinnedDigest(filename)
                     : found->digestHex};
     if (ecvAssetIntegrity::isVerified(path, anchor, 64 * 1024, true)) {
+        if (!found->classifierFilename.isEmpty()) {
+            const QString classifierPath =
+                    QDir(directory).filePath(found->classifierFilename);
+            const ecvAssetIntegrity::Anchor classifierAnchor{
+                    QCryptographicHash::Sha256,
+                    ecvAssetIntegrity::PinnedDigest(found->classifierFilename)};
+            if (!ecvAssetIntegrity::isVerified(classifierPath, classifierAnchor,
+                                               1024 * 1024, true)) {
+                const auto* partner = aicore_yolo_model_by_filename(
+                        found->classifierFilename.toUtf8().constData());
+                if (!partner ||
+                    ((!partner->download_url || !*partner->download_url) &&
+                     !QFileInfo(classifierPath).isFile())) {
+                    m_status->setText(
+                            tr("Place the converted classification model in %1")
+                                    .arg(classifierPath));
+                    return;
+                }
+                QDir().mkpath(QFileInfo(classifierPath).absolutePath());
+                ecvModelDownloader::Request request;
+                request.url = QString::fromUtf8(partner->download_url);
+                request.destPath = classifierPath;
+                request.minBytes = 1024 * 1024;
+                request.contentAnchor = classifierAnchor;
+                m_runAfterDownload = true;
+                m_downloadGeneration = m_generation;
+                m_downloadImagePath = m_imagePath;
+                m_downloadFilename = filename;
+                m_status->setText((request.url.isEmpty() ? tr("Verifying %1")
+                                                         : tr("Downloading %1"))
+                                          .arg(found->classifierFilename));
+                m_downloader->download(request);
+                return;
+            }
+        }
         if (!found->segmenterFilename.isEmpty()) {
             const auto* partner = aicore_sam3_model_by_filename(
                     found->segmenterFilename.toUtf8().constData());
@@ -15278,6 +15468,7 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                                     item.family == m_model->currentText();
                          });
     if (model == m_models.cend()) return;
+    const bool yoloMobileSam = annotationIsYoloMobileSam(model->task);
     if (model->task == QStringLiteral("remote-server")) {
         startRemoteInference();
         return;
@@ -15349,6 +15540,12 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                                m_groundingCrop->isChecked();
         if (!m_batchRunning && !prompt.automaticMasks && !textPrompt &&
             !samSelectedBoxes)
+            prompt.label = QStringLiteral("AUTOLABEL_OBJECT");
+    }
+    if (yoloMobileSam) {
+        prompt.groundingOutput = m_groundingOutput->currentData().toString();
+        if (!m_batchRunning && (!prompt.positive.isEmpty() ||
+                                !prompt.negative.isEmpty() || prompt.useBox))
             prompt.label = QStringLiteral("AUTOLABEL_OBJECT");
     }
     prompt.catalogModelFilename = filename;
@@ -15552,7 +15749,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     }
     const bool openvision = model->task == QStringLiteral("openvision");
     if (model->task == QStringLiteral("dfine-segment") ||
-        model->task.startsWith(QStringLiteral("yolov8-sam2-")))
+        model->task.startsWith(QStringLiteral("yolov8-sam2-")) ||
+        annotationIsYoloMobileSam(model->task))
         prompt.groundingOutput = m_groundingOutput->currentData().toString();
     const bool groundingSam =
             (model->task == QStringLiteral("grounding-sam2") ||
@@ -15674,6 +15872,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                     ? WeVisOneLabeling::modelTask(wevisoneTask)
                     : model->task;
     QString metricModelPath;
+    if (!model->classifierFilename.isEmpty())
+        metricModelPath = QDir(directory).filePath(model->classifierFilename);
     if (!model->segmenterFilename.isEmpty()) {
         std::unique_ptr<char, decltype(&aicore_sam3_free_buffer)> directory(
                 aicore_sam3_model_cache_dir(), aicore_sam3_free_buffer);

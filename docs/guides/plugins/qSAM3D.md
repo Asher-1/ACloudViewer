@@ -25,7 +25,7 @@ enabled by default.
   light-tier minimum set is `moge_vitl-f16.gguf` plus the five `q4_k`
   stage files (ss_generator / ss_decoder / slat_generator /
   slat_decoder_gs / slat_decoder_mesh)
-- Optional: the shared **RMBG** model (`rmbg_q8.gguf` / `rmbg_f16.gguf`,
+- Optional: the shared validated **RMBG F16** model (`rmbg_f16.gguf`,
   downloadable via qRMBG) for automatic object-mask matting — without it
   the source image is used as-is, or provide an image whose alpha channel
   is the binary mask

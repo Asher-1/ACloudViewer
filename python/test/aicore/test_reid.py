@@ -31,6 +31,10 @@ def test_recipe_inference(ai, recipe, data_root, model_execution, request,
                         device=request.config.getoption("--aicore-device"),
                         threads=request.config.getoption(
                             "--aicore-threads")) as session:
+        actual = session.device.lower()
+        requested = request.config.getoption("--aicore-device").split(":")[0]
+        if requested in ("cpu", "cuda", "vulkan", "metal"):
+            assert requested in actual
         empty = session.embed(image, []).embeddings
         assert empty.dtype == np.float32 and empty.shape == (0, 0)
         assert empty.flags.c_contiguous
@@ -49,11 +53,15 @@ def test_recipe_inference(ai, recipe, data_root, model_execution, request,
         # Upstream save_one_box adds pad=10 to each dimension in total.
         # This interior 210x210 box expands to [188:412, 128:352], so
         # embedding its 224x224 crop must reproduce the boxed result.
-        crop = np.ascontiguousarray(image[128:352, 188:412])
+        # Supply margins explicitly; catalog samples may be smaller than it.
+        padded = np.pad(image, ((224, 224), (224, 224), (0, 0)), mode="reflect")
+        crop = np.ascontiguousarray(padded[128:352, 188:412])
         np.testing.assert_array_equal(
-            session.embed(image, [[195.5, 135.5, 405.5, 345.5]]).embeddings,
+            session.embed(padded, [[195.5, 135.5, 405.5, 345.5]]).embeddings,
             session.embed(crop, [[0, 0, 224, 224]]).embeddings)
     del result
     assert np.isfinite(embeddings).all() and empty.shape == (0, 0)
     with pytest.raises(RuntimeError, match="closed"):
         session.embed(image, boxes)
+    with pytest.raises(RuntimeError, match="closed"):
+        _ = session.device

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "aicore/instantmesh_capi.h"
+#include "aicore/rmbg_capi.h"
 #include "aicore/runtime_capi.h"
 #include "aicore/runtime_raii.h"
 #include "tests/common/test_macros.hpp"
@@ -85,9 +86,11 @@ int main(int argc, char** argv) {
     aicore_instantmesh_options_set_device(opts.get(), device);
     aicore_instantmesh_options_set_threads(opts.get(), 4);
     aicore_instantmesh_options_set_steps(opts.get(), 2);
+    const auto* rmbgDefault =
+            aicore_rmbg_model_at(aicore_rmbg_model_default_index());
     const std::string rmbgPath =
             (std::filesystem::path(assets) / "rmbg_models" /
-             (argc > 4 && rmbg ? argv[4] : "rmbg_f16.gguf"))
+             (argc > 4 && rmbg ? argv[4] : rmbgDefault->filename))
                     .string();
     if (rmbg) {
         if (!std::filesystem::is_regular_file(rmbgPath)) return 77;

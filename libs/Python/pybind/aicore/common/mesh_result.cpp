@@ -18,7 +18,17 @@ using namespace aicore_binding;
 void pybind_aicore_common_MeshResult(pybind11::module& ai) {
     py::class_<aicore::MeshResult> mesh_result(ai, "MeshResult");
 
-    mesh_result.def_readonly("timings", &aicore::MeshResult::timings)
+    mesh_result
+            .def_property_readonly(
+                    "pbr_glb",
+                    [](const aicore::MeshResult& r) {
+                        return py::bytes(
+                                reinterpret_cast<const char*>(r.pbr_glb.data()),
+                                r.pbr_glb.size());
+                    },
+                    "Owned native PBR GLB bytes, empty when PBR was not "
+                    "generated.")
+            .def_readonly("timings", &aicore::MeshResult::timings)
             .def_readonly("grid_resolution",
                           &aicore::MeshResult::grid_resolution)
             .def_property_readonly("pose",

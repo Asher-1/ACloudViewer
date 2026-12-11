@@ -1,5 +1,247 @@
 # qAnyLabeling upstream parity audit
 
+### YOLO11s OBB source-role correction — 2026-12-10
+
+The frozen `yolo11s_obb_botsort.yaml` URL spells the release filename as
+`yolo11s_obb_car_bus.onnx`, while both English and Chinese model-zoo tables at
+the same pinned revision list
+`yolov11s_obb_car_bus.onnx` for this exact YOLO11s OBB recipe. The canonical
+v2.4.4 attachment is pinned in the AICore shared asset catalog by SHA-256
+`866cd3ee41978f019e69482c426a67751a01abb65c88672c57cc8cc15ccb3173` and exact
+size; its source-preserving F32 conversion is independently compared with the
+frozen ONNX adapter on the bus fixture. Two CPU attempts pass with 13 matching
+detections, minimum rotated-box IoU `0.99999119`, maximum center error
+`0.00008488 px`, maximum size error `0.00010059 px`, score error below
+`0.000001`, and angle error below `0.00000036 rad`.
+
+This resolves the source-role identity ambiguity and one CPU detector scenario;
+it does not qualify the full detector-plus-BoT-SORT video sequence, other
+inputs or thresholds, CUDA/Vulkan, quantization, GUI parity or delivery. The
+former unbound entry for this configuration is removed from the current
+unbound list. Its prior Qt5 XML showed a passing test body but its outer
+`paseo-heavy` exit was 125 because `xvfb-run` left Xvfb alive, so the result is
+incomplete. The serial re-run is queued in
+`/tmp/opencode/qany-original-sam-20261209/resource-convergence/rerun-queue.json`
+and uses an owned Xvfb process that is waited and reaped.
+
+The source-role receipt is
+`/tmp/opencode/qany-obb-20261210/source-role-binding-receipt.json`; model bytes,
+converter identity and the numeric report are in the adjacent
+`/tmp/opencode/qany-obb-20261210/` evidence directory.
+
+### New interaction-string translations — 2026-12-10
+
+A source-to-translation audit found thirteen newly added qAnyLabeling messages
+missing from the Chinese, Japanese and Korean catalogs. The missing entries
+covered cancelled inference/tracking, tracker reset and creation errors,
+classification model preparation, YOLO/MobileSAM validation, video export,
+shape-type validation, model verification and visualization options. All
+thirty-nine locale entries now appear exactly once in the owning
+`AnnotationWindow` or `AnnotationWorker` contexts. The three TS files parse as
+XML and pass `git diff --check`. This closes those added strings only; it does
+not establish full layout, interaction or translation parity across all 204
+configurations.
+
+### OpenVision stale finding reconciliation — 2026-12-10
+
+The frozen upstream `open_vision-r20241010` configuration is no longer an
+unimplemented local family in the current tree. Its source roles are now
+represented by the existing AICore grounding owner: the
+`openvision-countgd-f32.gguf` detector, the `sam2.1_hiera_large_f16.gguf`
+segmenter and the pinned `open_vision_fsc147.pth` source-checkpoint reference.
+The `openvision` pipeline is exposed through the public grounding catalog,
+uses the OpenVision-specific 800/1333 resize and token filtering rules, and
+qAnyLabeling wires its text, keyword, visual-box, point, rectangle, polygon
+and rotation controls through `AnnotationWorker`.
+
+The plugin-side model picker and batch path have an explicit
+`open_vision-r20241010` row, and `tests/test_run_path.cpp` covers the exact
+detector/segmenter cache paths, picker selection, default rectangle mode and
+keyword controls. This closes the old “no local AICore task / no picker”
+finding only. It does not qualify the row as complete parity: an independent
+comparison against the original PyTorch OpenVision checkpoint, every
+declared backend and quantization, repeated UI/video lifecycle coverage, and
+the complete 204-row acceptance receipt are still open. The old missing-family
+paragraphs below remain historical diagnostics and must not be used as the
+current implementation status.
+
+### YOLOv5s-MobileSAM plugin continuation — 2026-12-10
+
+The upstream `yolov5s_mobile_sam_vit_h.yaml` composition is now represented by
+the existing qAnyLabeling worker and AICore owners as
+`yolov5s-MobileSAM (ViT-Huge)`. It reuses the catalog's original YOLOv5s and
+MobileSAM source-converted weights, applies the upstream 0.25 confidence and
+0.45 NMS defaults, truncates detector box coordinates before the SAM box
+prompt, and preserves the source polygon/rectangle output selection. The first
+automatic pass replaces annotations; subsequent point/box prompts reuse the
+image embedding and append a manual object. CPU worker threads are bounded to
+four and cancellation is checked on both stages.
+
+The current Qt5 Release loaded-plugin workflow passes 1/1 focused CTest after
+the fixture cache-directory correction. Its guarded runner reaped its owned
+Xvfb child and the outer `paseo-heavy` process exited 0. Evidence is under
+`/tmp/opencode/qany-mobile-sam-20261210/attempt-3/`; this is a plugin workflow
+pass only, not an independent ONNX numerical comparison or full 204-row
+acceptance.
+
+The Qt6 continuation remains INCOMPLETE. The retained container has Qt6 and
+the candidate binaries, but its old cache pointed at a deleted temporary source
+tree. Repointing the cache exposed that the `/src` bind is read-only while
+CMake must generate version headers; the writable-copy attempt was interrupted
+after prolonged storage wait and its owned container processes were terminated.
+The source hashes and all receipts are retained under
+`/tmp/opencode/qany-mobile-sam-20261210/qt6/`. That attempt is incomplete and
+was superseded by the current-source Qt6 GUI run recorded in the canvas-parity
+continuation below; it remains historical evidence of the failed build path.
+
+This continuation remains within qAnyLabeling plugin scope. Python wheel
+bindings, installed-wheel tests and wheel delivery are owned by another
+workspace and are excluded from this acceptance ledger.
+
+### MobileSAM batch composition ownership — 2026-12-10
+
+The native `ANYLABEL_INFER` command now exposes the upstream
+`yolov5-sam-mobile` task. Its detector is listed from the YOLO catalog as
+`yolov5s-source-f32.gguf`; its `METRIC_MODEL` defaults to the SAM catalog's
+`sam-mobile-source-f32.gguf`, so the two model roles cannot silently resolve
+from the same cache or be replaced by a different detector. The command uses
+the upstream `.25` confidence, `.45` NMS and polygon defaults, and rejects a
+non-source YOLOv5s detector before inference. The existing real MobileSAM
+CTest now checks HELP and LIST_MODELS before exercising the GUI workflow.
+
+The rebuilt Qt5 target passed the focused CTest output (1/1), but the outer
+`paseo-heavy` invocation returned 125 while cleaning an adopted historical
+zombie; that guarded run is recorded as INCOMPLETE at
+`/tmp/opencode/qany-mobile-sam-20261210/batch/ctest.json`. At that point this
+proved batch registration and compilation only. The later current-source Qt6
+GUI pass is recorded below; neither result closes the 204-row verdict.
+
+### OCR stale publication wording reconciliation — 2026-12-10
+
+The current OCR owner already publishes the six source detector/recognizer
+recipes and the direction classifier through `core/AICore/src/tasks/ocr/model_catalog.cpp`.
+Each catalog row resolves a release URL and has a digest in
+`core/AICore/include/aicore/asset_digests.h`; the shared cache is
+`extract/ocr_models`. The earlier `ENGINEERING.md` wording that called these
+files unpublished was stale and is corrected. This only closes the asset
+availability/documentation finding. Original Paddle numeric comparison,
+quantized rows, all backend combinations and complete UI/document workflow
+acceptance remain separate open gates.
+
+### Stale finding reconciliation — 2026-12-10
+
+Several older paragraphs in this append-only audit describe source states that
+were superseded by the current plugin tree. They remain useful as historical
+diagnostics, but must not be read as current source findings:
+
+* MM-Grounding-DINO import is active in `AnnotationWindow::importMmgdLabels`:
+  the menu action opens the class/threshold dialog, reads the per-image JSON
+  directory and installs filtered shapes through `importMmgd`. The action,
+  dialog validation and malformed/threshold/export cases are covered by
+  `tests/test_plugin.cpp` and `tests/test_exporter.cpp`.
+* PDF preview is no longer cache-only when QtPdf is available. The current
+  `PpocrDocument::ensurePdfPages` renders a cold PDF into a complete temporary
+  page set before publishing the cache; `tests/test_ppocr_document.cpp` covers
+  cold render, cache reuse and forced regeneration. Builds without QtPdf still
+  report an explicit capability error and are not counted as PDF parity.
+* Formula editing uses the rendered `PpocrLatexBlockEditor` and its source,
+  preview, save/cancel and schema-preservation tests. The plain-dialog wording
+  in an earlier finding is therefore historical.
+* COCO pose output now uses the task-owned keypoint names, the upstream 0.25
+  visibility rule and grouped detector/keypoint shapes in
+  `AnnotationWorker.cpp`; the remaining pose entries are model and backend
+  acceptance work, not the old fixed-label source bug.
+
+These corrections do not close the complete 204-configuration matrix,
+independent original-model comparisons, live services or native host delivery.
+The frozen YOLOv5s/MobileSAM ONNX composition now passes its selected
+independent source comparison on both current Qt candidates; its remaining
+inputs, quantization, backend, visual and lifecycle coverage is still open.
+
+### Current open-scope index — 2026-12-10
+
+The frozen reference remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`:
+204 configurations, 91 registered adapters and two custom-only loaders.
+The current inventory has 185 configurations with declared checkpoint
+matches, 187 configurations with verified source-role bindings (one additional
+configuration verified by a composition receipt and one by a canonical
+attachment receipt), and seventeen configurations with at least one unbound
+source role. **Complete upstream
+parity remains unaccepted.** None of the 204 configurations has a complete
+matching receipt for all numeric, quantization, workflow, visual, automation
+and native-host delivery requirements of the current serial candidate.
+
+The machine-readable evidence is under
+`/tmp/opencode/qany-original-sam-20261209/`. Its acceptance index records each
+configuration's source/config hashes, original asset roles, defaults,
+declared consumers, integration owner and open acceptance stages.
+`all-unaccepted-configurations.json` contains all 204 open configuration
+records; `remaining-configurations.json` and
+`unbound-configuration-reasons.json` contain the seventeen configurations with
+unbound roles. `all-open-acceptance-scope.json` additionally retains both
+custom loaders, thirteen workflow scopes and the older complete-surface
+audit. Unqualified means that this checkpoint has no complete matching
+acceptance receipt; it does not erase implemented behavior or earlier scoped
+tests.
+
+The unbound configurations are CLRNet; EdgeSAM with and without Chinese
+CLIP; EfficientViT-SAM L0/L1; GeCo; GroundingDINO API; InternImage; Remote
+Server; RTMDet/RTMO; the six-role SAM3 ONNX preset; SAM-Med2D; UPN;
+YOLO26s TensorRT; YOLOE-11s/V8l; and YOLOX-L/DWPose.
+`unbound-configuration-reasons.json` records their exact registered IDs and
+source roles. A similar filename, different checkpoint, component-only pass
+or mock service does not close these bindings. The YOLOv5/MobileSAM
+configuration is no longer unbound: its current-source receipt verifies all
+three upstream ONNX assets and compares the complete detector-to-mask
+composition on one COCO bus input. Qt5 and Qt6 each match the ordered five
+labels and all five masks at IoU 1.0 against the frozen ONNX implementation
+(minimum 0.98); the plugin workflow also verifies annotation replacement and
+manual refinement preservation. The underlying 682-row SAM geometry remains
+separately qualified on CPU/CUDA/Vulkan.
+
+The composition evidence is
+`/tmp/opencode/qany-mobile-geometry-20261210/composition-numeric-current-20261210/receipt.json`;
+the resource review record is
+`/tmp/opencode/qany-original-sam-20261209/resource-convergence/review-checks.json`.
+The receipt records the frozen revision and source hashes, both Qt runtime
+identities, the per-Qt input hashes, the three repeated GUI runs per major,
+and the serial `/home/ludahai/.local/bin/paseo-heavy` entry with a six-CPU
+affinity and four-thread inference cap. This selected case does not qualify
+other inputs, quantization variants, GPU composition or the full model matrix.
+
+The workflow acceptance scope includes manual annotation and data recovery;
+image/video classification; shared native tracking and interactive video
+segmentation; point clouds and multiple cameras; OCR/PDF/table/formula;
+Chat/VQA and local VLM; real training and all source export formats; real
+services; model download/cache/import/removal; format interchange; complete
+layout/interaction/lifecycle checks; CLI/RPC/MCP; and native Linux/Windows/macOS
+installation plus host upgrade. Python wheel bindings, installed-wheel tests
+and wheel distribution are owned by another workspace and are excluded from
+this workstream. Existing selected Linux tracking and point-cloud receipts
+retain their original identities; they do not establish this entire scope.
+
+A lightweight canonical full-release metadata preflight over the thirteen
+source-bound AICore tasks rejects thirteen scenario declarations on each of
+CPU, CUDA and Vulkan. These are the two generic depth parity rows, three
+FaceDetect rows, generic RF-DETR, two RMBG rows, generic SAM, three YOLO text
+encoder rows and generic YOLO matrix. They lack an independent reference or
+structured numeric threshold accepted by the release gate. The exact
+diagnostics and validator/manifest hashes are retained in
+`release-accuracy-declaration-audit.json`. This is a declaration failure,
+not a newly executed model failure; task-specific numeric passes remain
+separately scoped. No accuracy assertion or release requirement was relaxed.
+
+The current native runtime is
+`33704c9f091bf51a8881288be24f595b981051eeeacb0763ce4d546721b5e86b`;
+the Qt6 runtime is
+`ad9b14d751b2d3e4186310d68707d43a9f431659204ee8e71dc15f98c7865aca`.
+Prior candidate receipts now live in a separate historical evidence field.
+Current numeric qualification additionally requires matching frozen manifest,
+source and runtime identities, all expected rows, and a successful outer
+heavy-launcher exit. Cancellation, a running validator, partial passing rows
+or launcher exit 125 cannot qualify a gate. Serial execution status is
+recorded under `serial-20261209/`; subsequent results are appended below.
+
 ### Continuation v531-v561: current depth and SAM2 source acceptance
 
 The current depth numeric CPU matrix passes 20/20 on both Qt majors. Existing
@@ -268,7 +510,7 @@ the sections above and in git history).
 | 13 | Baseline evolution | Upstream v4.2.1 → v4.3.1 (27 commits, `cd26942a..4601c0e0`) landed after row 12 | Feature/fix commits verified in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05, second pass): landed check-status panel controls, attribute font size, overlay grid, image jump step, fill-only opacity; Unlimited-OCR-2/WeVisOne-VL await catalog weights (corrected 2026-11-28: the WeVisOne-VL catalog weights were already published and its local path landed, see "Local WeVisOne-VL" below; Unlimited-OCR-2 has no upstream local path); upstream batch-panel and Python-window fixes have no plugin counterpart | Checked — no reopened rows |
 | 14 | Baseline evolution | Upstream v4.3.1 → v4.3.3 (22 commits, `4601c0e0..ff0838a2`) plus the v4.3.1-range items that the second pass classified as visual-only or counterpart-less (sticky rotation `c0fa744d`, batch skip statuses `69f8d438`, relation management `f2d6f4cd`) | Feature/fix commits landed in the plugin in this pass; see "Upstream baseline evolution: v4.3.1 → v4.3.3" below | Checked (2026-11-27) — rows reopened by the correction note are closed; YOLO end-to-end export (`4fe748c5`) was already implemented, the legacy end2end loader default (`ff0838a2`) and the brush polygon mode / polygon hit prefilter (`6c4bc687`, `974ad8d7`, `85b53c5c`, `f25112a1`) are recorded in the v4.3.1 → v4.3.3 section. Unlimited-OCR-2/WeVisOne-VL remote surface and the headless remote VLM classification landed 2026-11-28 (see the 2026-11-28 section below); local weights for the two models stay open (corrected 2026-11-28: the WeVisOne-VL local path landed on the published 12-file catalog, see "Local WeVisOne-VL" below; Unlimited-OCR-2 is server-side only upstream, so remote parity is its complete desktop surface) |
 | 7 | Point cloud | Remaining camera panels, shortcut/gesture and full-window rendering details | Cuboid geometry/sidecars/orthogonal editing, task classes, dataset transactions, multi-camera configuration and preview are implemented. GPU RGBA/depth ownership picking now covers occlusion, equal-depth ties, point footprints and continuous brush strokes. Selection projection now caches 16-pixel tiles and reuses them across brush events; 18,216 creation-ray queries match | Partial — background frame loading, bounded prefetch, selection tiles and focus animation are implemented; complete camera-panel and visual/interaction parity remain. Rechecked 2026-11-28: no camera-panel commit in the v4.3.1 → v4.3.3 range. 2026-11-28 (v4.3.4 pass): the camera-panel remainder landed against the unchanged upstream `camera.py` / `icons.py` — see "Camera panel parity" in the v4.3.3 → v4.3.4 section below. Remaining: the GL-framebuffer reference comparison (needs a GL-capable upstream reference environment). 2026-11-29: the per-test mapping of the upstream point-cloud suite is recorded in `tests/upstream_pointcloud_test_map.json` (368 upstream tests: 77 covered, 82 adapted, 205 gap, 4 excluded) with `check_pointcloud_upstream_map.py` as the checker; the 205-row gap list is the live backlog, not a parity claim |
-| 9 | External services | Remaining `open_vision` and multi-model source pipelines | Remote Server transport already exists; ChatBot/VQA now share the asynchronous service client described below. Service inference stays remote; local inference stays in AICore | Partial; ChatBot/VQA workflow details and exact remaining model pipelines are still open. 2026-11-28: the remote `open_vision` surface (model/task selection, joint document inference, artifacts/previews) and the headless remote VLM classification (`ANYLABEL_INFER TASK classify-vlm`) landed; local weights for Unlimited-OCR-2/WeVisOne-VL remain unpublished (corrected 2026-11-28: wrong for WeVisOne-VL — its weights were already published in the AICore catalog and the local path landed; Unlimited-OCR-2 is server-side only upstream). Corrected 2026-11-28: `open_vision` is not a remote pipeline — upstream `open_vision.yaml` is a local model (`open_vision_fsc147.pth` with the SAM2.1 ONNX encoder/decoder and a BERT text encoder), so it is a confirmed-missing local family in MODEL_MATRIX.md, not a remote row |
+| 9 | External services | Remaining live services and multi-model source pipelines | Remote Server transport, ChatBot/VQA and the local OpenVision/CountGD + SAM2.1 composition have separate owners; service inference remains remote and local inference remains in AICore | Partial. The OpenVision local owner and qAnyLabeling picker/batch path are landed; live Remote Server/GroundingDINO service acceptance, the remaining source pipelines, independent model comparisons and complete lifecycle evidence remain open. The old “OpenVision is a confirmed-missing local family” note is historical and superseded by the 2026-12-10 reconciliation above |
 | 10 | Config module | Upstream `configs/auto_labeling/*.yaml` carries per-model interaction defaults (display_name, conf/iou thresholds, input size) that the picker should surface per model | AICore catalog owns model facts (ownership map): extend catalog entries with the interaction-default fields, plugin reads them from the catalog — never a private yaml table in the plugin | LANDED: facedetect 2026-09-30; the yolo catalog carries `confidence_threshold`/`iou_threshold` per entry and the picker applies them (`model.confDefault/iouDefault = entry->…` in AnnotationWindow, applied at selection); rfdetr entries carry `confidence_threshold`; the ocr preset entries carry the full source threshold set (det_thresh/box_thresh/unclip_ratio/max_side/rec_batch/cls_batch/drop_score) consumed by the OCR workflow |
 | 11 | Packaging | Run/.exe/.app installers must carry the plugin resources (translations qm, docs) and rely on catalog remote-download for models; default model per task must match upstream | Existing docker/build scripts + qrc resources; verify installer contents per platform (Linux/Windows/macOS) | Linux generated plugin install rules, stripping and Unicode-path relocation are verified below; complete Linux installer and native Windows/macOS package verification remain open. 2026-11-28: Linux DESTDIR staging of the classify-vlm build verified (`plugins/libQANYLABELING_PLUGIN.so`, embedded zh/ja/ko catalogs, mock suite 5/5 against the staged copy); the installer itself and native packages stay open |
 | 12 | Baseline evolution | Upstream v4.1.3 → v4.2.1 (43 commits, `745f6c35..cd26942a`) landed after this table was drafted | Feature/fix commits verified against the plugin tree in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05); visual overhaul tracked by gap #6 | Checked — no reopened rows; the Use Test Data bundle and the explicit-parameter attribute tests are plugin-side additions recorded in the same audit note |
@@ -939,7 +1181,7 @@ protocol. See `cpu-capital-isolated-v2/report.json` and the release ledger.
 
 The original LLM CPU performance, full CUDA text, YOLO Q8 checkpoint, OCR GT
 and Vulkan original-baseline veto remain open. See the latest assessment in
-[OCR_RELEASE_GATES.md](OCR_RELEASE_GATES.md) and the llama evidence index.
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)) and the llama evidence index.
 Keep both ledgers until their original acceptance surfaces are closed.
 
 ## What the original twelve F32 files represent
@@ -974,7 +1216,7 @@ separate public-Q8 repair candidates. All 38 are staged persistently at
 `build_app/Testing/ocr-storage-reference/ocr-release-candidates-20261019/`.
 `inventory.json` records original/resolved paths, size, SHA and real dtype
 composition; `SHA256SUMS` covers all files. Latest blockers are tracked in
-[OCR_RELEASE_GATES.md](OCR_RELEASE_GATES.md). Historical v7/v17/v19 experiments
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)). Historical v7/v17/v19 experiments
 are not complete release acceptance.
 
 Source ONNX URL/size/SHA/revision are pinned in
@@ -1329,7 +1571,7 @@ interruption records are not upgraded.
 
 The 51-file index plus two repairs separates exact SHA, storage ratios, backend
 pages, missing gates and weight-matched historical results with incomplete build
-identity. See [OCR_RELEASE_GATES.md](OCR_RELEASE_GATES.md). v3 metadata gaps and
+identity. See `OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)). v3 metadata gaps and
 older library results cannot be upgraded to current/release evidence.
 
 Native OCR/qAnyLabeling regression passed 35/35, then 12/12 after crop repairs,
@@ -1670,7 +1912,7 @@ Eight controlled retry preflights retained source CUDA,old baseline,3/2/10
 sampling/audit and separate repair SHAs; matching old SLANet probe was still
 missing at that historical point. See `gpu-controlled-retry-path.txt`.
 Subsequent work and exact current release state are in
-[OCR_RELEASE_GATES.md](OCR_RELEASE_GATES.md); queued work is never PASS.
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)); queued work is never PASS.
 
 ## 2026-11-27: LabelDialog context fields and tool strip parity
 
@@ -2013,18 +2255,19 @@ OCR publication correction (gaps #2 / #4):
   (`--allow-incomplete` then reports verdict INCOMPLETE). Covered by a unit test
   in both probe test modules, mutation-checked.
 
-Honest boundaries (rewritten 2026-11-29; the 2026-11-28 relink
-limitation is closed below):
+Historical boundaries at the 2026-11-29 checkpoint (the 2026-11-28 relink
+limitation is closed below; OpenVision status is superseded by the
+2026-12-10 reconciliation at the top of this audit):
 
-- `open_vision` has no local AICore task: upstream runs a `.pth` model with
-  SAM2.1, so it stays in the confirmed-missing families of MODEL_MATRIX.md.
+- `open_vision` had no local AICore task at this historical checkpoint. The
+  current native owner, catalog binding and qAnyLabeling path are recorded at
+  the top of this audit.
 - Screenshot baselines (gap #6) and the GL-framebuffer reference comparison
   (gap #7) remain open.
-- The `grounding_dino`, `dfine`/`dfine_seg`, `florence2` and `open_vision`
-  local families each need a first-party converter plus a task contract; see
-  the 2026-11-29 section for the verified upstream form of each one and for
-  the landing decision (`dfine` first; `grounding_dino_api` into Remote
-  Server). None of the four has landed.
+- The `grounding_dino`, `dfine`/`dfine_seg` and `florence2` local families
+  still need their own source contracts at this checkpoint; OpenVision was
+  subsequently landed through the existing AICore grounding owner. The
+  2026-11-29 landing decision remains historical for those other families.
 - The complete OCR `--full` matrix with every reference configured is in
   progress (90/161 on CUDA, every candidate rc=0, when this was written);
   it is not a pass until the three backend reports carry their verdicts.
@@ -2199,9 +2442,10 @@ MODEL_MATRIX missing list):
 
 Decision (2026-11-29) for the four families:
 
-- `dfine` / `dfine_seg` land first; `grounding_dino` (local ONNX variants),
-  `florence2_large_ft` and `open_vision` stay on the backlog with the
-  verified forms above.
+- `dfine` / `dfine_seg` land first; `grounding_dino` (local ONNX variants)
+  and `florence2_large_ft` stay on the backlog with the verified forms above.
+  OpenVision was later landed through the existing AICore grounding owner;
+  its current status is recorded at the top of this audit.
 - `grounding_dino_api` is wired into Remote Server as one of its backends
   (API token configuration, request/response mapping, error paths).
 - The upstream D-FINE ONNX (`dfine_s_obj2coco.onnx`, CVHub520 v3.0.0,
@@ -2218,10 +2462,10 @@ Decision (2026-11-29) for the four families:
   and the sampling kernel is promoted to shared AICore code only when this
   task becomes its second consumer.
 
-Backlog (2026-11-29) for `florence2_large_ft` and `open_vision`: both are
-identified, low priority, and not started. Each waits for its own release
-asset to be reachable and pinnable before a converter task is written; no
-partial port is accepted in between.
+Historical backlog (2026-11-29) for `florence2_large_ft` and `open_vision`:
+Florence-2 remains identified and incomplete. OpenVision was subsequently
+landed through the existing AICore grounding owner; no partial port is used
+as its current acceptance evidence.
 
 - `florence2_large_ft`: upstream `florence2_large_ft.yaml` has no
   CVHub520 release asset at all; `model_path` is the HuggingFace repository
@@ -4084,7 +4328,7 @@ its GPU backend in the standalone Florence CPU probe.
 ### Native model continuation: detection and SAM2 evidence (2026-12-01)
 
 The current implementation and open acceptance items are recorded in the incremental
-[TODOS2 native detection update](../../../../TODOS2.md#native-detection-and-sam2-verification-update--2026-12-01).
+[native detection engineering notes](ENGINEERING.md).
 The CountGD query-rank defect is fixed with the existing sorted ggml operator.
 The five bus-image exemplar boxes now agree exactly at the public integer output;
 the raw selected-box maximum error is 0.071905 pixels. SAM2.1 F16 point, box and
@@ -4768,7 +5012,7 @@ Vulkan failure; that causal comparison has not been performed.
 The reviewed inference code remains intact. Upload is paused; the new model
 repository has only `.gitattributes` visible and no committed model files.
 The seven prepared assets contain no SAM2 model. The detailed
-[reuse audit](../../../../build_app/Testing/parity-continuation/model-port-inspection/reuse-audit-v67/REUSE_AUDIT.md)
+reuse audit (`build_app/Testing/parity-continuation/model-port-inspection/reuse-audit-v67/REUSE_AUDIT.md`, a historical local receipt unavailable in this checkout)
 records the source/model comparison, numerical evidence, bounded adapter/HQ
 justifications and required corrections. TODOS2.md tracks the open findings.
 
@@ -6350,7 +6594,7 @@ proposing another engine. Filenames below are relative to upstream
 | `yoloe` | `yoloe_11s.yaml`, `yoloe_v8l.yaml` | Existing YOLOE path; exact promptable/prompt-free/MobileCLIP source trio unbound |
 | `yolov5_obb` | `yolov5m_obb_csl_dotav15.yaml`, `yolov5m_obb_csl_dotav20.yaml`, `yolov5n_obb_drone_vehicle.yaml`, `yolov5s_obb_csl_dotav10.yaml` | Exact CSL/angle head and dataset-specific source checkpoints unbound |
 | `yolov5_ram` | `yolov5m_ram.yaml` | Both roles pinned; no joint composite scenario |
-| `yolov5_sam` | `yolov5s_mobile_sam_vit_h.yaml` | Detector pinned; MobileSAM encoder/decoder and composite proof unbound |
+| `yolov5_sam` | `yolov5s_mobile_sam_vit_h.yaml` | Detector, encoder and decoder assets pinned; joint detector-to-mask scenario unbound |
 | `yolov5_resnet` | `yolov5s_resnet50.yaml` | Detector pinned; exact ResNet classification stage and composite proof unbound |
 | `yolov6_face` | `yolov6lite_l_face.yaml`, `yolov6lite_m_face.yaml`, `yolov6lite_s_face.yaml` | Native head/canvas/labels and three-backend original-source model acceptance incomplete |
 | `yolow` | `yolov8l_worldv2_cc3m.yaml` | Exact CC3M detector source unbound |
@@ -7932,6 +8176,7 @@ The numeric receipt is retained at
 This verifies the export artifact only; applying the model through the host's
 annotation runtime, other formats, broader inputs, and platform acceptance stay
 open.
+
 
 
 #### SAM output modes and host CLI geometry — 2026-12-08
@@ -9584,3 +9829,1118 @@ merging its final delta and rebuilding/verifying Qt5 remain pending. They do
 not qualify all provider workflows, large catalogs, real external-service
 inference, model assets, full backend matrices or installed-platform delivery.
 No performance claim is made.
+
+
+### Chat insertion order: merged Qt5/Qt6 qualification — 2026-12-08
+
+The final delta above is now merged in the shared checkout.
+`chat-model-popup-order/qt5-final-build-tests.json` records the successful
+affected-target build. `qt5-current-native-tests.json` and its JUnit/log files
+pass the same five native registrations three consecutive times with PDF
+enabled and real xcb GL. `qt5-final-qualified-visual-tests.json` passes three
+actual loaded-plugin workflows and 30 complete popup RGBA comparisons, each
+with zero differing pixels against unchanged Qt5 reference widgets. Together
+with the recorded Qt6 candidate receipts, both tested Linux Qt majors qualify
+this selected fixture. Loaded plugin/library identities are recorded; the Qt5
+plugin digest remains identical across native and visual execution.
+
+The first two Qt5 visual runs each retain one reference process that failed
+to connect to its newly launched Xvfb before creating a widget. Their failed
+logs remain in `final-run1-qt5/` and `qualified-run1-qt5/`. The qualifying run
+uses one persistent, readiness-checked Xvfb for all three fresh-process
+iterations; no assertion or pixel threshold changed. This selected closure
+does not establish all providers, large catalogs, actual service inference,
+model coverage or installed-platform delivery.
+
+
+### Original ResNet detection/classification composition — 2026-12-08
+
+The frozen `yolov5s_resnet50.yaml` combines the original YOLOv5s detector
+with the original 1,000-class ResNet50 checkpoint, using half-open integer
+crops, a full 224-pixel linear resize and ImageNet normalization. The YOLO
+owner now expresses that preprocessing explicitly and offers a typed, owned
+composition result; the plugin and native command consume the same public
+pipeline recipes. Classification remains in the existing GGML YOLO graph.
+The classifier checkpoint SHA-256 is
+`0892020811f9ff566426b4a3e1e77b83619147e6cdaedfdf8d9fd064474e17d0`.
+The original detector checkpoint remains
+`8924d3e7ad629fe01ba11bd52f5388619b2c60f4fd16c9fc8ec6061f9f662d68`.
+
+The local F32/F16 conversions retain all 108 classifier parameter tensors;
+F32 bytes and F16 casts are checked independently. Twelve component and
+12 composition CPU comparisons cover three real images and zero-image
+controls. The canonical full selected CPU matrix has eight scenarios with
+two process attempts each. Nonempty output retains the existing numeric
+thresholds; empty cases require both detection counts to be zero, no
+unmatched objects, stable output and exact ordered source shapes. The
+frozen wrapper itself supplies the independent crop/classification result.
+
+Selected Qt5 and Qt6 actual-plugin receipts cover Run, repeated replacement, unknown
+annotation fields, save, close/reopen, the Run-only upstream controls and
+native HELP/list/default-parameter execution. Eighteen retained GUI/native/empty-result
+comparisons per Qt major match the frozen wrapper's ordered labels and integer corners
+on the exact GUI-decoded RGB pixels. PNG encoder bytes differ across
+Qt majors; decoded RGB arrays are compared exactly before reusing the
+independent source oracle. Both builds pass the five focused native/plugin/
+configuration/chat gates three times with XCB GL. The integrated Qt5-linked
+runtime also passes independent original-model composition probes. The classifier is verified through the shared
+asset service even when its publication URL is empty; a present local file
+must reach that service before any missing-URL diagnostic.
+
+Receipts are under
+`/tmp/opencode/genui-storage/6b127341-d496-48d3-adc3-1eafc44101f8/alignment-implementation/resnet-original/`:
+`stored-parameter-tests.json`, `component-cpu-tests.json`,
+`composition-cpu-tests.json`, `canonical-cpu-tests.json`,
+`composition-gui-tests.json`, `gui-native-original-tests.json`,
+`candidate-manifest-native-contract-tests.json` and
+`candidate-boundary-tests.json`, `composition-qt5-gui-tests.json`,
+`qt5-gui-native-original-tests.json`, `composition-qt5-cpu-tests.json`,
+`qt5-focused-ctest.xml` and `qt6-focused-ctest.xml`. The source/binary identity receipt binds
+the tested candidate; earlier failed attempts remain alongside it. The
+pinned inventory has 168 dependency declarations and 36 unmatched
+configurations. These are dependency declarations, not 168 completed
+workflows.
+
+Current limits: the converted ResNet files have no fabricated release URL;
+publication, affected GPU/full-family gates, full visual layout comparisons
+and installed Linux/Windows/macOS acceptance remain open. No
+performance improvement or complete upstream parity is claimed.
+
+### 2026-12-08: plugin-only tracking dependency and selected OBB workflows
+
+The shared association implementation now lives in the existing standard
+plugin support layer, `base/tracking_base`. The static target is excluded from
+the default build unless consumed, has no installation/export rule, and keeps
+its optional OpenCV dependency out of CVCoreLib. Both Linux Qt candidates were
+rebuilt. CVCoreLib ELF dependencies, transitive loader resolution, generated
+build links and installed CMake interface checks pass without an OpenCV or
+tracking dependency. The core CMake files match the pre-tracking HEAD.
+
+A real worker sequence exposed a dangling configuration reference in the
+tracker. Its owning classes now retain the configuration by value. A minimal
+factory regression fails before this correction and passes afterward; the
+existing tracker suite also passes in a separate no-OpenCV build. The Qt5 and
+Qt6 tracker, YOLO ABI and mask-coordinate selections each pass three times.
+
+For `yolov8n-obb-botsort` and `yolo11s-obb-botsort`, all four sixteen-frame CPU
+worker comparisons pass against the frozen original predictor, tracker and
+shape constructors. They include empty frames, reset, replacement/preservation,
+class filtering, cancellation, a missing model, recovery and task switching.
+The original association component passes twelve comparisons after relocation.
+The actual loaded plugin passes twelve GUI runs across both Qt majors, with
+three repetitions per recipe; all twelve independently match the original
+seven-operation prediction/tracking/shape sequence on identical decoded RGB.
+Logs, failed pre-fix comparisons, pinned inputs and candidate identities are
+retained in the adjacent `obb-track-original/` and `tracking-layer-fix/`
+directories under the existing alignment evidence root. Corrected local F32
+OBB files still require publication; GPU/full-family validation and installed
+platform delivery remain open. The selected CPU automation qualification is
+recorded below.
+
+
+### 2026-12-08: selected OBB tracking native/CLI/RPC/MCP qualification
+
+The existing real-plugin workflow probe now queries native HELP and model
+listing for each original tracking recipe, then runs two fresh three-frame
+batches. It compares ordered shapes, group IDs and empty replacement with the
+GUI results and retains the native documents. Both recipes are registered in
+CTest with the existing Xvfb wrapper. Qt5 and Qt6 each pass both cases three
+times; four final native-batch comparisons also pass against the unchanged
+original predictor/tracker/shape oracle on identical decoded RGB.
+
+The actual `cli-anything-acloudviewer` command passes two independent
+ordered eight-frame CPU batches per recipe, including empty frames and
+per-image class filters. All four independently match the frozen original
+workflow within the existing geometry/score/angle limits. The real MCP stdio
+server and an isolated newly launched ACloudViewer JSON-RPC server each pass
+both eight-frame workflows with exactly the same ordered shapes as CLI. The
+native HELP schemas agree across all three transports; the real RPC host
+continues to answer ping while its inference child is running. Candidate
+binary digests, live mapped plugin inode checks, requests, responses and raw
+logs are retained under `tracking-layer-fix/` in the existing alignment evidence
+root. These are selected Linux CPU workflow results, not installed-platform
+or complete-model-matrix qualification.
+
+The refreshed pinned inventory contains 204 configurations and 91 registered
+adapter types, with 169 declared checkpoint matches. A declaration is not a
+qualified inference consumer: the inventory remains PARTIAL. In particular,
+the frozen YOLO11 car/bus OBB URL still returns 404; the available official
+`yolov11s_obb_car_bus.onnx` filename has a pinned identity and selected runtime
+evidence, but must not be called a verified alias of unavailable bytes.
+
+
+### 2026-12-08: dependency isolation is not wheel tracking acceptance
+
+A follow-up audit corrects the scope of the earlier relocation. Association
+has no OpenCV calls, but its plugin-local target is not exported through a
+stateful AICore C ABI or wheel session. The YOLO tracking catalog describes
+recipes only. Wheel reuse therefore remains incomplete. The adjacent
+engineering section records operation-level dependencies, primary research
+sources and the intended existing-owner promotion boundary.
+
+A production-only missing qYOLO OpenCV macro and qAnyLabeling-only optional
+GMC module selection were corrected. No-plugin CMake probes keep
+features2d/calib3d/video/videoio off. Dependency comments, tracker ownership,
+ReID availability and the already-exposed TrackTrack recovery rows were
+corrected in the relevant headers, CMake and user/Python design documents.
+
+The existing no-OpenCV fallback passes both original 72-frame state cases,
+but fails both original 18-frame GMC cases at the unchanged 0.005 px gate
+(maximum geometry error 0.2327123 px). IDs remain equal; that is insufficient
+for geometry equivalence. Earlier successful original GMC evidence uses
+OpenCV and must not be generalized to the fallback.
+
+Existing ALIKED + LightGlue public APIs also completed a CPU feasibility
+probe with no loaded OpenCV, 346 inlier matches and maximum known-translation
+corner error 0.110104 px (declared experimental limit 1 px). This is neither
+full GMC qualification nor original algorithm equivalence. The host PBR-on
+AICore has a separate OpenCV dependency for Telea inpainting. Exact inputs,
+model/library identities, commands, process maps and failed reports are under
+`/tmp/opencode/tracking-audit-20261208/`. Overall parity remains PARTIAL.
+
+
+The actual qYOLO VIDEO command additionally reproduced zero-frame success
+because a local capture shadowed the member used by decoding. Normal BGR
+frames also skipped RGB conversion. The decoder and buffers now have one
+invocation owner, with unconditional BGR-to-RGB conversion and no duplicate
+member state. The original failing CLI receipt is retained alongside the
+video-versus-decoded-frame validation receipts in the same audit directory.
+Both rebuilt Qt majors pass four sequential invocations of the same actual
+registered command (VIDEO twice and FRAMES_DIR twice); all three frames have
+nonempty tracks and exact ordered output equality. The real CLI harness also
+matches VIDEO against its decoded PNG sequence exactly. This closes the
+selected decoder regression, without qualifying a wheel tracking API.
+
+
+### 2026-12-08: shared native tracking supersedes the earlier fallback failure
+
+The preceding 0.2327123 px result describes the preserved pre-correction
+candidate. The corrected native sparse-flow implementation passes both
+original 18-frame GMC comparisons at the unchanged 0.005 px geometry limit;
+both 72-frame state cases pass too. The same four comparisons pass through
+the rebuilt Qt5 and Qt6 plugin adapters. Independent natural-image
+translation/rotation comparisons also pass sparseOptFlow, ORB, SIFT and ECC
+at 0.005 px. No original OpenCV compatibility algorithm path remains.
+
+The engine now belongs to the monolithic AICore, with the typed stateful
+`tracking_capi.h` ABI and installed-wheel `TrackingSession`. Both plugin
+consumers delegate through the existing thin tracking adapter. All six
+session kinds pass lifecycle/state isolation, cancellation/reset and owned
+result checks; padded images and invalid dimension transitions are covered.
+The dependency distinction and numeric qualifications are recorded in the
+adjacent "Shared native tracking owner" engineering section. Current raw
+receipts are under `/tmp/opencode/tracking-shared-20261208/`.
+
+The installed CPU wheel passes 123 selected tracking/shared binding cases,
+all four original state/GMC comparisons and an ELF/process-map dependency
+audit without OpenCV. The frozen 72-frame numeric state fixture now runs in
+the formal `validate_all.py` tracking selection; Qt5, Qt6 and the CPU wheel
+build pass. The two original source-F32 OBB recipes additionally pass the
+16-frame composed worker comparison on CPU/CUDA/Vulkan with actual-device
+verification. Both Qt GUI workflows and GMC controls pass three repetitions.
+These are the named selections recorded in the adjacent engineering section;
+they do not establish the complete model/quantization/backend matrix.
+
+The two corrected 18-frame GMC regression cases have maximum box-coordinate
+error 0.00004554 px through each of Qt5, Qt6 and the installed CPU wheel.
+The 0.005 px limit is unchanged. An additional 18 association comparisons
+(six tracker kinds across those three consumers) pass a 72-frame synthetic
+axis-aligned sequence against Ultralytics 8.4.135, including empty updates.
+Those additional cases do not stand in for frozen-source model/GMC parity.
+The evidence index is `tracking-shared-20261208/final-verification.json` under
+the same `/tmp/opencode/` root.
+
+This closes the implementation gaps in shared ownership and native original
+GMC for the tested scenes. It does not close the full affected model/backend
+matrix, native three-platform installation/upgrade acceptance or the overall
+204-configuration parity scope. The overall inventory remains PARTIAL.
+
+
+### 2026-12-09: tracker YAML validation and current dependency boundary
+
+The shared AICore tracker config reader previously accepted malformed values
+through `strtof`/`atoi` prefix parsing. It now requires complete numeric
+consumption, finite floats and in-range integers; boolean values must be
+recognized literals. Parsing is transactional, so malformed input leaves the
+caller's config unchanged. qYOLO regression cases cover trailing text,
+`nan`, integer overflow and invalid boolean text. The C ABI contract and qYOLO
+tracker CTests pass on both Linux Qt builds:
+`/tmp/opencode/tracking-followup/qt5-targets-final.xml` and
+`/tmp/opencode/tracking-followup/qt6-targets-final.xml`.
+
+The shared `tracking_base` CMake target links only AICore, and current source
+scans find no OpenCV API use in AICore tracking, the plugin adapter, or the
+wheel tracking facade. The configured OpenCV cache has `video=OFF` and
+`videoio=ON`; video I/O remains for decoded media, while `features2d` and
+`calib3d` are selected by independent consumers. `3rdparty/find_dependencies.cmake`
+has no remaining changes; `opencv_build.cmake` removes only the obsolete
+tracking module selections. This confirms the tracking boundary without
+claiming that every host plugin or PBR-enabled AICore build is OpenCV-free.
+
+The Qt5 non-model qAnyLabeling suite passed 38/38. The Qt6 run passed 37/38
+under root; the sole permission-injection case then passed individually as
+uid 1001, where the test can actually make the output directory unwritable.
+This combination is focused regression evidence, not a full three-platform
+plugin acceptance. The Paddle export worker's native `fLS::FLAGS_log_dir_buf`
+teardown double-free remains unresolved, as recorded in the earlier entry.
+Full model/quantization/backend composition, native Windows/macOS delivery and
+the overall 204-configuration inventory remain open.
+qAnyLabeling still uses OpenCV core/imgproc for upstream-compatible polygon
+mask rasterization and videoio/imgcodecs for frame extraction and segment
+export; qYOLO uses videoio/imgproc for decoding and channel conversion. These
+are media and annotation operations, separate from tracker association/GMC.
+
+### 2026-12-09 continuation: shared tracking hardware gate
+
+The prior native-GMC failure at 0.2327123 px is superseded by the corrected
+implementation: both original 18-frame GMC cases measure at most 0.00004554
+px through Qt5, Qt6 and the installed CPU wheel against the unchanged 0.005 px
+limit. The shared state API and tracker adapter remain OpenCV-free; OpenCV
+still belongs to separate video and annotation paths described above.
+
+Original-feature ReID validation now passes for all 39 registered encoder
+variants on CPU, CUDA and Vulkan: 24 shared classifier-derived encoders and 15
+native YOLO26 ReID encoders. Each backend passes its complete selected matrix
+(CPU also includes one state-only row): 40/40 CPU, 39/39 CUDA and 39/39
+Vulkan; minimum source-feature cosine is 0.9937866, 0.9945822 and 0.9946309,
+respectively, above the unchanged 0.99 threshold. Exact repeat/context
+recreation and actual requested backend are checked. This qualifies encoder
+inference and selected state/GMC scenes, not all detector/ReID/quantization
+combinations or GPU association.
+
+On the tested Linux host, one AICore runtime enumerates CPU, CUDA and Vulkan;
+both GPU backend labels resolve to the RTX 3060. The installed Linux wheel
+contains both GGML GPU backends and passes 123/123 installed tracking/binding
+API cases plus actual ReID session inference on CPU/CUDA/Vulkan without
+loading OpenCV. Windows/macOS delivery, full detector/ReID/quantization
+compositions and the 204-configuration inventory remain PARTIAL. Receipts are
+under `/tmp/opencode/tracking-hardware-20261209/`.
+
+### 2026-12-09 continuation: visualization-video dialog layout
+
+The visualization-video options dialog now follows the frozen upstream
+geometry: 520 px minimum width, 24 px content margins, 16 px section spacing,
+three-column shape selection, two-column option selection and the matching
+Cancel/OK row. The loaded-plugin test checks those bounds and control positions,
+then exports two real MP4s to retain the existing skip-empty and frame-count
+checks. Qt5 Release plugin and test targets build; the real plugin-load CTest
+passes 1/1 under Xvfb/xcb (`/tmp/opencode/qanylabeling-video-dialog-parity/`).
+
+The existing `build_app_qt6` cache points to the deleted temporary source
+`/tmp/acv-parity-qt6-src`; it cannot rebuild this checkout's modified plugin.
+This layout change therefore has Qt5 runtime evidence only. Qt6 and native
+Windows/macOS UI delivery remain unverified, and the overall upstream inventory
+remains PARTIAL.
+
+### 2026-12-09: current-source Qt6 and export-dialog qualification
+
+The Qt6 pending result in the preceding section is superseded for the named
+selection. A fresh root-project Release build in the existing Ubuntu 24.04
+container uses Qt 6.4.2 with VTK 9.4.2/PCL 1.15.1. Both it and the Qt5 5.15.2
+build pass the same 43 selected CTests three times each, with no CTest skips:
+40 non-model entries plus actual Hyper-YOLO detection/segmentation and frozen
+CC3M YOLO-World plugin workflows. The Qt6 point-cloud UI uses an ordinary user,
+real Xvfb/xcb GL and the framebuffer capture; it retains the failure assertions.
+
+The source video-export handler and native dialog have identical captured
+geometry and font descriptions for all 25 controls on each matching Qt runtime.
+The earlier Qt5 pixel offsets came from forcing 96 DPI only in the reference;
+at the native Xvfb DPI the controls match exactly. This qualifies this dialog's
+layout and tested interaction, including two real MP4s and unchanged annotation
+bytes. It does not qualify every dialog, font rasterizer, platform decoration
+or model workflow. The existing source-style generator verifies all embedded
+style pairs. No geometry or numerical tolerance was relaxed.
+
+The current C ABI/catalog, stateful tracking, inventory and strict plugin
+boundary selection passes on both builds; Qt5 also passes the F32 convolution
+operator check. Adding the three local source recipes required updating the
+existing catalog partition contract to 368 entries (122 detection, 34 segment).
+The contract checks that CC3M is a fixed-vocabulary detection export, preserving
+its 0.1/0.3 defaults without advertising text-input support.
+
+The complete receipts and runtime/source identities are under
+`/tmp/opencode/qany-full-closure-20261209/`; see the adjacent engineering
+checkpoint for exact report names. The 204-configuration and three-platform
+completion conditions remain in force; this selected Qt result cannot replace
+their missing model, service and installation evidence.
+
+The later actual-host qualification also builds `ACloudViewer` and its shared
+host dependencies on both Qt majors. The 43-test selection then passes three
+more times per major; `dual-qt-host-tests.xml` retains those 258 executions.
+Both actual binaries expose the same 45-option `ANYLABEL_INFER` HELP schema.
+Six saved CLI workflows (three original-model normal-image cases on each Qt
+major) also pass independent source box/score or full polygon comparisons.
+The candidate binary paths are explicit, because default CLI discovery found
+an older installed application. Qt6's container result-copying launcher is
+evidence infrastructure, not a production command or result-format change.
+See `candidate-host-runtime-identities.json`,
+`dual-qt-host-schema-comparison.json` and
+`dual-qt-cli-original-comparison.json` under the same evidence directory.
+
+The local host and all three currently registered remote development hosts
+report Linux. Native Windows/macOS installation evidence is unavailable in
+that discovered host set (`native-platform-availability.json`); Linux Qt6
+qualification is not native three-platform delivery acceptance.
+
+### 2026-12-09: original-model additions and complete inventory checkpoint
+
+`MODEL_MATRIX.md` now lists every one of the 204 configurations with its
+adapter, source-role declaration, task/integration owner and newly qualified
+evidence. The frozen 91-adapter scope and two custom-only loaders are retained.
+The declaration match rises from 167 to 172; 32 configurations remain unbound,
+including the two real-service workflows. This is a declaration count, not a
+functional acceptance count. `configuration-acceptance.json` records each
+source/config hash, original role, default, manifest composition, asset
+declaration, receipt and remaining gap. Every full-parity verdict remains open.
+
+Three original source-F32 recipes now use the existing converter, catalog and
+task runtime: Hyper-YOLO detection, Hyper-YOLO segmentation and frozen-vocabulary
+CC3M YOLO-World. Each passes normal-image, low-threshold, empty and class-filter
+comparisons against the pinned original ONNX on CPU, actual CUDA and actual
+Vulkan, with two independent processes per scenario. Those 36 selected rows
+retain all original numeric thresholds, including dense mask and polygon
+checks for segmentation. The CC3M export keeps source defaults 0.1/0.3 and
+does not advertise text prompting. Their exact model/digest entries have
+empty download URLs: local conversion/import is qualified for these cases,
+while publication and cold-download acceptance remain unfinished. No new
+quantization is implied by these F32 results.
+
+PPOCR v4 Chinese and Japanese configurations now bind the exact v0.2.2
+classifier URL used by their source configurations. Its downloaded bytes are
+identical to the existing classifier input. Both original pipelines pass on
+CPU/CUDA/Vulkan (six selected rows), with original retained text/count and
+quadrilateral gates. GPU comparisons run the original ONNX CUDA interpreter;
+the probe now also checks and records the public context's resolved device,
+rejecting a backend mismatch. All six rows were rerun with that assertion.
+The first missing-reference command failure is retained separately. These
+single-page comparisons do not establish full dataset or document-workflow
+acceptance.
+
+Reports and separate raw backend output trees are
+`hyper/final/{cpu,cuda,vulkan}/validation.json`,
+`ocr-final/{cpu,cuda,vulkan}/validation.json` under
+`/tmp/opencode/qany-full-closure-20261209/`.
+`source-conversion-identities.json` distinguishes the pinned external
+serialization/topology converter from the repository wrapper and records
+the exact recipes. Earlier shared-output-directory reports remain retained;
+use the later backend-specific directories for raw probe outputs.
+
+The current strict full selection still fails before inference on 12 accuracy
+contracts: two depth parity rows, three face rows, generic RF-DETR, two RMBG
+rows, three YOLO text encoders and generic YOLO lack independent structured
+numeric acceptance. The final rerun `full-cpu-final.json` records the exact failures
+with `execution_started=false`; no failed contract was excluded or weakened.
+The earlier original-SAM/SAM-HQ failures and published legacy SAM2 Q8 replacement,
+remaining source variants/compositions, real services and native three-platform
+delivery also remain open. Overall status remains `PARTIAL_QANY_ONLY`.
+
+### 2026-12-09: current MobileSAM and actual dual-Qt continuation
+
+The existing SAM owner now catalogs `sam-mobile-source-f32.gguf` as a local
+conversion, with its exact 44,093,216-byte size and SHA-256
+`5e14241ad83da6e9224f90d9b906a844b142cc15df9079586c3fe2d1a271f60b`.
+The two exact v0.2.0 original ONNX inputs are registered in the shared sample
+catalog; no download URL is invented for the unpublished GGUF. The existing
+converter, runtime, model picker and custom-import path remain the owners.
+
+Four independently regenerated pinned-source cases (point, box, mixed and
+negative) pass the public validation manifest on actual CPU, CUDA and Vulkan:
+12 scenario/backend rows, two fresh processes per row, unchanged mask IoU
+>= 0.98 and mask-score error <= 0.005. Both actual host binaries also save the
+point workflow through `cli-anything-acloudviewer`; their binary masks match
+the original ONNX reference exactly and pass the existing score gate. These
+cases do not establish all images, source variants or quantizations.
+
+After rebuilding both actual hosts and their dependencies, the 44-test
+selection passes three times on each Qt major (264 executions, no CTest skips).
+It comprises 40 non-model entries and four real original-model plugin paths:
+Hyper-YOLO detection/segmentation, CC3M and MobileSAM. Optional model branches
+inside the other tests remain outside this claim. The MobileSAM path covers
+negative prompts with/without a selected manual box, stale-running/latest
+pending preview, confirmation/save/reopen, rectangle/rotation and box prompts.
+The shared negative-prompt test now calculates identical image coordinates
+across changing viewport layouts and asserts those coordinates explicitly;
+the exact saved-mask equality requirement is retained. The first diagnostic
+compile failed because the test lacked `AnnotationCanvas.h`; the later
+compiled and repeated runs are the qualifying receipts. Qt6's first MobileSAM
+preparation attempt used a root-owned cache fixture; correcting its ordinary
+user ownership allowed the unchanged production preparation path to run.
+
+Evidence: `/tmp/opencode/qany-full-closure-20261209/sam/`, specifically
+`public/{cpu,cuda,vulkan}/validation.json`, `reference-execution.json`,
+`cli-original-comparison.json`, `dual-qt-tests.xml`,
+`qt5-qualified-{1,2,3}.xml`, `qt6-mobile-qualified-{1,2,3}.xml`,
+`qt{5,6}-final-build-exit.json` and `candidate-host-runtime-identities.json`.
+Public-header, SAM/catalog/tracking contracts, inventory and strict plugin
+boundary checks also pass on both builds, with their individual JUnit receipts.
+
+The complete 204-row declaration inventory now matches 173 configurations;
+31 remain unbound. This count measures complete original-role declarations,
+not completed user capabilities. The MobileSAM/YOLOv5 composition still lacks
+its own complete scenario and must not inherit standalone MobileSAM acceptance.
+The machine-readable `configuration-acceptance-mobile.json` retains each
+configuration's original hashes/defaults, owners, declarations and open gaps.
+
+The earlier original-SAM/SAM-HQ failure paragraphs are historical observations,
+not proof of a current failure: later December 7/8 selected passes are already
+recorded above. Their deleted artifacts and changed implementation identity
+prevent promoting those historical passes to current complete acceptance.
+The freshly regenerated MobileSAM receipts above establish only their stated
+cases. Complete SAM/SAM-HQ variant and workflow qualification remains open.
+
+The previous 12-failure strict check selected a task subset. The source-bound
+inventory task selection, including SAM, currently reports 13 unqualified
+accuracy contracts; the unrestricted `validate_all.py --full --offline` check
+reports 54 on each backend. All stop at preflight with
+`execution_started=false`; none is a completed full model matrix. See
+`inventory-full-{cpu,cuda,vulkan}.json` and
+`all-tasks-full-{cpu,cuda,vulkan}.json` in the same evidence directory.
+No contract was excluded, weakened or replaced with finite/hash/backend-only
+checks to obtain a passing verdict. Native Windows/macOS installation, real
+service workflows, remaining original models and complete input/quantization
+acceptance still prevent full parity and host-delivery completion.
+
+A final shared-consumer check also removes original SAM/MobileSAM from the
+qSAM3/qAnyLabeling video-memory selector, extending its existing SAM-HQ filter.
+Both still-image families lack a video tracker. Actual widget probes compare
+the complete supported video-family catalog on both Qt majors, three Xvfb/xcb
+runs each, and pass; see `sam/video-probe-execution.json`. Affected plugin,
+video and MobileSAM checks are repeated after both plugin rebuilds. This
+qualification is separate from the preceding 264-execution receipt.
+
+#### Final shared-consumer and current-candidate receipts
+
+After the video selector fix, the four affected tests pass three repetitions
+per Qt major (24 executions), and the actual shared-plugin video catalog probe
+passes three Xvfb/xcb executions per major. Raw JUnit/logs and commands are in
+`sam/qt{5,6}-video-final.*` and `sam/video-probe-final-execution.json` under the
+December 9 evidence root. The earlier 264-execution selection predates this
+filter change; this narrower subsequent selection covers its affected paths.
+
+The 42 Hyper-YOLO/CC3M/PPOCR scenario/backend rows were rerun against the current
+MobileSAM AICore candidate and all pass. Together with its 12 MobileSAM rows,
+54 selected rows pass unchanged independent original-source numeric gates on
+CPU/CUDA/Vulkan. `sam/requalified-execution.json`,
+`sam/requalified/{hyper,ocr}/{cpu,cuda,vulkan}/validation.json` and
+`sam/all-selected-numeric-tests.json` retain those current receipts. The full
+204-row acceptance JSON points at the later results. These selected passes do
+not discharge the 13 inventory-task or 54 unrestricted full-preflight accuracy
+contract failures; native Windows/macOS installation, remaining original model
+workflows and real services also remain unqualified.
+
+### Historical audit continuation — 2026-12-09 (superseded count)
+
+The pinned source audit was regenerated from revision
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`: 204 configuration rows and 91
+adapter identities are preserved with source/configuration SHA-256 values.
+At that checkpoint, the binding audit reported 178 declared consumers and 26
+unbound source-role sets. The 2026-12-10 current ledger supersedes that count
+with 185 declared consumers and nineteen unbound sets. Full parity remains open until each role has a real model,
+pre/post-processing contract, independent numeric reference, GUI workflow,
+automation path and host-delivery evidence.
+
+Current original-SAM validation selects five exact source encoder/decoder pairs,
+with four independent prompt scenarios on CPU/CUDA/Vulkan and point comparisons
+through the Qt5/Qt6 host CLI. Only completed passing receipts qualify their
+specific rows and inputs; running and failed attempts remain unqualified. They do
+not qualify untested adapters, detector/segmenter compositions, remote or
+local services, native Windows/macOS installation, or the complete 204-row
+matrix. The full validator continues to reject 54 unrestricted contracts and
+13 source-bound contracts before inference; these failures are retained as
+open audit findings.
+
+The original-SAM normalization fix and the GNU/Clang no-contraction compile
+property are documented in the engineering record. A controlled compiler
+experiment demonstrated the source arithmetic drift under FMA contraction;
+the Qt6 portability rebuild retained identical runtime binary identities.
+The Qt5 whole-library rebuild changed the AICore identity despite identical
+SAM objects. Mixed-identity receipts remain unqualified and are superseded only
+by validation against the frozen post-rebuild runtime. The delayed chat fixture now has
+deterministic response ownership, with three fresh repetitions passing on
+each Qt major. These focused receipts
+are separate from the earlier full-suite failures and do not alter their scope.
+
+
+### Original CSL OBB continuation — 2026-12-09
+
+The current manifest declares 182 of the 204 frozen configurations; the 22
+remaining source bindings and all incomplete acceptance surfaces remain open.
+This is a declaration count, not a completed-function count. Four original
+YOLOv5 CSL checkpoints now have pinned source assets, source-preserving F32
+conversions, local catalog identities and twelve independent source scenarios:
+DOTA 1.5 medium, DOTA 2.0 medium, DroneVehicle nano and DOTA 1.0 small. Their
+source confidence/IoU defaults are 0.25/0.2. The installed Python recipe uses
+the existing `YoloSession.detect_oriented` owner with those defaults and the
+pinned harbor fixture; no additional inference runtime is introduced.
+
+All twelve CPU diagnostic cases pass against the frozen X-AnyLabeling ONNX
+adapters: normal, zero-image and confidence 0.8 for each checkpoint. Normal
+counts are 648, 628, 247 and 513, with maximum ordered vertex error below
+0.00014 pixels. These explicit-path probes use the immutable pre-catalog
+runtime; they do not qualify a subsequently rebuilt delivery artifact. Logs,
+commands, source/conversion identities and reports are under
+`/tmp/opencode/qany-original-sam-20261209/csl/`, with execution receipts in
+`csl-numeric-cpu-execution.json` and `csl-extended-cpu-execution.json`.
+
+The existing plugin workflow test now covers catalog defaults, ordered
+replacement, reopening, source control visibility, confidence changes,
+empty-image save and image restoration for these four entries. The source
+YOLOv5OBB adapter does not expose a Classes control; the plugin must retain
+that hidden state. Dual-Qt rebuilt workflows,
+CUDA/Vulkan numerical rows, installed-wheel execution, published conversions
+and native installation acceptance remain unqualified at this checkpoint.
+
+### Current 185-binding audit checkpoint — 2026-12-09
+
+The audit still enumerates exactly 204 configurations, 91 adapters and two
+custom-only loaders. Original CSL OBB and standalone SAM-HQ source scenarios
+bring declared consumers to 185; the remaining nineteen configurations are
+listed with exact source roles and owners in
+`/tmp/opencode/qany-original-sam-20261209/remaining-configurations.json`.
+`complete_upstream_parity` remains false. Bound assets and registered scenarios
+are not completed functions or installation evidence.
+
+The rebuilt native AICore candidate is
+`f142465ad58ba48b17e6f9d04b6f295fa451d441f3577cf5d4bf917e7b33c8cb`;
+the Qt6 candidate is
+`437180968ac4ea14b074c9d33a9c643fac1dcc8896d87dffbc981ad904fbcaa9`.
+Build source hashes and commands are retained in `csl/delivery-runtime.json`,
+`csl-source-qt6.json` and both `build-csl-*-execution.json` receipts.
+Seven focused contracts pass for each candidate. Four CSL CLI workflows pass
+on each Qt major, and Qt6 CSL GUI workflows pass three repetitions. Their
+saved geometry is compared independently to the original adapter; final
+closure requires all expected receipts, including Qt5 GUI, to be present.
+
+SAM-HQ ViT-H negative-only prompting is an explicit failed numeric finding
+(IoU 0.8668122270742358, score error 0.014244705438613892). Other prompt passes
+do not cover it. The earlier original-SAM CPU run with twenty passing numeric
+rows is also not a passing whole gate: manifest mutation invalidated that
+attempt. Frozen-manifest requalification and serial retries of GPU attempts
+interrupted by free-VRAM admission are recorded independently. Missing,
+running, resource-skipped and failed rows remain unqualified.
+
+The completed CSL continuation now includes twelve passing CPU source
+scenarios, all three GUI repetitions on both Qt majors and all 32 passing
+saved-annotation comparisons. Empty outputs have exact zero-count contracts;
+nonempty overlap, score, angle and vertex gates are unchanged. See
+`csl/delivery/cpu/validation.json`, `csl-saved-original-comparison.json` and
+`csl-qt{5,6}-execution.json`. The frozen CLI host closure retains an older
+`libCVPluginAPI` than the live Qt5 GUI build; their identities are recorded
+separately in `csl/host-closure-comparison.json`. These selected passes must
+not be promoted to a single rebuilt installation or an installed-wheel pass.
+
+Resource convergence subsequently terminated all 34 selected background
+processes. Interrupted full numeric runs, encoder diagnostics and SAM-HQ GUI
+repetitions are explicitly incomplete, with preserved logs and a nine-item
+serial rerun queue in `resource-convergence/`. The latest original-SAM Vulkan
+retry remains FAIL (five passes, fifteen VRAM skips). The SAM-HQ ViT-H loader
+default deletion remains under numerical investigation; interrupted
+diagnostics do not qualify it. New local heavy work is serialized through the
+shared `paseo-heavy` entry with the desktop CPU/thread/job budgets. No complete
+204-configuration, backend-matrix or three-platform delivery verdict follows
+from this checkpoint.
+
+### Serial candidate and entry audit continuation — 2026-12-09
+
+The isolated SAM-HQ ViT-H diagnostic now passes all four standalone prompt
+cases with mask IoU 1.0, using the original numeric limits. The width-derived
+normalization default was removed; explicit GGUF metadata remains
+responsible for fused normalization. The fresh native runtime identity is
+`33704c9f091bf51a8881288be24f595b981051eeeacb0763ce4d546721b5e86b`;
+the Qt6 identity is
+`ad9b14d751b2d3e4186310d68707d43a9f431659204ee8e71dc15f98c7865aca`.
+Both builds and seven focused contracts per Qt major pass. Formal numeric
+and GUI qualification of these artifacts remains recorded independently in
+`serial-20261209/`.
+
+The ten-obligation resource rerun queue now names the guarded serial numeric
+and GUI entry paths. Historical temporary heavy runners are archived and
+their original entry paths return incomplete without spawning work. The
+Qt6 GUI command applies per-exec affinity and thread limits before CTest.
+`resource-convergence/entry-audit.json` and `review-checks.json` retain the
+entry hashes, actual command arrays and retirement checks. The declared
+coverage remains 185 of 204, with no change to the incomplete overall verdict.
+
+
+### Foreground closure, original SAM-HQ CUDA and documentation — 2026-12-09
+
+The previous response had left its SAM-HQ CPU runner active. Its owned
+launcher and descendants were terminated with SIGTERM, its actual exit 143
+was collected, and the preserved partial results remain interrupted /
+INCOMPLETE. The guarded rerun queue retains that CPU obligation. No SIGSTOP,
+daemon restart, session cap or container-wide restriction was used.
+`resource-convergence/user-background-interruption.json` records the exact
+processes and retained log hashes.
+
+The replacement foreground CUDA gate finishes before this response and its
+outer `paseo-heavy` exit is collected as 0. The unchanged current native
+candidate passes **16/16 original SAM-HQ source scenarios** across ViT-B,
+ViT-L, source-quantized ViT-L and source-quantized ViT-H: point, box, mixed
+and negative-only prompts, two independent processes each
+(**32/32 attempts**). The actual segmenter backend is `CUDA0` for every
+probe. Across both attempts, minimum mask IoU is
+`0.9997005091344714` and maximum mask-score error is
+`1.1533498764038086e-05`; the original limits remain 0.98 and 0.005.
+This qualifies the normalization default deletion on CUDA, with unchanged
+source/runtime/frozen-manifest identities. The prior ViT-H negative-only
+failure is retained. Fresh complete CPU/Vulkan runs, matching dual-Qt
+workflow/visual/lifecycle tests, installed wheel, publication and native
+three-platform delivery remain open. This resource-limited run establishes
+no performance claim. Receipts are in
+`serial-20261209/numeric/samhq/cuda/`, including the outer launcher receipt.
+
+The current acceptance index still records **zero complete 204-configuration
+acceptances**, 185 declared bindings, 187 verified source roles, seventeen
+unbound presets, two custom loaders and thirteen workflow scopes. Six
+configurations currently have at least one selected numeric receipt. The
+four-SAM-HQ CUDA result described above is a subset of that count. The thirteen
+full-release declaration failures per selected backend remain unchanged.
+`resource-convergence/final-no-background-review.json` records zero live
+owned runners and zero known heavy workspace candidates after completion;
+queued commands are not running.
+
+Documentation cleanup repairs missing model/example/image paths against the
+frozen source tree, reusing packaged images only when their bytes match.
+The README, quick-start and CLI notices identify host installation, upgrade
+and automation; model-zoo tables explicitly remain upstream reference
+inventories. All 31 Markdown files pass the relative-target check (174
+local targets); 723 pinned upstream targets exist in the frozen Git tree.
+The remote README was retrieved and matches its pinned source bytes; these
+checks do not assert HTTP availability for every remote asset. Exact edits
+and checks are in `documentation-link-repairs.json`,
+`documentation-link-checks.json` and `documentation-verification-scope.json`.
+
+### Frozen SAM-HQ Qt6 continuation and stuck-item review — 2026-12-10
+
+The corrected SAM-HQ candidate now passes all four registered original-source
+plugin workflows three times on Qt6 (12 test executions). The individual
+JUnit files, suite exits and the collected outer `paseo-heavy` exit 0 are in
+`/tmp/opencode/qany-original-sam-20261209/serial-20261209/gui/qt6/`.
+The plugin, test executable and AICore retain their pre-launch identities.
+These tests exercise negative prompts, bounded latest-preview submission,
+manual-shape preservation, preview confirmation and output modes. They do not
+establish complete screenshot/interaction parity, lifecycle coverage or
+installation acceptance for the four configurations.
+
+Native Qt5 `build_app/bin/libAICore.so` has changed since this candidate was
+frozen. The rerun entry therefore uses the original four generated CTest
+registrations with binary paths redirected to the frozen candidate, retaining
+all test arguments, assertions, properties, timeouts and skip policy. Loader
+inspection resolves AICore from that frozen directory. The exact registrations
+and identities are recorded in `serial-20261209/qt5-gui-runtime.json`; the
+actual native Qt5 execution receipt is recorded below.
+
+The first frozen native attempt passed all twelve individual cases but its
+actual outer launcher returned 125: the system `xvfb-run` terminated Xvfb
+without waiting for it. That attempt remains INCOMPLETE, with its original
+logs and launcher receipt retained. The existing foreground rerun entry now
+adopts and waits for its own Xvfb descendants; unknown workers and cleanup
+timeouts fail the entry. The corrected `gui/qt5/reaped/` attempt now passes all
+four selected original-source workflows in each of three serial repetitions
+(12/12 executions), with the real outer launcher exit 0. It waited for all 12
+owned Xvfb children and retained the frozen runtime, plugin and test-binary
+hashes. Its receipt is
+`serial-20261209/gui/qt5/reaped/launcher-execution.json`; this fresh pass does
+not change the first attempt's INCOMPLETE verdict.
+
+The existing acceptance generator now consumes individual current-candidate
+GUI receipts and requires three successful suites, matching runtime identity,
+unchanged principal artifacts and the collected real outer launcher exit.
+Eleven synthetic receipt regressions reject cancellation, missing launcher
+completion, artifact changes, interrupted/partial suites, skips and failures.
+Synthetic checks do not count as model or GUI evidence. Four additional
+lifecycle contracts cover completed, living and unknown adopted descendants
+and the Qt6 host boundary. Named workflow passes remain separate from full
+visual, lifecycle, wheel, automation and platform acceptance.
+
+A fresh read-only release-declaration preflight against the current workspace
+catalog finds ten unmet independent numeric contracts per selected backend,
+superseding the earlier thirteen-finding checkpoint for those current inputs.
+This reduction includes concurrent owner changes and is not a new numeric
+execution or proof of complete release acceptance. Exact inputs and findings
+are in `/tmp/opencode/qany-stuck-20261210/accuracy-preflight.json`.
+
+Training export remains unqualified in the default inherited environment.
+The current selected interpreter contains Paddle 3.3.1 and lacks X2Paddle;
+the installed Ultralytics 8.4.135 export recipe requires Paddle >=3.0.0 and
+<3.3.0 on this x86-64 host. This environment is incompatible with that recipe
+and differs from the earlier Paddle 3.0.0 export environment. The worker's
+missing-package check now applies the exporter's bounded Paddle requirement,
+so 3.3.1 is reported incompatible and the install prompt will request
+`paddlepaddle>=3.0.0,<3.3.0`. The metadata gate passes; it did not install
+packages or execute export. ELF inspection still finds exported
+`FLAGS_log_dir` and its buffer in both `libpaddle.so` and `libphi_core.so`.
+This confirms duplicate symbol ownership remains present, not that a new
+export double-free was executed. Clearing logging variables in historical
+controls is not default-environment acceptance. Current package metadata,
+dependency-check and symbol evidence are retained under
+`/tmp/opencode/qany-stuck-20261210/`.
+
+The bounded Paddle rule now has a standalone regression test registered in
+the qAnyLabeling CTest definitions. Direct execution covers a compatible 3.2.2
+release and rejects 3.3.0, 3.3.1 and 2.6.1 while confirming the other Paddle
+export dependencies remain present. The frozen upstream application checks
+Paddle package presence only; this candidate deliberately adds the installed
+Ultralytics exporter's version bound as an early compatibility check. This is
+mocked package-metadata coverage;
+the Qt5 `build_app` CTest list was regenerated and
+`test_qanylabeling_training_worker_dependencies` passed. Qt6 CTest discovery
+was not regenerated, and no real export was run.
+
+### GroundingDINO response conversion and workspace scope — 2026-12-10
+
+The frozen `grounding_dino_api.py` applies Python `int()` to each bbox
+coordinate and `float()` to the score. The native client previously accepted
+only JSON-number coordinates and preserved the score's JSON type, so numeric
+strings from a valid service response did not produce the same annotation.
+The parser now accepts Python-compatible integer strings and boolean
+coordinates, converts numeric score strings and booleans to finite numbers,
+and rejects coordinates outside the plugin's `int` range before conversion.
+The existing GroundingDINO protocol test now covers numeric-string coordinates
+and a string score. The focused Qt5 CTest rebuilt the test target and passed
+1/1 registered tests (9/9 GoogleTest cases); it ran through the shared
+`paseo-heavy` entry on CPUs 0–5, with build parallelism 4, CTest parallelism 1
+and outer exit 0. The execution log, JUnit report and candidate identities are
+recorded in `/tmp/opencode/qany-stuck-20261210/grounding-dino-response-conversion/receipt.json`.
+This mock protocol test does not establish live GroundingDINO service behavior,
+which remains open.
+
+This qAnyLabeling workstream covers upstream plugin behavior, including model,
+interaction, service and native-host automation alignment. Python wheel
+bindings, installed-wheel builds/tests and wheel distribution belong to another
+workspace and are excluded from this workstream's acceptance. The open-scope
+ledger and resource review record this boundary; plugin parity remains
+incomplete.
+
+### Remote Server artifact Base64 validation — 2026-12-10
+
+The frozen `remote_server.py` decodes returned artifact images with
+`base64.b64decode(..., validate=True)`, which rejects whitespace and bytes
+outside the Base64 alphabet. Qt's permissive decoder silently ignores such
+bytes, so an otherwise valid PNG payload with an inserted invalid character
+could previously be exported by the plugin when the upstream rejects it.
+`RemoteServerClient::saveArtifacts` now validates the alphabet, length and
+padding before decoding. The existing invalid-artifact case also supplies a
+valid PNG with an inserted `!` and verifies that no output directory is
+created.
+
+The Qt5 Release `test_qanylabeling_remote` target rebuilt and its CTest entry
+passed (1/1; 12 enabled GoogleTest cases). The `paseo-heavy` launcher used
+CPUs 0–5, build parallelism 4, CTest parallelism 1 and exited 0. Source,
+test, binary hashes and raw logs are recorded in
+`/tmp/opencode/qany-stuck-20261210/remote-artifact-base64/receipt.json`.
+Qt6 could not be rerun on this host because the retained Qt6 build tree points
+to a deleted temporary source directory and its Qt6 runtime/development prefix
+is absent; that attempt is `INCOMPLETE`, not a pass. The mock closes only the
+artifact-decoding protocol edge. Real Remote Server, Paddle and Chat/VQA
+service workflows remain unqualified, and the complete upstream parity
+verdict remains open.
+
+### Video sidecar basename binding — 2026-12-10
+
+The upstream video classifier writes `os.path.basename(video_path)` into the
+sidecar on every save. The native writer now applies the same rule at its
+serialization boundary, so callers that pass a copied or stale `video` field
+cannot associate the JSON with the wrong file. `test_video_sidecar` adds a
+regression cases for stale names, missing parent directories and Python's
+ties-to-even millisecond-to-frame conversion. The writer creates the sidecar
+directory before its atomic write, and `videoFrameAt` matches Python `round()`
+at half-frame boundaries. These close three format behavior edges only; full
+upstream configuration, model, service, Qt6 and 204-row acceptance remain
+incomplete.
+
+### YOLOv5-MobileSAM original canvas height — 2026-12-10
+
+The frozen upstream `yolov5s_mobile_sam_vit_h.yaml` uses `max_height=682`,
+`max_width=1024`, and target size 1024; `__base__/sam.py` constructs the SAM
+adapter with that exact input size. The standalone adapter's 684-row canvas
+was incorrectly reused by the plugin composition. The original-SAM C API now
+has a validated input-height option defaulting to 684, and qAnyLabeling sets
+682 only for `yolov5-sam-mobile`. Affine preprocessing, prompt conversion and
+restored masks share this value; SAM-HQ and other original-SAM callers retain
+the default. The upstream source and config SHA-256 values are pinned in
+`core/AICore/scripts/run_sam2_reference.py`. Four 682-row prompt cases are
+registered in `core/AICore/scripts/validation_manifest.json` with packed
+reference hashes. Inventory matching correctly records them as partial for
+the YOLOv5-MobileSAM configuration: they test the SAM canvas numerically but
+do not bind and compare the original YOLO detector source role.
+
+The reference runner captured four prompts from the actual YOLOv5-MobileSAM
+adapter at 682 and four standalone MobileSAM regression prompts at 684 using
+the frozen ONNX encoder/decoder on CPU. CPU, CUDA and Vulkan each pass all
+eight rows, with two process attempts per row (48 attempts total), exact count
+and ordering, minimum mask IoU 1.0, zero box error, and maximum mask-score
+error `1.02e-6`; the existing IoU `>=0.98` and score `<=0.005` thresholds were
+not changed. The actual YOLO detector + MobileSAM GUI workflow passes three
+repetitions on Qt5 and three on Qt6, keeping the five expected labels and
+polygon/default control behavior. Qt5 focused CTest and the current Qt6
+candidate's six focused tests pass; their build/runtime identities are
+retained. The first Qt6 GUI launcher failed before CTest because it assumed an
+obsolete binary directory; that attempt remains INCOMPLETE, while the corrected
+per-exec-taskset runner passes and records the actual target paths.
+
+The four 682 cases also pass as checked-in manifest scenarios on CPU, CUDA and
+Vulkan (12/12 rows, two inferences per row). All three backend reports carry
+manifest SHA-256
+`7cf394c7ecf28808ae084d8239749e829e68319cddb9d538dfe941f07abbfa8e`; the
+serial runner confirms unchanged source and runtime identities. These cases
+verify SAM prompt geometry, not the upstream YOLO detector or complete
+YOLOv5-MobileSAM numerical composition.
+
+This closes the selected 682/684 geometry and YOLOv5-MobileSAM GUI cases only.
+It does not qualify other MobileSAM images or prompt patterns, SAM/SAM-HQ
+variants, quantization, full model matrices, services, or the 204 upstream
+configuration inventory. The current overall verdict remains incomplete.
+Commands, exact artifacts, identities, failed-attempt logs, JUnit and numeric
+reports are retained under `/tmp/opencode/qany-mobile-geometry-20261210/`.
+
+### Selected model removal and worker context ownership — 2026-12-10
+
+Model management now releases a matching worker-owned AICore context on the
+worker thread before removing a custom reference or deleting a cached file.
+Removing the active model clears its prompt revision, generation, automatic
+marks and canvas tool, removes the selection, and disables model inference.
+Main-model changes release the main task context and its dependent classifier,
+landmark and segmenter contexts while retaining unrelated relation and object
+tagging contexts. Removing either independent auxiliary model releases only
+that auxiliary context. A failed file removal leaves the model selected so it
+can be retried; a failed worker dispatch blocks deletion.
+
+The plugin regression test covers preserving a custom file, removing its
+selected reference, cancelling a cached-file deletion, deleting the selected
+cached model, and checking that the inference action is disabled. The queued
+Qt5/Qt6 gate builds the current plugin and this test, then runs it under Xvfb
+before the selected OBB workflow. Qt6 uses the current read-only `/src` mount
+through the build tree's expected source alias and verifies hashes for the
+plugin, worker, header, test and CMake inputs before testing. This gate is
+queued through `/home/ludahai/.local/bin/paseo-heavy`; implementation and
+static checks are present, while runtime acceptance remains pending until the
+queued Qt5 and Qt6 steps pass. This selected lifecycle case does not close the
+other model roles, service workflows or the 204-configuration inventory.
+
+### Remote Server unsaved-frame color format — 2026-12-10
+
+When an image has no readable source path, upstream converts it to an 8-bit
+RGB array before PNG encoding. The native client previously encoded the
+`QImage` format directly, which could preserve an alpha channel and expose a
+different payload to the service. The fallback now converts to RGB888 before
+encoding. A protocol regression decodes the posted data URI from an
+alpha-bearing in-memory image and verifies the RGB values and opaque result.
+The Qt5/Qt6 checks are included in the queued serial service-test gate; until
+those current-source runs pass, this edge remains implemented but
+runtime-unverified. It does not qualify live Remote Server behavior or close
+the remaining model and workflow scope.
+
+### Selected Qt5/Qt6 model-removal, protocol and OBB gates — 2026-12-10
+
+The current-source selected regression gate now passes on both Qt majors. Qt5
+uses the `/opt/qt515` build and Qt6 uses Qt 6.4.2 in the Ubuntu 24.04
+container. On both builds, the tracking C API contract, Remote Server protocol
+test, FFmpeg RGB encode/cancel test, selected-model removal UI lifecycle and
+three repeated YOLO11s OBB plugin workflows pass. The Qt5 OBB runs each retain
+the expected workflow result; all three Qt6 runs also pass, with their input
+fixture restored after every repetition. Xvfb exits with code zero and is
+reaped on both paths, and tested binary/plugin identities remain unchanged
+during the GUI runs.
+
+The Qt6 runner verifies the current-source hashes before building. CMake writes
+three generated files into the source tree, while the container's `/src` mount
+is read-only; the runner therefore builds from a temporary `/tmp` source alias
+with writable output directories and links all other source entries back to
+the same checkout. Every Qt6 `docker exec` applies `taskset -c` using
+`PASEO_HEAVY_CPUS`; the recorded slot is CPUs 0–5, worker threads are limited
+to four, build parallelism is four, and CTest is serial. No source-tree or
+container-wide mount/resource settings were changed.
+
+Qt6 attempt 5 produced passing test records but returned incomplete because
+its receipt stored the truthy Qt version string instead of a boolean for
+`complete`. The attempt remains preserved as an incomplete runner result.
+Attempt 6 corrected the receipt contract and reran the current Qt6 configure,
+build and all selected tests; its launcher and inner receipt both report
+`PASS` / `complete: true`. The records are under
+`/tmp/opencode/qany-obb-20261210/reaped-gates-attempt-5/` for Qt5 and
+`/tmp/opencode/qany-obb-20261210/reaped-gates-attempt-6/qt6/` for Qt6.
+
+These gates close only the listed model-removal, protocol, FFmpeg and YOLO11s
+OBB selected cases. They do not establish live Remote Server or other service
+parity, full model/configuration coverage, cross-platform packaging, or the
+204-configuration inventory. The overall upstream parity verdict remains
+incomplete; wheel work remains outside this workspace's scope.
+
+### YOLOv5-MobileSAM native batch composition rerun — 2026-12-10
+
+The previously incomplete native batch-composition CTest now passes on the
+current Qt5 source and build. The command schema exposes
+`yolov5-sam-mobile`, resolves the detector from the YOLO catalog and the
+segmenter from the SAM catalog, and exercises the existing annotation
+replacement, five expected closed polygons and a subsequent point-prompt
+refinement. Both staged GGUF files match their pinned catalog digests. The
+focused target rebuild succeeded and CTest reports exactly one passing case.
+
+The run preserves the original CTest environment and loader order, limits
+CTest to one worker and inference to four threads, reaps adopted test
+descendants, verifies unchanged plugin/test binary hashes, and restores the
+test JSON after execution. The earlier run whose CTest body passed but whose
+outer launcher returned 125 remains preserved as historical `INCOMPLETE`
+evidence; the current serial rerun receipt is
+`/tmp/opencode/qany-mobile-sam-20261210/batch/serialized-rerun/receipt.json`.
+This closes the native MobileSAM batch-registration/workflow gate only and
+does not change the still-incomplete 204-configuration parity verdict.
+
+### Original SAM CPU full matrix serial rerun — 2026-12-11
+
+The previously interrupted original-SAM CPU matrix has completed as a fresh
+serial run. All 20 pinned bus-image point, box, mixed and negative-prompt
+scenarios passed against the independent original ONNX-adapter goldens, with
+two candidate executions per scenario. The report records minimum mask IoU
+`0.9999913795`, maximum mask-score error `0.00000217557`, maximum box error
+`0 px`, maximum detector score error `0`, zero count deltas and identical
+ordered labels. The outer `paseo-heavy` process exited `0`; the candidate
+runtime SHA-256 is
+`33704c9f091bf51a8881288be24f595b981051eeeacb0763ce4d546721b5e86b`, and the
+frozen validation-manifest SHA-256 is
+`2aac6e62d82fc732d7336b2711cbf09865b24f458937b6160349d4265ec95614`.
+The detailed report and execution receipt are under
+`/tmp/opencode/qany-original-sam-20261209/serial-20261209/numeric/original/cpu/`.
+
+This closes the original-SAM CPU numeric selection only. It does not qualify
+CUDA/Vulkan, the remaining SAM variants, GUI integration or the complete
+204-configuration parity scope.
+
+### Recommended local VLM AI Describe Qt5/Qt6 workflow — 2026-12-11
+
+The local AI Describe action now resolves its default from the recommended
+vision row in the public AICore `llm` catalog, even when a different vision
+row is already cached. This corrects the prior cached-row-first description
+in `ENGINEERING.md`; the plugin still uses the shared model/projector cache and
+verified download path. The plugin-window regression checks recommended-row
+selection, persists a non-empty image-level caption, then runs the selected
+region pass on a real crop and verifies the fresh caption replaced the
+fixture value in both the editor and the sidecar.
+
+The current-source Qt5 build and GUI workflow pass, and the same plugin and
+test targets build and pass in the Qt6 6.4.2 container. Both executions load
+the pinned SmolVLM 500M Q8_0 file
+(`9d4612de6a42214499e301494a3ecc2be0abdd9de44e663bda63f1152fad1bf4`) with its
+projector (`d1eb8b6b23979205fdf63703ed10f788131a3f812c7b1f72e0119d5d81295150`).
+Because the container does not mount the host model cache, the Qt6 gate staged
+those two files under a unique temporary data root, passed that root only to
+the GUI test process, verified both hashes inside the container, and removed
+the temporary cache after collecting results. The gate ran through
+`/home/ludahai/.local/bin/paseo-heavy` on CPUs 0–5, with worker threads capped
+at four and sequential build/test steps; every `docker exec` applied the
+inherited CPU set with `taskset`. Receipt and full logs are under
+`/tmp/opencode/qany-vision-preference-20261211-attempt11/`.
+
+The Qt5 GUI run also exercised the warm demo-data fill for 26 image inputs,
+point cloud, video and compare modes. The Qt6 container did not have that
+bundle cached, so the test reported the warm-fill subcase as skipped; Qt6
+demo-data population remains unqualified by this run.
+
+The test log also contains the expected legacy-shortcut migration rejection:
+the fixture intentionally assigns `Ctrl+Alt+8` to both Save and Save As and
+asserts that the whole invalid batch is rejected without partially changing
+registered defaults. The VLM gate proves this selected UI/model/cache/data
+flow only; it is not a semantic accuracy comparison for the VLM and does not
+close the remaining model roles or any additional rows in the 204-configuration
+upstream inventory. The overall parity verdict remains incomplete.
+
+Review correction for this evidence: the whole-image test opened `batch/0.png`
+but originally read the earlier `sample.json` sidecar, so its logged non-empty
+caption did not prove that the active image description was persisted. The
+current test reads `batch/0.json` and requires a fresh caption to match the
+active description editor; this corrected assertion is pending the full Qt5
+serial rerun. qAnyLabeling AICore call sites also now pass an explicit
+four-thread budget through supported task options instead of using the former
+eight-thread RAM/relation values or unrestricted defaults. Runtime acceptance
+for this current change is pending; the 204-row parity verdict remains open.
+
+
+### Qt5-only continuation and initial complete workflow gate — 2026-12-11
+
+The current local acceptance scope is Qt5 `build_app` only. Qt6 acceptance is
+owned by the user on another machine; wheel work remains outside this
+workstream. The first complete registered qAnyLabeling selection executed all
+176 CTest entries through one `paseo-heavy` slot, with serial tests and at most
+four inference threads. CTest returned 8: 172 entries passed and four failed;
+the FFmpeg entry additionally reported an internal GoogleTest skip because
+FFmpeg was absent from PATH. Several relevant sources changed during the
+build/run interval. The report is therefore `INCOMPLETE` and cannot qualify
+the latest source or all 204 upstream configurations.
+
+The four failures have concrete follow-ups: preserve the source's locked
+annotations in the OCR replacement expectation; prepare the exact YOLOv8n
+car/bus OBB checkpoint and verify its source-F32 conversion; project the now
+published PULC model URLs/digests from the public attribute catalog in both
+GUI and batch paths; and check the sample archive's actual attribute/reid/yolo
+consumers instead of the obsolete empty task list. The OCR assertion still
+compares the complete ordered shape array. Attribute cold downloads must match
+the original-model digests. No accuracy, geometry or rendering tolerance has
+been weakened.
+
+Logs, JUnit, per-file source identities, source-drift timing and the collected
+outer exit are under `/tmp/opencode/qany-qt5-full-20261211/`. A repaired-candidate
+Qt5 rebuild, focused blocker checks, complete registered selection and existing
+upstream comparison scripts are queued through `run_comparisons.py` in that
+directory. These follow-up checks remain unqualified until their actual exit
+and receipts are collected. The complete 204-configuration verdict remains
+open.
+
+### Qt5 repaired-candidate focused checks and entry retirement — 2026-12-11
+
+The repaired Qt5 candidate rebuilt successfully with unchanged scoped sources.
+Four of the five focused CTest entries passed: actual FFmpeg execution, OCR
+locked-shape replacement, PULC attribute batch processing and the shared sample
+archive consumer list. The PULC checks include real cold person/vehicle model
+downloads and verify the cached files against the original-model digests.
+The OBB entry still failed because the exact source model was unavailable in
+the cache: conversion targeted a directory containing an older conversion
+receipt and correctly refused to overwrite it. This five-entry attempt remains
+`INCOMPLETE` (outer exit 1), with its receipt and JUnit under
+`/tmp/opencode/qany-qt5-full-20261211/qt5-verified/`.
+
+The earlier `run_comparisons.py` entry mentioned above, along with the other
+executed temporary entries, is now a non-launching exit-125 stub. Exact
+executed source is retained under `retired/` with hashes in
+`history-retirement.json`. The current foreground entry is
+`/tmp/opencode/qany-qt5-full-20261211/run_qt5_complete.py`; it uses a separate
+OBB conversion directory and the native local-source asset transaction before
+the focused and complete Qt5 selections. Queueing this retry is not a pass.
+Qt6 remains assigned to the user on another machine; wheel work is excluded.
+
+### Qt5 complete retry and environment diagnosis — 2026-12-11
+
+The isolated original OBB conversion and native cache transaction succeeded.
+All five focused blockers passed. The complete Qt5 selection then executed
+176 entries: 175 passed, one rich-text entry failed, and none skipped,
+including internal GoogleTest skip detection. Four independent CPU source
+scenarios for the exact car/bus OBB F32 model passed `validate_all.py` without
+missing assets or incomplete reasons. This complete attempt remains
+`INCOMPLETE`, with collected outer exit 1, under
+`/tmp/opencode/qany-qt5-full-20261211/qt5-complete/`.
+
+The rich-text failure was reproduced without the plugin: the visual fixture's
+restricted Fontconfig profile resolves the default font to Andale Mono and
+changes Qt5 Markdown serialization. With normal host fonts, the unchanged
+rich-text assertions passed three consecutive executions and the source
+serialization/formatting comparison passed. The visual profile must remain
+scoped to visual comparisons rather than the complete behavioral selection.
+
+Direct Chat artifact generation initially selected GGML from `external/lib`,
+which lacks the loadable backend modules found in `build_app/bin`. Matching
+CTest's effective library order restored generation and all six Chat/VQA
+source comparisons. Real point-cloud framebuffer comparisons still failed
+before capture: verbose Mesa output identified Conda `libffi` shadowing the
+system LLVM dependency (`LIBFFI_BASE_7.0`). A per-reference-process system
+library selection and a fresh complete Qt5 run are pending; pixel requirements
+and product code were not relaxed. Diagnostic results and collected outer
+exit 1 are under `qt5-supplement-2/` in the same evidence directory.
+
+The compiled candidate's exact 1,221-file scoped source snapshot is retained
+under `frozen-candidate/`, with source-manifest SHA-256
+`968ae9a4ac45e0c449976b1c3859c57ede3cd8957746af4a34e4cab88716bd0c`.
+The embedded sample catalog was decoded and matched to that snapshot. Later
+unbuilt workspace edits are preserved and excluded from this candidate's
+acceptance; they are recorded in `later-unbuilt-workspace-sources.json`.
+These focused results do not qualify the latest unbuilt workspace, all GUI
+flows, all backends, real external services or all 204 configurations.

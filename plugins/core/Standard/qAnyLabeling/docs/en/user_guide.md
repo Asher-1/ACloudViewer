@@ -207,7 +207,7 @@ In X-AnyLabeling, each distinct annotated object is called a `shape`. Key proper
 | `kie_linking` | List    | Information linking shapes (e.g., for Key Info Extraction). Empty `[]` if none. |
 | `cuboid3d`    | Dictionary | Cuboid-only metadata for 3D projection in 2D, including `version`, `mode`, `vertices2d_order`, `depth_vector`, and `source`. |
 
-For detailed field definitions, see [`shape.py`](../../anylabeling/views/labeling/shape.py).
+For detailed field definitions, see [`shape.py`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/views/labeling/shape.py).
 
 You can create the following shape types using the tools in the left toolbar, the canvas right-click context menu, or keyboard shortcuts:
 
@@ -228,13 +228,13 @@ In addition, X-AnyLabeling supports two assisted ways to create polygon objects:
 **Brush Polygon** (`Ctrl+N`): Click to set the starting point, then move the cursor along the object boundary to add vertices automatically. Returning near the starting point closes the contour and creates a `polygon`.
 
 <p align="center">
-  <img src="../../assets/resources/brush_polygon.gif" alt="Creating a polygon by tracing its boundary in Brush Polygon mode">
+  <img src="../images/brush_polygon.gif" alt="Creating a polygon by tracing its boundary in Brush Polygon mode">
 </p>
 
 **Magic Wand** (`Shift+W`): Press and hold the left mouse button on the target to preview a color-similar region connected to the starting pixel, then drag in any direction to increase the color tolerance. Releasing the left button keeps the preview without creating an annotation; right-click to confirm it as a `polygon`, or press `Esc` to cancel.
 
 <p align="center">
-  <img src="../../assets/resources/magic_wand.gif" alt="Creating a polygon from a connected color-similar region with the Magic Wand">
+  <img src="../images/magic_wand.gif" alt="Creating a polygon from a connected color-similar region with the Magic Wand">
 </p>
 
 ### 2.2 Editing Shapes
@@ -249,7 +249,7 @@ Press `Ctrl+J` to quickly switch between Drawing and Editing modes.
 In Editing Mode, click a shape on the canvas to select it. Its outline and control points are highlighted, and the corresponding entry is selected in the **Shapes** panel, making it easier to identify the active object in crowded scenes.
 
 <p align="center">
-  <img src="../../assets/resources/canvas_shape_selection.gif" alt="Selecting different annotation shapes directly on a crowded canvas">
+  <img src="../images/canvas_shape_selection.gif" alt="Selecting different annotation shapes directly on a crowded canvas">
 </p>
 
 Additional object-specific operations:
@@ -273,13 +273,13 @@ When drawing a shape on a zoomed canvas with scrollbars, hold `Space` and drag w
 **Loop Through Objects** (`Ctrl+Shift+N`) centers and zooms in on each shape in sequence. Use it to inspect boundaries, vertices, and other annotation details. Trigger the command again to advance to the next shape.
 
 <p align="center">
-  <img src="../../assets/resources/zoom_shapes.gif" alt="Loop through shapes by centering and zooming in on each one">
+  <img src="../images/zoom_shapes.gif" alt="Loop through shapes by centering and zooming in on each one">
 </p>
 
 **Loop Select Objects** (`Ctrl+Shift+C`) selects each shape in sequence while keeping the current canvas view. Use it to review or edit labels, attributes, and other shape properties efficiently. Trigger the command again to select the next shape.
 
 <p align="center">
-  <img src="../../assets/resources/loop_shapes.gif" alt="Loop through shapes by selecting each one in sequence">
+  <img src="../images/loop_shapes.gif" alt="Loop through shapes by selecting each one in sequence">
 </p>
 
 ### 2.3 Editing Labels
@@ -377,19 +377,19 @@ Use the collapsible **Canvas Display** panel at the bottom-left of the canvas to
 **Annotation opacity:** Drag the **Opacity** slider to make annotation shapes and masks more or less transparent. Label text remains fully visible so that categories are still easy to identify.
 
 <p align="center">
-  <img src="../../assets/resources/annotation_opacity.gif" alt="Adjusting annotation shape and mask opacity from the Canvas Display panel">
+  <img src="../images/annotation_opacity.gif" alt="Adjusting annotation shape and mask opacity from the Canvas Display panel">
 </p>
 
 **Image brightness:** Drag the **Brightness** slider to lighten or darken the underlying image without modifying the image file or annotation data.
 
 <p align="center">
-  <img src="../../assets/resources/image_brightness.gif" alt="Adjusting image brightness from the Canvas Display panel">
+  <img src="../images/image_brightness.gif" alt="Adjusting image brightness from the Canvas Display panel">
 </p>
 
 **Image contrast:** Drag the **Contrast** slider to increase or reduce tonal separation in the underlying image, which can make object boundaries easier to distinguish.
 
 <p align="center">
-  <img src="../../assets/resources/image_contrast.gif" alt="Adjusting image contrast from the Canvas Display panel">
+  <img src="../images/image_contrast.gif" alt="Adjusting image contrast from the Canvas Display panel">
 </p>
 
 To apply the current adjustments to all subsequent images in the session, enable `View` > `Keep Current Brightness` and `View` > `Keep Current Contrast`.
@@ -417,7 +417,7 @@ The crosshair spans the visible canvas and intersects at the cursor position. As
 ### 3.5 Navigator
 
 <p align="center">
-  <img src="../../assets/resources/navigator.png" alt="Crosshair Customization">
+  <img src="../images/navigator.png" alt="Crosshair Customization">
 </p>
 
 The navigator helps you quickly navigate to any area of high-resolution images.
@@ -433,7 +433,7 @@ This feature is particularly useful when working with ultra-high resolution imag
 ### 3.6 Compare View
 
 <p align="center">
-  <img src="../../assets/resources/compare_view.gif" alt="Compare-View">
+  <img src="../images/compare_view.gif" alt="Compare-View">
 </p>
 
 Compare View lets you compare two images side by side in a split-screen interface. It is useful for:
@@ -479,8 +479,8 @@ The image tag panel supports the following operations:
 Supports YOLO format (`*.txt`) labels for object detection, instance segmentation, rotated bounding boxes, and keypoint detection.
 
 **Configuration:**
-- **Detection/Segmentation/Rotation:** Prepare a `classes.txt` file listing class names, one per line (0-indexed). See example: [`classes.txt`](../../assets/classes.txt).
-- **Keypoint Detection (Pose):** Prepare a `*.yaml` file defining the skeleton and class names. See example: [`yolov8_pose.yaml`](../../assets/yolov8_pose.yaml). Refer to the [Ultralytics Docs](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format) for format details (e.g., `kpt_shape`, `flip_idx`).
+- **Detection/Segmentation/Rotation:** Prepare a `classes.txt` file listing class names, one per line (0-indexed). See example: [`classes.txt`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt).
+- **Keypoint Detection (Pose):** Prepare a `*.yaml` file defining the skeleton and class names. See example: [`yolov8_pose.yaml`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/yolov8_pose.yaml). Refer to the [Ultralytics Docs](https://docs.ultralytics.com/datasets/pose/#ultralytics-yolo-format) for format details (e.g., `kpt_shape`, `flip_idx`).
 
 > **Note:** For YOLO-Pose export, you must assign the same `group_id` to each bounding box and its corresponding keypoints during annotation so they are correctly associated.
 
@@ -497,7 +497,7 @@ Supports YOLO format (`*.txt`) labels for object detection, instance segmentatio
 2. Select the corresponding task.
 3. Provide the required configuration file.
 4. Configure options (e.g., coordinate format) if prompted and click OK.
-5. Export path defaults to a `labels` subfolder. Sample: [`demo.txt`](../../assets/labels/demo.txt).
+5. Export path defaults to a `labels` subfolder. Sample: [`demo.txt`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labels/demo.txt).
 
 ### 4.2 VOC Format
 
@@ -512,7 +512,7 @@ Supports Pascal VOC format (`*.xml`) labels for object detection (bounding boxes
 **Exporting:**
 1. Select `Export Annotations` > `Export VOC Annotations`.
 2. Configure options if prompted and click OK.
-3. Export path defaults to an `Annotations` subfolder. Sample: [`demo.xml`](../../assets/Annotations/demo.xml).
+3. Export path defaults to an `Annotations` subfolder. Sample: [`demo.xml`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/Annotations/demo.xml).
 
 ### 4.3 COCO Format
 
@@ -520,8 +520,8 @@ Supports COCO format (`*.json`) labels for object detection, instance segmentati
 
 **Configuration:**
 - **Detection (rectangle) / Segmentation (polygon):** Prepare a `classes.txt` file. For export, ensure `_background_` is the first class if required by your training framework. `__ignore__` can also be included.
-- **Keypoint Detection (pose):** Prepare a `*.yaml` file similar to YOLO Pose (e.g., [`yolov8_pose.yaml`](../../assets/yolov8_pose.yaml)).
-- **Instance Segmentation (polygon):** Prepare a [`labels.txt`](../../assets/labels.txt) file.
+- **Keypoint Detection (pose):** Prepare a `*.yaml` file similar to YOLO Pose (e.g., [`yolov8_pose.yaml`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/yolov8_pose.yaml)).
+- **Instance Segmentation (polygon):** Prepare a [`labels.txt`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labels.txt) file.
 
 **Importing:**
 1. Select `Import Annotations` > `Import COCO Annotations`.
@@ -534,7 +534,7 @@ Supports COCO format (`*.json`) labels for object detection, instance segmentati
 2. Select the task type.
 3. Provide the required configuration file.
 4. Click OK.
-5. Export path defaults to an `annotations` subfolder, saving a single `*.json` file. Sample: [`annotations`](../../assets/annotations).
+5. Export path defaults to an `annotations` subfolder, saving a single `*.json` file. Sample: [`annotations`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/annotations).
 
 ### 4.4 DOTA Format
 
@@ -550,15 +550,15 @@ Supports DOTA format (`*.txt`) labels for oriented (rotated) object detection. L
 **Exporting:**
 1. Select `Export Annotations` > `Export DOTA Annotations`.
 2. Click OK.
-3. Export path defaults to a `labelTxt` subfolder. Sample: [`demo_obb.txt`](../../assets/labelTxt/demo_obb.txt).
+3. Export path defaults to a `labelTxt` subfolder. Sample: [`demo_obb.txt`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/labelTxt/demo_obb.txt).
 
 ### 4.5 Mask Format
 
 Supports importing and exporting semantic segmentation masks as single-channel or color image files (`*.png`).
 
 **Configuration:** Prepare a `*.json` mapping file defining the pixel value (or RGB color) for each class name.
-- Color masks: See [`mask_color_map.json`](../../assets/mask_color_map.json).
-- Grayscale masks: See [`mask_grayscale_map.json`](../../assets/mask_grayscale_map.json).
+- Color masks: See [`mask_color_map.json`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/mask_color_map.json).
+- Grayscale masks: See [`mask_grayscale_map.json`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/mask_grayscale_map.json).
 
 The optional `label_priority` object controls how overlapping polygons are rasterized. Higher integer values take precedence. Labels omitted from `label_priority` use priority `0`; polygons with the same priority follow annotation layer order, so shapes later in the XLABEL `shapes` array appear on top. Without `label_priority`, annotation layer order alone determines the visible class. Source annotations remain unchanged.
 
@@ -597,7 +597,7 @@ Supports importing and exporting Multi-Object Tracking (MOT) challenge format la
 2. Provide the `classes.txt` configuration file.
 3. Choose the output directory and click OK.
 
-> Sample files (`seqinfo.ini`, `det.txt`, `gt.txt`) are available in the [`MOT`](../../assets/MOT/) directory.
+> Sample files (`seqinfo.ini`, `det.txt`, `gt.txt`) are available in the [`MOT`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/MOT) directory.
 
 **File Formats:**
 - **`seqinfo.ini`**: Sequence metadata (name, frame rate, dimensions, etc.).
@@ -646,7 +646,7 @@ A text detection becomes a rectangle only when its quadrilateral is axis-aligned
     - `class_list.txt`: List of KIE entity classes.
     - `ppocr_kie.json`: KIE annotation results (linking text regions).
 
-Samples: [`ppocr-rec`](../../assets/ppocr/ppocr-rec/), [`ppocr-kie`](../../assets/ppocr/ppocr-kie/).
+Samples: [`ppocr-rec`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ppocr/ppocr-rec), [`ppocr-kie`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ppocr/ppocr-kie).
 
 ### 4.8 ODVG Format
 
@@ -663,7 +663,7 @@ Supports importing/exporting ODVG format annotations for visual grounding tasks.
 2. Provide the `classes.txt` configuration file.
 3. Choose the save path and click OK.
 
-Sample: [`ODVG`](../../assets/ODVG).
+Sample: [`ODVG`](https://github.com/CVHub520/X-AnyLabeling/tree/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/ODVG).
 
 ### 4.9 VLM-R1-OVD Format
 
@@ -681,7 +681,7 @@ Supports importing/exporting VLM-R1-OVD format (`.jsonl`) labels, often used for
 2. (Optional) Provide the `classes.txt` file if filtering categories.
 3. Fill in other configuration items if prompted and click OK.
 4. Images without any labels (or matching labels if `classes.txt` is used) are automatically skipped during export.
-Sample: [`vlm_r1_ovd.jsonl`](../../assets/vlm_r1_ovd.jsonl).
+Sample: [`vlm_r1_ovd.jsonl`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/vlm_r1_ovd.jsonl).
 
 ### 4.10 MMGD Format
 
@@ -693,7 +693,7 @@ X-AnyLabeling supports one-click import of annotation files generated by [MM-Gro
 3. Upload the category file.
 4. Select the directory containing the annotation files, choose the categories of interest, set the confidence threshold according to your needs, and click OK.
 
-The [`classes.txt`](../../assets/classes.txt) file is used for mapping label indices to category names. Each line represents a category, with indices assigned sequentially starting from 0 (top to bottom).
+The [`classes.txt`](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/classes.txt) file is used for mapping label indices to category names. Each line represents a category, with indices assigned sequentially starting from 0 (top to bottom).
 
 ## 5. Toolbar Tools
 
@@ -709,7 +709,7 @@ The toolbar (usually at the top or integrated with the menu) provides access to 
 - **Export Reports**: Generate a zip archive containing detailed CSV files (`label_infos.csv`, `shape_infos.csv`) and the class list (`classes.txt`).
 
 <p align="center">
-  <img src="../../assets/resources/overview.png" alt="Overview Window">
+  <img src="../images/overview.png" alt="Overview Window">
 </p>
 
 **Usage:**
@@ -734,7 +734,7 @@ You can also use **Tools** > **Save Visualization Image** or **Save Visualizatio
 ### 5.3 Label Manager
 
 <p align="center">
-  <img src="../../assets/resources/label_manager.png" alt="Label Manager for renaming, deleting, hiding, and recoloring labels">
+  <img src="https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/label_manager.png" alt="Label Manager for renaming, deleting, hiding, and recoloring labels">
 </p>
 
 `X-AnyLabeling` provides tools for managing labels globally across your dataset via `Tools` > `Label Manager`.
@@ -754,7 +754,7 @@ You can also use **Tools** > **Save Visualization Image** or **Save Visualizatio
 ### 5.4 Shape Type Conversion
 
 <p align="center">
-  <img src="../../assets/resources/shape_converter.png" alt="Shape Converter showing the source and target shape types and batch conversion progress">
+  <img src="../images/shape_converter.png" alt="Shape Converter showing the source and target shape types and batch conversion progress">
 </p>
 
 X-AnyLabeling provides a unified **Shape Converter**.
@@ -781,7 +781,7 @@ Rules:
 ### 5.5 Digit Shortcut Manager
 
 <p align="center">
-  <img src="../../assets/resources/digit_shortcut_manager.png" alt="Digit Shortcut Manager for assigning drawing modes and default labels to numeric keys">
+  <img src="../images/digit_shortcut_manager.png" alt="Digit Shortcut Manager for assigning drawing modes and default labels to numeric keys">
 </p>
 
 The Digit Shortcut Manager assigns a drawing mode and default label to each numeric key (0–9). Open it from **Tools > Digit Shortcut Manager** or press `Alt+D`.
@@ -818,13 +818,13 @@ The Group ID Manager is a batch management feature for group ID fields, allowing
 - Use the shortcut key **Alt+G**
 
 <p align="center">
-  <img src="../../assets/resources/gid_manager.png" alt="Information">
+  <img src="../images/gid_manager.png" alt="Information">
 </p>
 
 ### 5.7 Shape Manager
 
 <p align="center">
-  <img src="../../assets/resources/shape_manager.png" alt="Shape Manager for batch operations on annotations and selected shapes across a frame range">
+  <img src="../images/shape_manager.png" alt="Shape Manager for batch operations on annotations and selected shapes across a frame range">
 </p>
 
 The Shape Manager handles batch annotation operations for video frame sequences. Access it via **Tools -> Shape Manager** or press **Alt+S**.
@@ -849,7 +849,7 @@ Set the start and end frame numbers: From defaults to the current frame, To defa
 ### 6.1 About X-AnyLabeling
 
 <p align="center">
-  <img src="../../assets/resources/information.png" alt="About Dialog">
+  <img src="../images/information.png" alt="About Dialog">
 </p>
 
 Select `Help` > `About` to view the application version and runtime environment details (e.g., Python version, library versions).
@@ -857,7 +857,7 @@ Select `Help` > `About` to view the application version and runtime environment 
 ### 6.2 Setting the Language
 
 <p align="center">
-  <img src="../../assets/resources/supported_languages.png" alt="X-AnyLabeling interfaces in Chinese, English, Japanese, and Korean">
+  <img src="../images/supported_languages.png" alt="X-AnyLabeling interfaces in Chinese, English, Japanese, and Korean">
 </p>
 
 Select your preferred interface language (`Chinese`, `English`, `Japanese`, or `Korean`) from the `Language` menu.
@@ -874,7 +874,7 @@ Select your preferred interface language (`Chinese`, `English`, `Japanese`, or `
 Most common options can now be changed directly in `Settings` (`Ctrl+0`), while the configuration file remains useful for manual editing and advanced customization. Close X-AnyLabeling before editing the file manually and restart it afterwards for changes to take effect.
 
 <p align="center">
-  <img src="../../assets/resources/settings_overview.png" alt="Settings pages for shortcuts, general preferences, shape appearance, and canvas behavior">
+  <img src="../images/settings_overview.png" alt="Settings pages for shortcuts, general preferences, shape appearance, and canvas behavior">
 </p>
 
 ### 7.1 Keyboard Shortcuts
@@ -1113,52 +1113,52 @@ When editing the value manually, the named font must be installed on the current
 X-AnyLabeling supports various annotation tasks. Follow the links below for specific guides and examples for each task type:
 
 ### 8.1 Image Classification
-  - Image-level: [Link](../../examples/classification/image-level/README.md)
-  - Object-level (Shape Attributes): [Link](../../examples/classification/shape-level/README.md)
+  - Image-level: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/image-level/README.md)
+  - Object-level (Shape Attributes): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/classification/shape-level/README.md)
 
 ### 8.2 Object Detection
-  - Horizontal Bounding Box (HBB): [Link](../../examples/detection/hbb/README.md)
-  - Oriented Bounding Box (OBB): [Link](../../examples/detection/obb/README.md)
+  - Horizontal Bounding Box (HBB): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+  - Oriented Bounding Box (OBB): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/obb/README.md)
 
 ### 8.3 Image Segmentation
-  - Semantic & Instance Segmentation (Polygons): [Link](../../examples/segmentation/README.md)
+  - Semantic & Instance Segmentation (Polygons): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/segmentation/README.md)
 
 ### 8.4 Pose Estimation
-  - Keypoint Detection: [Link](../../examples/estimation/pose_estimation/README.md)
+  - Keypoint Detection: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/pose_estimation/README.md)
 
 ### 8.5 Face Estimation
-  - Face Detection & Landmarks: [Link](../../examples/estimation/face_estimation/README.md)
+  - Face Detection & Landmarks: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/face_estimation/README.md)
 
 ### 8.6 Multi-Object Tracking
-  - MOT/MOTS: [Link](../../examples/multiple_object_tracking/README.md)
+  - MOT/MOTS: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/multiple_object_tracking/README.md)
 
 ### 8.7 Depth Estimation
-  - Depth Annotation: [Link](../../examples/estimation/depth_estimation/README.md)
+  - Depth Annotation: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/estimation/depth_estimation/README.md)
 
 ### 8.8 Optical Character Recognition (OCR)
-  - Text Detection & Recognition: [Link](../../examples/optical_character_recognition/text_recognition/README.md)
-  - Key Information Extraction (KIE): [Link](../../examples/optical_character_recognition/key_information_extraction/README.md)
+  - Text Detection & Recognition: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/optical_character_recognition/text_recognition/README.md)
+  - Key Information Extraction (KIE): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/optical_character_recognition/key_information_extraction/README.md)
 
 ### 8.9 Interactive Video Object Segmentation (IVOS)
-  - SAM2-Video: [Link](../../examples/interactive_video_object_segmentation/sam2/README.md)
-  - SAM3-Video: [Link](../../examples/interactive_video_object_segmentation/sam3/README.md)
+  - SAM2-Video: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam2/README.md)
+  - SAM3-Video: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam3/README.md)
 
 ### 8.10 Matting
-  - Image Matting (Alpha Masks): [Link](../../examples/matting/image_matting/README.md)
+  - Image Matting (Alpha Masks): [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/matting/image_matting/README.md)
 
 ### 8.11 Vision-Language Tasks
-  - Rex-Omni: [Link](../../examples/vision_language/rexomni/README.md)
-  - Florence 2: [Link](../../examples/vision_language/florence2/README.md)
+  - Rex-Omni: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/rexomni/README.md)
+  - Florence 2: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/florence2/README.md)
   - WeVisOne-VL (qAnyLabeling local models): see the plugin README [Model panel](../../README.md#model-panel)
 
 ### 8.12 Zero-Shot Counting
-  - GeCo Counting by Detection/Segmentation: [Link](../../examples/counting/geco/README.md)
-  - GeCo2 Counting by Detection/Segmentation: [Link](../../examples/counting/geco2/README.md)
+  - GeCo Counting by Detection/Segmentation: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/counting/geco/README.md)
+  - GeCo2 Counting by Detection/Segmentation: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/counting/geco2/README.md)
 
 ### 8.13 Grounding
-  - YOLOE: [Link](../../examples/grounding/yoloe/README.md)
-  - SAM 3: [Link](../../examples/grounding/sam3/README.md)
-  - LocateAnything: [Link](../../examples/grounding/locateanything/README.md)
+  - YOLOE: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/yoloe/README.md)
+  - SAM 3: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/sam3/README.md)
+  - LocateAnything: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/locateanything/README.md)
 
 ## 9. Custom Models
 
@@ -1173,6 +1173,6 @@ Two controls of the qAnyLabeling model panel apply to several tasks and are desc
 - VQA Guide: [Link](./vqa.md)
 - Image Classifier: [Link](./image_classifier.md)
 - Video Classifier: [Link](./video_classifier.md)
-- Ultralytics Training Platforms: [Link](../../examples/training/ultralytics/README.md)
+- Ultralytics Training Platforms: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/training/ultralytics/README.md)
 - Document Parsing and Intelligent Text Recognition: [Link](./paddle_ocr.md)
 - 3D Point Cloud Annotation: [Link](./point_cloud.md)

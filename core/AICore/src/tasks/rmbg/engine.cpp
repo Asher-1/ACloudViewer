@@ -24,11 +24,13 @@ bool remove_background(Model& m,
     std::vector<float> input, alpha;
     int width = 0, height = 0;
     if (!decode_preprocess(image_bytes, image_len, m.cfg.input_size, m.cfg.mean,
-                           m.cfg.std, rgba, width, height, input, err))
+                           m.cfg.std, rgba, width, height, input, err,
+                           m.cfg.birefnet))
         return false;
     if (!m.graph->forward(input, alpha, err)) return false;
     return encode_result_png(rgba, width, height, alpha, m.cfg.input_size,
-                             m.cfg.input_size, out_png, err);
+                             m.cfg.input_size, out_png, err, false,
+                             m.cfg.birefnet);
 }
 
 }  // namespace rmbg

@@ -1,44 +1,35 @@
-// Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
-// Ported from ultralytics-ggml cpp_ggml/src/tracker.{hpp,cpp} (commit
-// a77081c2): only the namespace (qyolo::track), the frame type (self-
-// contained RgbFrame instead of yolo::Image) and the OpenCV build gate
-// (QYOLO_WITH_OPENCV instead of YOLO_WITH_OPENCV) differ. Semantics are
-// aligned line-by-line with the official ultralytics runtime (8.4.x):
-// byte_tracker / bot_sort / oc_sort / deep_oc_sort / fast_tracker /
-// track_tracker + utils/{matching,kalman_filter,gmc,stracks,reid}.py —
-// including the OCR unmatched-detection remap, the TTSTrack promotion rule
-// (tracklet_len + 1 >= min_track_len), state-based track routing, the
-// DeepOCSort det_thresh = track_high_thresh coupling, the FASTTracker init
-// suppression stack, and the shared smooth_feature ReID EMA contract.
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace qyolo {
-namespace track {
+namespace cloudViewer {
+namespace tracking {
 
-/* Borrowed tightly-packed RGB8 frame (row-major, 3 bytes/pixel) handed to
+/* Borrowed RGB8 frame (row-major, 3 bytes/pixel) handed to
  * the tracker for GMC. The caller owns the storage; the tracker reads it
  * synchronously inside update() and never retains the pointer. */
 struct RgbFrame {
     int w = 0;
     int h = 0;
     const std::uint8_t* rgb = nullptr;
+    // Zero means tightly packed. Otherwise at least 3*w bytes per row.
+    std::size_t row_stride_bytes = 0;
 };
 
-/* Multi-object tracking aligned 1:1 with ultralytics/trackers/ (Python).
- *
- * Every tracker mirrors its Python counterpart (byte_tracker.BYTETracker,
- * bot_sort.BOTSORT, oc_sort.OCSORT, deep_oc_sort.DeepOCSORT,
- * fast_tracker.FASTTracker, track_tracker.TRACKTRACK) algorithm-for-algorithm on
- * the with_reid=False configuration path, which is the default of all six
- * official tracker YAMLs. Trackers consume per-frame detections in original
- * image coordinates — the same space Python feeds tracker.update(results)
- * after non_max_suppression's scale_boxes — plus the raw frame so GMC can
- * estimate camera motion.
+/* Plugin transport for the public aicore/tracking_capi.h owner.
+ * Detections use original image coordinates. Association, GMC, IDs and
+ * configuration defaults belong to AICore; this adapter owns no algorithms.
  */
 
 // One YAML key per member. Defaults per tracker type come from
@@ -57,10 +48,13 @@ struct TrackConfig {
     float inertia = 0.2f;
     bool use_byte = false;
     // BOTSORT / DeepOCSORT / TRACKTRACK specifics
-    std::string gmc_method = "sparseOptFlow";  // sparseOptFlow|orb|sift|ecc|none (extras need an OpenCV build)
+    std::string gmc_method =
+            "sparseOptFlow";  // sparseOptFlow|orb|sift|ecc|none
     float proximity_thresh = 0.5f;
     float appearance_thresh = 0.8f;
-    bool with_reid = false;  // model="auto": ReID engages through FrameInput.feats (no encoder ships in-tree)
+    // Association consumes caller-provided embeddings; it owns no encoder.
+    bool with_reid =
+            false;  // model="auto": ReID engages through FrameInput.feats
     std::string model = "auto";
     float alpha_fixed_emb = 0.95f;
     // FastTracker specifics (fasttrack.yaml)
@@ -85,8 +79,9 @@ struct TrackConfig {
     int min_track_len = 3;
 };
 
-// Built-in defaults for bytetrack|botsort|ocsort|deepocsort|fasttrack|tracktrack,
-// each mirroring ultralytics/cfg/trackers/<type>.yaml. Unknown names return false.
+// Built-in defaults for
+// bytetrack|botsort|ocsort|deepocsort|fasttrack|tracktrack, each mirroring
+// ultralytics/cfg/trackers/<type>.yaml. Unknown names return false.
 bool default_tracker_config(const std::string& type, TrackConfig& out);
 
 // Load a tracker config from an official ultralytics/cfg/trackers/*.yaml file.
@@ -102,10 +97,12 @@ bool resolve_tracker_config(const std::string& spec, TrackConfig& out);
 // and axis-aligned boxes share one layout; angle < -pi means axis-aligned.
 struct TrackDet {
     float cx = 0, cy = 0, w = 0, h = 0;
-    float angle = -10.0f;  // -10 (outside [-pi, pi]) = axis-aligned; NaN never valid
+    float angle =
+            -10.0f;  // -10 (outside [-pi, pi]) = axis-aligned; NaN never valid
     float score = 0;
     int class_id = 0;
-    int idx = 0;  // index in the full frame detection set (joins masks/keypoints when drawing)
+    int idx = 0;  // index in the full frame detection set (joins
+                  // masks/keypoints when drawing)
     bool angled() const { return angle >= -3.1515927f && angle <= 3.1515927f; }
 };
 
@@ -117,9 +114,12 @@ struct TrackedBox {
 };
 
 struct FrameInput {
-    std::vector<TrackDet> dets;          // full post-NMS frame detections, original-image coords
-    const RgbFrame* frame = nullptr;  // raw RGB frame (GMC input; may be null to disable GMC)
-    std::vector<TrackDet> dets_del;      // TRACKTRACK loose-NMS recoveries (detect/obb only; may be empty)
+    std::vector<TrackDet>
+            dets;  // full post-NMS frame detections, original-image coords
+    const RgbFrame* frame =
+            nullptr;  // raw RGB frame (GMC input; may be null to disable GMC)
+    std::vector<TrackDet> dets_del;  // TRACKTRACK loose-NMS recoveries
+                                     // (detect/obb only; may be empty)
     // Official model="auto" ReID features (predict.py get_obj_feats),
     // index-aligned with dets: one (unnormalized) vector per detection;
     // empty when ReID is off, the head is end2end, or the runtime provides
@@ -135,13 +135,13 @@ struct Tracker {
 };
 
 // Factory: bytetrack|botsort|ocsort|deepocsort|fasttrack|tracktrack.
+// The tracker owns a snapshot of cfg; the caller may destroy it on return.
 // with_reid=true is accepted on the BoT-SORT family: the ReID cosine term
 // engages through FrameInput.feats (the official model="auto" detector-
 // feature path); a stream without features degrades to motion-only
 // association, mirroring the upstream "feats missing" behavior. The
-// factory rejects with_reid only for the trackers that never consume
-// features and, on builds without OpenCV, the orb/sift/ecc GMC methods.
+// factory validates the requested tracker and GMC method.
 std::unique_ptr<Tracker> create_tracker(const TrackConfig& cfg);
 
-}  // namespace track
-}  // namespace qyolo
+}  // namespace tracking
+}  // namespace cloudViewer

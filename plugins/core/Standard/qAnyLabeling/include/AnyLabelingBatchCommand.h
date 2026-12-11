@@ -53,9 +53,13 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         static const ecvAICoreBatch::OptionTable table = {
                 {"TASK",
                  "choice:detect|segment|semantic|pose|obb|classify|"
-                 "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|"
-                 "dfine-segment|dfine-obb|yolov8-sam2-q8|yolov8-sam2-f16|sam3-"
+                 "world|yoloe|yolov8n-obb-botsort|yolo11s-obb-botsort|"
+                 "rfdetr-detect|rfdetr-segment|dfine-detect|"
+                 "dfine-segment|dfine-obb|yolov5s-resnet50-f32|yolov5s-"
+                 "resnet50-f16|"
+                 "yolov8-sam2-q8|yolov8-sam2-f16|sam3-"
                  "pvs|"
+                 "yolov5-sam-mobile|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
                  "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm|"
                  "florence2|groundingdino|grounding-sam2|grounding-sam|"
@@ -81,7 +85,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                  "classify-vlm: bearer token (default: saved GUI key)"},
                 {"METRIC_MODEL", "string", "",
                  "Dependency: nested metric / face landmark / OCR detector / "
-                 "grounding / YOLO SAM2 segmenter"},
+                 "grounding / YOLO SAM2 segmenter / ResNet classifier"},
                 {"TEXT_MODEL", "string", "", "YOLO-World/YOLOE text encoder"},
                 {"CONFIDENCE", "float", "",
                  "Score threshold (default: selected model/pipeline; "
@@ -156,8 +160,14 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                                               "grounding-sam",
                                               "openvision",
                                               "yolov8-sam2-q8",
-                                              "yolov8-sam2-f16"};
-        return allowed.contains(value) ? value : QString();
+                                              "yolov8-sam2-f16",
+                                              "yolov5s-resnet50-f32",
+                                              "yolov5s-resnet50-f16",
+                                              "yolov5-sam-mobile"};
+        return allowed.contains(value) || aicore_yolo_tracking_pipeline_by_id(
+                                                  value.toUtf8().constData())
+                       ? value
+                       : QString();
     }
 
     static bool coords(const QString& text, int n, float* out) {
@@ -347,9 +357,17 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
     static ecvAICoreBatch::ModelSource source(const QString& taskName,
                                               const QString& path) {
         const QByteArray name = QFileInfo(path).fileName().toUtf8();
-        // Local recipes have no published URL/digest; never fall back to the
-        // YOLO catalog or invent downloads.
-        if (taskName == QLatin1String("attribute")) return {};
+        if (taskName == QLatin1String("attribute")) {
+            for (int index = 0; index < aicore_attribute_preset_count();
+                 ++index) {
+                const auto* preset = aicore_attribute_preset_at(index);
+                if (preset && name == preset->filename &&
+                    preset->struct_size >= sizeof(*preset))
+                    return {QString::fromUtf8(preset->download_url),
+                            QString::fromLatin1(preset->sha256)};
+            }
+            return {};
+        }
         if (taskName == QLatin1String("groundingdino") ||
             (taskName == QLatin1String("grounding-sam2") ||
              taskName == QLatin1String("grounding-sam")) ||
@@ -426,7 +444,31 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         };
         const auto* sam2Pipeline =
                 aicore_yolo_sam2_pipeline_by_id(taskName.toUtf8().constData());
-        if (sam2Pipeline) {
+        const bool mobileSam = taskName == QLatin1String("yolov5-sam-mobile");
+        const auto* classifyPipeline =
+                aicore_yolo_detect_classify_pipeline_by_id(
+                        taskName.toUtf8().constData());
+        const auto* tracking = aicore_yolo_tracking_pipeline_by_id(
+                taskName.toUtf8().constData());
+        if (mobileSam) {
+            const auto* model =
+                    aicore_yolo_model_by_filename("yolov5s-source-f32.gguf");
+            if (model)
+                append(model->filename, "YOLOv5s-MobileSAM (ViT-Huge)",
+                       model->download_url, taskName);
+        } else if (tracking) {
+            const auto* model =
+                    aicore_yolo_model_by_filename(tracking->detector_filename);
+            if (model)
+                append(model->filename, tracking->display_name,
+                       model->download_url, taskName);
+        } else if (classifyPipeline) {
+            const auto* model = aicore_yolo_model_by_filename(
+                    classifyPipeline->detector_filename);
+            if (model)
+                append(model->filename, classifyPipeline->display_name,
+                       model->download_url, taskName);
+        } else if (sam2Pipeline) {
             const auto* model = aicore_yolo_model_by_filename(
                     sam2Pipeline->detector_filename);
             if (model)
@@ -462,7 +504,10 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
             for (int i = 0; i < aicore_attribute_preset_count(); ++i) {
                 const auto* e = aicore_attribute_preset_at(i);
                 if (e)
-                    append(e->filename, e->display_name, nullptr, "attribute");
+                    append(e->filename, e->display_name,
+                           e->struct_size >= sizeof(*e) ? e->download_url
+                                                        : nullptr,
+                           "attribute");
             }
         } else if (taskName.startsWith("rfdetr")) {
             for (int i = 0; i < aicore_rfdetr_model_count(); ++i) {
@@ -743,27 +788,50 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 aicore_grounding_pipeline_by_id(taskName.toUtf8().constData());
         const auto* sam2Pipeline =
                 aicore_yolo_sam2_pipeline_by_id(taskName.toUtf8().constData());
+        const bool mobileSam = taskName == QLatin1String("yolov5-sam-mobile");
+        const auto* classifyPipeline =
+                aicore_yolo_detect_classify_pipeline_by_id(
+                        taskName.toUtf8().constData());
+        const auto* tracking = aicore_yolo_tracking_pipeline_by_id(
+                taskName.toUtf8().constData());
+        if (tracking && QFileInfo(modelPath).fileName() !=
+                                QString::fromUtf8(tracking->detector_filename))
+            return cmd.error(QStringLiteral(
+                    "Tracking pipeline requires its original detector"));
+        if (classifyPipeline &&
+            QFileInfo(modelPath).fileName() !=
+                    QString::fromUtf8(classifyPipeline->detector_filename))
+            return cmd.error(QStringLiteral(
+                    "Model does not match detection/classification pipeline"));
         if (sam2Pipeline &&
             QFileInfo(modelPath).fileName() !=
                     QString::fromUtf8(sam2Pipeline->detector_filename))
             return cmd.error(
                     QStringLiteral("Model does not match YOLO/SAM2 pipeline"));
+        if (mobileSam && QFileInfo(modelPath).fileName() !=
+                                 QLatin1String("yolov5s-source-f32.gguf"))
+            return cmd.error(QStringLiteral(
+                    "YOLO/MobileSAM requires the original YOLOv5s detector"));
         if (pipeline && QFileInfo(modelPath).fileName() !=
                                 QString::fromUtf8(pipeline->detector_filename))
             return cmd.error(
                     QStringLiteral("Model does not match grounding pipeline"));
         const QString metricPath = B::resolveModelPath(
                 s.args.str("METRIC_MODEL"),
-                (pipeline || sam2Pipeline)
+                (pipeline || sam2Pipeline || mobileSam)
                         ? cacheDir(QStringLiteral("sam3-pvs"))
                         : cache,
                 pipeline ? QString::fromUtf8(pipeline->segmenter_filename)
                 : sam2Pipeline
                         ? QString::fromUtf8(sam2Pipeline->segmenter_filename)
+                : mobileSam ? QStringLiteral("sam-mobile-source-f32.gguf")
+                : classifyPipeline
+                        ? QString::fromUtf8(
+                                  classifyPipeline->classifier_filename)
                         : QString());
         if (!metricPath.isEmpty() &&
             !B::ensureModel(cmd, metricPath,
-                            source((pipeline || sam2Pipeline)
+                            source((pipeline || sam2Pipeline || mobileSam)
                                            ? QStringLiteral("sam3-pvs")
                                            : taskName,
                                    metricPath),
@@ -793,7 +861,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.groundingOutput = s.args.str(
                 "GROUNDING_OUTPUT",
                 pipeline ? QString::fromUtf8(pipeline->default_output_mode)
-                : (sam2Pipeline ||
+                : (sam2Pipeline || mobileSam ||
                    taskName.startsWith(QLatin1String("sam3-")) ||
                    taskName == QLatin1String("dfine-segment"))
                         ? QStringLiteral("polygon")
@@ -810,12 +878,14 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.sliceOverlap = s.args.toFloat("SLICE_OVERLAP", 0.2f);
         global.sliceMergeThreshold = s.args.toFloat("SLICE_MERGE", 0.45f);
         float defaultConfidence =
-                sam2Pipeline ? sam2Pipeline->confidence_threshold
+                mobileSam      ? .25f
+                : sam2Pipeline ? sam2Pipeline->confidence_threshold
                 : pipeline || taskName == QLatin1String("groundingdino") ? .3f
                                                                          : .5f;
         // DFine owns the configured NMS threshold in the GGUF metadata;
         // a nonpositive override selects that value through the public API.
-        float defaultIou = sam2Pipeline ? sam2Pipeline->iou_threshold
+        float defaultIou = mobileSam      ? .45f
+                           : sam2Pipeline ? sam2Pipeline->iou_threshold
                            : taskName.startsWith("dfine-") ? 0.f
                                                            : .7f;
         const QByteArray filename = QFileInfo(modelPath).fileName().toUtf8();
@@ -831,6 +901,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
             if (const auto* entry = aicore_facedetect_model_by_filename(
                         filename.constData()))
                 defaultConfidence = entry->conf_threshold;
+        } else if (classifyPipeline) {
+            defaultConfidence = classifyPipeline->confidence_threshold;
+            defaultIou = classifyPipeline->iou_threshold;
         } else if (!pipeline && !sam2Pipeline) {
             if (const auto* entry =
                         aicore_yolo_model_by_filename(filename.constData())) {

@@ -7,7 +7,10 @@
 
 #include "cloudViewer/aicore/querysplat/QuerySplat.h"
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <limits>
 
 #include "aicore/querysplat_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
@@ -19,19 +22,55 @@ using namespace detail;
 
 struct QuerySplatSession::Impl {
     std::mutex mutex;
+    float opacity_threshold = 0.05f;
+    int tto_steps = 0;
     NativeOwner<aicore_querysplat_ctx, aicore_querysplat_free> context{
             nullptr, aicore_querysplat_free};
 };
 
-QuerySplatSession::QuerySplatSession(const std::string& encoder_path,
-                                     const std::string& decoder_path,
-                                     const std::string& device,
-                                     int threads,
-                                     bool f32_accuracy,
-                                     const std::string& lpips_path,
-                                     double tto_lr,
-                                     double tto_lpips_weight)
+QuerySplatSession::QuerySplatSession(
+        const std::string& encoder_path,
+        const std::string& decoder_path,
+        const std::string& device,
+        int threads,
+        bool f32_accuracy,
+        const std::string& lpips_path,
+        double tto_lr,
+        double tto_lpips_weight,
+        const std::array<int, 2>& image_size,
+        const std::array<float, 3>& background,
+        float opacity_threshold,
+        int tto_steps,
+        const std::vector<int32_t>& tto_snapshot_steps,
+        const std::string& tto_snapshot_dir)
     : impl_(new Impl) {
+    if (tto_steps < 0)
+        throw std::invalid_argument("tto_steps must be nonnegative");
+    if (tto_snapshot_steps.size() >
+        static_cast<size_t>(std::numeric_limits<int32_t>::max()))
+        throw std::invalid_argument("too many TTO snapshot steps");
+    if (std::any_of(tto_snapshot_steps.begin(), tto_snapshot_steps.end(),
+                    [](int32_t step) { return step < 0; }))
+        throw std::invalid_argument("TTO snapshot steps must be nonnegative");
+    if (!tto_snapshot_steps.empty() &&
+        (tto_snapshot_dir.empty() ||
+         !std::filesystem::is_directory(
+                 std::filesystem::u8path(tto_snapshot_dir))))
+        throw std::invalid_argument(
+                "TTO snapshot steps require an existing snapshot directory");
+    impl_->tto_steps = tto_steps;
+    if (image_size != std::array<int, 2>{0, 0} &&
+        (image_size[0] <= 0 || image_size[1] <= 0))
+        throw std::invalid_argument(
+                "image_size must be (0,0) or positive (height,width)");
+    for (float channel : background)
+        if (!std::isfinite(channel) || channel < 0 || channel > 1)
+            throw std::invalid_argument(
+                    "background must contain RGB values in [0,1]");
+    if (!std::isfinite(opacity_threshold) || opacity_threshold < 0 ||
+        opacity_threshold > 1)
+        throw std::invalid_argument("opacity_threshold must be in [0,1]");
+    impl_->opacity_threshold = opacity_threshold;
     if (!std::isfinite(tto_lr) || tto_lr <= 0.0)
         throw std::invalid_argument("tto_lr must be finite and positive");
     if (!std::isfinite(tto_lpips_weight) || tto_lpips_weight < 0.0)
@@ -46,6 +85,18 @@ QuerySplatSession::QuerySplatSession(const std::string& encoder_path,
     if (!options) throw std::bad_alloc();
     aicore_querysplat_options_set_device(options.get(), device.c_str());
     aicore_querysplat_options_set_threads(options.get(), threads);
+    aicore_querysplat_options_set_image_size(options.get(), image_size[0],
+                                             image_size[1]);
+    aicore_querysplat_options_set_bg_color(options.get(), background[0],
+                                           background[1], background[2]);
+    aicore_querysplat_options_set_opacity_threshold(options.get(),
+                                                    opacity_threshold);
+    aicore_querysplat_options_set_tto_steps(options.get(), tto_steps);
+    aicore_querysplat_options_set_tto_snapshot_steps(
+            options.get(), tto_snapshot_steps.data(),
+            static_cast<int32_t>(tto_snapshot_steps.size()));
+    aicore_querysplat_options_set_tto_snapshot_dir(options.get(),
+                                                   tto_snapshot_dir.c_str());
     aicore_querysplat_options_set_f32_accuracy(options.get(),
                                                f32_accuracy ? 1 : 0);
     aicore_querysplat_options_set_tto_lr(options.get(), tto_lr);
@@ -143,7 +194,11 @@ QuerySplatTtoResult QuerySplatSession::RunTTO(int steps) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context)
         throw std::runtime_error("QuerySplatSession is closed");
-    if (steps < 1) throw std::invalid_argument("TTO steps must be positive");
+    if (steps < 0) throw std::invalid_argument("TTO steps must be nonnegative");
+    const int resolved_steps = steps > 0 ? steps : impl_->tto_steps;
+    if (resolved_steps < 1)
+        throw std::invalid_argument(
+                "TTO is disabled (configured tto_steps is zero)");
     auto* ctx = impl_->context.get();
     aicore_querysplat_tto_step* losses = nullptr;
     int32_t loss_count = 0;
@@ -154,8 +209,8 @@ QuerySplatTtoResult QuerySplatSession::RunTTO(int steps) {
         throw std::runtime_error(
                 nativeError(aicore_querysplat_last_error(ctx)));
     const int stride = aicore_querysplat_result_gaussian_stride(ctx);
-    if (!losses || loss_count != steps || !gaussians || gaussian_count <= 0 ||
-        stride <= 0 ||
+    if (!losses || loss_count != resolved_steps || !gaussians ||
+        gaussian_count <= 0 || stride <= 0 ||
         static_cast<uint64_t>(gaussian_count) >
                 SIZE_MAX / static_cast<size_t>(stride))
         throw std::runtime_error("invalid QuerySplat TTO result");
@@ -176,8 +231,8 @@ void QuerySplatSession::ExportPly(const std::string& path) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context)
         throw std::runtime_error("QuerySplatSession is closed");
-    if (aicore_querysplat_export_gaussians_ply(impl_->context.get(),
-                                               path.c_str(), 0.05f))
+    if (aicore_querysplat_export_gaussians_ply(
+                impl_->context.get(), path.c_str(), impl_->opacity_threshold))
         throw std::runtime_error("QuerySplat PLY export failed");
 }
 

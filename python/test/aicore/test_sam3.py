@@ -99,3 +99,84 @@ def test_recipe_inference(ai, recipe, data_root, model_execution, request,
         _ = session.tracker_frame_index
     if display is not None:
         np.testing.assert_array_equal(display.masks[0].alpha, retained_mask)
+
+
+@pytest.mark.parametrize("options", [
+    dict(assoc_iou_threshold=float("nan")),
+    dict(score_threshold=2),
+    dict(nms_threshold=-1),
+    dict(hotstart_delay=-1),
+    dict(max_keep_alive=-1),
+    dict(recondition_every=-1),
+    dict(fill_hole_area=-1),
+    dict(original_sam_input_height=0),
+    dict(original_sam_input_height=1025)
+])
+def test_invalid_tracker_controls(ai, options):
+    with pytest.raises(ValueError):
+        ai.SamSession("absent.gguf", **options)
+
+
+@pytest.mark.aicore_model
+def test_original_sam_input_height(ai, data_root, model_execution, request):
+    import cloudViewer as cv
+    from cloudViewer._aicore_examples import _prepare_recipe
+
+    recipe = next(r for r in ai.example_catalog()
+                  if r["id"] == "sam3/sam-mobile-source-f32.gguf")
+    models, paths = _prepare_recipe(ai, recipe, data_root, {}, {})
+    image = np.asarray(cv.io.read_image(paths[0]))[:, :, :3]
+    h, w = image.shape[:2]
+    with ai.SamSession(**models,
+                       device=request.config.getoption("--aicore-device"),
+                       threads=request.config.getoption("--aicore-threads"),
+                       original_sam_input_height=682) as session:
+        result = session.segment(image,
+                                 boxes=[[w * .2, h * .2, w * .8, h * .8]])
+    assert len(result.masks) == 1
+    assert result.masks[0].alpha.shape == (h, w)
+    assert np.isfinite(result.iou).all()
+
+    sam2 = next(r for r in ai.example_catalog()
+                if r["id"] == "sam3/sam2.1_hiera_tiny_q8_0.gguf")
+    path = ai.prepare_model(sam2["models"]["model_path"], data_root)
+    with pytest.raises(RuntimeError, match="requires an original SAM model"):
+        ai.SamSession(path,
+                      device="cpu",
+                      threads=1,
+                      original_sam_input_height=682)
+
+
+@pytest.mark.aicore_model
+def test_tracker_controls_lifecycle(ai, data_root, model_execution, request):
+    import numpy as np
+    import cloudViewer as cv
+    from cloudViewer._aicore_examples import _prepare_recipe
+    recipe = next(
+        r for r in ai.example_catalog() if r["task"] == "sam3" and r["default"])
+    models, paths = _prepare_recipe(ai, recipe, data_root, {}, {})
+    image = np.asarray(cv.io.read_image(paths[0]))[:, :, :3]
+    mask = np.zeros(image.shape[:2], np.uint8)
+    h, w = mask.shape
+    mask[h // 3:2 * h // 3, w // 3:2 * w // 3] = 255
+    with ai.SamSession(**models,
+                       device=request.config.getoption("--aicore-device"),
+                       threads=request.config.getoption("--aicore-threads"),
+                       score_threshold=0.6,
+                       nms_threshold=0.2,
+                       assoc_iou_threshold=0.3,
+                       hotstart_delay=0,
+                       max_keep_alive=4,
+                       recondition_every=1,
+                       fill_hole_area=0) as session:
+        session.track(image, propagate=False)
+        identity = session.add_instance_from_mask(mask)
+        result = session.track(image, propagate=True)
+        assert identity in result.instance_ids
+        assert result.masks and result.masks[0].alpha.shape == mask.shape
+        retained = result.masks[0].alpha.copy()
+        session.reset_tracker()
+        assert session.tracker_frame_index == 0
+        restarted = session.track(image, propagate=False)
+        assert not restarted.instance_ids
+    np.testing.assert_array_equal(result.masks[0].alpha, retained)

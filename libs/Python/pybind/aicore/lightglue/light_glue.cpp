@@ -21,11 +21,15 @@ void pybind_aicore_lightglue_LightGlue(pybind11::module& ai) {
             "Reusable LightGlue matcher for compatible local "
             "features. Reuse one loaded matcher across image pairs.");
 
-    lightglue.def(py::init<const std::string&, const std::string&, int>(),
+    lightglue.def(py::init<const std::string&, const std::string&, int, double,
+                           int>(),
                   "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+                  py::kw_only(), "min_score"_a = 0.5, "matcher_type"_a = 0,
                   "Load an existing local matcher GGUF without downloading. "
                   "The checkpoint determines the compatible feature family. "
-                  "threads=0 uses the native default.",
+                  "threads=0 uses the native default. min_score filters native "
+                  "matches; "
+                  "matcher_type is 0 auto, 1 SIFT or 2 ALIKED.",
                   py::call_guard<py::gil_scoped_release>());
 
     lightglue.def("match", &aicore::LightGlueSession::Match, "first"_a,

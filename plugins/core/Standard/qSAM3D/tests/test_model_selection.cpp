@@ -67,14 +67,12 @@ TEST_F(Sam3dModelSelectionTest, SourcePreviewTracksTheSelectedImage) {
 TEST_F(Sam3dModelSelectionTest, RequiredFilesFollowQuantizationAndMode) {
     Sam3dDialog dialog;
     auto* quant = dialog.findChild<QComboBox*>("quantization");
-    auto* rmbgQuant = dialog.findChild<QComboBox*>("rmbgQuantization");
     auto* rmbg = dialog.findChild<QCheckBox*>("removeBackground");
     auto* mesh = dialog.findChild<QCheckBox*>("texturedMesh");
     auto* scene = dialog.findChild<QCheckBox*>("sceneMode");
     auto* prompts = dialog.findChild<QLineEdit*>("conceptPrompts");
     auto* masks = dialog.findChild<QLineEdit*>("masksDirectory");
-    ASSERT_TRUE(quant && rmbgQuant && rmbg && mesh && scene && prompts &&
-                masks);
+    ASSERT_TRUE(quant && rmbg && mesh && scene && prompts && masks);
     scene->setChecked(false);
     mesh->setChecked(false);
     rmbg->setChecked(false);
@@ -93,16 +91,25 @@ TEST_F(Sam3dModelSelectionTest, RequiredFilesFollowQuantizationAndMode) {
     EXPECT_EQ(dialog.requiredModelFiles().size(), 6);
     mesh->setChecked(false);
     rmbg->setChecked(true);
-    EXPECT_TRUE(dialog.requiredModelFiles().contains("rmbg_q8.gguf"));
-    rmbgQuant->setCurrentIndex(1);
+    EXPECT_TRUE(dialog.requiredModelFiles().contains("rmbg_q8_corrected.gguf"));
+    auto* rmbgModel = dialog.findChild<QComboBox*>("rmbgQuantization");
+    ASSERT_NE(rmbgModel, nullptr);
+    const int defaultRmbg = rmbgModel->currentIndex();
+    const int f16 = rmbgModel->findData(QStringLiteral("rmbg_f16.gguf"));
+    ASSERT_GE(f16, 0);
+    rmbgModel->setCurrentIndex(f16);
+    EXPECT_EQ(dialog.settings().rmbgModel, QStringLiteral("rmbg_f16.gguf"));
     EXPECT_TRUE(dialog.requiredModelFiles().contains("rmbg_f16.gguf"));
-    EXPECT_FALSE(dialog.requiredModelFiles().contains("rmbg_q8.gguf"));
+    EXPECT_FALSE(
+            dialog.requiredModelFiles().contains("rmbg_q8_corrected.gguf"));
+    rmbgModel->setCurrentIndex(defaultRmbg);
     scene->setChecked(true);
     prompts->setText("chair");
     masks->clear();
     const QString selectedSam = dialog.settings().sam3ModelFile;
     EXPECT_EQ(dialog.requiredModelFiles(true), QStringList{selectedSam});
-    EXPECT_FALSE(dialog.requiredModelFiles().contains("rmbg_f16.gguf"));
+    EXPECT_FALSE(
+            dialog.requiredModelFiles().contains("rmbg_q8_corrected.gguf"));
     prompts->clear();
     masks->setText(temporary.path());
     EXPECT_TRUE(dialog.requiredModelFiles(true).isEmpty());

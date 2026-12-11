@@ -44,21 +44,47 @@ errors, not an invitation to accept local unverified weights.
 `--models default` is the curated low-weight profile: it prefers a quantized
 variant and a small model family when the native catalog provides one. Known
 high-memory diagnostics remain explicit selections. Every task now has a
-no-argument default, including VLX Seek's paired 10B vision/LLM models and
-InstantMesh full generation (estimated at 10,240 MiB for Q8). Their smallest
-complete pipelines still require substantial memory. Documented
+single-task no-argument default, including VLX Seek's paired 10B vision/LLM
+models and InstantMesh full generation (estimated at 10,240 MiB for Q8). The
+batch `default` profile omits VLX Seek's 11.1 GB Q8 composition; choose its
+exact recipe explicitly when you intend to fetch and run it. InstantMesh's
+smallest complete pipeline still requires substantial memory. Documented
 precision failures are replaced by qualified small alternatives where available;
 the remaining default recipes still need independent numerical qualification.
-VLX Seek's Q8 composition downloads approximately 11.1 GB on first use. Its
-no-argument selection is covered by the entry-point checks; real default
-inference remains pending because the complete weights were not cached during
-this verification. Shared preparation retains partial downloads for resumption.
+Shared preparation retains partial downloads for resumption.
 The WeVisOne mask-decoder recipe is also explicit-only: an installed-wheel CPU
 run reached about 30.5 GiB process RSS. This is host-memory evidence, not a
 Vulkan VRAM measurement; inspect the exact recipe before opting into it.
 Weight size does not predict every runtime
 allocation, which also depends on input shape, task options and backend. Use
 `--models all` when the full registered model matrix is intended.
+
+Optional native controls are available on the task scripts and in Python help:
+
+| Task | Example controls |
+|---|---|
+| Depth | `--multi-view`, `--force-joint-multiview`, `--no-fused-graph`, `--keep-graph-buffers`; multi-view returns depth, raw world-to-camera poses, inverse camera matrices and intrinsics for the shared reconstruction viewer/exporter |
+| OpenPCDet | `--score-threshold`, `--nms-threshold`, `--max-boxes`; omitted score/NMS thresholds preserve native per-model settings; a zero box limit preserves the model limit |
+| YOLO | `--top-k`, `--input-size WIDTH HEIGHT`; zero values preserve native defaults, and the selected architecture must support the requested canvas |
+| SAM | `--assoc-iou-threshold`, `--hotstart-delay`, `--max-keep-alive`, `--recondition-every`, `--fill-hole-area`; score/NMS thresholds also initialize tracking. `--original-sam-input-height` accepts 1..1024 for original SAM: default 684, or 682 for the YOLOv5-MobileSAM affine canvas; a nondefault value on another architecture is rejected |
+| SAM3D | `--scene-attributes`, `--pbr`, `--pbr-texture-size`, `--pbr-steps`, `--strict-ss-attention`, `--gs-portable-attention`, `--philox-blocks`, `--disable-moge-cache`; PBR requires a capable native build, the supported CUDA backend, mesh decoding and explicit `--output-dir`. Owned GLB bytes are exported alongside array metadata |
+| InstantMesh | `--grid-scale` controls the reconstruction domain |
+| LightGlue | `--min-score`, `--matcher-type` (auto/SIFT/ALIKED as 0/1/2) |
+| QuerySplat | `--steps` configures optional TTO (`0` disables it), `--tto-snapshot-dir` plus `--tto-snapshot-steps` explicitly saves selected checkpoints; `--image-size HEIGHT WIDTH`, `--background R G B` in [0,1], `--opacity-threshold` controls explicit Gaussian PLY export |
+| TRELLIS | `--shape-dec-placement` (auto/cpu/gpu), mutually exclusive `--sdpa-exact` and `--sdpa-flash`; flash is an explicit precision tradeoff |
+
+For example, run ordered Depth views through the same native multi-view owner:
+
+```bash
+python -m cloudViewer.examples.aicore.depth_inference --multi-view \
+  --input view1.jpg --input view2.jpg --force-joint-multiview
+python -m cloudViewer.examples.aicore.yolo_inference --top-k 10 \
+  --input-size 320 320
+```
+
+These optional controls retain automatic device selection and default to no
+disk output. The Depth `infer_multi(images)` result uses `valid_sizes` in
+`(width, height)` order and camera intrinsics in `(fx, fy, cx, cy)` order.
 
 TRELLIS texture previews use the result's per-vertex PBR base RGB as mesh
 colors when no separate vertex colors are supplied. Metallic, roughness and
@@ -91,6 +117,18 @@ on CPU and Vulkan; nano Q8 fails the unchanged score-error gate on both, and
 F16 fails on Vulkan with the default accumulation policy. Those precisions
 remain explicit selections. Other YOLO heads and the full default task selection
 are not implied to have passed independent numerical acceptance.
+
+Default audit (2026-12-10): the float selections above are temporary numerical
+mitigations, not repaired quantization paths or dataset-level task-quality
+claims. Corrected DeepLSD Q8 candidates passed the unchanged CPU and Vulkan
+gates, but their reports mark them `release_qualified: false`; publication,
+catalog digest replacement and a fresh-cache run remain open. ALIKED Q8 stopped
+at the original/native feature-count mismatch (463 versus 470), before matched
+feature errors were measured, so that result does not establish unusable Q8
+matching quality. LightGlue's plugin still has a first-run SIFT F16 default,
+while its wheel recipe uses F32; those defaults are not yet fully aligned.
+The audit and preserved source-report digests are under
+`/tmp/opencode/aicore-default-audit-20261210/audit.json`.
 
 Native ReID nano F32/F16/Q8 passes the original ONNX cosine gate on CPU and
 Vulkan for the public RGB, 224-pixel embedding path, including enlarged,
@@ -183,6 +221,64 @@ LiDAR wireframes; they are geometry exports, not rendered screenshots. Gaussian
 centers remain a point preview. The original JSON/NPZ prediction arrays are
 unchanged and retain full results, including textures and other task fields.
 File creation/write failures raise an error instead of reporting success.
+
+### Interactive scene settings and reconstruction replay
+
+Every result window has Result and Settings pages. Settings embeds the existing
+`visualization/vis-gui.py` editor: arcball/fly/model navigation, skybox and HDR
+environment, background, axes, lighting profiles, sun direction/color/intensity,
+material presets and shaders. Mesh results, including TRELLIS, also offer
+surface, surface with wireframe, wireframe, vertices, flat and smooth shading.
+Keyboard shortcuts are configurable in Settings; F1 opens help and F10 switches
+pages while the viewport has focus. Text edits and dialogs retain their keys.
+
+Mesh previews retain source materials by default. Material settings provides
+`Use model material`, `Show textures`, lit/unlit/normals/depth views and explicit
+color, metallic and roughness overrides. Turning `Use model material` back on
+restores each mesh's own material maps and scalar values. Surface, wire and
+flat/smooth mode changes preserve UVs, textures and material assignments.
+InstantMesh RGBA atlases keep their UV orientation and alpha; TRELLIS per-vertex
+RGB/metallic/roughness/alpha is baked with the existing tensor mesh UV baker into
+a 1024-square in-memory preview atlas. The original result stays intact, and
+viewing does not write a GLB or texture file. The shared `vis-gui.py` file viewer
+uses `read_triangle_model`/`add_model`, matching Open3D's OBJ/glTF/GLB material
+loading path, including normal and combined occlusion/roughness/metallic maps.
+
+`lingbot_inference.py` reconstructs the ordered input sequence in one persistent
+session and opens one viewer. Play accumulates clouds and cameras, loops at the
+end, and supports frame stepping, timeline dragging, speed and FPS controls.
+Stop / restore returns to the complete reconstruction. Current frame only,
+camera stride/axes/path, confidence filtering and point colors are independent
+scene controls. Camera matrices use the same OpenCV convention as the plugin.
+
+`multi_view_recon_inference.py --recipe multi_view_recon/pi4-q8_0.gguf` enables
+Pi4 tracking by default; `--no-tracking` disables it and `--query-frame` chooses
+the query image. Pi4 uses `max_size_nocrop` resizing by default and the plugin's
+shared geometry-confidence filter. Its viewer supports progressive build,
+smooth camera following, dynamic/static visibility, point trajectories, track
+count/confidence and trail duration. Other reconstruction models retain their
+own output channels; absent pose or tracking heads are not synthesized.
+Render point budget and opacity controls change the display without changing
+predictions; explicit exports retain the full valid reconstruction.
+
+Export result explicitly saves raw JSON/NPZ, full reconstruction PLYs and
+camera/pose metadata, displayed image panels and `viewer.json` settings into a
+fresh directory. Save image captures the selected image or rendered 3D viewport.
+Neither action runs by default. Reopen an exported reconstruction without model
+loading or inference:
+
+```bash
+python examples/Python/aicore/visualize_results.py /path/to/reconstruction
+```
+
+Choose a `.zip` name in Export result to package the same complete scene in a
+ZIP instead of retaining the export directory. The viewer also opens these ZIP
+bundles directly and removes its temporary extraction after the window closes.
+
+The saved scene, mesh mode, shortcuts, point size, camera, frame and replay
+filters are restored; playback starts paused. Trajectory fading uses RGB blending
+in the ImGui renderer, whereas the Qt studio uses per-vertex alpha; screenshots
+from the two renderers are not expected to be pixel-identical.
 
 Use `python -c 'import cloudViewer as cv; print(cv.__file__); print(cv._build_config)'`
 to identify the installed candidate. `AICore_ENABLED` must be true. A CUDA
@@ -307,8 +403,9 @@ the defaults preserve the registered numerical gate configuration.
 The registered QuerySplat TTO recipe is estimated at 24,600 MiB and is
 excluded from `models="default"`; select its exact recipe explicitly only on
 a device with enough memory. The Q8 QuerySplat forward recipe remains in the
-low-weight profile. VLX Seek defaults to its smallest complete Q8 composition;
-its paired 10B vision and LLM weights still require sufficient memory.
+low-weight profile. VLX Seek's direct script keeps its smallest complete Q8
+recipe as its no-argument choice, while the all-task batch profile excludes
+that paired 10B vision and LLM composition.
 `render(view)`
 returns flat RGB planes, reshaped as `(3,result.height,result.width)` for
 display. Do not reinterpret them as interleaved `(H,W,3)` bytes.
@@ -825,7 +922,7 @@ filtered detection list remains available.
 
 CPU, Vulkan and CUDA full-matrix preflight was repeated with VLX-Seek excluded.
 All three stopped before inference on the same 55 scenario definitions across
-18 tasks that lack a qualifying independent numeric reference or threshold.
+17 tasks that lack a qualifying independent numeric reference or threshold.
 The raw reports are local build evidence, not passing numerical acceptance.
 Do not bypass these failures by calling backend parity upstream truth or by
 weakening the strict gate.
@@ -833,3 +930,563 @@ weakening the strict gate.
 Wheel packaging now imports the staged CPU fallback with CUDA hidden before
 creating the wheel and checks its GUI support against the package metadata.
 A mixed GUI/headless pair fails packaging instead of reaching users.
+
+The resumed review also corrected six shared sample entries that still named
+`map_anything` after the task migrated to `multi_view_recon`. The existing native
+catalog contract exposed the mismatch; the wheel catalog test now rejects
+sample owners absent from the public task list. Building the complete fast
+test prerequisites exposed a missing ggml link on the PNG contract target,
+which compiles the shared GGUF-reading utilities. After both corrections, the
+Vulkan/CPU fast selection passed 98 tests and the CUDA build passed 128 tests,
+each with 5 explicit model/reference skips. The PNG checks also passed
+separately with Qt6.
+
+Gaussian F16 validation exposed extra activation rounding in linear layers
+and attention, beyond the model's weight rounding. The owning graph now keeps
+F32 activations for F16/F32 weights, including bounded F32 attention on CUDA.
+The focused scene F32 and F16 comparisons pass the existing cosine and row-error
+gates on CPU, Vulkan and CUDA. An independent PyTorch reference using the
+checkpoint's 145 rounded F16 linear matrices also agrees on all three backends.
+This evidence covers that scene checkpoint, not every Gaussian architecture or
+quantization. The separate six-model F16/F32 Vulkan recipe run passed 12 checks;
+those checks establish executable inference, not independent numerical parity.
+
+The result viewer was checked at 1280x800 and 800x600, including filtering,
+selection, focus and repeated image/3D transitions. Each navigation row now owns
+its Re-center button, so image zoom controls fit the sidebar. The no-argument
+Gaussian example displayed its input, point cloud and depth views without
+creating output files. Offset and overlapping-label rendering passed repeated
+native Qt5 and Qt6 checks; these do not constitute complete Qt application
+workflow acceptance.
+
+The final CUDA/GUI wheel was reinstalled into the original
+`venv-cuda-r28` acceptance environment. Normal import and import with both CUDA
+and Vulkan hidden passed; the latter loaded the GUI-capable CPU module and
+reported CPU automatic selection. Four real offset/overlap label-window tests
+and four runtime contracts passed after reinstall. An additional crowded-anchor
+probe displayed all 24 labels without overlap; with 64 requested labels it
+displayed the 54 that fit the viewport and suppressed the remainder. The viewer's
+filtered detection list retains access to the complete result.
+
+The installed CUDA six-model float sweep remains failed evidence: two runs each
+hit a device-weight allocation failure while a separate OCR process consumed
+shared GPU memory. An isolated object-F32 retry passed, but an isolated scene-F32
+retry still failed allocation. These runs do not establish a complete CUDA
+matrix or a performance result. Gaussian Q8 accuracy, full independent numeric
+references, full Qt application workflows, and native Windows/macOS acceptance
+remain open. The packaged snapshot excludes concurrent YOLO changes made after
+packaging; validate and repackage those separately.
+
+Local resumed-acceptance reports and screenshots are under
+`/tmp/opencode/aicore-resume-20261208/`; these disposable paths are evidence
+locations for this run, not runtime dependencies.
+
+The 2026-12-09 follow-up supersedes the CUDA allocation failure above: the
+installed CUDA wheel completed the isolated six-model Gaussian F16/F32 sweep
+(12 checks). This is executable-inference evidence, not full numerical or
+performance acceptance. A newly packaged Vulkan/CPU GUI wheel was installed in
+a fresh acceptance environment and passed 116 binding checks, 7 tracking checks
+and 9 YOLO checks. Its CPU extension exposes the GUI bindings, and its automatic
+device order is Vulkan then CPU. The wheel SHA-256 is
+`ed0202e7fb1c2db813724cd384fea1bdbe565ee9917d71589d948d009ae3b809`;
+the packaged and installed AICore runtime SHA-256 is
+`f24d61f556f99fd73897590265cb2abcd23db481e9b398b2fedecead710b1dfe`.
+This identifies the tested snapshot; later concurrent source changes require
+their own packaging and verification.
+
+Complete consistency acceptance remains open. The full manifest accuracy audit
+still rejects scenarios that have only backend parity or output invariants;
+VLX-Seek remains excluded at the user's request. Gaussian Q8 comparisons against
+the pinned original PyTorch graph verify all 199 stored weight tensors. Scene
+and object-2dgs pass the existing CPU thresholds, while object fails on CPU,
+CUDA and Vulkan. A temporary CPU diagnostic replacing Flash Attention with
+bounded F32 attention reduced the object maximum row error from 0.03419 to
+0.01032, still above 0.01; that diagnostic is not a shipped graph fix. The
+Gaussian metric selectors now explicitly address the stdout JSON record,
+avoiding ambiguous duplicate metrics from the saved report.
+The repeated CPU matrix also detected a concurrent sample-catalog change, so
+its overall receipt remains invalid even where individual numerical rows pass.
+
+Four Qt5 MultiViewRecon suites and its parity-runner contract passed. The
+rebuilt plugin's dialog was opened and closed through the application RPC,
+but a complete import/inference/scene/export/replay/graceful-shutdown workflow
+has not passed. Matching Qt6 application and native Windows/macOS acceptance
+also remain unverified. Follow-up reports, JUnit results, artifact identities
+and diagnostics are under `/tmp/opencode/final-consistency/`.
+
+The multi-view reconstruction example uses the native ImGui/Filament result
+window with a frame selector, previous/next actions, an input thumbnail, and
+separate Scene/Camera tabs. Its display selector includes input images,
+camera-Z depth (ray distance for MapAnything), confidence, masks and each
+available world/local XYZ pointmap component. Scalar panels include matching
+color legends. Scene controls provide per-view or combined point clouds,
+RGB/view/depth/confidence colors, a confidence percentile filter, camera
+frusta, camera axes and an ordered camera path. The Camera tab shows the
+selected camera position, calibration when published, the camera-to-world
+matrix, and a look-through action. DUSt3R has no pose head; its shared-frame
+pointmaps are displayed without inventing camera poses. Models without a
+calibration head use an illustrative frustum only and export empty intrinsics.
+
+Run `python examples/Python/aicore/multi_view_recon_inference.py` for the cached
+small default with automatic device selection. Add `--output-dir <directory>`
+to export complete dense arrays, per-view and combined PLY clouds, and
+`cameras.json` with raw poses, camera-to-world/world-to-camera matrices,
+`fx, fy, cx, cy` calibration when available, and coordinate conventions.
+`--save-preview` additionally saves PNG panels and display-sized PLY previews.
+The window's **Export reconstruction...** action writes these results only
+after choosing an export destination. Default viewing creates no result files;
+summary text remains in the terminal. The updated wheel must be reinstalled
+for encoded-pose models: camera decoding belongs to `MultiViewReconSession`.
+
+Multi-view visualization acceptance for this update: real DUSt3R no-argument
+startup and VGGT-Omega inference on CPU/CUDA/Vulkan passed; native frame/map
+switching, camera navigation, 800x600 layout, and explicit dense export were
+exercised. Pi3/MapAnything/VGGT/DUSt3R coordinate and padding cases are covered
+by synthetic tests. These functional checks do not establish full-family
+upstream numerical accuracy. The strict selected-model gate currently stops
+before execution because the existing `multi_view_recon` structural scenario
+has no independent numerical threshold; its CPU/CUDA/Vulkan reports and the
+visualization evidence are under `/tmp/opencode/multiview-20261208/`.
+
+The final installed CUDA wheel includes both updated CPU and CUDA Python
+extensions. Camera decoding and native GUI/export were rechecked after
+installation, including CPU fallback with CUDA devices hidden. Wheel identity
+and focused test reports are retained alongside the visualization evidence.
+
+### Shared settings and sequence replay acceptance (2026-12-08)
+
+Pi4 and Lingbot sequence inference, owned camera/track arrays and finite valid
+geometry were exercised on CPU, Vulkan and CUDA, including the official Pi4
+BMX clip. A real TRELLIS fine Q8 mesh was used to exercise all six display
+modes. The standalone scene editor and embedded settings, timeline controls,
+camera following, complete exports and saved scene reopening were checked in
+native ImGui windows. Single/coincident point rendering and transparent point
+materials were repaired in their existing Filament owners and checked in both
+wheel variants. Thin and wide LineSet buffers now preserve uniform colors,
+including camera frusta and mesh wireframes on a white background. Native
+StackedWidget/TabControl mouse routing now follows the displayed page, and the
+replay timeline captures pointer drags. The regression reproduces hidden-page
+interception in the previous wheel. Evidence is under `/tmp/opencode/replay-20261208/`.
+
+These checks establish the tested functionality, not independent upstream
+numerical accuracy or pixel equivalence with the Qt renderer. The strict
+Pi4/Lingbot CPU, Vulkan and CUDA gates stop at the existing manifest accuracy
+contract: six scenarios lack structured numerical thresholds. Full upstream
+model/precision, native Windows/macOS and complete Qt application workflow
+acceptance remain open; no gate was weakened to bypass those requirements.
+
+
+### Stateful tracking without OpenCV
+
+`cloudViewer.aicore.TrackingSession` uses the same model-free native tracker
+as qYOLO and qAnyLabeling. Choose `bytetrack`, `botsort`, `ocsort`,
+`deepocsort`, `fasttrack` or `tracktrack`; original flat tracker YAMLs can
+also be loaded with `TrackingConfig.from_yaml(path)`.
+
+```python
+import numpy as np
+import cloudViewer as cv
+
+config = cv.aicore.TrackingConfig("botsort")
+with cv.aicore.TrackingSession(config) as tracker:
+    detections = np.array([[40, 40, 20, 20, -10, .95, 3, 0]], dtype=float)
+    result = tracker.update(detections, source_id=123, generation=1)
+    boxes = result.boxes
+    tracker.update(np.empty((0, 8)))  # Advance an empty frame.
+    tracker.reset()                  # Start a new sequence, IDs included.
+```
+
+Input rows are `(cx, cy, w, h, angle, score, class_id, idx)` in original
+pixels; `angle=-10` selects axis-aligned boxes. Returned owned float64 rows
+append `track_id`, preserving int32 identities exactly. Optional `image`
+accepts borrowed uint8 gray/RGB/RGBA arrays, including padded rows. Native
+`sparseOptFlow`, `orb`, `sift` and `ecc` GMC need no OpenCV. Optional
+`embeddings` are finite `(N,D)` object-appearance features; `recoveries` are
+`(M,8)` loose-NMS boxes for TrackTrack. Image/embedding dimensions stay fixed
+until reset. `cancel()` suppresses results and requires reset before reuse;
+`close()` waits for active calls. Results remain valid after closing.
+
+Association/GMC execute on CPU; the caller's detector/ReID sessions select
+their own supported inference backend. This API loads no model and does not
+add catalog/download ownership. Video decoding remains the caller's choice.
+An independently enabled SAM3D PBR build may still need OpenCV for inpainting.
+
+The same AICore build can include CPU, CUDA and Vulkan inference backends;
+choose the detector/ReID device per session. `ReidSession.device` reports the
+actual encoder backend and raises after closure. Association/GMC remain CPU
+operations when appearance embeddings come from either GPU backend.
+
+### Gaussian and Qt application follow-up (2026-12-09)
+
+The Gaussian reference now evaluates the pinned original transformer in F64,
+matching the existing qFreeSplatter `hf_dump.py` oracle. It still verifies all
+199 GGUF tensors against the original checkpoint at the stored weight
+precision; the cosine floor of 0.9999 and maximum normalized row error of 0.01
+are unchanged. CPU/CUDA/Vulkan attention retains F32 operands in bounded query
+chunks, with contiguous head batches for Vulkan. The GPU 2DGS graph additionally
+uses short F32 dot products with balanced partial sums; CUDA normalization uses
+the existing strict F32 reduction hint. These reductions are selected by the
+published 2DGS output layout, not a model filename or quantization exception.
+
+The actual Qt5 application completed a Pi4 Q8 CPU workflow using four sampled
+frames of the pinned BMX video: inference, depth/camera insertion, progressive
+point-cloud replay, frame stepping, PLY and `pi4_scene_v1` ZIP export, and normal
+application exit. The exported archive passed CRC verification and contains
+four finite camera-to-world poses. This supersedes the earlier uncompleted
+Qt5 Pi4 workflow only; it does not establish acceptance of every plugin or the
+complete Qt6 application. The Pi4 model dialog exceeds the tested desktop
+height, and qAnyLabeling cannot load without its Qt5 PDF dependency.
+
+Full independent numerical coverage and native Windows/macOS acceptance remain
+open. Current numerical receipts and the Qt5 workflow receipt are retained under
+`/tmp/opencode/aicore-align-20261209/`. These paths identify disposable local
+evidence, not runtime dependencies. Previously tested wheel identities above
+remain scoped to their packaged snapshots; this Gaussian follow-up needs a
+newly packaged and installed wheel before claiming installed-wheel acceptance.
+
+The final native runtime then passed the stored-precision Gaussian Q8 graph
+parity gate on CPU,
+CUDA and Vulkan: three models per backend, two fresh processes per model, with
+199 source weights checked at stored GGUF precision. The worst observed cosine
+was 0.999940 and the worst normalized row error was 0.008766, within the
+existing 0.9999 / 0.01 limits. These comparisons use the quantized candidate
+weights in the reference graph; original-checkpoint Q8 accuracy remains open. The
+release-manifest audit still reports 52 non-VLX scenarios without independent
+numeric contracts; native Windows/macOS, full Qt application acceptance and
+the newly rebuilt installed-wheel snapshot remain open.
+
+The current Qt5 qAnyLabeling target was subsequently rebuilt with the existing
+optional-QtPdf configuration. Its ELF dependencies no longer include QtPdf;
+the actual application registered its action, opened and closed the annotation
+workspace, and exited normally. This supersedes the obsolete-plugin loading
+failure above. The receipt is `gui/current-plugin-receipt.json` under the same
+local evidence directory; it covers plugin loading and workspace lifetime only.
+
+The follow-up Linux CPU/Vulkan GUI wheel includes the Gaussian changes and the
+current YOLO catalog snapshot. Installation checks confirm GUI/rendering bindings
+in the CPU extension, automatic `Vulkan -> CPU` selection, and no bundled CUDA
+artifacts. All 333 selected binding, catalog, example and visualization contracts
+passed. The catalog check exposed three newly added source models without example
+consumers; extending the existing detection and segmentation selectors fixed the
+omission. All three cached local models then passed real installed-wheel CPU and
+Vulkan inference. Their publication and independent upstream acceptance remain
+separate from this functional check.
+
+The exact installed runtime also passed the Gaussian Q8 stored-precision graph
+parity gate on CPU
+and Vulkan: three models per backend and two fresh processes per model. This
+rerun consumed the original PyTorch F64 golden tensors from the preceding native
+gate, verifying model, input, source, checkpoint, receipt and tensor hashes before
+inference. It retained the original comparator, 199 checked source weights and
+0.9999 / 0.01 thresholds. Installed-runtime receipts are
+`wheel/numeric-final/{cpu,vulkan}/report.json`; the packaged and installed library
+identities are recorded in `wheel/installed-identity.json`. These results
+supersede the outstanding installed-wheel follow-up above for this snapshot.
+
+Heavy meshes exposed lost native mouse clicks: polling button state at draw
+time can miss a press and release that both arrive between slow frames. The
+window now feeds ImGui's existing mouse event queue and schedules drawing until
+queued transitions are consumed, including the second layout pass. The renderer
+also reports when Filament defers frame submission so the window can retry an
+unsubmitted frame. Scene caching reuses the existing Open3D-ML approach, and the shared scene editor
+explicitly invalidates the cache after changing lighting or materials.
+
+Actual strict `--full` selections were attempted on CPU, CUDA and Vulkan,
+excluding VLX-Seek as requested. All three stopped before inference at the
+accuracy-contract phase: 52 scenarios still lack independent numerical
+contracts. The receipts are `strict-full/{cpu,cuda,vulkan}/report.json` under
+the same local evidence directory. They are failed preflights, not executed
+full matrices. Completing those references and matrices, native Windows/macOS
+acceptance, and the complete Qt5/Qt6 application workflows remain required.
+
+The material-preview follow-up is recorded under
+`/tmp/opencode/aicore-materials-20261209/`. The installed Linux wheel passed the
+337 selected contracts, a final 53-case visualization rerun and five native GUI
+regressions. Real OBJ, glTF and GLB assets passed texture toggling, original
+material restoration and small-window checks; RGBA and spatial PBR diagnostic
+meshes also passed settings export/restoration without modifying source arrays.
+Pixel comparisons confirm that restoring source materials restores the rendered
+scene. This wheel updates the Python examples while retaining all 209 native
+library files byte-for-byte from the preceding accepted CPU/Vulkan GUI wheel;
+concurrent native edits are outside this packaged snapshot. PBR baking uses
+diagnostic inputs here, not a fresh TRELLIS inference or an upstream numerical
+gate, and does not close the remaining platform or full-application acceptance.
+
+### Selecting task families in the direct examples
+
+Every direct `*_inference.py` accepts `--list-modes`, `--mode`, `--model`
+and `--recipe`. These filter the compiled native example catalog before any
+model preparation. `--model` accepts an asset ID, filename, family prefix or
+glob. An exact `--recipe` must agree with the selected mode/model. With no
+selection, the native default remains authoritative; a narrowed family without
+a default prefers its smallest published precision. This preference does not
+qualify that precision's numerical accuracy.
+
+```bash
+# Inspect modes and models without downloading or loading weights.
+python -m cloudViewer.examples.aicore.yolo_inference --list-modes
+python -m cloudViewer.examples.aicore.yolo_inference --task pose --list
+python -m cloudViewer.examples.aicore.wevisone_inference --list-modes
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --list-modes
+
+# One YOLO entry for all native task heads and published model families.
+python -m cloudViewer.examples.aicore.yolo_inference --task seg
+python -m cloudViewer.examples.aicore.yolo_inference --task cls
+python -m cloudViewer.examples.aicore.yolo_inference --task obb
+python -m cloudViewer.examples.aicore.yolo_inference --task world \
+  --classes '["person", "bus", "car"]'
+python -m cloudViewer.examples.aicore.yolo_inference --task yoloe-text
+python -m cloudViewer.examples.aicore.yolo_inference --model yolov10n-source
+
+# WeVisOne modes select their matching native input/query/proposal fixtures.
+python -m cloudViewer.examples.aicore.wevisone_inference --task point
+python -m cloudViewer.examples.aicore.wevisone_inference --task ocr
+python -m cloudViewer.examples.aicore.wevisone_inference --task segmentation
+python -m cloudViewer.examples.aicore.wevisone_inference --task visual_prompt
+
+# Multi-view architectures share the scene/maps/camera/replay viewer.
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --model pi3x
+python -m cloudViewer.examples.aicore.gaussian_inference --mode scene
+```
+
+YOLO's `--task` aliases `--mode`: `detect`, `seg`, `pose`, `cls`, `obb`,
+`depth`, `semantic`, `reid`, `world`, `yoloe-text` and `yoloe-prompt-free`
+are supported selections. The catalog also lists converted source families,
+face, document and multilingual compositions. Visual prompts remain available
+through `--visual-prompts`; they require a compatible checkpoint containing
+SAVPE weights, as enforced by the native runtime. Classification has a native
+sidebar ranking; dense heads expose their maps and legends, and embeddings
+remain numeric terminal output.
+
+WeVisOne supports `detection`, `referring`, `point`, `count_box`, `count_point`,
+`ocr`, `ocr_grounding`, `segmentation`, `matting`, `visual_prompt` and
+`freeform`. The direct example loads the pixel decoder by default only for
+segmentation/matting; `--decode-masks` and `--no-decode-masks` override that
+choice. `ReferringResult.masks` owns every decoded instance plane after session
+closure; `matte` retains the first plane for compatibility. The viewer overlays
+all instances without duplicating the first and offers each mask as a channel.
+
+Result windows now share the File / Settings / Help menu owner with
+`visualization/vis-gui.py`. File exports are explicit actions; image-only
+results show image settings, while 3D results reuse scene, lighting, skybox and
+material controls. The shared native window system sets the packaged
+CloudViewer icon and Linux X11 application class for all GUI windows.
+Multi-view architecture selection preserves each model's existing output
+channels and Pi4/Lingbot replay controls. No selection forces CUDA: omitted
+`--device` uses the native `auto` policy.
+
+### Family viewer verification (2026-12-09)
+
+The isolated Linux CPU/Vulkan GUI wheel was installed in the clean Python 3.11
+quickstart environment. All 11 YOLO selections and all 11 WeVisOne tasks ran
+on both CPU and Vulkan with explicit functional exports. Multi-view smoke
+inference covered Dust3r, Pi4 and VGGT-Omega-512 at image size 128; the other
+architectures have catalog/selector coverage, not fresh inference evidence.
+Actual native windows passed File/Settings/Help mouse activation, 800x600
+layout, and X11 WM_CLASS/icon-pixel checks for detection, classification,
+instance masks, mesh and Pi4 replay. A real six-person segmentation retained
+all six independent masks on CPU and Vulkan after closing the session.
+CPU single-object segmentation and matting remain pixel-exact against the
+pre-allocation-change results. Missing model confidence is not displayed as
+a fabricated score in the result sidebar.
+
+Evidence is under `/tmp/opencode/aicore-family-ui-20261209/`; these temporary
+receipts do not replace upstream accuracy or platform acceptance. The native
+WeVisOne gate still fails its strict preflight because the detection/matting
+Q8 scenarios lack numeric accuracy thresholds. Full precision/backend truth,
+native Windows/macOS and complete Qt application workflows remain open.
+The real GNOME Dock and Wayland compositor were not visually inspected; X11
+window metadata and the packaged icon were verified directly.
+
+### Numerical reference and option follow-up (2026-12-10)
+
+The release files `rmbg_f16.gguf` and `rmbg_f32.gguf` contain BiRefNet-Swin-L
+weights; the separately named BRIA source conversions have different
+checkpoints and preprocessing. The new BiRefNet reference pins the framework
+revision and weights, compares original-resolution alpha, and preserves the
+existing error limits. Its input uses Pillow antialiased bilinear resizing;
+its output quantizes sigmoid alpha to uint8 before Pillow's default bicubic
+resize. Native selection uses model metadata. The BRIA path and its explicit
+normalized-linear option retain their own semantics. Native backend and
+installed-wheel reruns remain required for these changes.
+
+The initial repaired CPU F16 comparison passed: maximum alpha error 1,
+mean alpha error 0.0000457247 and mask IoU 1.0, with identical repeated
+outputs and unchanged borrowed input. The published Q8 artifact failed the
+unchanged maximum-error limit (105 versus 8), although its mean error
+0.0304344 and IoU 0.999721 passed. It remains excluded from selectable
+models; F16 remains the default. These are focused CPU results, not complete
+backend or release acceptance. Raw receipts, source/model/library hashes and
+the Q8 failure images are preserved under
+`/tmp/opencode/aicore-coverage-20261210/continuation/birefnet-fix2/`.
+
+SAM's direct example now preserves explicitly supplied zero score/NMS
+thresholds instead of replacing them with default values. The default values
+remain 0.5 and 0.1. Constructor and per-call forwarding are both covered by
+the example regression.
+
+The SAM2 32-by-32 automatic-mask reference is retained in
+`core/AICore/tests/data/references/sam2_amg/grid-32.json` with its source,
+checkpoint, input and adapter identities. The validation manifest consumes
+this repository-owned reference instead of a temporary report path.
+
+The shared Depth reference comparator now rejects NaN/Inf in either tensor
+and invalid tolerances before calculating error. Its model-free regression is
+in `test_linalg`; rebuilding and running it is required before using new
+Depth white-box results as accuracy evidence.
+
+The subsequent native BiRefNet gate passed all four F16/F32, optimized/strict
+rows on each of CPU, CUDA and Vulkan. CUDA optimized convolution now preserves
+F32 inputs and weights; only the explicitly selected fast profiles request
+F16 convolution. This reduced the observed maximum alpha error from 20 to 6
+against the unchanged limit of 8. Receipts are in
+`/tmp/opencode/aicore-coverage-20261210/continuation/owner-fix/`.
+BRIA F32 Vulkan passed strict math; its optimized path still requires
+correction. The separate dynamic-U8 export initially failed on all three
+requested backends. Matching the pinned ONNX graph's centered RMS, standard
+Welford LayerNorm and residual SkipLayerNorm arithmetic corrected that failure
+without changing the numeric limits. CPU, CUDA and Vulkan requested-device
+regressions now pass with maximum RGBA error 1, mean alpha error 0.00369799,
+mask IoU 1.0 and identical repeated outputs. This source-quantized graph retains
+its existing CPU routing for source-specific operations, so these receipts do
+not establish GPU kernel parity. The endpoint receipts and isolated tensor
+comparisons are under
+`/tmp/opencode/aicore-coverage-20261210/continuation/norm-fix/` and its sibling
+`u8-taps/`. These native receipts do not certify the
+rebuilt wheel, other tasks, or native platform workflows.
+
+BRIA F32 Vulkan optimized subsequently passed the unchanged original-ONNX
+gate with maximum RGBA error 1, mean alpha error 0.00183699 and mask IoU
+0.99999467. Isolating dispatch showed that the legacy cooperative matmul
+whitelist exceeded the error bound. Optimized now uses scalar Vulkan matmul
+while retaining direct convolution and flash attention; explicit fast profiles
+retain normal dispatch. The production rerun is in
+`/tmp/opencode/aicore-coverage-20261210/continuation/vulkan-fix/`.
+These resource-limited functional runs do not establish performance changes.
+
+### Shared RMBG Q8 correction follow-up (2026-12-10)
+
+The earlier catalog label `RMBG-2.0` was incorrect for the existing
+BiRefNet-Swin-L files; correcting that label does not establish equivalence
+with BRIA RMBG-2.0. The separately converted BRIA models remain selectable.
+The shared default uses the corrected BiRefNet Q8 to preserve the compact
+model preference after the original Q8 failed the alpha-error gate.
+
+The F16 mitigation recorded above is superseded by the corrected shared Q8
+default `rmbg_q8_corrected.gguf`. Its Q8 primary matrices retain compact Q4
+residuals; the native loader reconstructs them before backend upload. The
+original failing Q8 file is unchanged. Model weights, input/output transforms,
+upstream oracle and alpha-error thresholds remain separately pinned. The
+corrected model is 368,469,600 bytes versus F16's 441,451,648 bytes. This does
+not imply lower runtime memory or latency. The new artifact was published in
+`trellis2-ggml` on 2026-12-10 without replacing existing assets; see the qRMBG
+model card for its exact digest and publication evidence.
+
+The installed wheel passed a fresh-data-root default run with no model,
+input or device override, followed by a cache-reuse run with unchanged model,
+sample and archive hashes and modification times. Both runs used
+`--no-visualize` and wrote no prediction files. The downloaded model passed
+the independent Vulkan checkpoint gate with maximum alpha error 1 (limit 8).
+The receipt is
+`/tmp/opencode/rmbg-q8-repair-20261210/published-completion.json`; this focused
+check does not establish GUI or native Windows/macOS acceptance.
+
+### Reconstruction display channels and camera capabilities
+
+All AICore result windows enable the standard scene editor's skymap and world
+axes by default. Saved `viewer.json` settings still take precedence when
+reopening an export. These defaults are local to the AICore examples; the
+general visualization examples and renderer defaults are unchanged.
+
+Reconstruction windows list their available display channels directly under
+Data: input images, depth maps, confidence, valid masks and scalar XYZ point
+maps. Selecting another frame preserves the selected channel. The Camera tab
+remains available while viewing depth or another image channel and shows output
+resolution, unpadded content size, coordinate convention and any returned c2w,
+w2c and intrinsic K matrices. Explicit exports retain the selected channel.
+
+DUSt3R predicts both point maps in the first view's reference frame at arbitrary
+scale. Its depth is the Z component in that same frame, including view 2; it
+does not predict camera poses or intrinsics. The viewer labels this convention,
+omits duplicate local/world maps, disables unavailable camera actions and
+keeps camera arrays empty on export. Use a model with a pose head, such as VGGT
+or Pi3, when camera visualization is required. The smallest-model default is
+unchanged. Source regressions cover absent/present camera matrices and DUSt3R
+map semantics; installed-wheel GUI and export/reopen acceptance must execute
+through the shared desktop heavy-task queue before being claimed complete.
+
+
+### Plugin sample choices and Pi4 video replay
+
+Pi4 recipes use the plugin's verified `pi4-examples-test-data` bundle rather
+than the generic two-view ScanNet fixture. `--list` includes its default BMX
+video, and `--list-examples` prepares the small shared bundle and prints the
+seven official clip keys and their sampling presets. Both entry styles work:
+
+```bash
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --list
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --list-examples
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --example modern_home
+python examples/Python/aicore/multi_view_recon_inference.py --mode pi4 --video input.mp4 --stride 10 --max-frames 8
+# A smaller diagnostic run; this does not exercise the full 150-frame preset.
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --max-frames 4 --image-size 128 --threads 4
+```
+
+Official videos retain the catalog stride, zero-based source indices, source
+FPS and timestamps, with at most 150 sampled frames. Pi4 images and videos use
+the plugin's shared-size, multiple-of-16 Lanczos preprocessing (512 maximum
+side unless overridden). AICore wheels declare the headless OpenCV decoder
+dependency; non-AICore wheels do not acquire it. Pi4 still defaults to Q8 and
+native automatic device selection. The full default clip is substantially
+heavier than the diagnostic four-frame command.
+
+Replay and camera controls are available above both sidebar pages even when
+Data is collapsed; scroll the sidebar when the window is short. Camera views
+are enabled when poses exist; selecting
+a rendered camera enters its view. Frame stepping and timeline dragging enter
+the selected camera, dragging pauses and resumes playback, and Pi4 stops at
+the last frame. Pose and intrinsic matrices show only fields actually predicted
+by the model; Pi4's frustum glyph is illustrative when no intrinsics exist.
+
+Every direct task example supports `--list-samples` without downloading models
+and repeated `--sample ASSET_ID:RELATIVE_MEMBER` for verified input selection.
+An archive ID without a member selects its ordered images; a member glob such
+as `--sample ASSET_ID:'images/*.jpg'` selects a subset. Select a video member
+explicitly when an asset contains multiple members. SAM, YOLO, tagging, relation, LingBot and
+multi-view examples accept video input, with `--stride` and `--max-frames` to
+control sampling; the video default is at most 150 sampled frames.
+Explicit `--max-frames 0` selects all sampled frames, like the LingBot plugin's
+`all` setting; decoded frames are held in memory.
+The LingBot example also accepts `--video-fps` (default 10, matching the plugin)
+and `--sky-sample ASSET_ID` for registered keep masks, matched to image stems
+or six-digit indices after video FPS sampling. For LingBot video input,
+`--max-frames` limits FPS-sampled frames before `--stride` is applied.
+The plugin's Oxford and University mask bundles are available as
+`lingbot-oxford_sky_masks` and `lingbot-university_sky_masks` respectively.
+When those masks need resizing, the Python example currently uses OpenCV
+linear interpolation while the Qt plugin uses Qt smooth scaling before
+thresholding. Sparse mask edges can therefore differ; these routes do not yet
+establish pixel-identical plugin preprocessing or reconstruction results.
+For OpenPCDet, `--frame kitti_000008` or `--frame nuscenes_n015` selects
+the corresponding plugin frame for a compatible model. Scene models also
+load that frame's camera images and calibration; PointRCNN uses its sampled
+point cloud. List the available frame members with `--list-samples`.
+The shared catalog lists the plugin's Image2Mesh, FriendsFaces, SAM3,
+object-detection, GKD and PP-OCR images, including all 100 PP-OCR table pages.
+Their per-member SHA-256 pins are derived after verifying the published archive
+digest. The FriendsFaces video is selectable by YOLO; FreeSplatter's face-video
+capture and selection workflow is not yet exposed by the Gaussian example.
+Selecting another input does not change a model's prompt or calibration needs;
+use the task's existing options for those. Plugin dataset availability, default
+recipe choice and numerical validation fixtures are distinct coverage surfaces.
+The ETH3D scene menu and LingBot scene/video menu still require separate
+catalog/sequence delivery; listing a few parity frames does not establish full
+plugin input-choice parity.
+
+The official Pi4 BMX clip contains 148 frames under the plugin's default
+sampling. A full CPU Qt-worker versus installed-wheel comparison was
+interrupted before the native worker finished; it has no numerical verdict.
+The full-clip native GUI versus wheel replay comparison also remains open.
+The existing short-sequence CPU/Vulkan interaction checks do not establish
+either full-clip parity or independent upstream accuracy.

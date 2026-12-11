@@ -45,13 +45,24 @@ def test_session_help(session_type):
                                              "").partition("\n\n")
         assert signature and separator and description.strip(), (
             session_type.__name__, name, "signature-only or missing help")
-    assert "device: str = 'auto'" in inspect.getdoc(session_type.__init__), (
-        session_type.__name__, "sessions must defer device selection to AICore")
+    constructor = inspect.getdoc(session_type.__init__)
+    if session_type.__name__ == "TrackingSession":
+        assert "config:" in constructor and "CPU" in constructor
+    else:
+        assert "device: str = 'auto'" in constructor, (
+            session_type.__name__,
+            "inference sessions defer device selection to AICore")
 
 
-def test_missing_local_model_fails_without_download(session_type, tmp_path,
-                                                    monkeypatch):
+def test_session_construction_never_downloads(session_type, tmp_path,
+                                              monkeypatch):
     monkeypatch.setenv("CLOUDVIEWER_DATA_ROOT", str(tmp_path / "absent-cache"))
+    if session_type.__name__ == "TrackingSession":
+        from cloudViewer import aicore as ai
+        with session_type(ai.TrackingConfig("bytetrack")) as session:
+            assert session.update(np.empty((0, 8))).boxes.shape == (0, 9)
+        assert not (tmp_path / "absent-cache").exists()
+        return
     line = session_type.__init__.__doc__.splitlines()[0].replace(
         "IntVector[]", "[]")
     args = ast.parse("def " + line + ":\n    pass\n").body[0].args
@@ -116,3 +127,41 @@ def test_public_devices(ai):
     assert ai.is_device_available("auto")
     assert ai.auto_device_order().endswith("CPU")
     assert not ai.is_device_available("cuda:9999")
+
+
+@pytest.mark.parametrize("name,options", [
+    ("DepthSession",
+     dict(force_joint_multiview=True,
+          fused_graph=False,
+          keep_graph_buffers=True)),
+    ("OpenPCDetSession",
+     dict(score_threshold=0.7, nms_threshold=0.2, max_boxes=3)),
+    ("SamSession",
+     dict(score_threshold=0.6,
+          nms_threshold=0.2,
+          assoc_iou_threshold=0.3,
+          hotstart_delay=2,
+          max_keep_alive=4,
+          recondition_every=3,
+          fill_hole_area=8,
+          original_sam_input_height=682)),
+    ("Sam3DSession",
+     dict(scene_attributes=True, pbr=True, pbr_texture_size=512, pbr_steps=2)),
+    ("YoloSession", dict(top_k=1, input_size=(320, 320))),
+    ("LightGlueSession", dict(min_score=0.7, matcher_type=2)),
+    ("TrellisSession",
+     dict(shape_dec_placement="cpu", sdpa_exact=True, sdpa_flash=False)),
+    ("QuerySplatSession",
+     dict(image_size=(224, 448), background=(0, 0, 0), opacity_threshold=0.8)),
+])
+def test_optional_control_signatures(ai, name, options):
+    from .signatures import check
+    cls = getattr(ai, name)
+    line = cls.__init__.__doc__.splitlines()[0]
+    args = ast.parse("def " + line + ":\n    pass\n").body[0].args
+    required = [
+        a.arg for a in args.args[:-len(args.defaults)] if a.arg != "self"
+    ]
+    check(cls.__init__, dict.fromkeys(required, None) | options)
+    if name == "DepthSession":
+        check(cls.infer_multi, {}, 1)

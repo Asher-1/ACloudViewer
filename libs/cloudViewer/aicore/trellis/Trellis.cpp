@@ -31,8 +31,18 @@ void TrellisSession::Close() {
 TrellisSession::TrellisSession(const std::map<std::string, std::string>& paths,
                                const std::string& device,
                                int threads,
-                               const std::string& rmbg_path)
+                               const std::string& rmbg_path,
+                               const std::string& shape_dec_placement,
+                               bool sdpa_exact,
+                               bool sdpa_flash)
     : impl_(new Impl) {
+    if (shape_dec_placement != "auto" && shape_dec_placement != "cpu" &&
+        shape_dec_placement != "gpu")
+        throw std::invalid_argument(
+                "shape_dec_placement must be auto, cpu or gpu");
+    if (sdpa_exact && sdpa_flash)
+        throw std::invalid_argument(
+                "sdpa_exact and sdpa_flash are mutually exclusive");
     requireDevice(device);
     if (!rmbg_path.empty()) requireLocalModel(rmbg_path);
     for (const auto& path : paths) {
@@ -59,6 +69,10 @@ TrellisSession::TrellisSession(const std::map<std::string, std::string>& paths,
     if (!options) throw std::bad_alloc();
     aicore_trellis_options_set_device(options.get(), device.c_str());
     aicore_trellis_options_set_threads(options.get(), threads);
+    aicore_trellis_options_set_shape_dec_placement(options.get(),
+                                                   shape_dec_placement.c_str());
+    aicore_trellis_options_set_sdpa_exact(options.get(), sdpa_exact);
+    aicore_trellis_options_set_sdpa_flash(options.get(), sdpa_flash);
     if (!rmbg_path.empty())
         aicore_trellis_options_set_rmbg_gguf(options.get(), rmbg_path.c_str());
     impl_->context.reset(aicore_trellis_load_opts(&native, options.get()));

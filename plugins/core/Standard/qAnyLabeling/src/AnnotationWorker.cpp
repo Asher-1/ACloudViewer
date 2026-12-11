@@ -10,6 +10,7 @@
 #include <PointProjectionTools.h>
 #include <QtCompat.h>
 
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSet>
@@ -23,6 +24,7 @@
 #include "AnnotationSemantic.h"
 #include "AnnotationTagging.h"
 #include "MaskPolygon.h"
+#include "ObjectTracking.h"
 #include "RelateAnythingDecode.h"
 #include "SlicedDetection.h"
 #include "WeVisOneLabeling.h"
@@ -47,6 +49,8 @@
 #include "aicore/yolo_capi.h"
 
 namespace {
+constexpr int kInferenceThreads = 4;
+
 AnnotationShape rectangle(const aicore_yolo_detection& box,
                           const QString& label) {
     AnnotationShape shape;
@@ -167,14 +171,15 @@ void AnnotationWorker::releaseObjectTagger() {
     m_objectTaggerDevice.clear();
 }
 
+AnnotationWorker::AnnotationWorker() = default;
+
 AnnotationWorker::~AnnotationWorker() {
+    releaseModel();
     aicore_cancel_token_free(m_cancelToken);
-    aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
-    releaseObjectTagger();
-    releaseRelateDetector();
-    if (m_landmarkContext)
-        aicore_facedetect_free(
-                static_cast<aicore_facedetect_ctx*>(m_landmarkContext));
+}
+
+void AnnotationWorker::releaseMainContext() {
+    if (!m_context) return;
     if (m_kind == ModelKind::Depth)
         aicore_depth_free(static_cast<aicore_depth_ctx*>(m_context));
     else if (m_kind == ModelKind::RFDetr)
@@ -210,6 +215,63 @@ AnnotationWorker::~AnnotationWorker() {
         aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
     else
         aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_context));
+    m_context = nullptr;
+}
+
+void AnnotationWorker::releaseMainModel() {
+    releaseMainContext();
+    aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
+    m_groundingSegmenter = nullptr;
+    aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_classifierContext));
+    m_classifierContext = nullptr;
+    if (m_landmarkContext)
+        aicore_facedetect_free(
+                static_cast<aicore_facedetect_ctx*>(m_landmarkContext));
+    m_landmarkContext = nullptr;
+    m_tracker.reset();
+    m_trackingTask.clear();
+    m_modelPath.clear();
+    m_catalogModelFilename.clear();
+    m_metricModelPath.clear();
+    m_ocrLayoutModelPath.clear();
+    m_ocrClassifierModelPath.clear();
+    m_device.clear();
+    m_textModelPath.clear();
+    m_vocabText.clear();
+    m_visualPrompts.clear();
+    m_promptCount = 0;
+    m_kind = ModelKind::Yolo;
+}
+
+void AnnotationWorker::releaseModel() {
+    releaseMainModel();
+    releaseObjectTagger();
+    releaseRelateDetector();
+}
+
+void AnnotationWorker::releaseModelForPath(const QString& path) {
+    const QFileInfo info(path);
+    const QString target = info.canonicalFilePath().isEmpty()
+                                   ? info.absoluteFilePath()
+                                   : info.canonicalFilePath();
+    const auto matches = [&target](const QString& candidate) {
+        if (candidate.isEmpty()) return false;
+        const QFileInfo info(candidate);
+        const QString resolved = info.canonicalFilePath().isEmpty()
+                                         ? info.absoluteFilePath()
+                                         : info.canonicalFilePath();
+        return QDir::cleanPath(resolved) == QDir::cleanPath(target);
+    };
+    if (matches(m_modelPath) || matches(m_metricModelPath) ||
+        matches(m_ocrLayoutModelPath) || matches(m_ocrClassifierModelPath) ||
+        matches(m_textModelPath))
+        releaseMainModel();
+    if (matches(m_relateDetectorPath)) releaseRelateDetector();
+    if (matches(m_objectTaggerPath)) releaseObjectTagger();
+}
+
+void AnnotationWorker::resetTracker() {
+    if (m_tracker) m_tracker->reset();
 }
 
 void AnnotationWorker::infer(const QString& modelPath,
@@ -244,9 +306,15 @@ void AnnotationWorker::infer(const QString& modelPath,
     const bool world = task == QStringLiteral("world");
     const bool yoloe = task == QStringLiteral("yoloe");
     const bool yoloSam2 = task.startsWith(QStringLiteral("yolov8-sam2-"));
+    const bool yoloMobileSam = annotationIsYoloMobileSam(task);
+    const auto* detectClassify = aicore_yolo_detect_classify_pipeline_by_id(
+            task.toUtf8().constData());
     result.replaceShapes =
-            !prompt.preserveShapes &&
-            annotationHasReplaceToggle(task, prompt.catalogModelFilename);
+            detectClassify ||
+            (!prompt.preserveShapes &&
+             annotationHasReplaceToggle(task, prompt.catalogModelFilename));
+    const auto* tracking =
+            aicore_yolo_tracking_pipeline_by_id(task.toUtf8().constData());
     const bool visualPrompt = yoloe && !prompt.visualPrompts.isEmpty();
     QStringList vocabulary;
     if (world || yoloe) {
@@ -299,59 +367,17 @@ void AnnotationWorker::infer(const QString& modelPath,
              (m_ocrLayoutModelPath != prompt.ocrLayoutModelPath ||
               m_ocrClassifierModelPath != prompt.ocrClassifierModelPath)) ||
             (kind == ModelKind::RelateAnything && m_vocabText != relateKey);
+    if (modelChanged || m_trackingTask != task) {
+        m_tracker.reset();
+        m_trackingTask = task;
+    }
     const bool vocabularyChanged =
             (world || yoloe) &&
             (m_textModelPath != prompt.textModelPath ||
              m_promptCount != vocabulary.size() || m_vocabText != prompt.text ||
              (yoloe && m_visualPrompts != prompt.visualPrompts));
     if (m_context && (modelChanged || vocabularyChanged)) {
-        aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
-        m_groundingSegmenter = nullptr;
-        if (m_landmarkContext) {
-            aicore_facedetect_free(
-                    static_cast<aicore_facedetect_ctx*>(m_landmarkContext));
-            m_landmarkContext = nullptr;
-        }
-        if (m_kind == ModelKind::Depth)
-            aicore_depth_free(static_cast<aicore_depth_ctx*>(m_context));
-        else if (m_kind == ModelKind::RFDetr)
-            aicore_rfdetr_free(static_cast<aicore_rfdetr_ctx*>(m_context));
-        else if (m_kind == ModelKind::DFine)
-            aicore_dfine_free(static_cast<aicore_dfine_ctx*>(m_context));
-        else if (m_kind == ModelKind::SAM3)
-            aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_context));
-        else if (m_kind == ModelKind::RMBG)
-            aicore_rmbg_free(static_cast<aicore_rmbg_ctx*>(m_context));
-        else if (m_kind == ModelKind::GKD)
-            aicore_gkd_free(static_cast<aicore_gkd_ctx*>(m_context));
-        else if (m_kind == ModelKind::FaceDetect)
-            aicore_facedetect_free(
-                    static_cast<aicore_facedetect_ctx*>(m_context));
-        else if (m_kind == ModelKind::Ocr)
-            aicore_ocr_context_destroy(static_cast<aicore_ocr_ctx*>(m_context));
-        else if (m_kind == ModelKind::Attribute)
-            aicore_attribute_free(
-                    static_cast<aicore_attribute_ctx*>(m_context));
-        else if (m_kind == ModelKind::DeepLSD)
-            aicore_deeplsd_free(static_cast<aicore_deeplsd_ctx*>(m_context));
-        else if (m_kind == ModelKind::ALIKED)
-            aicore_aliked_free(static_cast<aicore_aliked_ctx*>(m_context));
-        else if (m_kind == ModelKind::Ram)
-            aicore_tagging_free(static_cast<aicore_tagging_ctx*>(m_context));
-        else if (m_kind == ModelKind::RelateAnything)
-            aicore_relation_free(static_cast<aicore_relation_ctx*>(m_context));
-        else if (m_kind == ModelKind::VisionLanguage)
-            aicore_vision_language_free(
-                    static_cast<aicore_vision_language_ctx*>(m_context));
-        else if (m_kind == ModelKind::Grounding)
-            aicore_grounding_free(
-                    static_cast<aicore_grounding_ctx*>(m_context));
-        else if (m_kind == ModelKind::WeVisOne)
-            aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
-        else
-            aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_context));
-        m_context = nullptr;
-        m_metricModelPath.clear();
+        releaseMainModel();
     }
     if (!m_context) {
         const QByteArray deviceBytes = device.toUtf8();
@@ -365,6 +391,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_depth_options_set_device(options, deviceBytes.constData());
+            aicore_depth_options_set_threads(options, kInferenceThreads);
             if (metricModelPath.isEmpty()) {
                 m_context =
                         aicore_depth_load_opts(pathBytes.constData(), options);
@@ -393,6 +420,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_sam3_options_set_device(options, deviceBytes.constData());
+            aicore_sam3_options_set_threads(options, kInferenceThreads);
             aicore_sam3_options_set_sam2_profile(
                     options, AICORE_SAM2_PROFILE_XANYLABELING);
             m_context = aicore_sam3_load_opts(pathBytes.constData(), options);
@@ -415,6 +443,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_rfdetr_options_set_device(options, deviceBytes.constData());
+            aicore_rfdetr_options_set_threads(options, kInferenceThreads);
             m_context = aicore_rfdetr_load_opts(pathBytes.constData(), options);
             aicore_rfdetr_options_free(options);
             if (!m_context) {
@@ -436,6 +465,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_dfine_options_set_device(options, deviceBytes.constData());
+            aicore_dfine_options_set_threads(options, kInferenceThreads);
             m_context = aicore_dfine_load_opts(pathBytes.constData(), options);
             aicore_dfine_options_free(options);
             if (!m_context) {
@@ -457,6 +487,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_rmbg_options_set_device(options, deviceBytes.constData());
+            aicore_rmbg_options_set_threads(options, kInferenceThreads);
             aicore_rmbg_options_set_math_profile(options, "strict");
             aicore_rmbg_options_set_normalized_linear_matting(options, 1);
             m_context = aicore_rmbg_load_opts(pathBytes.constData(), options);
@@ -478,6 +509,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             auto options = aicore_grounding_default_options();
             options.model_path = pathBytes.constData();
             options.device = deviceBytes.constData();
+            options.threads = kInferenceThreads;
             auto* context = aicore_grounding_create(&options);
             if (!aicore_grounding_ready(context)) {
                 result.error =
@@ -505,6 +537,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             auto options = aicore_vision_language_default_options();
             options.model_path = pathBytes.constData();
             options.device = deviceBytes.constData();
+            options.threads = kInferenceThreads;
             auto* context = aicore_vision_language_create(&options);
             if (!aicore_vision_language_ready(context)) {
                 result.error = QString::fromUtf8(
@@ -542,6 +575,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_wevisone_free_buffer(cache);
             aicore_wevisone_options_set_device(options,
                                                deviceBytes.constData());
+            aicore_wevisone_options_set_threads(options, kInferenceThreads);
             aicore_wevisone_options_set_size(options, entry->family);
             aicore_wevisone_options_set_precision(options, entry->quantization);
             aicore_wevisone_options_set_models_dir(options,
@@ -574,6 +608,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_gkd_options_set_device(options, deviceBytes.constData());
+            aicore_gkd_options_set_threads(options, kInferenceThreads);
             m_context = aicore_gkd_load_opts(pathBytes.constData(), options);
             aicore_gkd_options_free(options);
             if (!m_context) {
@@ -597,6 +632,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             }
             aicore_facedetect_options_set_device(options,
                                                  deviceBytes.constData());
+            aicore_facedetect_options_set_threads(options, kInferenceThreads);
             m_context =
                     aicore_facedetect_load_opts(pathBytes.constData(), options);
             if (m_context && task == QStringLiteral("facedetect-dense")) {
@@ -637,6 +673,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             auto options = aicore_attribute_default_options();
             options.model_path = pathBytes.constData();
             options.device = deviceBytes.constData();
+            options.threads = kInferenceThreads;
             auto* context = aicore_attribute_create(&options);
             if (!aicore_attribute_ready(context)) {
                 result.error =
@@ -666,6 +703,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             options.det_model_path = detBytes.constData();
             options.rec_model_path = pathBytes.constData();
             options.device = deviceBytes.constData();
+            options.n_threads = kInferenceThreads;
             // X-AnyLabeling's PPOCRv4.parse_args, rather than the standalone
             // PaddleOCR 3.x pipeline defaults. All image processing stays in
             // the public OCR runtime.
@@ -719,6 +757,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_deeplsd_options_set_device(options, deviceBytes.constData());
+            aicore_deeplsd_options_set_threads(options, kInferenceThreads);
             auto* context =
                     aicore_deeplsd_load_opts(pathBytes.constData(), options);
             aicore_deeplsd_options_free(options);
@@ -745,6 +784,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_aliked_options_set_device(options, deviceBytes.constData());
+            aicore_aliked_options_set_threads(options, kInferenceThreads);
             aicore_aliked_options_set_max_keypoints(options, 1024);
             aicore_aliked_options_set_resize_long_edge(options, 1024);
             auto* context =
@@ -769,7 +809,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_tagging_options opts = aicore_tagging_default_options();
             opts.model_path = pathBytes.constData();
             opts.device = deviceBytes.constData();
-            opts.threads = 8;
+            opts.threads = kInferenceThreads;
             opts.generate_caption = task.contains(QStringLiteral("caption"));
             opts.cpu_precision = AICORE_TAGGING_CPU_AUTO;
 
@@ -791,7 +831,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_relation_options relOpts = aicore_relation_default_options();
             relOpts.model_path = pathBytes.constData();
             relOpts.device = deviceBytes.constData();
-            relOpts.threads = 8;
+            relOpts.threads = kInferenceThreads;
             relOpts.max_boxes = unsigned(prompt.relate.maxBoxes);
             relOpts.topk = 128;
             relOpts.decompose = 1;
@@ -846,6 +886,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_yolo_options_set_device(options, deviceBytes.constData());
+            aicore_yolo_options_set_threads(options, kInferenceThreads);
             // Upstream YOLO adapters use the full export canvas.
             aicore_yolo_options_set_letterbox_auto(options, 0);
             aicore_yolo_options_set_mask_policy(
@@ -918,6 +959,10 @@ void AnnotationWorker::infer(const QString& modelPath,
         const QByteArray model = metricModelPath.toUtf8();
         const QByteArray selectedDevice = device.toUtf8();
         aicore_sam3_options_set_device(options, selectedDevice.constData());
+        aicore_sam3_options_set_threads(options, kInferenceThreads);
+        if (yoloMobileSam) {
+            aicore_sam3_options_set_original_sam_input_height(options, 682);
+        }
         aicore_sam3_options_set_sam2_profile(options,
                                              AICORE_SAM2_PROFILE_XANYLABELING);
         m_groundingSegmenter =
@@ -1693,18 +1738,21 @@ void AnnotationWorker::infer(const QString& modelPath,
                     aicore_rfdetr_options* o = aicore_rfdetr_options_new();
                     aicore_rfdetr_options_set_device(o,
                                                      deviceBytes.constData());
+                    aicore_rfdetr_options_set_threads(o, kInferenceThreads);
                     m_relateDetector = aicore_rfdetr_load_opts(
                             detectorBytes.constData(), o);
                     aicore_rfdetr_options_free(o);
                 } else if (dfine) {
                     aicore_dfine_options* o = aicore_dfine_options_new();
                     aicore_dfine_options_set_device(o, deviceBytes.constData());
+                    aicore_dfine_options_set_threads(o, kInferenceThreads);
                     m_relateDetector = aicore_dfine_load_opts(
                             detectorBytes.constData(), o);
                     aicore_dfine_options_free(o);
                 } else {
                     aicore_yolo_options* o = aicore_yolo_options_new();
                     aicore_yolo_options_set_device(o, deviceBytes.constData());
+                    aicore_yolo_options_set_threads(o, kInferenceThreads);
                     aicore_yolo_options_set_conf_thres(
                             o, options.detectConfidence);
                     aicore_yolo_options_set_iou_thres(o, options.detectIou);
@@ -2605,7 +2653,8 @@ void AnnotationWorker::infer(const QString& modelPath,
     auto* context = static_cast<aicore_yolo_ctx*>(m_context);
     aicore_yolo_set_detect_thresholds(context, float(confidence),
                                       float(prompt.iouThreshold), 0);
-    if ((task == QStringLiteral("detect") || yoloSam2 ||
+    if ((task == QStringLiteral("detect") || tracking || yoloSam2 ||
+         yoloMobileSam || detectClassify ||
          task == QStringLiteral("segment")) &&
         !world) {
         std::vector<QByteArray> names;
@@ -2621,7 +2670,60 @@ void AnnotationWorker::infer(const QString& modelPath,
             return;
         }
     }
-    if (yoloSam2) {
+    if (detectClassify) {
+        if (!m_classifierContext) {
+            auto* options = aicore_yolo_options_new();
+            if (options) {
+                const QByteArray selectedDevice = device.toUtf8();
+                const QByteArray classifierPath = metricModelPath.toUtf8();
+                aicore_yolo_options_set_device(options,
+                                               selectedDevice.constData());
+                aicore_yolo_options_set_threads(options, kInferenceThreads);
+                aicore_yolo_options_set_input_size(options, 224, 224);
+                m_classifierContext = aicore_yolo_load_opts(
+                        classifierPath.constData(), options);
+                aicore_yolo_options_free(options);
+            }
+            if (!m_classifierContext) {
+                result.error =
+                        QString::fromUtf8(aicore_yolo_last_error(nullptr));
+                if (result.error.isEmpty())
+                    result.error = tr("Unable to load classification model");
+                result.replaceShapes = false;
+                emit finished(result);
+                return;
+            }
+        }
+        std::unique_ptr<aicore_yolo_detect_classify_result,
+                        decltype(&aicore_yolo_detect_classify_result_free)>
+                output(aicore_yolo_detect_classify_image(
+                               context,
+                               static_cast<aicore_yolo_ctx*>(
+                                       m_classifierContext),
+                               &view),
+                       aicore_yolo_detect_classify_result_free);
+        if (!output) {
+            result.error = QString::fromUtf8(aicore_yolo_last_error(context));
+            result.replaceShapes = false;
+        } else {
+            for (int i = 0; i < aicore_yolo_detect_classify_count(output.get());
+                 ++i) {
+                const auto row =
+                        aicore_yolo_detect_classify_at(output.get(), i);
+                const auto& box = row.detection;
+                AnnotationShape shape;
+                shape.label = className(
+                        aicore_yolo_detect_classify_class_name(output.get(), i),
+                        row.class_id);
+                shape.type = QStringLiteral("rectangle");
+                shape.points = {{box.x1, box.y1},
+                                {box.x2, box.y1},
+                                {box.x2, box.y2},
+                                {box.x1, box.y2}};
+                result.shapes.append(std::move(shape));
+            }
+        }
+    } else if (yoloSam2) {
         if (prompt.groundingOutput != QLatin1String("polygon") &&
             prompt.groundingOutput != QLatin1String("rectangle") &&
             prompt.groundingOutput != QLatin1String("rotation")) {
@@ -2688,6 +2790,188 @@ void AnnotationWorker::infer(const QString& modelPath,
             }
         }
         if (!result.error.isEmpty()) result.replaceShapes = false;
+    } else if (yoloMobileSam) {
+        if (prompt.groundingOutput != QLatin1String("polygon") &&
+            prompt.groundingOutput != QLatin1String("rectangle")) {
+            result.error = tr("Unsupported YOLO/MobileSAM output mode");
+            result.replaceShapes = false;
+            emit finished(result);
+            return;
+        }
+        if (!ensureSegmenter()) {
+            result.replaceShapes = false;
+            emit finished(result);
+            return;
+        }
+        auto* segmenter = static_cast<aicore_sam3_ctx*>(m_groundingSegmenter);
+        if (aicore_sam3_context_model_type(segmenter) !=
+            AICORE_SAM3_MODEL_SAM) {
+            result.error = tr("YOLO/MobileSAM requires an original SAM model");
+            result.replaceShapes = false;
+            emit finished(result);
+            return;
+        }
+        const bool manualPrompt = !prompt.positive.isEmpty() ||
+                                  !prompt.negative.isEmpty() || prompt.useBox;
+        if (manualPrompt) {
+            QImage rgb = image.convertToFormat(QImage::Format_RGB888);
+            std::vector<aicore_sam3_point> positive, negative;
+            positive.reserve(size_t(prompt.positive.size()));
+            negative.reserve(size_t(prompt.negative.size()));
+            for (const QPointF& point : prompt.positive)
+                positive.push_back({float(point.x()), float(point.y())});
+            for (const QPointF& point : prompt.negative)
+                negative.push_back({float(point.x()), float(point.y())});
+            aicore_sam3_pvs_prompt request{};
+            request.pos_points = positive.empty() ? nullptr : positive.data();
+            request.n_pos_points = int(positive.size());
+            request.neg_points = negative.empty() ? nullptr : negative.data();
+            request.n_neg_points = int(negative.size());
+            request.use_box = int(prompt.useBox);
+            if (prompt.useBox)
+                request.box = {
+                        float(prompt.box.left()), float(prompt.box.top()),
+                        float(prompt.box.right()), float(prompt.box.bottom())};
+            request.multimask = 0;
+            const aicore_image_view rgbView{
+                    rgb.constBits(), rgb.width(), rgb.height(),
+                    size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
+            std::unique_ptr<aicore_sam3_seg_result,
+                            decltype(&aicore_sam3_seg_result_free)>
+                    masks(aicore_sam3_segment_pvs_image_view(
+                                  segmenter, &request, &rgbView),
+                          aicore_sam3_seg_result_free);
+            if (aicore_cancel_token_requested(m_cancelToken)) {
+                result.error = tr("Inference cancelled");
+            } else if (!masks) {
+                result.error =
+                        QString::fromUtf8(aicore_sam3_last_error(segmenter));
+            } else {
+                const int maskCount = aicore_sam3_seg_det_count(masks.get());
+                if (maskCount > 0) {
+                    const auto mask = aicore_sam3_seg_mask_at(masks.get(), 0);
+                    const auto contours = refinedMaskPolygons(
+                            static_cast<const uint8_t*>(mask.data), mask.width,
+                            mask.height, mask.row_stride_bytes,
+                            prompt.maskEpsilon);
+                    const int contourCount =
+                            prompt.groundingOutput == QLatin1String("rectangle")
+                                    ? (contours.isEmpty() ? 0 : 1)
+                                    : contours.size();
+                    for (int contourIndex = 0; contourIndex < contourCount;
+                         ++contourIndex) {
+                        const auto& contour = contours.at(contourIndex);
+                        if (contour.size() < 3) continue;
+                        AnnotationShape shape;
+                        shape.label =
+                                prompt.label.isEmpty()
+                                        ? QStringLiteral("AUTOLABEL_OBJECT")
+                                        : prompt.label;
+                        shape.type = prompt.groundingOutput;
+                        if (shape.type == QLatin1String("rectangle")) {
+                            const QRectF bounds =
+                                    QPolygonF(contour).boundingRect();
+                            shape.points = {
+                                    bounds.topLeft(),
+                                    bounds.topRight() + QPointF(1, 0),
+                                    bounds.bottomRight() + QPointF(1, 1),
+                                    bounds.bottomLeft() + QPointF(0, 1)};
+                        } else {
+                            shape.points = contour;
+                            shape.points.append(shape.points.first());
+                        }
+                        shape.mask = instanceMask(
+                                static_cast<const uint8_t*>(mask.data),
+                                mask.width, mask.height, mask.row_stride_bytes,
+                                pixels.size());
+                        result.shapes.append(std::move(shape));
+                    }
+                }
+            }
+            result.replaceShapes = false;
+        } else {
+            QImage rgb = image.convertToFormat(QImage::Format_RGB888);
+            const aicore_image_view rgbView{
+                    rgb.constBits(), rgb.width(), rgb.height(),
+                    size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
+            if (aicore_yolo_detect_image(context, &view) != 0) {
+                result.error =
+                        QString::fromUtf8(aicore_yolo_last_error(context));
+            } else if (aicore_cancel_token_requested(m_cancelToken)) {
+                result.error = tr("Inference cancelled");
+            } else {
+                const int detectionCount = aicore_yolo_detection_count(context);
+                result.shapes.reserve(detectionCount);
+                for (int i = 0; i < detectionCount; ++i) {
+                    if (aicore_cancel_token_requested(m_cancelToken)) {
+                        result.error = tr("Inference cancelled");
+                        result.shapes.clear();
+                        break;
+                    }
+                    const auto detection = aicore_yolo_detection_at(context, i);
+                    const int x1 = int(detection.x1);
+                    const int y1 = int(detection.y1);
+                    const int x2 = int(detection.x2);
+                    const int y2 = int(detection.y2);
+                    aicore_sam3_pvs_prompt request{};
+                    request.box = {float(x1), float(y1), float(x2), float(y2)};
+                    request.use_box = 1;
+                    request.multimask = 0;
+                    std::unique_ptr<aicore_sam3_seg_result,
+                                    decltype(&aicore_sam3_seg_result_free)>
+                            masks(aicore_sam3_segment_pvs_image_view(
+                                          segmenter, &request, &rgbView),
+                                  aicore_sam3_seg_result_free);
+                    if (aicore_cancel_token_requested(m_cancelToken)) {
+                        result.error = tr("Inference cancelled");
+                        result.shapes.clear();
+                        break;
+                    }
+                    if (!masks) {
+                        result.error = QString::fromUtf8(
+                                aicore_sam3_last_error(segmenter));
+                        result.shapes.clear();
+                        break;
+                    }
+                    if (aicore_sam3_seg_det_count(masks.get()) <= 0) continue;
+                    const auto mask = aicore_sam3_seg_mask_at(masks.get(), 0);
+                    const auto contours = refinedMaskPolygons(
+                            static_cast<const uint8_t*>(mask.data), mask.width,
+                            mask.height, mask.row_stride_bytes,
+                            prompt.maskEpsilon);
+                    auto contour =
+                            std::find_if(contours.cbegin(), contours.cend(),
+                                         [](const QVector<QPointF>& polygon) {
+                                             return polygon.size() >= 3;
+                                         });
+                    if (contour == contours.cend()) continue;
+                    AnnotationShape shape;
+                    shape.label = className(
+                            aicore_yolo_detection_class_name(context, i),
+                            detection.class_id);
+                    shape.type = prompt.groundingOutput;
+                    if (shape.type == QLatin1String("rectangle")) {
+                        const QRectF bounds =
+                                QPolygonF(*contour).boundingRect();
+                        shape.points = {bounds.topLeft(),
+                                        bounds.topRight() + QPointF(1, 0),
+                                        bounds.bottomRight() + QPointF(1, 1),
+                                        bounds.bottomLeft() + QPointF(0, 1)};
+                    } else {
+                        shape.points = *contour;
+                        shape.points.append(shape.points.first());
+                    }
+                    shape.mask = instanceMask(
+                            static_cast<const uint8_t*>(mask.data), mask.width,
+                            mask.height, mask.row_stride_bytes, pixels.size());
+                    shape.extra.insert(QStringLiteral("score"),
+                                       double(detection.score));
+                    result.shapes.append(std::move(shape));
+                }
+            }
+            if (!result.error.isEmpty()) result.replaceShapes = false;
+        }
+        if (!result.error.isEmpty()) result.shapes.clear();
     } else if (task == QStringLiteral("detect") || world) {
         std::vector<QByteArray> names;
         std::vector<const char*> classPointers;
@@ -2895,18 +3179,69 @@ void AnnotationWorker::infer(const QString& modelPath,
             }
             aicore_yolo_pose_result_free(pose);
         }
-    } else if (task == QStringLiteral("obb")) {
+    } else if (task == QStringLiteral("obb") || tracking) {
         aicore_yolo_obb_result* obb = aicore_yolo_obb_image(context, &view);
         if (!obb)
             result.error = QString::fromUtf8(aicore_yolo_last_error(context));
         else {
-            for (int i = 0; i < aicore_yolo_obb_count(obb); ++i) {
-                const aicore_yolo_obb_box box = aicore_yolo_obb_at(obb, i);
+            namespace T = cloudViewer::tracking;
+            std::vector<T::TrackedBox> tracks;
+            if (tracking && !m_tracker) {
+                T::TrackConfig config;
+                T::default_tracker_config(tracking->tracker_type, config);
+                config.gmc_method = tracking->gmc_method;
+                config.track_high_thresh = tracking->track_high_threshold;
+                config.track_low_thresh = tracking->track_low_threshold;
+                config.new_track_thresh = tracking->new_track_threshold;
+                config.track_buffer = tracking->track_buffer;
+                config.match_thresh = tracking->match_threshold;
+                config.fuse_score = tracking->fuse_score != 0;
+                config.proximity_thresh = tracking->proximity_threshold;
+                config.appearance_thresh = tracking->appearance_threshold;
+                config.with_reid = false;
+                m_tracker = T::create_tracker(config);
+                if (!m_tracker)
+                    result.error = tr("Unable to create object tracker");
+            }
+            // The original adapter does not advance the tracker on an empty
+            // detection set. If association returns no active rows it keeps
+            // the original detections without group ids.
+            if (m_tracker && aicore_yolo_obb_count(obb) > 0 &&
+                !aicore_cancel_token_requested(m_cancelToken)) {
+                T::FrameInput input;
+                for (int i = 0; i < aicore_yolo_obb_count(obb); ++i) {
+                    const auto box = aicore_yolo_obb_at(obb, i);
+                    T::TrackDet det;
+                    det.cx = box.cx;
+                    det.cy = box.cy;
+                    det.w = box.w;
+                    det.h = box.h;
+                    det.angle = box.angle;
+                    det.score = box.score;
+                    det.class_id = box.class_id;
+                    det.idx = i;
+                    input.dets.push_back(det);
+                }
+                const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
+                const T::RgbFrame frame{rgb.width(), rgb.height(),
+                                        rgb.constBits(),
+                                        size_t(rgb.bytesPerLine())};
+                input.frame = &frame;
+                tracks = m_tracker->update(input);
+            }
+            const int count = tracks.empty() ? aicore_yolo_obb_count(obb)
+                                             : int(tracks.size());
+            for (int i = 0; i < count && result.error.isEmpty(); ++i) {
+                const int sourceIndex = tracks.empty() ? i : tracks[i].det.idx;
+                const aicore_yolo_obb_box box =
+                        aicore_yolo_obb_at(obb, sourceIndex);
                 AnnotationShape shape;
-                shape.label = className(aicore_yolo_obb_class_name(obb, i),
-                                        box.class_id);
+                shape.label =
+                        className(aicore_yolo_obb_class_name(obb, sourceIndex),
+                                  box.class_id);
                 aicore_yolo_obb_polygon polygon{};
-                if (aicore_yolo_obb_polygon_at(obb, i, &polygon) != 0) {
+                if (aicore_yolo_obb_polygon_at(obb, sourceIndex, &polygon) !=
+                    0) {
                     result.error = tr("Invalid oriented-box polygon");
                     break;
                 }
@@ -2914,11 +3249,25 @@ void AnnotationWorker::infer(const QString& modelPath,
                 for (int point = 0; point < 4; ++point)
                     shape.points.append(QPointF(polygon.xy[2 * point],
                                                 polygon.xy[2 * point + 1]));
+                if (!tracks.empty()) {
+                    const auto& row = tracks[i];
+                    applyOrientedBox(shape, row.det.cx, row.det.cy, row.det.w,
+                                     row.det.h, row.det.angle);
+                    shape.extra.insert(QStringLiteral("group_id"),
+                                       row.track_id);
+                }
                 shape.extra.insert(QStringLiteral("score"), double(box.score));
                 result.shapes.append(shape);
             }
+            if (aicore_cancel_token_requested(m_cancelToken)) {
+                resetTracker();
+                result.error = tr("Object tracking cancelled");
+            }
+            if (!result.error.isEmpty()) result.shapes.clear();
             aicore_yolo_obb_result_free(obb);
         }
+        if (tracking && aicore_cancel_token_requested(m_cancelToken))
+            resetTracker();
     } else if (task == QStringLiteral("classify")) {
         aicore_yolo_classify_result* cls =
                 aicore_yolo_classify_image(context, &view);
@@ -2966,7 +3315,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                        requested = device.toUtf8();
             options.model_path = path.constData();
             options.device = requested.constData();
-            options.threads = 4;
+            options.threads = kInferenceThreads;
             m_objectTagger = aicore_tagging_create(&options);
             m_objectTaggerPath = prompt.objectTaggingModelPath;
             m_objectTaggerDevice = device;

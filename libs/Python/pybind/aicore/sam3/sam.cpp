@@ -41,14 +41,27 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             ai, "SamSession",
             "Reusable prompt segmentation and stateful tracking session.");
 
-    sam.def(py::init<const std::string&, const std::string&, int, int, int>(),
+    sam.def(py::init<const std::string&, const std::string&, int, int, int,
+                     float, float, float, int, int, int, int, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
-            "image_size"_a = 0, "sam2_profile"_a = 0,
+            "image_size"_a = 0, "sam2_profile"_a = 0, py::kw_only(),
+            "score_threshold"_a = 0.5f, "nms_threshold"_a = 0.1f,
+            "assoc_iou_threshold"_a = 0.1f, "hotstart_delay"_a = 15,
+            "max_keep_alive"_a = 30, "recondition_every"_a = 16,
+            "fill_hole_area"_a = 16, "original_sam_input_height"_a = 684,
             "Load a local model without downloads. image_size=0 keeps its "
             "native encoder resolution. sam2_profile=0 preserves the native "
             "SAM2 preprocessing/attention contract; 1 selects X-AnyLabeling "
             "float Pillow bilinear resizing and F32 matrix operations; "
             "2 selects its camera predictor contract. "
+            "score_threshold/nms_threshold initialize both prompt and tracker "
+            "defaults. assoc_iou_threshold controls track association; "
+            "hotstart_delay, max_keep_alive and recondition_every are frame "
+            "counts. fill_hole_area is a mask area in pixels. "
+            "original_sam_input_height selects the original SAM affine canvas "
+            "height in [1,1024]; 684 preserves the native default and 682 "
+            "matches YOLOv5-MobileSAM. A nondefault height requires an "
+            "original SAM model; canvas width stays 1024. "
             "device='auto' permits fallback; explicit unavailable devices "
             "raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());

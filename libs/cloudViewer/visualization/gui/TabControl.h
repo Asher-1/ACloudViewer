@@ -29,6 +29,7 @@ public:
     void Layout(const LayoutContext& context) override;
 
     DrawResult Draw(const DrawContext& context) override;
+    EventResult Mouse(const MouseEvent& event) override;
 
     void SetOnSelectedTabChanged(std::function<void(int)> on_changed);
 

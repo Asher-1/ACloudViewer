@@ -64,6 +64,7 @@ def resolve_build_binary(name, build_root=None):
     candidates.extend((
         root / "bin" / binary_name,
         root / "bin" / "aicore_tests" / binary_name,
+        root / "bin" / "plugin_test" / binary_name,
         requested,
     ))
     expanded = []

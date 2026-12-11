@@ -18,6 +18,8 @@
 #include <QSettings>
 #include <QTimer>
 #include <QUrl>
+#include <cmath>
+#include <limits>
 
 namespace {
 
@@ -42,6 +44,54 @@ QString messageSuffix(const QJsonObject& body) {
 // Python "x is None" over obj.get(key): a missing key and a JSON null.
 bool isNone(const QJsonValue& value) {
     return value.isUndefined() || value.isNull();
+}
+
+// Match Python int() for JSON numbers, integer strings, and booleans while
+// keeping the point coordinates inside the plugin's int representation.
+bool toPythonInt(const QJsonValue& value, int* result) {
+    if (value.isDouble()) {
+        const double number = std::trunc(value.toDouble());
+        if (!std::isfinite(number) ||
+            number < std::numeric_limits<int>::min() ||
+            number > std::numeric_limits<int>::max())
+            return false;
+        *result = static_cast<int>(number);
+        return true;
+    }
+    if (value.isString()) {
+        bool ok = false;
+        const qlonglong number = value.toString().toLongLong(&ok);
+        if (!ok || number < std::numeric_limits<int>::min() ||
+            number > std::numeric_limits<int>::max())
+            return false;
+        *result = static_cast<int>(number);
+        return true;
+    }
+    if (value.isBool()) {
+        *result = value.toBool() ? 1 : 0;
+        return true;
+    }
+    return false;
+}
+
+// Match Python float() for JSON numbers, decimal strings, and booleans. JSON
+// annotation results must remain finite numeric values.
+bool toPythonFloat(const QJsonValue& value, double* result) {
+    double number = 0.0;
+    if (value.isDouble()) {
+        number = value.toDouble();
+    } else if (value.isString()) {
+        bool ok = false;
+        number = value.toString().toDouble(&ok);
+        if (!ok) return false;
+    } else if (value.isBool()) {
+        number = value.toBool() ? 1.0 : 0.0;
+    } else {
+        return false;
+    }
+    if (!std::isfinite(number)) return false;
+    *result = number;
+    return true;
 }
 
 }  // namespace
@@ -222,13 +272,17 @@ void GroundingDinoApiClient::pollStatus(const QString& statusUrl,
                          int xyxy[4] = {0, 0, 0, 0};
                          bool numeric = true;
                          for (int i = 0; i < 4; ++i) {
-                             if (!bbox.at(i).isDouble()) {
+                             if (!toPythonInt(bbox.at(i), &xyxy[i])) {
                                  numeric = false;
                                  break;
                              }
-                             xyxy[i] = int(bbox.at(i).toDouble());
                          }
                          if (!numeric) continue;
+                         double score = 0.0;
+                         if (!toPythonFloat(
+                                     object.value(QStringLiteral("score")),
+                                     &score))
+                             continue;
                          // Upstream str(label).
                          const QString label =
                                  object.value(QStringLiteral("category"))
@@ -243,8 +297,7 @@ void GroundingDinoApiClient::pollStatus(const QString& statusUrl,
                                              QJsonArray{xyxy[2], xyxy[1]},
                                              QJsonArray{xyxy[2], xyxy[3]},
                                              QJsonArray{xyxy[0], xyxy[3]}}},
-                                 {QStringLiteral("score"),
-                                  object.value(QStringLiteral("score"))},
+                                 {QStringLiteral("score"), score},
                          });
                      }
                  }

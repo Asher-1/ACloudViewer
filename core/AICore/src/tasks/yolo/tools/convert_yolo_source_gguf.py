@@ -2540,6 +2540,7 @@ def main():
         torch.set_num_threads(args.threads)
         if trained_obb:
             import yaml
+            from ultralytics.nn.modules import SPPF
             from ultralytics.nn.tasks import OBBModel
 
             topology = yaml.safe_load(inputs["topology"].read_text())
@@ -2550,6 +2551,11 @@ def main():
             model = OBBModel(topology, nc=len(classes), verbose=False)
             model = model.cpu().float().eval()
             model.names = dict(enumerate(classes))
+            # These pinned exports activate cv1 before SPPF pooling. The
+            # newer topology constructor disables that historical SiLU.
+            for layer in model.modules():
+                if isinstance(layer, SPPF):
+                    layer.cv1.act = torch.nn.SiLU()
         else:
             model = converter.YOLO(str(
                 args.checkpoint)).model.cpu().float().eval()

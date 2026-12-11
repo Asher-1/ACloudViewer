@@ -17,12 +17,6 @@
 
 namespace rmbg {
 
-struct Q8Block {
-    ggml_fp16_t d;
-    int8_t qs[32];
-};
-static_assert(sizeof(Q8Block) == 34, "GGML Q8_0 block layout changed");
-
 static bool decode_f32(const WeightTensor &tensor, std::vector<float> &out) {
     size_t n = 1;
     for (int64_t dim : tensor.shape) n *= (size_t)dim;
@@ -32,22 +26,11 @@ static bool decode_f32(const WeightTensor &tensor, std::vector<float> &out) {
         std::memcpy(out.data(), tensor.bytes.data(), tensor.bytes.size());
         return true;
     }
-    if (tensor.type == GGML_TYPE_F16 &&
-        tensor.bytes.size() == n * sizeof(ggml_fp16_t)) {
-        const auto *src =
-                reinterpret_cast<const ggml_fp16_t *>(tensor.bytes.data());
-        for (size_t i = 0; i < n; ++i) out[i] = ggml_fp16_to_fp32(src[i]);
-        return true;
-    }
-    if (tensor.type == GGML_TYPE_Q8_0 && n % 32 == 0 &&
-        tensor.bytes.size() == n / 32 * sizeof(Q8Block)) {
-        const auto *src =
-                reinterpret_cast<const Q8Block *>(tensor.bytes.data());
-        for (size_t block = 0; block < n / 32; ++block) {
-            const float scale = ggml_fp16_to_fp32(src[block].d);
-            for (size_t lane = 0; lane < 32; ++lane)
-                out[block * 32 + lane] = scale * src[block].qs[lane];
-        }
+    const auto *traits = ggml_get_type_traits(tensor.type);
+    const size_t block = ggml_blck_size(tensor.type);
+    if (traits && traits->to_float && n % block == 0 &&
+        tensor.bytes.size() == n / block * ggml_type_size(tensor.type)) {
+        traits->to_float(tensor.bytes.data(), out.data(), n);
         return true;
     }
     out.clear();
@@ -69,6 +52,12 @@ bool WeightMap::merge_gguf(const char *path, std::string &err) {
         err = open_error;
         return false;
     }
+    const int format_key = gguf_find_key(g, "rmbg.weight_format");
+    const bool corrected_q8 =
+            format_key >= 0 &&
+            gguf_get_kv_type(g, format_key) == GGUF_TYPE_STRING &&
+            std::strcmp(gguf_get_val_str(g, format_key),
+                        "q8_0+q4_0-residual-v1") == 0;
     int nt = gguf_get_n_tensors(g);
     for (int i = 0; i < nt; ++i) {
         const char *name = gguf_get_tensor_name(g, i);
@@ -83,6 +72,46 @@ bool WeightMap::merge_gguf(const char *path, std::string &err) {
     }
     gguf_free(g);
     ggml_free(ctx);
+    // The corrected Q8 artifact stores the Q8 primary weights and a Q4
+    // quantization-error residual. Reconstruct each matrix once at its
+    // owner, before any backend uploads it. No alternate model is loaded.
+    // CPU/CUDA already expand compact weights; Vulkan must see the same
+    // corrected matrix instead of its uncorrected native Q8 kernel path.
+    std::vector<std::string> corrected;
+    size_t residual_count = 0;
+    for (const auto &item : tensors) {
+        if (item.first.size() >= 9 &&
+            item.first.compare(item.first.size() - 9, 9, ".residual") == 0)
+            ++residual_count;
+        if (item.second.type != GGML_TYPE_Q8_0) continue;
+        const auto *residual = get_tensor((item.first + ".residual").c_str());
+        if (!corrected_q8 && !residual) continue;
+        if (!corrected_q8 || !residual || residual->type != GGML_TYPE_Q4_0 ||
+            residual->shape != item.second.shape) {
+            err = "invalid RMBG Q8 residual: " + item.first;
+            return false;
+        }
+        corrected.push_back(item.first);
+    }
+    if ((corrected_q8 && corrected.empty()) ||
+        residual_count != corrected.size()) {
+        err = "incomplete or orphaned RMBG Q8 residual matrices";
+        return false;
+    }
+    for (const auto &name : corrected) {
+        auto &base = tensors.at(name);
+        std::vector<float> values, residual;
+        if (!decode_f32(base, values) ||
+            !decode_f32(tensors.at(name + ".residual"), residual)) {
+            err = "cannot decode RMBG Q8 residual: " + name;
+            return false;
+        }
+        for (size_t i = 0; i < values.size(); ++i) values[i] += residual[i];
+        base.type = GGML_TYPE_F32;
+        base.bytes.resize(values.size() * sizeof(float));
+        std::memcpy(base.bytes.data(), values.data(), base.bytes.size());
+        tensors.erase(name + ".residual");
+    }
     return true;
 }
 

@@ -192,3 +192,195 @@ cold preparation or documented native continuation. The complete model/backend
 numerical matrix, QuerySplat TTO, and the CUDA wheel
 still require their own passing reports. Windows/macOS have static compatibility
 review only; native acceptance on those platforms is left to the user as agreed.
+
+## Python and shared visualization audit, 2026-12-09
+
+Task discovery is complete for the installed catalog, but option and capability
+parity is not. The audit finds 32 native catalog tasks, 887 model records, 885
+recipes and 35 Python session classes. Every catalog model has a recipe consumer,
+and the advertised recipe methods are bound. This is interface evidence, not
+execution or independent accuracy for every model. In particular:
+
+- OpenPCDet does not expose native score/NMS thresholds or the maximum box count.
+- DepthSession exposes single-image depth, not the depth C ABI's multi-view/pose
+  and joint-attention entry points.
+- YOLO does not expose native top-k or input-size overrides.
+- SAM3 does not expose all native tracking association, keep-alive,
+  reconditioning and hole-fill controls.
+- SAM3D copies available UV/texture results but cannot request scene attributes
+  or the separately gated CUDA PBR assembly through its Python constructor.
+- Optional InstantMesh grid scale, LightGlue score, QuerySplat render/export
+  controls and TRELLIS placement/SDPA controls still need delivery decisions.
+
+### Delivery of the six option findings
+
+The six findings above describe the pre-delivery snapshot. The corresponding
+sessions, Python bindings and executable examples now expose these native
+controls through optional keyword arguments:
+
+| Owner | Added controls and outputs |
+|---|---|
+| Depth | `infer_multi(images)` returns owned depth, world-to-camera pose, inverse camera transforms and intrinsics; joint attention, fused graphs and graph-buffer retention remain native options. The example reuses the reconstruction camera/point-map/export adapter |
+| OpenPCDet | Score/NMS thresholds and maximum boxes. Unspecified thresholds retain the native per-model defaults; `max_boxes=0` preserves native configuration |
+| YOLO | `top_k` and `input_size=(width,height)`; zero values preserve native defaults |
+| SAM3 | Tracker score/NMS, association IoU, hot-start delay, maximum keep-alive, reconditioning interval and hole-fill area reach native tracker creation. `original_sam_input_height` preserves the native 684 default; 682 selects the YOLOv5-MobileSAM affine canvas, with native rejection for non-original-SAM models |
+| SAM3D | Scene attributes, optional PBR texture size/steps, capability bits and owned `pbr_glb` bytes. PBR still requires a native PBR-enabled CUDA build, mesh decoding and an explicitly requested PLY path |
+| Other optional controls | InstantMesh `grid_scale`, LightGlue minimum score and matcher type, QuerySplat `(height,width)` and RGB render background plus PLY opacity threshold, and TRELLIS shape-decoder placement/SDPA overrides |
+
+Existing positional arguments remain valid. Device selection stays in AICore;
+these controls add no shared visualization dependency. Optional PBR support is
+not implied by the default CPU/Vulkan wheel. Binary export follows the existing
+explicit-output boundary, and empty PBR results create no additional file.
+
+The rebuilt Linux CPython 3.11 CPU/Vulkan GUI wheel has SHA-256
+`b59916070d6670b2ee93b31d1267c247703392ad4cacf6d80207f83576530544`.
+It includes the concurrent YOLO confidence-default correction and matching
+native car/bus OBB recipe metadata. The original wheel, intermediate
+Python-only refresh and final member comparison are retained. The facade
+extension is unchanged; the final runtime matches the native gate artifact.
+Installed functional results, command exit statuses, initial failed diagnostics,
+model outputs and artifact identities are retained under
+`/tmp/opencode/aicore-options-20261209/receipt.json`. The final wheel passes
+400 interface/example checks, 54 visualization adapter checks and eight
+native contract executables. The selected nondefault inference controls pass
+8/8 CPU and 9/9 Vulkan cases, including normal CPU TRELLIS process exit.
+The original batches and exit diagnostic were interrupted at the user's
+resource-convergence request; their logs and partial outputs remain recorded
+as interrupted. Their replacements ran serially through one outer
+`~/.local/bin/paseo-heavy` entry, with at most six logical CPUs and four
+inference threads. Both model batches and the outer launcher exited zero;
+`queued-reruns.json` links each interrupted item to its replacement. These
+resource-limited runs are functional evidence, not performance evidence.
+The saved CPU/Vulkan InstantMesh and TRELLIS outputs also pass finite-coordinate,
+nonempty-mesh and triangle-index checks; their file hashes are retained.
+The independent CPU/Vulkan gate
+still fails for missing authenticated scheduler provenance and pinned SAM2 AMG
+goldens; its model budget also leaves larger scenarios outside execution.
+This CUDA-disabled artifact does not establish CUDA numerical or float-sweep
+acceptance.
+SAM3D scene attributes have a positive Vulkan run with the valid 25/12 sampling
+trajectory; that full CPU trajectory and successful optional CUDA PBR assembly
+remain unverified. These limits do not turn signature or backend parity checks
+into independent numerical acceptance.
+
+Setter-name matching alone is not a parity test. InstantMesh generation fields,
+SAM3 score/NMS prompt fields and QuerySplat TTO steps are already exposed through
+methods. WeVisOne and VLX Seek precision/component selection uses explicit
+catalog-resolved model paths. Native tensor dumps and frozen-input diagnostics
+need not become public example flags. The mandatory inventory and delivery gate
+now lives in the AICore skill's `references/python-wheel.md`.
+
+### Earlier shared visualization evidence
+
+The shared visualization diff contains general renderer/widget fixes; task
+layout, filtering, playback and exports remain in the example adapters. None of
+the shared changes introduces an AICore dependency or task-specific branch.
+Comparison used the corresponding local Open3D GUI/rendering owners, with the
+following ACloudViewer-specific reasons and boundaries:
+
+| Shared owner | Reason and preserved behavior |
+|---|---|
+| LineSetBuffers | ACloudViewer stores a uniform LineSet color on the entity and clears its per-line array. Use that color instead of unconditional white; per-line colors still take precedence and the default entity remains white. Both thin and thick paths are covered |
+| PointCloudBuffers | Match the existing tensor path for a single point or coincident points: only an empty renderable bounding box receives a small extent. Point coordinates and ordinary cloud bounds are unchanged |
+| defaultUnlitTransparency | FilamentScene already sets `srgbColor` for both unlit shaders. Declare the missing parameter and use the opaque shader's conversion, keeping the default conversion disabled and retaining the alpha formula. Python verifies the default color path; the C++ `sRGB_vertex_color` true branch is not exposed as a Python property and is not claimed as exercised |
+| StackedWidget / TabControl | Match mouse dispatch to the page actually drawn so hidden image widgets cannot consume visible-page events. Keep the tab strip under ImGui control |
+| Window / FilamentRenderer | Queue native mouse transitions so a full click between slow frames survives; retain redraw requests from the second layout pass and retry skipped Filament frames. Restore the original public `void Renderer::BeginFrame()` contract and query Filament's existing frame state through a nonvirtual accessor |
+| GLFW resources/window | Package the existing application icon and set the Linux X11 class/instance. This adds no Qt or inference dependency. Native Dock/Wayland and other-platform appearance still require platform acceptance |
+
+The rebuilt CPU/Vulkan GUI wheel differs from the previous candidate only in
+its Python extension and wheel RECORD; `libAICore` and every other packaged member
+are unchanged. Installed checks pass for ordinary geometry colors/depth,
+transparent-material switching, hidden-page mouse routing, queued clicks,
+offset/dense labels, multiple windows and three successive GUI runs. A separate
+legacy Visualizer check passes add/update, image/depth capture, remove and
+destroy. Interface/catalog tests retain their skipped inference/numeric rows;
+these checks do not certify all visualization features, native Windows/macOS,
+the full Qt application, or the full independent numerical matrix.
+
+The reported multi-view process hang is not yet reproduced in the tested clean
+environment. The real installed default module entry exits with code zero after
+native window closure in three consecutive runs. The actual File/Close action
+and Pi4 scene-key/playback followed by closure also exit normally without
+replacing the example's run/tick handlers. No forced process exit or global
+renderer teardown was introduced. Closing a window is not sufficient evidence
+to close the reported finding: the failing interpreter/artifact and close path
+still need to be identified and its blocked thread stack captured.
+
+Current evidence and artifact hashes are retained under
+`/tmp/opencode/aicore-wheel-audit-20261209/`: `artifact-diff.json`, `coverage.json`,
+`coverage-findings.json`, the installed pytest JUnit reports, native-close
+receipts and `visualization-final.patch`. These are scoped Linux wheel checks;
+the existing incomplete numerical and native-platform acceptance entries above
+remain open.
+
+### Numerical owner follow-up (2026-12-10)
+
+The native BiRefNet F16/F32 optimized/strict gate now passes four rows on each
+of CPU, CUDA and Vulkan. CUDA optimized convolution preserves F32 input and
+weights; explicit fast profiles retain F16 convolution. The original published
+Q8 checkpoint remains excluded after failing its unchanged maximum alpha error
+limit. SAM2's repository-owned 32-by-32 automatic-mask reference also passes
+CPU, CUDA and Vulkan with 21 masks and minimum matched-mask IoU 1.0.
+
+The separate BRIA source dynamic-U8 export now passes its original ONNX gate
+with maximum RGBA error 1 after reusing the existing centered, Welford and
+residual normalization owners for the corresponding source operators. Its
+source-specific CPU routing is unchanged; requested CUDA/Vulkan regressions
+do not establish GPU kernel parity. BRIA F32 Vulkan optimized also passes with
+maximum RGBA error 1 after removal of the inaccurate legacy cooperative
+matmul whitelist. Direct convolution and flash attention remain enabled.
+The same change passes all four BiRefNet Vulkan rows and the three native
+RMBG contract/image/preprocessing tests.
+
+Receipts are under
+`/tmp/opencode/aicore-coverage-20261210/continuation/`: `owner-fix/`,
+`norm-fix/`, `vulkan-fix/` and `matrix/`. Earlier failed or interrupted attempts
+retain their original verdicts in `interruption-ledger.json`. These are
+resource-limited correctness checks, not performance measurements. The next
+installed-wheel rerun must still verify current artifact identity, six
+nondefault inference controls, ordinary visualization regressions and actual
+module-window closure. Full independent numerical and native-platform
+acceptance remain separate open gates.
+
+### Installed-wheel stuck review (2026-12-10)
+
+The subsequent source audit found a new native SAM affine-input control missing
+from the installed facade. `original_sam_input_height` now passes through the
+existing `SamSession`, pybind constructor and SAM example, retaining the native
+684 default and 1..1024 bounds. Height 682 has positive installed-wheel CPU and
+Vulkan inference checks; non-original SAM models reject this nondefault value.
+These checks establish option delivery, not upstream mask accuracy.
+
+The rebuilt Linux CPU/Vulkan GUI wheel has SHA-256
+`86b0252f10e4c568d9a72e61a2d289c560d4cb21e0e97c55a3ad555c9c265c75`.
+Its interface/example checks and ordinary GUI regressions pass, while skipped
+model cases remain unaccepted. Both the isolated environment and default Python
+now load this artifact. Three unmodified no-argument multi-view module runs and
+one Pi4 run exit after native window closure; the default interpreter also passes
+the no-argument close path and corrected-Q8 RMBG selection without output files.
+The native icon matches the packaged resource. The owned X server is explicitly
+reaped and the outer shared launcher exits zero. Earlier title-assumption and
+X-server-cleanup attempts remain interrupted/incomplete; they are not passes.
+The original intermittent desktop hang remains unreproduced.
+
+Gaussian Q8 diagnosis separates stored-weight error from native CPU arithmetic:
+on the pinned input, native output closely matches an upstream forward using
+the decoded Q8 weights, while both fail the original-checkpoint gate. Retaining
+only the output projection as F32 also fails that unchanged gate, so it is not
+a qualified repair. The diagnostic reference never replaces upstream truth or
+changes a default model. Further quantization work needs layer-local sensitivity
+and calibration against the original checkpoint before another candidate.
+
+Current full-matrix metadata preflight still rejects 46 accuracy contracts on
+each backend, across 11 tasks; it executes no inference. Native Windows/macOS,
+the complete Qt application and full numerical acceptance remain open. The
+original complete CPU option selection, including the valid SAM3D 25/12
+trajectory, is retained in the retry queue without shortened sampling.
+Reports, source/artifact identities and interrupted-attempt receipts are under
+`/tmp/opencode/aicore-stuck-review-20261210/`; `sam-wheel-completion.json`,
+`default-wheel-run-receipt.json`, `current-contract-*.json`,
+`gaussian-q8-diagnosis.json`, `gaussian-head-candidate-receipt.json` and
+`retry-queue.json` distinguish each scope. Resource-limited checks establish no
+performance gain. Candidate optimization owners are the existing Pi4 track
+refresh loop and Gaussian bounded-attention chunk assembly; both require
+matched-output checks and controlled A/B evidence before a speed claim.

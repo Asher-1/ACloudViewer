@@ -25,6 +25,8 @@ public:
                 const std::string& device = "auto",
                 int threads = 0);
     ~ReidSession();
+    /// Actual inference backend; throws after Close().
+    std::string Device() const;
     EmbeddingResult Embed(const aicore_image_view& image,
                           const std::vector<std::array<float, 4>>& boxes);
     void Close();

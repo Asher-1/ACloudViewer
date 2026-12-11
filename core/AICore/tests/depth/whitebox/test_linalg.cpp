@@ -9,7 +9,10 @@
 // Pure host math, no GGUF needed -> always runs.
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "tasks/depth/linalg.hpp"
+#include "tests/depth/whitebox/parity.hpp"
 
 using namespace aicore::depth::linalg;
 
@@ -17,6 +20,24 @@ namespace {
 // Fixed test matrix matching the torch reference generated in the harness.
 constexpr double A[9] = {2.0, -1.0, 0.3, 0.5, 3.0, 1.0, -0.7, 0.2, 2.5};
 }  // namespace
+
+TEST(DepthParity, RejectsNonfiniteValuesAndInvalidTolerances) {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    for (const float invalid : {nan, inf, -inf}) {
+        EXPECT_FALSE(da_parity::compare({invalid}, {1}, "candidate", 0, 0));
+        EXPECT_FALSE(da_parity::compare({1}, {invalid}, "reference", 0, 0));
+        EXPECT_FALSE(da_parity::compare({invalid}, {invalid}, "both", 0, 0));
+        EXPECT_FALSE(da_parity::compare({1}, {1}, "atol", invalid, 0));
+        EXPECT_FALSE(da_parity::compare({1}, {1}, "rtol", 0, invalid));
+    }
+    EXPECT_FALSE(da_parity::compare({1}, {1}, "atol", -1, 0));
+    EXPECT_FALSE(da_parity::compare({1}, {1}, "rtol", 0, -1));
+    EXPECT_FALSE(da_parity::compare({}, {}, "empty", 0, 0));
+    EXPECT_TRUE(da_parity::compare({1}, {1}, "exact", 0, 0));
+    EXPECT_TRUE(da_parity::compare({1.01f}, {1}, "tolerance", 0.02f, 0));
+    EXPECT_FALSE(da_parity::compare({1.03f}, {1}, "outside", 0.02f, 0));
+}
 
 TEST(DepthLinalg, DeterminantMatchesReference) {
     EXPECT_NEAR(det3(A), 17.21, 1e-9);

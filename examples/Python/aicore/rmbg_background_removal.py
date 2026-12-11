@@ -13,10 +13,10 @@ import cloudViewer as cv
 import numpy as np
 
 if __package__ in (None, ""):
-    from _common import input_paths
+    from _common import (add_rmbg_options, input_paths, rmbg_options_from_args)
     from visualize_results import show_result
 else:
-    from ._common import input_paths
+    from ._common import (add_rmbg_options, input_paths, rmbg_options_from_args)
     from .visualize_results import show_result
 
 
@@ -26,7 +26,8 @@ def remove_background(model,
                       device="auto",
                       data_root=None,
                       threads=0,
-                      visualize=None):
+                      visualize=None,
+                      session_options=None):
     if not cv.aicore.is_device_available(device):
         raise ValueError("Unavailable AICore device: " + device)
     paths = [Path(p) for p in images]
@@ -40,8 +41,10 @@ def remove_background(model,
     if visualize is None:
         visualize = root is None
     outputs = []
-    with cv.aicore.RmbgSession(weights, device=device,
-                               threads=threads) as session:
+    with cv.aicore.RmbgSession(weights,
+                               device=device,
+                               threads=threads,
+                               **(session_options or {})) as session:
         for index, path in enumerate(paths):
             rgb = np.asarray(cv.io.read_image(str(path)))
             if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] not in (
@@ -62,7 +65,7 @@ def remove_background(model,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = add_rmbg_options(argparse.ArgumentParser(description=__doc__))
     parser.add_argument("images", nargs="*")
     parser.add_argument("--model", help="Native RMBG asset ID")
     parser.add_argument("--output-dir", help="New output directory")
@@ -82,7 +85,8 @@ def main(argv=None):
     print("\n".join(
         remove_background(args.model or recipe["models"]["model_path"], paths,
                           args.output_dir, args.device, args.data_root,
-                          args.threads, args.visualize)))
+                          args.threads, args.visualize,
+                          rmbg_options_from_args(args))))
 
 
 if __name__ == "__main__":

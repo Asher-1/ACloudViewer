@@ -56,7 +56,7 @@ Example outputs: `build_app/bin/libAICore.so`, `build_app/bin/plugins/libQRMBG_P
 
 ### Image tab
 
-1. Select the model (default `rmbg_f16.gguf`; f32 / q8 variants are also offered in the combo).
+1. Select the model (shared default candidate `rmbg_q8_corrected.gguf`; F16, F32 and BRIA source variants are also offered in the combo).
 2. Set **Device** (`Auto` / CUDA / Vulkan / CPU) and **Threads** (0 = auto).
 3. Pick an input image from disk or the DB tree (collapsible DB list, or select in the main DB tree).
 4. Click **Run** — the model downloads from cloudViewer_downloads on first use.
@@ -74,13 +74,24 @@ the result over a checkerboard so removed background is clearly visible.
 
 ## Models
 
-Official weights: [cloudViewer_downloads trellis2-ggml release](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/trellis2-ggml) — unified encoder + decoder GGUF in three quantizations.
+BiRefNet weights: [cloudViewer_downloads trellis2-ggml release](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/trellis2-ggml) — unified encoder + decoder GGUF in F16 and F32.
 
 | Filename | Size (approx.) | Notes |
 |----------|----------------|-------|
-| `rmbg_f16.gguf` | ~420 MB | BiRefNet-Swin-L, 1024×1024 input (**default**) |
+| `rmbg_q8_corrected.gguf` | 368,469,600 B | Shared Q8 + Q4 residual default candidate; publication pending |
+| `rmbg_f16.gguf` | ~420 MB | Optional half precision |
 | `rmbg_f32.gguf` | ~840 MB | float32 reference |
-| `rmbg_q8.gguf`  | ~245 MB | 8-bit quant, smallest download |
+
+The published Q8 conversion exceeds the pinned BiRefNet CPU maximum alpha-error
+bound (105 versus 8), despite passing mean error and mask IoU; it is not offered
+as a selectable model.
+
+The corrected artifact preserves Q8 primary matrices and adds Q4 residuals;
+the loader reconstructs them before backend upload. Its independent-checkpoint
+CPU/CUDA/Vulkan checks retain the original maximum alpha-error bound of 8.
+Remote publication is still required for first-use downloads; see the model
+card for its exact SHA-256 and reproduction command. Smaller storage does not
+establish reduced runtime memory or latency.
 
 Model cache directory: `rmbg_models/`.
 

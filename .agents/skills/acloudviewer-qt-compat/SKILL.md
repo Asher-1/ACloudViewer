@@ -35,8 +35,8 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
    `~QGuiApplicationPrivate` (SIGSEGV after every test passed). Custom `main` + stack
    `QApplication` + link `gtest` (not `gtest_main`).
 5. **Verify on every affected Qt major before handing back.** A fix is not done until
-   the relevant `ctest` subset passes on **both** `build_app` (Qt5) and `build_app_qt6`
-   (Qt6). Build with `-j24` max (OOM guard).
+   the relevant `ctest` subset passes on **both** `build_app` (Qt5) and the Qt6
+   per-minor trees `build_app_qt64` / `build_app_qt610`. Build with `-j24` max (OOM guard).
 
 ## Root-cause quick table
 
@@ -67,8 +67,9 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
    changes (compile a tiny Qt program, do not guess). Read the owning code path.
 3. **Fix at the owner** — shim → `QtCompat.h`; linkage → the dependency's CMake;
    test harness → the test registration / `main`. Delete the wrong path, don't guard it.
-4. **Verify both majors** — rebuild affected targets in `build_app` and `build_app_qt6`,
-   run the focused `ctest -R` subset, repeat flaky-prone tests 3×.
+4. **Verify both majors** — rebuild affected targets in `build_app` and the Qt6
+   per-minor trees `build_app_qt64` / `build_app_qt610`, run the focused `ctest -R`
+   subset, repeat flaky-prone tests 3×.
 5. **Record** — append the new symptom→essence→fix triple to `references/root-causes.md`
    only when the root cause is a cross-Qt-major behavior difference, GL symbol linkage,
    rpath propagation, a platform-conditional path, or a `QtCompat.h` shim. **A problem

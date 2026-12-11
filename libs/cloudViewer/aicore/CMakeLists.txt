@@ -22,6 +22,7 @@ add_library(aicore OBJECT
     openpcdet/OpenPCDet.cpp
     querysplat/QuerySplat.cpp
     reid/Reid.cpp
+    tracking/Tracking.cpp
     relation/Relation.cpp
     rfdetr/Rfdetr.cpp
     rmbg/Rmbg.cpp

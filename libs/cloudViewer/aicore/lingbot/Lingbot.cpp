@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/lingbot/Lingbot.h"
 
+#include <Eigen/LU>
+
 #include "aicore/lingbot_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -36,7 +38,8 @@ LingbotSession::LingbotSession(const std::string& model_path,
                                int scale_frames,
                                int window_frames,
                                int keyframe_interval,
-                               const std::string& skyseg_path)
+                               const std::string& skyseg_path,
+                               int stream_capacity)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -48,6 +51,7 @@ LingbotSession::LingbotSession(const std::string& model_path,
     aicore_lingbot_options_set_image_size(options.get(), image_size);
     aicore_lingbot_options_set_kv_profile(options.get(), scale_frames,
                                           window_frames);
+    aicore_lingbot_options_set_stream_capacity(options.get(), stream_capacity);
     aicore_lingbot_options_set_keyframe_interval(options.get(),
                                                  keyframe_interval);
     impl_->image_size = image_size;
@@ -73,8 +77,22 @@ void LingbotSession::Reset() {
                 nativeError(aicore_lingbot_last_error(impl_->context.get())));
 }
 
+std::pair<int, int> LingbotSession::ProcessedSize(
+        const aicore_image_view& image) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("LingbotSession is closed");
+    int32_t width = 0, height = 0;
+    if (aicore_lingbot_preprocess_image(&image, impl_->image_size, nullptr, 0,
+                                        &width, &height) <= 0)
+        throw std::invalid_argument("invalid stream image");
+    return {width, height};
+}
+
 std::vector<MultiViewResult> LingbotSession::Infer(
-        const std::vector<aicore_image_view>& images) {
+        const std::vector<aicore_image_view>& images,
+        const std::vector<uint8_t>& sky_masks,
+        int mask_width,
+        int mask_height) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context) throw std::runtime_error("LingbotSession is closed");
     if (images.empty() || images.size() > INT32_MAX)
@@ -99,10 +117,23 @@ std::vector<MultiViewResult> LingbotSession::Infer(
         width = w;
         height = h;
     }
+    if (!sky_masks.empty()) {
+        if (mask_width != width || mask_height != height ||
+            sky_masks.size() != multiViewElements(images.size(), height, width))
+            throw std::invalid_argument(
+                    "sky masks must match processed frame dimensions");
+        if (aicore_lingbot_set_external_sky_masks(
+                    impl_->context.get(), sky_masks.data(),
+                    static_cast<int>(images.size()), width, height))
+            throw std::runtime_error(nativeError(
+                    aicore_lingbot_last_error(impl_->context.get())));
+    }
     struct CallbackState {
         std::vector<MultiViewResult> results;
         std::exception_ptr error;
+        aicore_lingbot_ctx* context = nullptr;
     } state;
+    state.context = impl_->context.get();
     auto callback = [](void* user, const aicore_lingbot_result* raw) -> int {
         auto& state = *static_cast<CallbackState*>(user);
         try {
@@ -118,8 +149,28 @@ std::vector<MultiViewResult> LingbotSession::Infer(
             r.confidence = copyTensor(raw->depth_conf, n);
             // The native field named c2w contains a world-to-camera matrix.
             r.w2c = copyTensor(raw->c2w, 16);
+            if (r.w2c.size() != 16)
+                throw std::runtime_error("missing stream camera transform");
+            using Matrix4r = Eigen::Matrix<float, 4, 4, Eigen::RowMajor>;
+            r.cam2world.resize(16);
+            Eigen::Map<Matrix4r> c2w(r.cam2world.data());
+            c2w = Eigen::Map<const Matrix4r>(r.w2c.data()).inverse();
+            if (!c2w.allFinite())
+                throw std::runtime_error("invalid stream camera transform");
+            r.valid_sizes.push_back({r.width, r.height});
             r.intrinsics = copyTensor(raw->intrinsics, 4);
             r.pose = copyTensor(raw->pose_enc, 9);
+            const int mask_size =
+                    aicore_lingbot_last_sky_mask(state.context, nullptr, 0);
+            if (mask_size > 0) {
+                if (static_cast<size_t>(mask_size) != n)
+                    throw std::runtime_error("invalid sky mask size");
+                std::vector<unsigned char> mask(n);
+                if (aicore_lingbot_last_sky_mask(state.context, mask.data(),
+                                                 mask_size) != mask_size)
+                    throw std::runtime_error("invalid sky mask");
+                r.mask.assign(mask.begin(), mask.end());
+            }
             state.results.push_back(std::move(r));
             return 0;
         } catch (...) {

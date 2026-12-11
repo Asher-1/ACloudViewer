@@ -27,6 +27,11 @@ class Detection(c.Structure):
                 ("class_id", c.c_int32)]
 
 
+class ClassifiedDetection(c.Structure):
+    _fields_ = [("detection", Detection), ("class_id", c.c_int32),
+                ("probability", c.c_float)]
+
+
 class Plane(c.Structure):
     _fields_ = [("data", c.c_void_p), ("width", c.c_int32),
                 ("height", c.c_int32), ("row_stride_bytes", c.c_size_t)]
@@ -131,21 +136,29 @@ def xanylabeling_reference(args, rgb):
     config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
     if config['type'] == 'yolov5_resnet' and args.task == 'classify':
         relative = prefix + 'yolov5_resnet.py'
-        adapter = next(n for n in ast.parse(read(relative)).body
-                       if isinstance(n, ast.ClassDef) and n.name == 'YOLOv5_ResNet')
-        methods = [n for n in adapter.body if isinstance(n, ast.FunctionDef)
-                   and n.name in ('cls_preprocess', 'cls_postprocess')]
+        adapter = next(
+            n for n in ast.parse(read(relative)).body
+            if isinstance(n, ast.ClassDef) and n.name == 'YOLOv5_ResNet')
+        methods = [
+            n for n in adapter.body
+            if isinstance(n, ast.FunctionDef) and n.name in ('cls_preprocess',
+                                                             'cls_postprocess')
+        ]
         if len(methods) != 2:
             raise RuntimeError('missing pinned ResNet classification methods')
-        functions = [n for n in ast.parse(read(prefix + 'utils/general.py')).body
-                     if isinstance(n, ast.FunctionDef) and n.name == 'softmax']
+        functions = [
+            n for n in ast.parse(read(prefix + 'utils/general.py')).body
+            if isinstance(n, ast.FunctionDef) and n.name == 'softmax'
+        ]
         if len(functions) != 1:
             raise RuntimeError('missing pinned classification softmax')
-        exec(compile(ast.Module(body=functions + methods, type_ignores=[]),
-                     relative, 'exec'), scope)
+        exec(
+            compile(ast.Module(body=functions + methods, type_ignores=[]),
+                    relative, 'exec'), scope)
         options = ort.SessionOptions()
         options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
-        session = ort.InferenceSession(str(args.checkpoint), options,
+        session = ort.InferenceSession(str(args.checkpoint),
+                                       options,
                                        providers=['CPUExecutionProvider'])
         shape = session.get_inputs()[0].shape
         classes = config['cls_classes']
@@ -168,7 +181,9 @@ def xanylabeling_reference(args, rgb):
             'probability_space': 'adapter_softmax_logits',
             'preprocessing': 'full_linear_resize_imagenet',
             'predicted_label': label,
-            'flags': {name: name == label for name in args.class_names}
+            'flags': {
+                name: name == label for name in args.class_names
+            }
         }
     if config['type'] == 'yolov5_obb':
         from types import SimpleNamespace
@@ -334,7 +349,8 @@ def xanylabeling_reference(args, rgb):
     allowed = {
         "detect": ("yolov8", "yolo11", "yolo26", "yolow", "yolov10", "yolov9",
                    "yolo12", "yolov5", "yolov6", "yolov7", "gold_yolo",
-                   "doclayout_yolo", "yolov5_ram", "yolow_ram", "yolov8_sam2"),
+                   "doclayout_yolo", "yolov5_ram", "yolow_ram", "yolov8_sam2",
+                   "yolov5_resnet"),
         "classify": (
             "yolov5_cls",
             "yolov8_cls",
@@ -410,6 +426,11 @@ def xanylabeling_reference(args, rgb):
                     adapter.body) != 1 or not isinstance(
                         adapter.body[0], ast.Pass):
             raise RuntimeError('Pinned DocLayout adapter inheritance differs')
+    if config["type"] == "yolov5_resnet":
+        if not args.classifier_model:
+            raise RuntimeError(
+                "ResNet source requires its composition consumer")
+        config["classes"] = config["det_classes"]
     source = scope["YOLOv6Face" if face else "YOLO"]()
     source.input_width = source.input_height = args.size
     source.input_shape = (args.size, args.size)
@@ -617,6 +638,12 @@ def xanylabeling_reference(args, rgb):
             raise RuntimeError("SAM2 composition requires its original config")
         composition = xanylabeling_sam2_reference(args, rgb, source, session,
                                                   read, scope)
+    if args.classifier_model:
+        if config["type"] != "yolov5_resnet":
+            raise RuntimeError(
+                "classifier composition requires its original config")
+        composition = xanylabeling_resnet_reference(args, rgb, source, session,
+                                                    read, scope)
     return reference, list(blob.shape[2:]), {
         "consumed_files_sha256":
             files,
@@ -624,17 +651,19 @@ def xanylabeling_reference(args, rgb):
             config["name"],
         "checkpoint_url":
             config["model_path"],
-        **(composition or {
+        **(composition or ({
             "component_scope": "detector_before_sam2",
             "segmentation_acceptance": False
-        } if config["type"] == "yolov8_sam2" else {}),
+        } if config["type"] == "yolov8_sam2" else {})),
         "reference_runtime":
             ort.__version__,
-        # The pinned constructor ignores historical threshold aliases.
+        # The ResNet wrapper owns its historical threshold spellings.
         "config_confidence":
-            config.get("conf_threshold", 0.25),
+            config.get("confidence_threshold", 0.25) if config["type"]
+            == "yolov5_resnet" else config.get("conf_threshold", 0.25),
         "config_iou":
-            config.get("iou_threshold", 0.45),
+            config.get("nms_threshold", 0.45) if config["type"]
+            == "yolov5_resnet" else config.get("iou_threshold", 0.45),
         "config_end2end":
             source.end2end,
         "config_max_det":
@@ -651,6 +680,74 @@ def xanylabeling_reference(args, rgb):
             "tracker_configuration": config["tracker"]
         } if config["type"] in ("yolov8_obb_track", "yolo11_obb_track") else {})
     }
+
+
+def xanylabeling_resnet_reference(args, rgb, detector, session, read, scope):
+    """Execute unchanged detection/crop/classification wrapper at value boundaries."""
+    from types import SimpleNamespace
+    import onnxruntime as ort
+    import yaml
+
+    relative = "services/auto_labeling/yolov5_resnet.py"
+    wrapper = next(
+        node for node in ast.parse(read(relative)).body
+        if isinstance(node, ast.ClassDef) and node.name == "YOLOv5_ResNet")
+    wrapper.body = [
+        node for node in wrapper.body
+        if isinstance(node, ast.FunctionDef) and node.name in (
+            "predict_shapes", "cls_preprocess", "cls_postprocess")
+    ]
+    if len(wrapper.body) != 3:
+        raise RuntimeError("missing frozen ResNet composition methods")
+    config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
+    options = ort.SessionOptions()
+    options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
+    classifier = ort.InferenceSession(str(args.classifier_checkpoint),
+                                      options,
+                                      providers=["CPUExecutionProvider"])
+
+    class Shape:
+
+        def __init__(self, label, shape_type):
+            self.label, self.shape_type, self.points = label, shape_type, []
+
+        def add_point(self, point):
+            self.points.append(list(point))
+
+    warnings = []
+    scope.update(
+        Shape=Shape,
+        QtCore=SimpleNamespace(QPointF=lambda x, y: (float(x), float(y))),
+        qt_img_to_rgb_cv_img=lambda image, path: image,
+        logger=SimpleNamespace(warning=warnings.append),
+        AutoLabelingResult=lambda shapes, replace: SimpleNamespace(
+            shapes=shapes, replace=replace))
+    exec(compile(ast.Module(body=[wrapper], type_ignores=[]), relative, "exec"),
+         scope)
+    composed = scope["YOLOv5_ResNet"]()
+    composed.__dict__.update(detector.__dict__)
+    composed.cls_input_shape = classifier.get_inputs()[0].shape[-2:]
+    composed.cls_classes = config["cls_classes"]
+    composed.net = SimpleNamespace(
+        get_ort_inference=lambda blob, extract: session.run(
+            None, {session.get_inputs()[0].name: blob}))
+    composed.cls_net = SimpleNamespace(
+        get_ort_inference=lambda blob, extract: classifier.run(
+            None, {classifier.get_inputs()[0].name: blob}))
+    result = composed.predict_shapes(rgb, "joint-reference-image")
+    if warnings or not result.replace or any(
+            shape.shape_type != "rectangle" or len(shape.points) != 4
+            for shape in result.shapes):
+        raise RuntimeError("frozen ResNet composition failed: " + str(warnings))
+    return dict(component_scope="detector_and_resnet_crop_classification",
+                ordered_source_shapes=[
+                    dict(label=shape.label,
+                         shape_type=shape.shape_type,
+                         points=shape.points) for shape in result.shapes
+                ],
+                source_replace=result.replace,
+                classifier_checkpoint_url=config["cls_model_path"],
+                classifier_checkpoint_sha256=digest(args.classifier_checkpoint))
 
 
 def xanylabeling_sam2_reference(args, rgb, detector, session, read, scope):
@@ -977,7 +1074,7 @@ def infer(lib, args, rgb):
     options = lib.aicore_yolo_options_new()
     if not options:
         raise RuntimeError("cannot allocate YOLO options")
-    context, segmenter = None, None
+    context, segmenter, classifier = None, None, None
     try:
         lib.aicore_yolo_options_set_device(options, args.backend.encode())
         lib.aicore_yolo_options_set_threads(options, args.threads)
@@ -1070,6 +1167,26 @@ def infer(lib, args, rgb):
                 segmenter).decode()
             if args.backend.lower() not in args.sam2_device.lower():
                 raise RuntimeError("SAM2 resolved an unexpected backend")
+        if args.classifier_model:
+            for name, result, arguments in (("image", c.c_void_p, [
+                    c.c_void_p, c.c_void_p,
+                    c.POINTER(ImageView)
+            ]), ("count", c.c_int, [c.c_void_p]), ("at", ClassifiedDetection, [
+                    c.c_void_p, c.c_int
+            ]), ("class_name", c.c_char_p,
+                 [c.c_void_p, c.c_int]), ("result_free", None, [c.c_void_p])):
+                function = getattr(lib, "aicore_yolo_detect_classify_" + name)
+                function.restype, function.argtypes = result, arguments
+            lib.aicore_yolo_options_set_input_size(options, 224, 224)
+            classifier = lib.aicore_yolo_load_opts(
+                str(args.classifier_model).encode(), options)
+            if not classifier or not lib.aicore_yolo_is_ready(classifier):
+                raise RuntimeError(
+                    lib.aicore_yolo_last_error(classifier).decode())
+            args.classifier_device = lib.aicore_yolo_context_device(
+                classifier).decode()
+            if args.backend.lower() not in args.classifier_device.lower():
+                raise RuntimeError("classifier resolved an unexpected backend")
         hashes, durations, first = [], [], None
         for iteration in range(args.warmups + args.repeats):
             start = time.perf_counter()
@@ -1096,6 +1213,36 @@ def infer(lib, args, rgb):
                     ]
                 finally:
                     lib.aicore_yolo_classify_result_free(result)
+            elif classifier:
+                result = lib.aicore_yolo_detect_classify_image(
+                    context, classifier, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                try:
+                    shapes = []
+                    for index in range(
+                            lib.aicore_yolo_detect_classify_count(result)):
+                        row = lib.aicore_yolo_detect_classify_at(result, index)
+                        box = row.detection
+                        label = lib.aicore_yolo_detect_classify_class_name(
+                            result, index)
+                        if label is None:
+                            raise RuntimeError(
+                                "composed class name is unavailable")
+                        shapes.append(
+                            dict(label=label.decode(),
+                                 shape_type="rectangle",
+                                 points=[[box.x1, box.y1], [box.x2, box.y1],
+                                         [box.x2, box.y2], [box.x1, box.y2]]))
+                        detections.append([
+                            box.x1, box.y1, box.x2, box.y2, box.score,
+                            box.class_id
+                        ])
+                    args.candidate_classified_shapes = shapes
+                    mask_bytes = json.dumps(shapes).encode()
+                finally:
+                    lib.aicore_yolo_detect_classify_result_free(result)
             elif segmenter:
                 import numpy as np
                 result = lib.aicore_yolo_sam2_segment_image(
@@ -1276,6 +1423,7 @@ def infer(lib, args, rgb):
                     first = detections
         return first, device, hashes, durations, configured_mode
     finally:
+        lib.aicore_yolo_free(classifier)
         if segmenter:
             lib.aicore_sam3_free(segmenter)
         lib.aicore_yolo_free(context)
@@ -1507,6 +1655,9 @@ def main():
     parser.add_argument("--tagging-checkpoint", type=Path)
     parser.add_argument("--tagging-checkpoint-sha256")
     parser.add_argument("--tagging-probe", type=Path)
+    parser.add_argument("--classifier-model", type=Path)
+    parser.add_argument("--classifier-checkpoint", type=Path)
+    parser.add_argument("--classifier-checkpoint-sha256")
     parser.add_argument("--sam2-model", type=Path)
     parser.add_argument("--sam2-encoder", type=Path)
     parser.add_argument("--sam2-encoder-sha256")
@@ -1561,6 +1712,15 @@ def main():
         parser.error(
             "SAM2 composition requires source detection and both pinned exports"
         )
+    classifier_inputs = (args.classifier_model, args.classifier_checkpoint,
+                         args.classifier_checkpoint_sha256)
+    if any(classifier_inputs) and (not all(classifier_inputs) or
+                                   args.task != "detect" or
+                                   args.reference_kind != "xanylabeling" or
+                                   args.tagging_model or args.sam2_model):
+        parser.error(
+            "classifier composition requires source detection and pinned checkpoint"
+        )
     if not args.source:
         print(
             "official source unavailable: configure --reference ultralytics=PATH",
@@ -1593,6 +1753,11 @@ def main():
     actual_revision = identity["source_revision"]
     if digest(args.checkpoint) != args.checkpoint_sha256:
         raise RuntimeError("official checkpoint pin mismatch")
+    if args.classifier_model:
+        if not args.classifier_model.is_file() or digest(
+                args.classifier_checkpoint
+        ) != args.classifier_checkpoint_sha256:
+            raise RuntimeError("classifier checkpoint/model identity mismatch")
     if args.sam2_model:
         for path, expected in ((args.sam2_encoder, args.sam2_encoder_sha256),
                                (args.sam2_decoder, args.sam2_decoder_sha256)):
@@ -1841,6 +2006,14 @@ def main():
                       sam2_device=args.sam2_device,
                       sam2_masks_sha256=digest(masks))
         report["pass"] = report["pass"] and ordered and minimum >= .98
+    if args.classifier_model:
+        ordered = args.candidate_classified_shapes == identity[
+            "ordered_source_shapes"]
+        report.update(ordered_composition_equal=ordered,
+                      classifier_model_sha256=digest(args.classifier_model),
+                      classifier_device=args.classifier_device,
+                      candidate_shapes=args.candidate_classified_shapes)
+        report["pass"] = report["pass"] and ordered
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n")
     return 0 if report["pass"] else 1

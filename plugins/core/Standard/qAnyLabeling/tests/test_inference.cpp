@@ -14,10 +14,107 @@
 #include <QThread>
 #include <QTimer>
 #include <cstdio>
+#include <functional>
 
 #include "AnnotationWorker.h"
 #include "aicore/backend_capi.h"
 #include "aicore/yolo_capi.h"
+
+// A real worker sequence is needed to observe state across empty frames,
+// reset, model changes and failures; two isolated still calls cannot do that.
+int runTrackingSequence(QCoreApplication& app,
+                        const QString& model,
+                        const QString& device,
+                        const QString& task,
+                        const QString& sequencePath,
+                        const QString& outputPath) {
+    QFile sequenceFile(sequencePath);
+    if (!sequenceFile.open(QIODevice::ReadOnly)) return 2;
+    const auto frames = QJsonDocument::fromJson(sequenceFile.readAll()).array();
+    if (frames.isEmpty()) return 2;
+    QThread thread;
+    auto* worker = new AnnotationWorker;
+    worker->moveToThread(&thread);
+    QObject::connect(&thread, &QThread::finished, worker,
+                     &QObject::deleteLater);
+    QJsonArray outputs;
+    int index = 0, exitCode = 0;
+    std::function<void()> next;
+    next = [&] {
+        const auto frame = frames[index].toObject();
+        const QString path = frame["image"].toString();
+        const QImage image(path);
+        if (image.isNull()) {
+            exitCode = 2;
+            app.quit();
+            return;
+        }
+        QMetaObject::invokeMethod(
+                worker,
+                [=] {
+                    worker->resetCancellation();
+                    if (frame["reset"].toBool()) worker->resetTracker();
+                    if (frame["cancel"].toBool()) worker->cancel();
+                    AnnotationPrompt prompt;
+                    prompt.catalogModelFilename = QFileInfo(model).fileName();
+                    prompt.iouThreshold = .5;
+                    prompt.preserveShapes = frame["preserve"].toBool();
+                    for (const auto& value : frame["filter_classes"].toArray())
+                        prompt.filterClasses.append(value.toString());
+                    worker->infer(frame["model"].toString(model), {}, device,
+                                  frame["task"].toString(task), path, image,
+                                  index + 1, frame["confidence"].toDouble(.1),
+                                  1, prompt);
+                },
+                Qt::QueuedConnection);
+    };
+    QObject::connect(
+            worker, &AnnotationWorker::finished, &app,
+            [&](const AnnotationInference& result) {
+                const auto frame = frames[index].toObject();
+                if (result.error.isEmpty() == frame["expect_error"].toBool() ||
+                    result.generation != quint64(index + 1) ||
+                    result.imagePath != frame["image"].toString()) {
+                    std::fprintf(stderr, "Unexpected tracking frame %d: %s\n",
+                                 index, result.error.toUtf8().constData());
+                    exitCode = 1;
+                    app.quit();
+                    return;
+                }
+                QJsonArray shapes;
+                for (const auto& shape : result.shapes)
+                    shapes.append(shape.toJson());
+                outputs.append(
+                        QJsonObject{{"frame", index},
+                                    {"image", result.imagePath},
+                                    {"shapes", shapes},
+                                    {"replace_shapes", result.replaceShapes},
+                                    {"error", result.error},
+                                    {"device", result.device}});
+                QFile output(outputPath);
+                const auto bytes = QJsonDocument(outputs).toJson();
+                if (!output.open(QIODevice::WriteOnly) ||
+                    output.write(bytes) != bytes.size()) {
+                    exitCode = 2;
+                    app.quit();
+                    return;
+                }
+                if (++index == frames.size())
+                    app.quit();
+                else
+                    next();
+            });
+    QTimer::singleShot(300000, &app, [&] {
+        exitCode = 1;
+        app.quit();
+    });
+    thread.start();
+    next();
+    app.exec();
+    thread.quit();
+    thread.wait();
+    return exitCode;
+}
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -39,13 +136,17 @@ int main(int argc, char** argv) {
             argc >= 7 ? QString::fromLocal8Bit(argv[6]) : QString();
     const QString outputPath =
             argc == 8 ? QString::fromLocal8Bit(argv[7]) : QString();
-    QJsonArray outputs;
     const QByteArray deviceBytes = device.toUtf8();
     if (aicore_warmup_backend(deviceBytes.constData()) != 0) {
         std::fprintf(stderr, "%s backend unavailable: %s\n",
                      deviceBytes.constData(), aicore_backend_last_error());
         return 2;
     }
+    if (promptMode == QStringLiteral("tracking-sequence") && argc == 8)
+        return runTrackingSequence(app, QString::fromLocal8Bit(argv[1]), device,
+                                   task, QString::fromLocal8Bit(argv[2]),
+                                   outputPath);
+    QJsonArray outputs;
     QImageReader reader(QString::fromLocal8Bit(argv[2]));
     const QImage image = reader.read();
     if (image.isNull()) {
@@ -192,8 +293,12 @@ int main(int argc, char** argv) {
         prompt.sliceOverlap = 0.2;
         prompt.sliceMergeThreshold = 0.45;
     }
+    const auto* classifyPipeline = aicore_yolo_detect_classify_pipeline_by_id(
+            task.toUtf8().constData());
+    if (classifyPipeline) prompt.iouThreshold = classifyPipeline->iou_threshold;
     const double confidence =
-            task == QStringLiteral("yoloe") ? 0.02
+            classifyPipeline ? classifyPipeline->confidence_threshold
+            : task == QStringLiteral("yoloe") ? 0.02
             : task == QStringLiteral("world") &&
                             !prompt.objectTaggingModelPath.isEmpty()
                     ? 0.1

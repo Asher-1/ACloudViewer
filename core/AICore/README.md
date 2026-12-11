@@ -102,6 +102,7 @@ borrowed pixels + width/height + row stride + channel format
 | `tagging_capi.h` | RAM/RAM++ tags, logits and scores; Tag2Text captions |
 | `attribute_capi.h` | PULC person/vehicle multi-attribute: read-only stride-aware image, complete Sigmoid probabilities, independently owned typed attributes and full-image geometry, common timing/cancel/shutdown; published F32 assets include pinned URLs, digests and sizes; publication alone does not qualify inference accuracy |
 | `relation_capi.h` | RelateAnything typed edges, raw predicate/pair logits and native CLIP text embeddings | `aicore_image_view` plus borrowed object regions |
+| `tracking_capi.h` | Model-free stateful multi-object association and native GMC; shared plugin/wheel implementation |
 | `trellis_capi.h` | TRELLIS image-to-3D generation |
 | `vlx_seek_capi.h` | VLX-Seek fine-grained region-retrieval grounding (WeDetect-Uni proposals, Qwen3.5-VL + C-RADIOv4/SimpleFPN/HFRE vision stack, qwen3_5 LLM via the pinned libllama; seven en/zh task templates, typed boxes + answer, common timing/shutdown) |
 | `wevisone_capi.h` | WeVisOne-VL full-chain unified visual perception (Qwen3-VL ViT + LLM over the pinned libllama/libmtmd; eleven prompt-family tasks — detection/referring/point/count_box/count_point/ocr/ocr_grounding/segmentation/matting/visual_prompt/freeform — greedy coordinate-token boxes/points/counts, optional pixel-decoder binary masks and continuous alpha mattes, single-source model catalog `src/tasks/wevisone/wevisone_model_catalog.cpp`, common timing/shutdown) |

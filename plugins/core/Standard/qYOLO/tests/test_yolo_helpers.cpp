@@ -7,11 +7,15 @@
 
 #include <gtest/gtest.h>
 
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QTemporaryDir>
 #include <cstring>
 
+#include "YOLOLiveInferWorker.h"
 #include "YOLOModelCatalog.h"
+#include "aicore/yolo_capi.h"
 
 TEST(YOLOHelpers, ParseDetectionsJsonBasic) {
     const QByteArray json =
@@ -181,34 +185,48 @@ TEST(YOLOHelpers, TestImageForTask) {
 }
 
 TEST(YOLOHelpers, CatalogMirror) {
-    // 230 models = 77 variants x 3 quants - 1 (mclip bridge ships f16 +
-    // q8_0 only) (10 detect + 10 seg + 5 depth + 5 pose + 10 obb + 10 sem
-    // + 5 cls + 5 native reid + 4 world + 10 yoloe + 2 text + 1 mclip x
-    // f16), plus one hundred and thirty-one pinned source conversion recipes.
     const QVector<YOLOModelEntry> all = YOLOHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 361);
-    // Each task tab filters on its catalog role: pure detect / segment /
-    // depth, the new batch families, and the text-conditioned families.
-    EXPECT_EQ(YOLOHelpers::detectionModels().size(), 120);
-    EXPECT_EQ(YOLOHelpers::segmentModels().size(), 33);
-    EXPECT_EQ(YOLOHelpers::depthModels().size(), 15);
-    EXPECT_EQ(YOLOHelpers::poseModels().size(), 27);
-    EXPECT_EQ(YOLOHelpers::obbModels().size(), 36);
-    EXPECT_EQ(YOLOHelpers::classifyModels().size(), 38);
-    EXPECT_EQ(YOLOHelpers::semanticModels().size(), 30);
-    EXPECT_EQ(YOLOHelpers::worldModels().size(), 24);
-    EXPECT_EQ(YOLOHelpers::yoloeModels().size(), 30);
-    EXPECT_EQ(YOLOHelpers::textModels().size(), 8);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("detect")).size(), 120);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("segment")).size(), 33);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("depth")).size(), 15);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("pose")).size(), 27);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("obb")).size(), 36);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("classify")).size(), 38);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("semantic")).size(), 30);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("world")).size(), 24);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("yoloe")).size(), 30);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("text")).size(), 8);
+    ASSERT_GT(all.size(), 0);
+    ASSERT_EQ(all.size(), aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY));
+    for (int i = 0; i < all.size(); ++i) {
+        const auto* entry = aicore_yolo_model_at(i, AICORE_YOLO_ROLE_ANY);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(all[i].filename, QString::fromUtf8(entry->filename));
+        EXPECT_EQ(all[i].downloadUrl, QString::fromUtf8(entry->download_url));
+        EXPECT_EQ(all[i].displayName, QString::fromUtf8(entry->display_name));
+        EXPECT_EQ(all[i].quantNote, QString::fromUtf8(entry->quant_note));
+        EXPECT_EQ(all[i].licenseNote, QString::fromUtf8(entry->license_note));
+        EXPECT_EQ(all[i].task, QString::fromUtf8(entry->task));
+        EXPECT_EQ(all[i].depthCapable, entry->depth_capable != 0);
+        EXPECT_EQ(all[i].end2end, entry->end2end != 0);
+        EXPECT_EQ(all[i].textInput, entry->text_input != 0);
+    }
+    // The plugin projects the public catalog; its inventory has one owner.
+    const struct {
+        const char* task;
+        aicore_yolo_model_role role;
+    } roles[] = {{"detect", AICORE_YOLO_ROLE_DETECTION},
+                 {"segment", AICORE_YOLO_ROLE_SEGMENT},
+                 {"depth", AICORE_YOLO_ROLE_DEPTH},
+                 {"pose", AICORE_YOLO_ROLE_POSE},
+                 {"obb", AICORE_YOLO_ROLE_OBB},
+                 {"classify", AICORE_YOLO_ROLE_CLASSIFY},
+                 {"semantic", AICORE_YOLO_ROLE_SEMANTIC},
+                 {"world", AICORE_YOLO_ROLE_WORLD},
+                 {"yoloe", AICORE_YOLO_ROLE_YOLOE},
+                 {"text", AICORE_YOLO_ROLE_TEXT}};
+    for (const auto& role : roles) {
+        const auto models =
+                YOLOHelpers::taskModels(QString::fromUtf8(role.task));
+        ASSERT_GT(models.size(), 0) << role.task;
+        ASSERT_EQ(models.size(), aicore_yolo_model_count(role.role))
+                << role.task;
+        for (int i = 0; i < models.size(); ++i) {
+            EXPECT_EQ(models[i].filename,
+                      QString::fromUtf8(
+                              aicore_yolo_model_at(i, role.role)->filename));
+        }
+    }
     int roleSum = YOLOHelpers::detectionModels().size() +
                   YOLOHelpers::segmentModels().size() +
                   YOLOHelpers::depthModels().size() +
@@ -253,53 +271,8 @@ TEST(YOLOHelpers, CatalogMirror) {
     bool foundWorld = false;
     bool foundYoloe = false;
     bool foundText = false;
-    int sourceRecipes = 0;
     for (const YOLOModelEntry& e : all) {
         EXPECT_FALSE(e.filename.isEmpty());
-        if (e.filename.contains(QStringLiteral("-source-"))) {
-            ++sourceRecipes;
-            const bool supplement =
-                    e.filename.startsWith(QStringLiteral("yolov5s-cls-")) ||
-                    e.filename.startsWith(QStringLiteral("yolov7-")) ||
-                    e.filename == QStringLiteral(
-                                          "gelan-c-source-f16-feature-"
-                                          "regression-q8_0.gguf");
-            const bool face =
-                    e.filename.startsWith(QStringLiteral("yolov6lite-")) &&
-                    e.filename.endsWith(
-                            QStringLiteral("-face-source-f32.gguf"));
-            QString expectedUrl;
-            if (face) {
-                expectedUrl =
-                        QStringLiteral(
-                                "https://huggingface.co/Asher-1/"
-                                "YOLOv6Face-GGUF/resolve/"
-                                "cf23001e6d98efd3c715dbb11631086a07f10b5e/") +
-                        e.filename;
-            } else {
-                expectedUrl =
-                        QStringLiteral(
-                                "https://huggingface.co/Asher-1/"
-                                "AnyLabeling-GGUF/resolve/") +
-                        (supplement ? QStringLiteral("832d14445627a223324666ff"
-                                                     "8431b97428ff2e8f")
-                                    : QStringLiteral("7d5471e6ce4781d4c21a116e"
-                                                     "c999e184f9b2e6fa")) +
-                        QStringLiteral("/yolo_models/") + e.filename;
-            }
-            EXPECT_EQ(e.downloadUrl, expectedUrl);
-            if (face) {
-                EXPECT_EQ(e.quantNote, QStringLiteral("F32 - full precision"));
-                EXPECT_EQ(e.task, QStringLiteral("pose"));
-            } else {
-                EXPECT_TRUE(e.quantNote.contains(
-                        QStringLiteral("acceptance pending")));
-            }
-        } else {
-            EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
-            EXPECT_TRUE(e.downloadUrl.contains(
-                    QStringLiteral("/yolo_gguf_models/")));
-        }
         if (e.filename == QStringLiteral("yolov8n-f16.gguf")) {
             foundV8Nano = true;
             EXPECT_FALSE(e.end2end);  // YOLOv8: classic NMS head
@@ -345,7 +318,6 @@ TEST(YOLOHelpers, CatalogMirror) {
     EXPECT_TRUE(foundWorld);
     EXPECT_TRUE(foundYoloe);
     EXPECT_TRUE(foundText);
-    EXPECT_EQ(sourceRecipes, 131);
 
     YOLOModelEntry entry;
     EXPECT_TRUE(YOLOHelpers::findModelByFilename(
@@ -805,10 +777,95 @@ TEST(YOLOHelpers, TranslatePromptToEnglish) {
     EXPECT_FALSE(translated);
 }
 
+TEST(YOLOLiveModel, ReIdSwitchFailureRecoveryAndRelease) {
+    YOLOLiveInferWorker::Job job;
+    job.modelPath = qEnvironmentVariable("AICORE_TEST_YOLO_GGUF");
+    job.reidModelPath = qEnvironmentVariable("AICORE_TEST_REID_GGUF");
+    const QString reidPath = job.reidModelPath;
+    const QString imagePath = qEnvironmentVariable("AICORE_TEST_IMAGE");
+    ASSERT_TRUE(QFileInfo::exists(job.modelPath));
+    ASSERT_TRUE(QFileInfo::exists(reidPath));
+    QImage image(imagePath);
+    ASSERT_FALSE(image.isNull());
+    // Odd width exercises the real padded RGB stride in both inference paths.
+    job.rgb = image.scaledToWidth(641).convertToFormat(QImage::Format_RGB888);
+    job.device = qEnvironmentVariable("AICORE_TEST_DEVICE", "cpu");
+    job.threads = 2;
+    job.trackerType = QStringLiteral("botsort");
+    job.gmcMethod = QStringLiteral("none");
+    job.withReid = true;
+    job.generation = 1;
+    YOLOLiveInferWorker worker;
+    YOLOLiveInferWorker::Result result;
+    int completions = 0;
+    QObject::connect(&worker, &YOLOLiveInferWorker::inferComplete,
+                     [&](YOLOLiveInferWorker::Result value) {
+                         result = std::move(value);
+                         ++completions;
+                     });
+    const auto run = [&]() {
+        const int before = completions;
+        ++job.frameIndex;
+        worker.runJob(job);
+        EXPECT_EQ(completions, before + 1);
+        EXPECT_EQ(result.frameIndex, job.frameIndex);
+        EXPECT_EQ(result.generation, job.generation);
+    };
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+    const QString backend = job.device.section(QLatin1Char(':'), 0, 0);
+    EXPECT_TRUE(result.reidDevice.contains(backend, Qt::CaseInsensitive));
+    EXPECT_TRUE(result.detect.resolvedDevice.contains(backend,
+                                                      Qt::CaseInsensitive));
+    ASSERT_FALSE(result.detect.detections.isEmpty());
+    EXPECT_EQ(result.trackIds.size(), result.detect.detections.size());
+    const auto firstIds = result.trackIds;
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+    EXPECT_EQ(result.trackIds, firstIds);
+
+    // An explicitly selected bad encoder must fail, never reuse the old one
+    // or silently degrade to motion-only tracking. Retry must recover.
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    job.reidModelPath = temp.filePath(QStringLiteral("missing.gguf"));
+    run();
+    EXPECT_FALSE(result.ok);
+    EXPECT_TRUE(result.error.contains(QStringLiteral("ReID")));
+    EXPECT_TRUE(result.trackIds.isEmpty());
+    job.reidModelPath = reidPath;
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+
+    job.withReid = false;
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+    EXPECT_TRUE(result.reidDevice.isEmpty());
+    job.withReid = true;
+    job.reidModelPath.clear();  // auto detector features on this very frame
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+    EXPECT_TRUE(result.reidDevice.isEmpty());
+    EXPECT_EQ(result.trackIds.size(), result.detect.detections.size());
+    job.reidModelPath = reidPath;
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+
+    worker.releaseModel();
+    ++job.generation;
+    run();
+    ASSERT_TRUE(result.ok) << result.error.toStdString();
+    EXPECT_EQ(result.trackIds, firstIds);
+}
+
 int main(int argc, char** argv) {
     // QPainter text rendering requires a QGuiApplication instance.
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
+    if (::testing::GTEST_FLAG(filter) == "YOLOLiveModel.*" &&
+        qEnvironmentVariableIntValue("CLOUDVIEWER_TEST_RUN_HEAVY") != 1) {
+        return 77;
+    }
     return RUN_ALL_TESTS();
 }

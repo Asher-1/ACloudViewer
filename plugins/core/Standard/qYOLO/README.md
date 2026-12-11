@@ -201,8 +201,10 @@ Qualitatively:
 
 - nano -> xlarge trades speed for recall; start with the nano variants and
   step up only when needed.
-- GPU backends (CUDA / Vulkan) are roughly an order of magnitude faster than
-  CPU, as with the other AICore tasks.
+- Detector and ReID inference support CPU, CUDA and Vulkan where those
+  backends are built. Association and native GMC run on the CPU. Speed depends
+  on the model, frame, device and transfer costs; use a controlled comparison
+  for the selected workload rather than a general speedup factor.
 - f16 is the recommended quantization: half the f32 download with no
   measured recall loss.
 
@@ -247,47 +249,127 @@ tree.
 
 Enable **Track** on the Live tab to assign a stable id to every detection
 across frames — supported by all six official Ultralytics tracker modes,
-mirrored algorithm-for-algorithm from `ultralytics/trackers` by the
-ultralytics-ggml runtime:
+ported from `ultralytics/trackers` through ultralytics-ggml into the
+shared AICore tracking implementation consumed by qYOLO, qAnyLabeling and
+Python `TrackingSession`. `base/tracking_base` is only a plugin transport
+adapter to the public `tracking_capi.h` ABI:
 
 | Type | Notes |
 |------|-------|
-| `tracktrack` | default; occlusion-aware re-association with loose-NMS recovery in the upstream runtime (the recovery rows are not exposed by the typed AICore API, so the plugin runs the main association path) |
+| `tracktrack` | default; occlusion-aware re-association with typed loose-NMS recovery rows from AICore |
 | `bytetrack` | two-stage high/low score association |
 | `botsort` | ByteTrack + camera-motion compensation (GMC) + appearance gating |
 | `ocsort` | observation-centered SORT with velocity inertia |
-| `deepocsort` | DeepOCSORT on the `with_reid=false` path (no ReID encoder ships with the C++ runtime) |
+| `deepocsort` | observation-centered association with optional caller-provided appearance features |
 | `fasttrack` | occlusion-aware FAST tracker |
 
 Defaults mirror the official `ultralytics/cfg/trackers/*.yaml` values and
 can be tuned in the parameter area (high/low/new thresholds, lost-track
 buffer, match threshold). **GMC** (global motion compensation, used by
-botsort / deepocsort / tracktrack) calls the same cv2 routines as upstream
-(`sparseOptFlow` / `orb` / `sift` / `ecc`); the GMC combo is enabled only
-for the tracker types that consume it and
-`sparseOptFlow` is always
-available (a self-contained fallback on builds without OpenCV), while
-`orb` / `sift` / `ecc` require the plugin's OpenCV build and are only
-listed there. A tracker rejected for the current build/config (e.g. an
-OpenCV-less build with `orb`) logs a one-time "Tracking disabled" reason
-to the plugin log instead of silently dropping ids. Tracking applies to the detect / segment / pose / OBB model
+botsort / deepocsort / tracktrack) runs native CPU `sparseOptFlow`, `orb`,
+`sift` or `ecc`; `none` disables it. All methods are available without OpenCV.
+The GMC combo is enabled only for tracker types that consume it. Invalid
+configuration logs a one-time "Tracking disabled" reason. Video decoding
+continues to use the host's optional OpenCV video I/O; tracking accepts already
+decoded images independently. Tracking applies to detect / segment / pose / OBB
 families; the track state resets automatically on source switch, seek,
 loop and restart. Tracked frames are labeled `#<id> class score` in the
 preview overlay and in the captured DB image.
 
+#### Tracking backend boundaries
+
+The same model-free `aicore_tracking_*` state machine serves plugins and
+Python wheels without OpenCV. The caller selects the detector/ReID backend,
+then supplies detections and optional embeddings to that state machine.
+An explicit Live ReID GGUF loads on the worker with the detector's device
+and thread settings; a load or embedding error fails the frame instead of
+silently dropping appearance features. An empty ReID path selects detector
+features before the current frame runs. `aicore_reid_context_device()` reports
+the encoder's actual backend; a requested backend string alone is not evidence
+that it ran there.
+The wheel exposes the same information as the read-only `ReidSession.device`
+property. Live results carry the explicit encoder's resolved device separately
+from the detector device.
+
+Hardware research (2026-12-09):
+
+- [ggml backend configuration](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md)
+  permits CPU, CUDA and Vulkan in the same build. Model/operator support and
+  actual runtime selection still require task-specific checks.
+- [NVIDIA DeepStream tracking](https://docs.nvidia.com/deepstream/text/DS_plugin_gst-nvtracker)
+  also separates CPU association/state management from optional visual/ReID
+  work on the GPU. Its NVIDIA deployment stack does not provide this project's
+  portable CPU/CUDA/Vulkan inference contract.
+- [NVIDIA Optical Flow SDK](https://docs.nvidia.com/video-technologies/optical-flow-sdk/nvofa-application-note/index.html)
+  has CUDA and Vulkan interfaces to a dedicated NVIDIA flow engine. This is
+  hardware-specific and has generation/API restrictions: NVOFA hardware starts
+  with Turing (except TU117), and the Vulkan optical-flow interface does not
+  support Turing GPUs. It is not a portable implementation of the original
+  sparse flow/ORB/SIFT/ECC algorithms, for which this tracker retains a CPU
+  path.
+- [VK_NV_optical_flow](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_optical_flow.html)
+  is a vendor device extension, not a universal Vulkan capability or CPU path.
+- [LightGlue](https://github.com/cvg/LightGlue) matches local features between
+  images. It can supply correspondences for a separately qualified GMC method,
+  but cannot replace a multi-object tracker's state, association or the original
+  GMC algorithms while retaining their numerical contract. The existing AICore
+  port remains the owner for any future optional integration.
+
+One AICore build can include CPU, CUDA and Vulkan backends; each inference
+context resolves to one selected backend at a time, and CPU remains explicitly
+selectable when an accelerator is unavailable or unsupported. The tracker
+state/association and current GMC implementations remain CPU algorithms,
+while detector and optional ReID model inference use the selected AICore
+backend. Backend-specific correctness and end-to-end latency need separate
+evidence; a GPU detector does not imply GPU execution of every stage.
+
+Cross-backend ReID verification (2026-12-09) covers all 39 registered encoder
+variants: 24 shared classifier-derived GGUFs and 15 native YOLO26 ReID GGUFs.
+Each was compared with its pinned original PyTorch/ONNX pooled feature on the
+same RGB crop; both repeats and context recreation were checked. CPU passes
+40/40 selected rows including the model-free tracking state case (minimum
+ReID cosine 0.9937866); CUDA and Vulkan each pass 39/39 ReID rows (minimum
+cosines 0.9945822 and 0.9946309). Every selected ReID context reports the
+requested backend. The same Linux AICore runtime enumerates CPU, CUDA and
+Vulkan together on an RTX 3060 host. These are accuracy and backend-selection
+results, not throughput claims or proof that association/GMC runs on the GPU.
+Raw validation reports and probe JSON/NPZ files are retained under
+`/tmp/opencode/tracking-hardware-20261209/{cpu,cuda,vulkan}/`.
+
+The installed Linux `cloudviewer_cpu` wheel was built with AICore CUDA and
+Vulkan runtime libraries enabled while `BUILD_CUDA_MODULE=OFF` kept the
+Python/core binding CPU-only. In an isolated install with Python import paths
+and `LD_LIBRARY_PATH` unset, `ReidSession` selected and ran on CPU, CUDA and
+Vulkan, `TrackingSession` passed, and installed tracking/binding suites passed
+123/123. The process loaded no OpenCV shared library. This validates sharing
+the tracking/inference APIs in that wheel without an OpenCV runtime dependency;
+it does not validate every detector/ReID/tracker composition or accelerate the
+CPU association algorithm.
+
+This self-contained multi-backend artifact is 694,994,685 bytes, versus
+189,326,236 bytes for the retained CPU-only wheel. The validated build enabled
+`AICore_BUNDLE_CUDA_RUNTIME=ON`; its wheel carries `libcublasLt.so.11` (574.6
+MB uncompressed, 354.2 MB compressed), `libcublas.so.11`, and
+`libggml-cuda.so`. That size is the cost of the bundled CUDA runtime/backend,
+not OpenCV. The shared tracker remains usable by the smaller CPU-only wheel;
+the combined artifact is a separate packaging choice for users who need both
+GPU inference backends in one install.
+
 ## Headless / agent tracking (-YOLO_TRACK)
 
 The plugin registers a `-SILENT` CLI command mirroring the upstream
-`yolo-cli track` subcommand (agents use the `cli-anything-acloudviewer`
-harness or spawn the binary directly; the JSON-RPC plugin exposes the same
-entry as the `yolo.track` method):
+`yolo-cli track` subcommand. Agents and automation must use the
+`cli-anything-acloudviewer` harness; the JSON-RPC plugin exposes the same
+entry as the `yolo.track` method. The following native command documents the
+underlying application interface; obtain automation parameters from HELP
+through the harness:
 
 ```bash
 ACloudViewer -SILENT -NO_TIMESTAMP -YOLO_TRACK \
     MODEL yolo26n-f16.gguf \
     VIDEO input.mp4                     # or FRAMES_DIR frames/ (Qt decode) \
     TRACKER tracktrack                  # bytetrack|botsort|ocsort|deepocsort|fasttrack|tracktrack \
-    GMC sparseOptFlow                   # sparseOptFlow|orb|sift|ecc|none (OpenCV methods need the OpenCV build) \
+    GMC sparseOptFlow                   # sparseOptFlow|orb|sift|ecc|none (native, no OpenCV dependency) \
     CONF 0.1 IOU 0.7 MAX_DET 300        # CONF defaults to the upstream track-mode 0.1 \
     DEVICE auto THREADS 0 \
     TRACKS_JSON tracks.jsonl            # per-frame detections, dets_del and tracked rows

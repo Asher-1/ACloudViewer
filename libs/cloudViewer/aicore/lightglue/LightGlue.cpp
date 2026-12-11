@@ -7,6 +7,8 @@
 
 #include "cloudViewer/aicore/lightglue/LightGlue.h"
 
+#include <cmath>
+
 #include "aicore/lightglue_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
 
@@ -23,8 +25,14 @@ struct LightGlueSession::Impl {
 
 LightGlueSession::LightGlueSession(const std::string& model_path,
                                    const std::string& device,
-                                   int threads)
+                                   int threads,
+                                   double min_score,
+                                   int matcher_type)
     : impl_(new Impl) {
+    if (!std::isfinite(min_score) || min_score < 0 || min_score > 1)
+        throw std::invalid_argument("min_score must be in [0,1]");
+    if (matcher_type < 0 || matcher_type > 2)
+        throw std::invalid_argument("matcher_type must be 0, 1 or 2");
     requireLocalModel(model_path);
     requireDevice(device);
     NativeOwner<aicore_lightglue_options, aicore_lightglue_options_free>
@@ -33,6 +41,8 @@ LightGlueSession::LightGlueSession(const std::string& model_path,
     if (!options) throw std::bad_alloc();
     aicore_lightglue_options_set_device(options.get(), device.c_str());
     aicore_lightglue_options_set_threads(options.get(), threads);
+    aicore_lightglue_options_set_min_score(options.get(), min_score);
+    aicore_lightglue_options_set_matcher_type(options.get(), matcher_type);
     impl_->context.reset(
             aicore_lightglue_load_opts(model_path.c_str(), options.get()));
     if (!aicore_lightglue_is_ready(impl_->context.get()))

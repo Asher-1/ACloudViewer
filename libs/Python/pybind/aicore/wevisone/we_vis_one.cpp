@@ -22,15 +22,17 @@ void pybind_aicore_wevisone_WeVisOne(pybind11::module& ai) {
 
     wevis.def(
             py::init<const std::string&, const std::string&, const std::string&,
-                     const std::string&, int, int, bool>(),
+                     const std::string&, int, int, bool, const std::string&>(),
             "vlm_path"_a, "projector_path"_a, "decoder_path"_a = "",
             "device"_a = "auto", "threads"_a = 0, "maximum_tokens"_a = 4096,
-            "decode_masks"_a = true,
+            "decode_masks"_a = true, "mkl_log_lib"_a = "",
             "Load local VLM and projector GGUF files without downloading. "
             "decoder_path is required when decode_masks=True; set "
             "decode_masks=False to omit the pixel decoder. device='auto' "
             "permits fallback; explicit unavailable devices raise. threads=0 "
-            "uses the native default. maximum_tokens bounds generated output.",
+            "uses the native default. maximum_tokens bounds generated output. "
+            "mkl_log_lib optionally selects libtorch_cpu.so for bit-exact "
+            "float-log parity when automatic discovery is insufficient.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(wevis);

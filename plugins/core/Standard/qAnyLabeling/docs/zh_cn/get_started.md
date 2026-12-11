@@ -1,5 +1,15 @@
 # 快速入门指南
 
+> **ACloudViewer delivery:** qAnyLabeling is installed and upgraded with
+> ACloudViewer. Enable the plugin in the host build and open **Plugins >
+> X-AnyLabeling Annotation**; see the [plugin quick start](../../README.md#quick-start)
+> and [host build instructions](../../../../../../BUILD.md). Local annotation
+> inference uses the shared AICore GGUF catalogs. The standalone Python
+> installation steps below are upstream reference material. They are not
+> required to install this plugin; optional training uses the existing
+> external Python worker. Complete parity remains tracked in the
+> [acceptance audit](../../UPSTREAM_PARITY_AUDIT.md).
+
 ## 1. 安装部署
 
 X-AnyLabeling 提供了多种安装方法，您可以通过 `pip` 直接安装官方软件包获取最新的稳定版本，或通过克隆官方 GitHub 仓库进行源码安装，GUI 安装包也是一种便捷的选择。
@@ -8,12 +18,12 @@ X-AnyLabeling 提供了多种安装方法，您可以通过 `pip` 直接安装�
 > **高级功能说明**：以下高级功能仅适用于 Git 克隆方式，如需使用，请先参考对应的文档进行配置。
 >
 > 0. **远程推理服务指南**：基于 X-AnyLabeling-Server 的远程推理服务 - [安装指南](https://github.com/CVHub520/X-AnyLabeling-Server)
-> 1. **视频目标追踪**：基于 Segment Anything 的视频目标追踪（[SAM 2](../../examples/interactive_video_object_segmentation/sam2/README.md) | [SAM 3](../../examples/interactive_video_object_segmentation/sam3/README.md)）
-> 2. **目标候选框生成**：基于 UPN 的目标候选框生成 - [安装指南](../../examples/detection/hbb/README.md)
-> 3. **交互式检测分割**：基于视觉和文本提示的交互式目标检测和分割 - [安装指南](../../examples/detection/hbb/README.md)
-> 4. **智能检测分割**：基于视觉提示、文本提示或免提示模式的目标检测与分割（[YOLOE](../../examples/grounding/yoloe/README.md) | [SAM 3](../../examples/grounding/sam3/README.md) | [LocateAnything](../../examples/grounding/locateanything/README.md)）
-> 5. **一键训练平台**：基于 Ultralytics 框架的一键训练平台 - [安装指南](../../examples/training/ultralytics/README.md)
-> 6. **全模态视觉推理**：基于 Rex-Omni 的目标检测、关键点检测（人、手、动物）、OCR、指向理解和视觉提示定位（[安装指南](../../examples/vision_language/rexomni/README.md)）
+> 1. **视频目标追踪**：基于 Segment Anything 的视频目标追踪（[SAM 2](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam2/README.md) | [SAM 3](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/interactive_video_object_segmentation/sam3/README.md)）
+> 2. **目标候选框生成**：基于 UPN 的目标候选框生成 - [安装指南](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+> 3. **交互式检测分割**：基于视觉和文本提示的交互式目标检测和分割 - [安装指南](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/detection/hbb/README.md)
+> 4. **智能检测分割**：基于视觉提示、文本提示或免提示模式的目标检测与分割（[YOLOE](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/yoloe/README.md) | [SAM 3](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/grounding/sam3/README.md) | [LocateAnything](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/locateanything/README.md)）
+> 5. **一键训练平台**：基于 Ultralytics 框架的一键训练平台 - [安装指南](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/training/ultralytics/README.md)
+> 6. **全模态视觉推理**：基于 Rex-Omni 的目标检测、关键点检测（人、手、动物）、OCR、指向理解和视觉提示定位（[安装指南](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/vision_foundation/rexomni/README.md)）
 
 ### 1.1 前置条件
 
@@ -110,7 +120,7 @@ source .venv-cu13/bin/activate     # Linux
 
 ### 1.2 安装
 
-![](../../assets/terminal_launch.gif)
+![](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/terminal_launch.gif)
 
 #### 1.2.1 Pip 安装
 
@@ -212,7 +222,7 @@ xanylabeling
 | `--no-auto-update-check`   | 禁用启动时的自动更新检查。                                       |
 
 > [!NOTE]
-> 依赖项列表以 [pyproject.toml](../../pyproject.toml) 为准。上述命令会安装所选运行环境所需的依赖。
+> 依赖项列表以 [pyproject.toml](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/pyproject.toml) 为准。上述命令会安装所选运行环境所需的依赖。
 
 此外，还支持多种标签格式之间的批量转换功能：
 

@@ -433,7 +433,7 @@ and examples below as the repository evolves.
 | Shared GUI assets live in CVPluginAPI | [`ecvModelDownloader.cpp`](../../../libs/CVPluginAPI/src/ecvModelDownloader.cpp), [`ecvAssetIntegrity.cpp`](../../../libs/CVPluginAPI/src/ecvAssetIntegrity.cpp), [`ecvTestDataRepository.cpp`](../../../libs/CVPluginAPI/src/ecvTestDataRepository.cpp); these cannot be the wheel's library dependency |
 | A second download/extract path exists inside CloudViewer | [`Download.cpp`](../../../libs/cloudViewer/utility/Download.cpp), [`ExtractZIP.cpp`](../../../libs/cloudViewer/utility/ExtractZIP.cpp); it cannot be called upward from AICore |
 | Validation has Python download and fixture handling | [`validate_all.py`](../scripts/validate_all.py); reuse its manifest/gates, and converge shared transfer mechanics rather than shipping the validator as the runtime SDK |
-| Some reusable algorithms still live in plugins | YOLO `src/tracking/`, LingBot `decodePoseC2w`/window stitching; a header binding alone cannot expose equivalent capabilities |
+| Some reusable algorithms still live in plugins | AICore now owns tracking through `tracking_capi.h`; remaining examples include LingBot `decodePoseC2w`/window stitching; a header binding alone cannot expose equivalent capabilities |
 | Attribute presets describe local conversions, not published GGUF downloads | [`attribute_capi.h`](../include/aicore/attribute_capi.h); original ONNX hashes are not GGUF integrity anchors |
 
 Read-only ELF inspection also found the following existing build artifacts:
@@ -793,9 +793,10 @@ legacy JSON/path alias. Source headers determine exact operation names.
 | `sam3` | `sam3_capi.h` | qSAM3, qSAM3D, qAnyLabeling | Image encoding, point/box/text/visual prompts, refinement, instance tracking/reset; supported SAM-family variants |
 | `sam3d` | `sam3d_capi.h` | qSAM3D | Mask/prompt-conditioned generation, multi-object composition, Gaussian/mesh/PBR results and supported exports |
 | `trellis` | `trellis_capi.h` | qTrellis, qSAM3D | Exact preset components, geometry generation, texture/bake operations and preview where supported |
-| `yolo` | `yolo_capi.h` | qYOLO, qAnyLabeling, qGKD | Detection, segmentation, pose, OBB, classification, text classes/features, promoted tracking pipelines |
+| `yolo` | `yolo_capi.h` | qYOLO, qAnyLabeling, qGKD | Detection, segmentation, pose, OBB, classification, text classes/features, tracking recipe metadata; stateful association is exposed separately by `tracking_capi.h` |
 | `multi_view_recon` | `multi_view_recon_capi.h` | qMultiViewRecon, qQuerySplat | Multi-image/frames reconstruction, depth/confidence, camera and geometric outputs; supported model families |
 | `lingbot` | `lingbot_capi.h` | qLingbotMap | Ordered streaming, reset, sky masks, correct pose conversion and shared window stitching |
+| `tracking` | `tracking_capi.h` | qYOLO, qAnyLabeling, wheel | Model-free stateful association, six tracker types, native sparse-flow/ORB/SIFT/ECC GMC, caller embeddings/recoveries, reset/cancel and owned results; CPU association can consume detector/ReID results from their supported backends |
 | `reid` | `reid_capi.h` | qYOLO | Embeddings and selected tracking dependency; preserve embedding normalization |
 | `ocr` | `ocr_capi.h` | qOCR, qAnyLabeling, qVLXSeek | Detection, recognition, orientation/layout and their supported combinations; reserved KIE must remain unsupported |
 | `table` | `table_capi.h` | qOCR | Structure output and composed page/table/OCR result with cells and text |
@@ -809,6 +810,19 @@ legacy JSON/path alias. Source headers determine exact operation names.
 | `attribute` | `attribute_capi.h` | qAnyLabeling | Person/vehicle attributes and raw probabilities from explicit local F32 model paths; publication prerequisite below |
 | `florence2` | `vision_language_capi.h` | qAnyLabeling | Enumerated caption, detection, region, grounding, segmentation and OCR requests with typed results |
 | `grounding` | `grounding_capi.h` | qAnyLabeling | Grounding/counting detection, prompt segmentation, and published GroundingSAM compositions |
+
+The Qt-free `MultiViewReconGeometry` algorithms live in CVCoreLib and serve both
+the plugin and wheel; Pi4 display confidence does not duplicate the plugin's
+geometry filter in Python. Lingbot results expose the native world-to-camera
+matrix as `w2c` and its inverse as `cam2world`, with sky keep masks when supplied.
+Result viewers embed the existing Python scene/material settings editor and
+export only after an explicit action. Saved raw arrays and viewer settings can
+be reopened without model preparation or inference. Renderer-specific trajectory
+alpha and material appearance remain separate from numerical model acceptance.
+
+Pi4 results also carry owned query-frame tracks, visibility, track confidence,
+dynamic masks and 3D tracks. Raw confidence remains separate from the filtered
+display confidence.
 
 Plugin-only reusable algorithms must move to their task owners, not into
 pybind or Python. Concrete migrations include YOLO's existing tracking

@@ -31,6 +31,7 @@ namespace LocalChatEngine {
 namespace {
 
 constexpr qint64 kMinBytes = 1024 * 1024;
+constexpr int kLocalInferenceThreads = 4;
 
 void stopEngine();
 
@@ -254,6 +255,7 @@ private:
             options.mmproj_path =
                     mmproj.isEmpty() ? nullptr : mmproj.constData();
             options.device = "auto";
+            options.threads = kLocalInferenceThreads;
             aicore_llm_ctx* ctx = aicore_llm_create(&options);
             if (!aicore_llm_ready(ctx)) {
                 *error = QString::fromUtf8(aicore_llm_last_error(ctx));
@@ -340,6 +342,33 @@ QJsonArray models() {
                             {"owned_by", "aicore"}});
     }
     return list;
+}
+
+QString preferredVisionModel(bool downloadedOnly) {
+    QString first, recommended, downloaded;
+    for (const auto& value : models()) {
+        const auto entry = value.toObject();
+        if (!entry.value(QStringLiteral("vision")).toBool()) continue;
+        const QString id = entry.value(QStringLiteral("id")).toString();
+        if (first.isEmpty()) first = id;
+        const bool isRecommended =
+                entry.value(QStringLiteral("name"))
+                        .toString()
+                        .endsWith(QStringLiteral("(recommended)"),
+                                  Qt::CaseInsensitive);
+        if (isRecommended) {
+            recommended = id;
+            if (!downloadedOnly ||
+                entry.value(QStringLiteral("downloaded")).toBool())
+                return id;
+        }
+        if (downloaded.isEmpty() &&
+            entry.value(QStringLiteral("downloaded")).toBool())
+            downloaded = id;
+    }
+    if (!downloaded.isEmpty()) return downloaded;
+    if (downloadedOnly) return {};
+    return recommended.isEmpty() ? first : recommended;
 }
 
 bool missingAssets(const QString& model,

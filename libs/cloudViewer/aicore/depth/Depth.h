@@ -13,6 +13,7 @@
 #include "aicore/image_view.h"
 #include "cloudViewer/Macro.h"
 #include "cloudViewer/aicore/common/ImageResult.h"
+#include "cloudViewer/aicore/common/MultiViewResult.h"
 
 namespace cloudViewer {
 namespace aicore {
@@ -24,9 +25,13 @@ public:
     DepthSession(const std::string& model_path,
                  const std::string& device = "auto",
                  int threads = 0,
-                 const std::string& metric_model_path = "");
+                 const std::string& metric_model_path = "",
+                 bool force_joint_multiview = false,
+                 bool fused_graph = true,
+                 bool keep_graph_buffers = false);
     ~DepthSession();
     DepthResult Infer(const aicore_image_view& image);
+    MultiViewResult InferMulti(const std::vector<aicore_image_view>& images);
     void Close();
 
 private:

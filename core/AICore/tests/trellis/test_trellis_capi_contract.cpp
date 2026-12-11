@@ -315,7 +315,7 @@ TEST(TrellisCApiContract, PublishedCatalogNamesRolesAndDigests) {
                                       "tex_slat_flow_1024_q8.gguf",
                                       "rmbg_f32.gguf",
                                       "rmbg_f16.gguf",
-                                      "rmbg_q8.gguf"};
+                                      "rmbg_q8_corrected.gguf"};
     for (int i = 0; i < 26; ++i) {
         const aicore_trellis_model_entry* e = aicore_trellis_model_at(i);
         EXPECT_TRUE(e != nullptr && e->filename != nullptr &&
@@ -324,7 +324,10 @@ TEST(TrellisCApiContract, PublishedCatalogNamesRolesAndDigests) {
                     e->quant_note != nullptr && e->license_note != nullptr &&
                     e->role != nullptr && e->size_bytes > 0 &&
                     e->sha256 != nullptr && std::strlen(e->sha256) == 64 &&
-                    std::strstr(e->download_url, "huggingface.co/") != nullptr);
+                    std::strstr(e->download_url,
+                                i == 25 ? "github.com/Asher-1/"
+                                          "cloudViewer_downloads/"
+                                        : "huggingface.co/") != nullptr);
     }
     EXPECT_EQ(aicore_trellis_model_at(-1), nullptr);
     EXPECT_EQ(aicore_trellis_model_at(26), nullptr);

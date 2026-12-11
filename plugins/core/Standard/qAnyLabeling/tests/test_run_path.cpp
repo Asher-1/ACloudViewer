@@ -12,6 +12,7 @@
 
 #include <QtCompat.h>
 #include <aicore/attribute_capi.h>
+#include <aicore/backend_capi.h>
 #include <aicore/dfine_capi.h>
 #include <aicore/facedetect_capi.h>
 #include <aicore/grounding_capi.h>
@@ -72,7 +73,9 @@
 #include <filesystem>
 #include <functional>
 
+#include "AnnotationCanvas.h"
 #include "AnnotationTagging.h"
+#include "BatchCommandHost.h"
 #include "ecvTestDataRepository.h"
 
 namespace {
@@ -185,7 +188,17 @@ bool selectModel(QMainWindow* window,
     }
     models->setCurrentIndex(familyIndex);
     const int quantIndex = quant->findData(filename);
-    const int cpuIndex = backend->findData(QStringLiteral("cpu"));
+    int cpuIndex = backend->findData(QStringLiteral("cpu"));
+    if (cpuIndex < 0 && backend->count() == 1 &&
+        backend->itemData(0).toString() == QStringLiteral("auto") &&
+        backend->itemText(0) == QStringLiteral("Auto (CPU)") &&
+        QByteArray(aicore_auto_device_order()) == "CPU" &&
+        aicore_device_available("cpu")) {
+        // A build with no separately registered backend still resolves the
+        // public auto device to its CPU fallback. Keep the test on CPU without
+        // requiring the registry to invent a second device row.
+        cpuIndex = 0;
+    }
     if (quantIndex < 0 || cpuIndex < 0) {
         std::fprintf(stderr,
                      "Model selection indices: weights=%d cpu=%d for %s\n",
@@ -615,10 +628,14 @@ int runOcr(QMainWindow* window,
                              .constData());
         return 1;
     }
+    // The source replacement path prepends locked annotations to the new
+    // results; only the old unlocked objects are removed.
+    QJsonArray replaced{locked};
+    for (const auto& shape : detected) replaced.append(shape);
     if (!check(runAndWait(window, &status, &elapsed) &&
-                       readJson(sidecar)["shapes"].toArray() == detected,
-               "normal Run after skip performs detection and replaces the old "
-               "objects"))
+                       readJson(sidecar)["shapes"].toArray() == replaced,
+               "normal Run after skip preserves the locked object and replaces "
+               "the unlocked objects"))
         return 1;
     const int layoutIndex = layout->findData("pplcnet-layout-q8_0.gguf");
     if (!check(layoutIndex >= 0, "layout model comes from catalog")) return 1;
@@ -638,7 +655,7 @@ int runOcr(QMainWindow* window,
     if (!check(regions > 0, "explicit layout stage produces regions")) return 1;
     layout->setCurrentIndex(0);
     if (!check(runAndWait(window, &status, &elapsed) &&
-                       readJson(sidecar)["shapes"].toArray() == detected,
+                       readJson(sidecar)["shapes"].toArray() == replaced,
                "turning layout off invalidates the resident OCR session"))
         return 1;
     std::fprintf(stdout,
@@ -1357,9 +1374,11 @@ int runSamNegative(QMainWindow* window,
                    const QStringList& inputs,
                    const QString& family,
                    bool customModel) {
-    const QString filename = family + QStringLiteral("_q8_0.gguf");
+    const bool original = family.startsWith(QStringLiteral("sam-"));
+    const QString filename = family + (original ? QStringLiteral("-f32.gguf")
+                                                : QStringLiteral("_q8_0.gguf"));
     if (!check(selectModel(window, family.toUtf8().constData(), filename),
-               "Select the existing SAM2 catalog entry"))
+               "Select the existing SAM catalog entry"))
         return 1;
     if (customModel &&
         !check(importCustomModel(window, filename, inputs[0]),
@@ -1390,6 +1409,7 @@ int runSamNegative(QMainWindow* window,
             {"points", QJsonArray{QJsonArray{10, 10}, QJsonArray{100, 100}}},
             {"flags", QJsonObject{}}};
     QJsonArray originalMasks;
+    QVector<QPointF> originalPrompts;
     for (int selected = 0; selected < 2; ++selected) {
         const QString name = QStringLiteral("negative-%1").arg(selected);
         const QString image = work.filePath(name + ".jpg");
@@ -1409,6 +1429,8 @@ int runSamNegative(QMainWindow* window,
         if (file.write(bytes) != bytes.size()) return 1;
         file.close();
         QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        QApplication::processEvents();
+        canvas->repaint();
         objects->clearSelection();
         QString status;
         if (!selected &&
@@ -1428,8 +1450,12 @@ int runSamNegative(QMainWindow* window,
         if (selected) objects->setCurrentRow(0);
         const int beforeRequests = requests;
         for (int mark = 0; mark < 3; ++mark) {
+            const auto* annotationCanvas =
+                    static_cast<AnnotationCanvas*>(canvas);
             const QPointF point =
-                    canvas->rect().center() + QPointF(mark * 10, mark * 5);
+                    QPointF(canvas->width() / 2.0, canvas->height() / 2.0) +
+                    QPointF(mark * 10, mark * 5) *
+                            annotationCanvas->zoomFactor();
             QMouseEvent press(QEvent::MouseButtonPress, point,
                               canvas->mapToGlobal(point.toPoint()),
                               Qt::RightButton, Qt::RightButton, Qt::NoModifier);
@@ -1438,6 +1464,21 @@ int runSamNegative(QMainWindow* window,
                                 canvas->mapToGlobal(point.toPoint()),
                                 Qt::RightButton, Qt::NoButton, Qt::NoModifier);
             QApplication::sendEvent(canvas, &release);
+            const auto& actualMark = annotationCanvas->promptMarks().last();
+            if (!check(actualMark.label == "AUTOLABEL_REMOVE" &&
+                               annotationCanvas->promptMarks().size() ==
+                                       mark + 1,
+                       "Every right click creates one negative prompt"))
+                return 1;
+            if (!selected)
+                originalPrompts.append(actualMark.points[0]);
+            else if (!check(std::abs(actualMark.points[0].x() -
+                                     originalPrompts[mark].x()) < 1e-9 &&
+                                    std::abs(actualMark.points[0].y() -
+                                             originalPrompts[mark].y()) < 1e-9,
+                            "Both selection states use identical image "
+                            "prompts"))
+                return 1;
             if (!mark && requests == beforeRequests &&
                 !check(waitFor([&] { return requests == beforeRequests + 1; },
                                120000),
@@ -1484,13 +1525,14 @@ int runSamNegative(QMainWindow* window,
     }
     auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
     auto* crop = window->findChild<QPushButton*>("AnnotationGroundingCrop");
-    if (!check(output && crop && crop->isVisible() && !crop->isChecked(),
-               "Plain SAM2 exposes the official crop toggle"))
+    if (!check(output && crop && crop->isVisible() == !original &&
+                       !crop->isChecked(),
+               "Only SAM2 exposes the official crop toggle"))
         return 1;
-    crop->setChecked(true);
-    for (const QString& mode :
-         {QStringLiteral("rectangle"), QStringLiteral("rotation"),
-          QStringLiteral("contour")}) {
+    crop->setChecked(!original);
+    QStringList modes{QStringLiteral("rectangle"), QStringLiteral("rotation")};
+    if (!original) modes.append(QStringLiteral("contour"));
+    for (const QString& mode : modes) {
         output->setCurrentIndex(output->findData(mode));
         objects->clearSelection();
         const QPointF point = canvas->rect().center();
@@ -1855,6 +1897,201 @@ int runScrfd(QMainWindow* window,
     return 0;
 }
 
+int runYoloResnet(ccStdPluginInterface* plugin,
+                  QMainWindow* window,
+                  const QTemporaryDir& work,
+                  const QStringList& inputs,
+                  const aicore_yolo_detect_classify_pipeline_entry& pipeline,
+                  const QString& capture) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(),
+               "Temporary detection/classification data root"))
+        return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString detector =
+            catalogWeight(pipeline.detector_filename,
+                          aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
+    const QString classifier =
+            catalogWeight(pipeline.classifier_filename,
+                          aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
+    QDir().mkpath(QFileInfo(detector).absolutePath());
+    const QString image = work.filePath("composed.png");
+    const QString sidecar = work.filePath("composed.json");
+    const QImage decoded(inputs[2]);
+    if (!check(stageModel(inputs[0], detector) &&
+                       stageModel(inputs[1], classifier) &&
+                       decoded.save(image, "PNG"),
+               "Stage original detector, classifier and pixels"))
+        return 1;
+    QFile seed(sidecar);
+    const auto bytes = QJsonDocument(QJsonObject{{"fixture_extra", "preserved"},
+                                                 {"shapes", QJsonArray()}})
+                               .toJson();
+    if (!check(seed.open(QIODevice::WriteOnly) &&
+                       seed.write(bytes) == bytes.size(),
+               "Seed unknown annotation fields"))
+        return 1;
+    seed.close();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, QString::fromUtf8(pipeline.display_name),
+                           QString::fromUtf8(pipeline.detector_filename)),
+               "Select the public detector/classifier recipe"))
+        return 1;
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(confidence && confidence->isHidden() && iou && iou->isHidden() &&
+                       replace && replace->isHidden(),
+               "Source Meta.widgets exposes Run only"))
+        return 1;
+    QString status;
+    QJsonArray retained;
+    QJsonArray first;
+    for (int run = 0; run < 2; ++run) {
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Run actual composed plugin"))
+            return 1;
+        const auto saved = readJson(sidecar);
+        const auto shapes = saved["shapes"].toArray();
+        const QStringList labels{"suit", "race car", "fur coat", "trolleybus",
+                                 "stretcher"};
+        if (!check(shapes.size() == labels.size() &&
+                           saved["fixture_extra"] == "preserved",
+                   "Replacement preserves unknown fields and all source "
+                   "objects"))
+            return 1;
+        for (int i = 0; i < shapes.size(); ++i) {
+            const auto shape = shapes[i].toObject();
+            if (!check(shape["label"] == labels[i] &&
+                               shape["shape_type"] == "rectangle" &&
+                               shape["points"].toArray().size() == 4,
+                       "Source classified labels and order"))
+                return 1;
+        }
+        if (run && !check(shapes == first,
+                          "Repeated Run replaces rather than duplicates"))
+            return 1;
+        first = shapes;
+        retained.append(saved);
+    }
+    const QString emptyImage = work.filePath("empty.png");
+    const QString emptySidecar = work.filePath("empty.json");
+    QImage black(decoded.size(), QImage::Format_RGB888);
+    black.fill(Qt::black);
+    QFile emptySeed(emptySidecar);
+    const auto emptyBytes =
+            QJsonDocument(QJsonObject{{"fixture_extra", "preserved"},
+                                      {"shapes", QJsonArray{first[0]}}})
+                    .toJson();
+    if (!check(black.save(emptyImage, "PNG") &&
+                       emptySeed.open(QIODevice::WriteOnly) &&
+                       emptySeed.write(emptyBytes) == emptyBytes.size(),
+               "Stage an empty-result image with a previous annotation"))
+        return 1;
+    emptySeed.close();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, emptyImage));
+    QJsonArray emptyDocuments;
+    for (int run = 0; run < 2; ++run) {
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Run the original composition on an empty image"))
+            return 1;
+        const auto doc = readJson(emptySidecar);
+        if (!check(doc["shapes"].toArray().isEmpty() &&
+                           doc["fixture_extra"] == "preserved",
+                   "An empty replacement clears old shapes and keeps metadata"))
+            return 1;
+        emptyDocuments.append(doc);
+    }
+    QFile emptyOutput(capture + ".negative.json");
+    const auto emptyResult = QJsonDocument(emptyDocuments).toJson();
+    if (!check(emptyOutput.open(QIODevice::WriteOnly) &&
+                       emptyOutput.write(emptyResult) == emptyResult.size() &&
+                       black.save(capture + ".negative.input.png", "PNG"),
+               "Retain empty replacement documents and exact input"))
+        return 1;
+    window->close();
+    window->show();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    if (!check(readJson(sidecar)["shapes"].toArray() == first &&
+                       runAndWait(window, &status, nullptr) &&
+                       readJson(sidecar)["shapes"].toArray() == first,
+               "Close/reopen restores source shapes and worker inference"))
+        return 1;
+    retained.append(readJson(sidecar));
+    BatchCommandHost host;
+    plugin->registerCommands(&host);
+    const QString schemaPath = work.filePath("schema.json");
+    if (!check(host.command && host.run({"HELP", "RESULT_JSON", schemaPath}),
+               "Query the actual native batch schema"))
+        return 1;
+    bool taskChoice = false;
+    for (const auto option : readJson(schemaPath)["options"].toArray()) {
+        const auto row = option.toObject();
+        if (row["key"] == "TASK")
+            taskChoice = row["type"].toString().split('|').contains(
+                    QString::fromUtf8(pipeline.id));
+    }
+    const QString listPath = work.filePath("models.json");
+    const QString task = QString::fromUtf8(pipeline.id);
+    if (!check(taskChoice && host.run({"TASK", task, "LIST_MODELS", "1",
+                                       "RESULT_JSON", listPath}),
+               "Native schema exposes the public composition recipe"))
+        return 1;
+    const auto models = readJson(listPath)["models"].toArray();
+    if (!check(models.size() == 1 &&
+                       models[0].toObject()["filename"] ==
+                               QString::fromUtf8(pipeline.detector_filename),
+               "Native list resolves the owning detector recipe"))
+        return 1;
+    QJsonArray batchDocuments;
+    for (int run = 0; run < 2; ++run) {
+        const QString out = work.filePath("batch");
+        if (!check(host.run({"TASK", task, "DEVICE", "cpu", "THREADS", "4",
+                             "IMAGE", image, "OUT_DIR", out}),
+                   "Run the actual native composition with catalog defaults")) {
+            std::fprintf(stderr, "%s\n",
+                         host.errors.join('\n').toUtf8().constData());
+            return 1;
+        }
+        const auto manifest = readJson(out + "/_anylabel_result.json");
+        const auto doc = readJson(out + "/composed.json");
+        const auto shapes = doc["shapes"].toArray();
+        if (!check(manifest["ok"] == 1 && manifest["failed"] == 0 &&
+                           manifest["dependency_model"] == classifier &&
+                           shapes.size() == first.size(),
+                   "Native batch retains dependency identity and output count"))
+            return 1;
+        for (int i = 0; i < shapes.size(); ++i) {
+            const auto shape = shapes[i].toObject();
+            const auto gui = first[i].toObject();
+            if (!check(shape["label"] == gui["label"] &&
+                               shape["shape_type"] == gui["shape_type"] &&
+                               shape["points"] == gui["points"],
+                       "Native and GUI composition share exact ordered shapes"))
+                return 1;
+        }
+        batchDocuments.append(doc);
+    }
+    QFile batchOutput(capture + ".batch.json");
+    const auto batchBytes = QJsonDocument(batchDocuments).toJson();
+    if (!check(batchOutput.open(QIODevice::WriteOnly) &&
+                       batchOutput.write(batchBytes) == batchBytes.size(),
+               "Retain native composition exports"))
+        return 1;
+    QFile output(capture);
+    const auto result = QJsonDocument(retained).toJson();
+    if (!check(output.open(QIODevice::WriteOnly) &&
+                       output.write(result) == result.size() &&
+                       decoded.save(capture + ".input.png", "PNG"),
+               "Retain actual GUI documents and input"))
+        return 1;
+    return 0;
+}
+
 int runYoloSam2(QMainWindow* window,
                 const QTemporaryDir& work,
                 const QStringList& inputs,
@@ -1956,33 +2193,224 @@ int runYoloSam2(QMainWindow* window,
     return 0;
 }
 
-int runYoloAnnotation(QMainWindow* window,
+int runYoloMobileSam(ccStdPluginInterface* plugin,
+                     QMainWindow* window,
+                     const QTemporaryDir& work,
+                     const QStringList& inputs,
+                     const QString& capture) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary YOLO/MobileSAM data root"))
+        return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString detector =
+            catalogWeight("yolov5s-source-f32.gguf",
+                          aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
+    const QString segmenter =
+            catalogWeight("sam-mobile-source-f32.gguf",
+                          aicore_sam3_model_cache_dir, aicore_sam3_free_buffer);
+    QDir().mkpath(QFileInfo(detector).absolutePath());
+    QDir().mkpath(QFileInfo(segmenter).absolutePath());
+    const QString image = work.filePath("mobile-sam.jpg");
+    const QString sidecar = work.filePath("mobile-sam.json");
+    const QImage decoded(inputs.at(2));
+    BatchCommandHost host;
+    plugin->registerCommands(&host);
+    const QString schemaPath = work.filePath("mobile-sam-schema.json");
+    const QString listPath = work.filePath("mobile-sam-models.json");
+    if (!check(host.command && host.run({"HELP", "RESULT_JSON", schemaPath}),
+               "Expose the native MobileSAM batch schema"))
+        return 1;
+    bool mobileTask = false;
+    for (const auto option : readJson(schemaPath)["options"].toArray()) {
+        const auto row = option.toObject();
+        if (row["key"] == "TASK")
+            mobileTask = row["type"].toString().split('|').contains(
+                    QStringLiteral("yolov5-sam-mobile"));
+    }
+    if (!check(mobileTask &&
+                       host.run({"TASK", "yolov5-sam-mobile", "LIST_MODELS",
+                                 "1", "RESULT_JSON", listPath}),
+               "List the owning YOLOv5 detector for MobileSAM"))
+        return 1;
+    const auto mobileModels = readJson(listPath)["models"].toArray();
+    if (!check(mobileModels.size() == 1 &&
+                       mobileModels[0].toObject()["filename"] ==
+                               "yolov5s-source-f32.gguf",
+               "Keep the MobileSAM detector in the YOLO catalog"))
+        return 1;
+    if (!check(stageModel(inputs.at(0), detector) &&
+                       stageModel(inputs.at(1), segmenter) &&
+                       decoded.save(image, "JPG"),
+               "Stage the original YOLOv5s/MobileSAM recipe and input"))
+        return 1;
+    const QJsonObject retainedShape{
+            {"label", "manual"},
+            {"shape_type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{2, 2}, QJsonArray{8, 8}}},
+            {"flags", QJsonObject{}}};
+    QFile seed(sidecar);
+    const QByteArray seedDocument =
+            QJsonDocument(
+                    QJsonObject{{"version", "4.1.3"},
+                                {"imagePath", QStringLiteral("mobile-sam.jpg")},
+                                {"imageData", QJsonValue::Null},
+                                {"flags", QJsonObject{}},
+                                {"shapes", QJsonArray{retainedShape}}})
+                    .toJson();
+    if (!check(seed.open(QIODevice::WriteOnly) &&
+                       seed.write(seedDocument) == seedDocument.size(),
+               "Seed the existing manual annotation for replacement"))
+        return 1;
+    seed.close();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(objects && objects->count() == 1,
+               "Load the retained manual annotation before auto labeling"))
+        return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, "YOLOv5s-MobileSAM (ViT-Huge)",
+                           "yolov5s-source-f32.gguf"),
+               "Select the upstream YOLOv5s-MobileSAM configuration"))
+        return 1;
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(output && output->isVisible() && output->count() == 2 &&
+                       output->currentData() == "polygon" && confidence &&
+                       confidence->value() == .25 && iou &&
+                       iou->value() == .45 && replace && replace->isVisible(),
+               "Expose the source polygon/rectangle controls and defaults"))
+        return 1;
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr),
+               "Run YOLO detections through MobileSAM"))
+        return 1;
+    auto document = readJson(sidecar);
+    auto shapes = document["shapes"].toArray();
+    QStringList labels;
+    for (const auto& value : shapes) {
+        const auto shape = value.toObject();
+        const auto points = shape["points"].toArray();
+        if (!check(shape["shape_type"] == "polygon" && points.size() >= 4 &&
+                           points.first() == points.last(),
+                   "Save a closed MobileSAM polygon for each detector row"))
+            return 1;
+        labels.append(shape["label"].toString());
+    }
+    if (!check(labels.count("bus") == 1 && labels.count("person") == 4 &&
+                       shapes.size() == 5 && !labels.contains("manual"),
+               "Replace existing annotations with five detector results"))
+        return 1;
+
+    const QJsonArray automaticShapes = shapes;
+    QJsonObject automaticDocument = document;
+    automaticDocument.insert("shapes", automaticShapes);
+    const auto automaticPath = capture + ".automatic.json";
+    const auto inputPath = capture + ".input.jpg";
+    QFile::remove(automaticPath);
+    QFile::remove(inputPath);
+    QFile automaticCapture(automaticPath);
+    const QByteArray automaticResult =
+            QJsonDocument(automaticDocument).toJson();
+    if (!check(automaticCapture.open(QIODevice::WriteOnly) &&
+                       automaticCapture.write(automaticResult) ==
+                               automaticResult.size() &&
+                       QFile::copy(image, inputPath),
+               "Retain exact YOLO/MobileSAM model input and automatic output"))
+        return 1;
+
+    auto* canvas = findCanvas(window);
+    if (!check(canvas && objects, "MobileSAM prompt canvas and object list"))
+        return 1;
+    bool pointTool = false;
+    for (auto* action : window->findChildren<QAction*>()) {
+        if (action->data() == "sam_point") {
+            action->trigger();
+            pointTool = action->isChecked();
+            break;
+        }
+    }
+    if (!check(pointTool, "Activate upstream MobileSAM point prompting"))
+        return 1;
+    const QPointF point =
+            QPointF(canvas->width() / 2.0, canvas->height() / 2.0);
+    QMouseEvent press(QEvent::MouseButtonPress, point,
+                      canvas->mapToGlobal(point.toPoint()), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, point,
+                        canvas->mapToGlobal(point.toPoint()), Qt::LeftButton,
+                        Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &release);
+    if (!check(waitForInference(window, &status, nullptr) &&
+                       objects->count() > shapes.size(),
+               "Refine the same image with a cached MobileSAM point prompt"))
+        return 1;
+    if (!check(finishPendingObject(window),
+               "Confirm the manual MobileSAM object"))
+        return 1;
+    document = readJson(sidecar);
+    shapes = document["shapes"].toArray();
+    bool detectionsPreserved = shapes.size() > automaticShapes.size();
+    for (int index = 0; detectionsPreserved && index < automaticShapes.size();
+         ++index)
+        detectionsPreserved = shapes[index] == automaticShapes[index];
+    if (!check(detectionsPreserved,
+               "Manual refinement appends without changing detector results"))
+        return 1;
+    QFile retained(capture);
+    const QByteArray result = QJsonDocument(document).toJson();
+    if (!check(retained.open(QIODevice::WriteOnly) &&
+                       retained.write(result) == result.size() &&
+                       decoded.save(capture + ".input.png", "PNG"),
+               "Retain the automatic and interactive source annotations"))
+        return 1;
+    return 0;
+}
+
+int runYoloAnnotation(ccStdPluginInterface* plugin,
+                      QMainWindow* window,
                       const QTemporaryDir& work,
                       const QStringList& inputs,
                       const QString& capture,
                       const QString& family) {
+    const auto* tracking =
+            aicore_yolo_tracking_pipeline_by_id(family.toUtf8().constData());
     QTemporaryDir localRoot;
-    if (!check(localRoot.isValid(), "Temporary YOLO annotations data root"))
-        return 1;
-    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    if (!tracking) {
+        if (!check(localRoot.isValid(), "Temporary YOLO annotations data root"))
+            return 1;
+        qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    }
     const bool pose = family.contains("-pose");
-    const bool obb = family.contains("-obb");
+    const bool obb = tracking || family.contains("-obb");
+    const bool carBus = tracking || family.contains("-car-bus-obb-source");
     const bool world = family.contains("-worldv2-source");
+    const bool frozenWorld = family == "yolov8l-worldv2-cc3m-source";
     const bool v9 = family.startsWith("yolov9") || family.startsWith("gelan-");
     const bool v5 = family.startsWith("yolov5");
+    const bool csl = v5 && obb;
     const bool v6 = family.startsWith("yolov6");
     const bool v7 = family == "yolov7-source";
     const bool gold = family.startsWith("gold_yolo_");
     const bool doclayout = family == "doclayout_yolo-source";
     const bool v12 = family.startsWith("yolo12");
+    const bool hyper = family.startsWith("hyper-yolos");
     const bool detection = doclayout || gold || v5 || v6 || v7 || v12 ||
                            world || family.contains("-oiv7-source") ||
-                           family.startsWith("yolov10") || v9;
+                           family.startsWith("yolov10") || v9 ||
+                           family == "hyper-yolos-source" || frozenWorld;
     const bool yolov8 = family.startsWith("yolov8");
     const bool yolo11 = family == "yolo11s-seg-source";
-    const QString filename = family + "-f32.gguf";
+    const QString filename =
+            tracking ? QString::fromUtf8(tracking->detector_filename)
+                     : family + "-f32.gguf";
     QStringList expectedLabels{"bus", "person", "person", "person"};
-    if (yolov8 || yolo11) expectedLabels.append("person");
+    if (yolov8 || yolo11 || hyper) expectedLabels.append("person");
     if (family == "yolov8n-seg") expectedLabels.append("skateboard");
     if (family == "yolov8s-seg" || family == "yolov8m-seg")
         expectedLabels.append("tie");
@@ -1990,6 +2418,11 @@ int runYoloAnnotation(QMainWindow* window,
         expectedLabels = QStringList{"person", "person",      "person", "bus",
                                      "person", "stop sign",   "tie",    "tie",
                                      "person", "potted plant"};
+    if (frozenWorld)
+        expectedLabels = QStringList{
+                "bus",           "person",      "person", "person",
+                "person",        "stop sign",   "tie",    "fire hydrant",
+                "traffic light", "fire hydrant"};
     if (family == "yolov8m-worldv2-source")
         expectedLabels =
                 QStringList{"bus",    "person",    "person", "person",
@@ -2137,15 +2570,20 @@ int runYoloAnnotation(QMainWindow* window,
                                   : v8Pose                      ? 49
                                   : family.startsWith("yolo11") ? 54
                                                                 : 53)
+                         : csl ? (family.contains("dotav15")         ? 648
+                                  : family.contains("dotav20")       ? 628
+                                  : family.contains("drone-vehicle") ? 247
+                                                                     : 513)
                          : obb ? 300
                                : expectedLabels.size();
-    const double threshold = family.startsWith("yolov10") || v9 || v12 || v5 ||
-                                             v6 || v7 || gold || doclayout
+    const double threshold = carBus ? .1
+                             : family.startsWith("yolov10") || v9 || v12 ||
+                                             v5 || v6 || v7 || gold || doclayout
                                      ? .25
-                             : world                   ? .1
-                             : pose                    ? .5
-                             : yolov8 || yolo11 || obb ? .25
-                                                       : .5;
+                             : world || frozenWorld             ? .1
+                             : pose                             ? .5
+                             : yolov8 || yolo11 || obb || hyper ? .25
+                                                                : .5;
     const QString weights =
             catalogWeight(filename.toUtf8().constData(),
                           aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
@@ -2159,7 +2597,10 @@ int runYoloAnnotation(QMainWindow* window,
     for (auto* action : window->findChildren<QAction*>())
         if (action->property("qAnyToolbarId").toString() == "auto_label")
             action->setChecked(true);
-    if (!check(selectModel(window, family, filename),
+    if (!check(selectModel(window,
+                           tracking ? QString::fromUtf8(tracking->display_name)
+                                    : family,
+                           filename),
                "Select existing YOLO catalog entry on CPU"))
         return 1;
     if (world) {
@@ -2184,16 +2625,170 @@ int runYoloAnnotation(QMainWindow* window,
                "Show source IoU only for adapters declaring that control"))
         return 1;
 
-    if (yolov8 || yolo11 || obb || family.startsWith("yolov10") || v9 || v12 ||
-        v5 || v6 || v7 || gold || doclayout) {
+    if ((carBus || frozenWorld) &&
+        !check(confidence->value() == .1 && iou->value() == (carBus ? .5 : .3),
+               "Original thresholds come from the public catalog"))
+        return 1;
+    if (csl && !check(confidence->value() == .25 && iou->value() == .2,
+                      "Original CSL thresholds come from the public catalog"))
+        return 1;
+    if (csl) {
+        auto* classes =
+                window->findChild<QPushButton*>("AnnotationClassesFilter");
+        if (!check(classes && classes->isHidden(),
+                   "Original CSL adapter does not expose class filtering"))
+            return 1;
+    }
+
+    if (!carBus &&
+        (yolov8 || yolo11 || obb || family.startsWith("yolov10") || v9 || v12 ||
+         v5 || v6 || v7 || gold || doclayout || hyper)) {
         confidence->setValue(threshold);
-        iou->setValue(world ? .3 : pose ? .6 : obb ? .7 : .45);
+        iou->setValue(csl                    ? .2
+                      : world || frozenWorld ? .3
+                      : pose                 ? .6
+                      : obb                  ? .7
+                                             : .45);
     }
     QString status;
     if (!check(runAndWait(window, &status, nullptr),
                "Run YOLO annotations through the real plugin worker"))
         return 1;
     const auto first = readJson(sidecar);
+    if (tracking) {
+        if (!check(status.contains(QStringLiteral(" on cpu"),
+                                   Qt::CaseInsensitive),
+                   "Auto backend resolves this CPU-only registry to CPU"))
+            return 1;
+        auto* reset = window->findChild<QPushButton*>("AnnotationResetTracker");
+        auto* classes =
+                window->findChild<QPushButton*>("AnnotationClassesFilter");
+        auto* replace =
+                window->findChild<QPushButton*>("AnnotationReplaceToggle");
+        if (!check(reset && !reset->isHidden() && classes &&
+                           !classes->isHidden() && replace &&
+                           !replace->isHidden() && !replace->isChecked() &&
+                           !first["shapes"].toArray().isEmpty(),
+                   "Original tracking widgets and first-frame annotations"))
+            return 1;
+        QJsonArray documents{first};
+        const auto append = [&] { documents.append(readJson(sidecar)); };
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Advance tracker on the second frame"))
+            return 1;
+        append();
+        reset->click();
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Reset tracker on its worker thread"))
+            return 1;
+        append();
+        confidence->setValue(1);
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"].toArray().isEmpty(),
+                   "Empty tracking result replaces previous annotations"))
+            return 1;
+        append();
+        confidence->setValue(.1);
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Resume after an empty detection frame"))
+            return 1;
+        append();
+        window->close();
+        window->show();
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Resume tracking after close and reopen"))
+            return 1;
+        append();
+        if (!check(selectClassFilter(window, {QStringLiteral("bus")}),
+                   "Select the original tracker class filter"))
+            return 1;
+        reset->click();
+        if (!check(runAndWait(window, &status, nullptr),
+                   "Track only the selected OBB class"))
+            return 1;
+        append();
+        for (const auto& value : readJson(sidecar)["shapes"].toArray())
+            if (!check(value.toObject()["label"] == "bus",
+                       "Exclude the unselected car class"))
+                return 1;
+        QFile output(capture);
+        const auto bytes = QJsonDocument(documents).toJson();
+        if (!check(output.open(QIODevice::WriteOnly) &&
+                           output.write(bytes) == bytes.size() &&
+                           QImage(image).save(capture + ".input.png", "PNG"),
+                   "Retain tracking workflow documents and exact decoded "
+                   "input"))
+            return 1;
+        BatchCommandHost host;
+        plugin->registerCommands(&host);
+        const QString schemaPath = work.filePath("schema.json");
+        if (!check(host.command &&
+                           host.run({"HELP", "RESULT_JSON", schemaPath}),
+                   "Query the tracking command's actual native schema"))
+            return 1;
+        bool taskChoice = false;
+        for (const auto option : readJson(schemaPath)["options"].toArray()) {
+            const auto row = option.toObject();
+            if (row["key"] == "TASK")
+                taskChoice = row["type"].toString().split('|').contains(family);
+        }
+        const QString listPath = work.filePath("models.json");
+        if (!check(taskChoice && host.run({"TASK", family, "LIST_MODELS", "1",
+                                           "RESULT_JSON", listPath}),
+                   "Native HELP exposes the original tracking recipe"))
+            return 1;
+        const auto models = readJson(listPath)["models"].toArray();
+        if (!check(models.size() == 1 &&
+                           models[0].toObject()["filename"] == filename,
+                   "Native model listing retains the original detector"))
+            return 1;
+        const QString second = work.filePath("second.png");
+        const QString empty = work.filePath("empty.png");
+        QImage black(QImage(image).size(), QImage::Format_RGB888);
+        black.fill(Qt::black);
+        if (!check(QImage(image).save(second, "PNG") &&
+                           black.save(empty, "PNG"),
+                   "Stage ordered repeated and empty tracking inputs"))
+            return 1;
+        QJsonArray batchDocuments;
+        for (int run = 0; run < 2; ++run) {
+            const QString out = work.filePath("tracking-batch");
+            if (!check(host.run({"TASK", family, "DEVICE", "cpu", "THREADS",
+                                 "4", "IMAGE", image, "IMAGE", second, "IMAGE",
+                                 empty, "OUT_DIR", out}),
+                       "Run a fresh stateful native tracking batch")) {
+                std::fprintf(stderr, "%s\n",
+                             host.errors.join('\n').toUtf8().constData());
+                return 1;
+            }
+            const auto manifest = readJson(out + "/_anylabel_result.json");
+            if (!check(manifest["ok"] == 3 && manifest["failed"] == 0,
+                       "Native tracking completes all three ordered frames"))
+                return 1;
+            for (int i = 0; i < 3; ++i) {
+                const auto item = manifest["items"].toArray()[i].toObject();
+                const auto doc = readJson(
+                        item["outputs"].toObject()["annotation"].toString());
+                const auto expected =
+                        i == 2 ? QJsonArray()
+                               : documents[i].toObject()["shapes"].toArray();
+                if (!check(doc["shapes"].toArray() == expected,
+                           "Native and GUI tracking retain identical ordered "
+                           "shapes, IDs and empty-frame behavior"))
+                    return 1;
+                batchDocuments.append(doc);
+            }
+        }
+        QFile batchOutput(capture + ".batch.json");
+        const auto batchBytes = QJsonDocument(batchDocuments).toJson();
+        if (!check(batchOutput.open(QIODevice::WriteOnly) &&
+                           batchOutput.write(batchBytes) == batchBytes.size(),
+                   "Retain fresh native tracking batches for independent "
+                   "comparison"))
+            return 1;
+        std::fprintf(stdout, "PASS original OBB tracking plugin workflow\n");
+        return 0;
+    }
     const auto shapes = first["shapes"].toArray();
     if (!check(shapes.size() == expected, "Retain all official annotations"))
         return 1;
@@ -2206,7 +2801,10 @@ int runYoloAnnotation(QMainWindow* window,
         if (obb) {
             if (!check(shape["shape_type"] == "rotation" &&
                                points.size() == 4 &&
-                               (shape["label"] == "ship" ||
+                               ((carBus && (shape["label"] == "car" ||
+                                            shape["label"] == "bus")) ||
+                                (csl && !shape["label"].toString().isEmpty()) ||
+                                shape["label"] == "ship" ||
                                 (family == "yolov8s-obb-source" &&
                                  shape["label"] == "harbor")) &&
                                shape["score"].toDouble() >= threshold &&
@@ -2268,6 +2866,10 @@ int runYoloAnnotation(QMainWindow* window,
                            output.write(bytes) == bytes.size(),
                    "Retain real plugin sidecar for source numeric readback"))
             return 1;
+        if (carBus &&
+            !check(QImage(image).save(capture + ".input.png", "PNG"),
+                   "Retain decoded car/bus GUI pixels for the original oracle"))
+            return 1;
     }
     auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
     if (!check(replace && !replace->isHidden() && !replace->isChecked(),
@@ -2279,6 +2881,21 @@ int runYoloAnnotation(QMainWindow* window,
                                2 * expected,
                "Preserve appends the next annotation shapes"))
         return 1;
+    if (carBus || csl) {
+        replace->click();
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"] == first["shapes"],
+                   "Replacement restores exact ordered source shapes"))
+            return 1;
+        window->close();
+        window->show();
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        if (!check(readJson(sidecar)["shapes"] == first["shapes"] &&
+                           runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"] == first["shapes"],
+                   "Close/reopen retains and replaces source annotations"))
+            return 1;
+    }
     if (doclayout || (!detection && !pose && !obb && !world)) {
         auto* classes =
                 window->findChild<QPushButton*>("AnnotationClassesFilter");
@@ -2315,6 +2932,39 @@ int runYoloAnnotation(QMainWindow* window,
                            readJson(sidecar)["shapes"].toArray().size() ==
                                    expected,
                    "Clearing the class selection restores all source boxes"))
+            return 1;
+    }
+    if (csl) {
+        const int highConfidenceCount = family.contains("dotav15")         ? 124
+                                        : family.contains("dotav20")       ? 74
+                                        : family.contains("drone-vehicle") ? 0
+                                                                           : 9;
+        confidence->setValue(.8);
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"].toArray().size() ==
+                                   highConfidenceCount,
+                   "CSL confidence changes retain the source threshold result"))
+            return 1;
+        confidence->setValue(.25);
+        const QString negative = work.filePath("negative.png");
+        QImage blank(QImage(image).size(), QImage::Format_RGB888);
+        blank.fill(Qt::black);
+        if (!check(blank.save(negative), "Save the CSL negative input"))
+            return 1;
+        QMetaObject::invokeMethod(window, "openImage",
+                                  Q_ARG(QString, negative));
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           readJson(work.filePath("negative.json"))["shapes"]
+                                   .isArray() &&
+                           readJson(work.filePath("negative.json"))["shapes"]
+                                   .toArray()
+                                   .isEmpty(),
+                   "A CSL empty result saves without retaining earlier boxes"))
+            return 1;
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"] == first["shapes"],
+                   "Returning to the CSL image restores exact source geometry"))
             return 1;
     }
     return 0;
@@ -4308,6 +4958,7 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--rtdetrv2" &&
          QByteArray(argv[2]) != "--sam-negative" &&
          QByteArray(argv[2]) != "--yolo-sam2" &&
+         QByteArray(argv[2]) != "--yolo-resnet" &&
          QByteArray(argv[2]) != "--class-filter" &&
          QByteArray(argv[2]) != "--classifier"))
         return 2;
@@ -4335,11 +4986,19 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding";
     const bool groundingHQOnly =
             (argc == 3 || argc == 4) && QByteArray(argv[2]) == "--grounding-hq";
-    const bool samNegativeOnly =
-            (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--sam-negative";
-    const QString samFamily = samNegativeOnly && argc == 5
-                                      ? QString::fromLocal8Bit(argv[4])
-                                      : QStringLiteral("sam2.1_hiera_tiny");
+    const bool samMobileOnly =
+            argc == 3 && QByteArray(argv[2]) == "--sam-mobile";
+    const bool samOriginalOnly =
+            argc == 4 && QByteArray(argv[2]) == "--sam-original";
+    const bool samNegativeOnly = samMobileOnly || samOriginalOnly ||
+                                 ((argc == 3 || argc == 5) &&
+                                  QByteArray(argv[2]) == "--sam-negative");
+    const QString samFamily =
+            samMobileOnly     ? QStringLiteral("sam-mobile-source")
+            : samOriginalOnly ? QString::fromLocal8Bit(argv[3])
+            : samNegativeOnly && argc == 5
+                    ? QString::fromLocal8Bit(argv[4])
+                    : QStringLiteral("sam2.1_hiera_tiny");
     const bool samAutomaticOnly =
             argc == 3 && QByteArray(argv[2]) == "--sam-amg";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
@@ -4352,14 +5011,25 @@ int main(int argc, char** argv) {
     const bool yoloObbOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-obb";
     const bool yoloDetectOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-detect";
+    const bool yoloResnetOnly =
+            argc == 5 && QByteArray(argv[2]) == "--yolo-resnet";
+    const auto* yoloResnet =
+            yoloResnetOnly ? aicore_yolo_detect_classify_pipeline_by_id(argv[4])
+                           : nullptr;
+    if (yoloResnetOnly && !yoloResnet) return 2;
     const bool yoloSam2Only = argc == 5 && QByteArray(argv[2]) == "--yolo-sam2";
     const auto* yoloSam2 =
             yoloSam2Only ? aicore_yolo_sam2_pipeline_by_id(argv[4]) : nullptr;
     if (yoloSam2Only && !yoloSam2) return 2;
+    const bool yoloMobileSamOnly =
+            argc == 4 && QByteArray(argv[2]) == "--yolo-mobile-sam";
     const bool yoloWorldOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-world";
     const bool yoloSegOnly =
             yolov8Seg || (argc >= 3 && QByteArray(argv[2]) == "--yolo-seg");
+    const auto* obbTracking =
+            yoloObbOnly ? aicore_yolo_tracking_pipeline_by_id(argv[4])
+                        : nullptr;
     const QString yoloSegFamily = argc == 5   ? QString::fromLocal8Bit(argv[4])
                                   : yolov8Seg ? QStringLiteral("yolov8s-seg")
                                               : QStringLiteral("yolo26s-seg");
@@ -4384,7 +5054,8 @@ int main(int argc, char** argv) {
             dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
             yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
             yoloWorldOnly || yoloDetectOnly || remoteOnly ||
-            remoteControlsOnly || remoteMarksOnly || yoloSam2Only;
+            remoteControlsOnly || remoteMarksOnly || yoloSam2Only ||
+            yoloMobileSamOnly || yoloResnetOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -4415,11 +5086,29 @@ int main(int argc, char** argv) {
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
             remoteOnly || remoteControlsOnly || remoteMarksOnly ? QStringList{}
+            : yoloResnetOnly
+                    ? QStringList{catalogWeight(yoloResnet->detector_filename,
+                                                aicore_yolo_model_cache_dir,
+                                                aicore_yolo_free_buffer),
+                                  catalogWeight(yoloResnet->classifier_filename,
+                                                aicore_yolo_model_cache_dir,
+                                                aicore_yolo_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : yoloSam2Only
                     ? QStringList{catalogWeight(yoloSam2->detector_filename,
                                                 aicore_yolo_model_cache_dir,
                                                 aicore_yolo_free_buffer),
                                   catalogWeight(yoloSam2->segmenter_filename,
+                                                aicore_sam3_model_cache_dir,
+                                                aicore_sam3_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
+            : yoloMobileSamOnly
+                    ? QStringList{catalogWeight("yolov5s-source-f32.gguf",
+                                                aicore_yolo_model_cache_dir,
+                                                aicore_yolo_free_buffer),
+                                  catalogWeight("sam-mobile-source-f32.gguf",
                                                 aicore_sam3_model_cache_dir,
                                                 aicore_sam3_free_buffer),
                                   root + "objects_detection_data/images/"
@@ -4447,11 +5136,16 @@ int main(int argc, char** argv) {
                                   root + "friends_faces/query/friends1.jpg"}
             : yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
                             yoloDetectOnly
-                    ? QStringList{catalogWeight((yoloSegFamily + "-f32.gguf")
-                                                        .toUtf8()
-                                                        .constData(),
-                                                aicore_yolo_model_cache_dir,
-                                                aicore_yolo_free_buffer),
+                    ? QStringList{catalogWeight(
+                                          obbTracking
+                                                  ? obbTracking
+                                                            ->detector_filename
+                                                  : (yoloSegFamily +
+                                                     "-f32.gguf")
+                                                            .toUtf8()
+                                                            .constData(),
+                                          aicore_yolo_model_cache_dir,
+                                          aicore_yolo_free_buffer),
                                   yoloSegFamily == "doclayout_yolo-source"
                                           ? root + "doclayout_examples/"
                                                    "academic.jpg"
@@ -4498,8 +5192,13 @@ int main(int argc, char** argv) {
                     ? QStringList{samNegativeOnly && argc == 5
                                           ? QString::fromLocal8Bit(argv[3])
                                           : catalogWeight(
-                                                    "sam2.1_hiera_tiny_q8_0."
-                                                    "gguf",
+                                                    (samFamily +
+                                                     (samFamily.startsWith(
+                                                              "sam-")
+                                                              ? "-f32.gguf"
+                                                              : "_q8_0.gguf"))
+                                                            .toUtf8()
+                                                            .constData(),
                                                     aicore_sam3_model_cache_dir,
                                                     aicore_sam3_free_buffer),
                                   root + "objects_detection_data/images/"
@@ -4597,7 +5296,8 @@ int main(int argc, char** argv) {
                                          yoloFaceOnly || yoloObbOnly ||
                                          yoloWorldOnly || yoloDetectOnly ||
                                          samNegativeOnly || samAutomaticOnly ||
-                                         yoloSam2Only
+                                         yoloSam2Only || yoloMobileSamOnly ||
+                                         yoloResnetOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
@@ -4608,7 +5308,8 @@ int main(int argc, char** argv) {
                                    yoloFaceOnly || yoloObbOnly ||
                                    yoloWorldOnly || yoloDetectOnly ||
                                    samNegativeOnly || samAutomaticOnly ||
-                                   yoloSam2Only
+                                   yoloSam2Only || yoloMobileSamOnly ||
+                                   yoloResnetOnly
                            ? 1
                            : 77;
         }
@@ -4626,6 +5327,17 @@ int main(int argc, char** argv) {
                        "verify tagged inference dependencies"))
                 return 1;
         }
+    }
+
+    // A tracking workspace builds its model picker during plugin startup.
+    // Isolate its model cache before loading the plugin so the picker and the
+    // test's staged checkpoint resolve through the same data root.
+    QTemporaryDir trackingDataRoot;
+    if (yoloObbOnly) {
+        if (!check(trackingDataRoot.isValid(),
+                   "Temporary YOLO tracking data root"))
+            return 1;
+        qputenv("CLOUDVIEWER_DATA_ROOT", trackingDataRoot.path().toUtf8());
     }
 
     QPluginLoader loader(QString::fromLocal8Bit(argv[1]));
@@ -4673,9 +5385,15 @@ int main(int argc, char** argv) {
     if (samNegativeOnly)
         return runSamNegative(window, workDir, required, samFamily, argc == 5);
     if (samAutomaticOnly) return runSamAutomatic(window, workDir, required);
+    if (yoloResnetOnly)
+        return runYoloResnet(plugin, window, workDir, required, *yoloResnet,
+                             QString::fromLocal8Bit(argv[3]));
     if (yoloSam2Only)
         return runYoloSam2(window, workDir, required, *yoloSam2,
                            QString::fromLocal8Bit(argv[3]));
+    if (yoloMobileSamOnly)
+        return runYoloMobileSam(plugin, window, workDir, required,
+                                QString::fromLocal8Bit(argv[3]));
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
                            QString::fromLocal8Bit(argv[3]),
@@ -4683,7 +5401,7 @@ int main(int argc, char** argv) {
     if (yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
         yoloDetectOnly)
         return runYoloAnnotation(
-                window, workDir, required,
+                plugin, window, workDir, required,
                 argc >= 4 ? QString::fromLocal8Bit(argv[3]) : QString(),
                 yoloSegFamily);
     if (rtdetrOnly)

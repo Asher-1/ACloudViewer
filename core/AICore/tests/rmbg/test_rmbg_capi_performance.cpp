@@ -86,12 +86,6 @@ int main(int argc, char** argv) {
     // Optional math profile override (argv[2]); default keeps the task's
     // own profile resolution ("optimized").
     const char* profile = argc > 2 ? argv[2] : nullptr;
-    if (std::strcmp(device, "cpu") == 0) {
-        std::printf(
-                "[rmbg-perf] skipped: GPU performance test requested CPU\n");
-        return 77;
-    }
-
     const int threads = aicore::test::validationThreads();
     if (threads < 0) return 1;
     aicore_rmbg_options* options = aicore_rmbg_options_new();

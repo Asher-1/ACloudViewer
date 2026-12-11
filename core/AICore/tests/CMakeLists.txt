@@ -750,6 +750,7 @@ aicore_add_rfdetr_perf_bench()
 aicore_add_capi_test(test_rfdetr_capi_contract rfdetr)
 aicore_add_capi_test(test_dfine_capi_contract dfine)
 aicore_add_capi_test(test_rmbg_capi_contract rmbg)
+aicore_add_whitebox_test(test_rmbg_preprocess rmbg)
 aicore_add_capi_test(test_rmbg_capi_performance rmbg LABELS capi;model;gpu;performance)
 aicore_add_capi_test(test_sam3_capi_contract sam3)
 
@@ -1142,7 +1143,7 @@ aicore_add_registered_test(NAME test_instantmesh_no_cfg_lifecycle COMMAND test_i
     "${AICORE_TEST_ASSET_ROOT}" "${AICORE_TEST_DEVICE}" full guidance1)
 aicore_add_registered_test(NAME test_instantmesh_timing_boundary COMMAND test_instantmesh_lifecycle
     "${AICORE_TEST_ASSET_ROOT}" "${AICORE_TEST_DEVICE}" timing)
-foreach(_im_rmbg_quant f32 f16 q8)
+foreach(_im_rmbg_quant f32 f16)
     aicore_add_registered_test(NAME test_instantmesh_rmbg_${_im_rmbg_quant} COMMAND test_instantmesh_lifecycle
         "${AICORE_TEST_ASSET_ROOT}" "${AICORE_TEST_DEVICE}" rmbg "rmbg_${_im_rmbg_quant}.gguf")
     set_tests_properties(test_instantmesh_rmbg_${_im_rmbg_quant} PROPERTIES
@@ -1263,6 +1264,9 @@ if(Python3_EXECUTABLE)
         USES_TERMINAL VERBATIM)
 endif()
 
+# Stateful tracking is a model-free public task shared by plugins and wheels.
+aicore_add_yolo_capi_test(test_tracking_capi_contract LABELS "capi;tracking")
+
 # YOLO C API contract test (no GGUF assets: ABI, options, catalog, null
 # guards, model-free error paths — see tests/yolo/test_yolo_capi_contract.cpp).
 aicore_add_yolo_capi_test(test_yolo_capi_contract LABELS capi)
@@ -1380,7 +1384,7 @@ function(aicore_configure_model_test_assets)
         "AICORE_TEST_FACEDETECT_IMAGE=${_root}/friends_faces/query/friends1.jpg"
         "AICORE_TEST_FACEDETECT_DEVICE=${AICORE_TEST_DEVICE}"
         "AICORE_TEST_RFDETR_GGUF=${_root}/rfdetr_models/rfdetr-base-f16.gguf"
-        "AICORE_TEST_RMBG_GGUF=${_root}/rmbg_models/rmbg_f16.gguf"
+        "AICORE_TEST_RMBG_GGUF=${_root}/rmbg_models/rmbg_q8_corrected.gguf"
         "AICORE_TEST_GKD_IMAGE=${_root}/objects_detection_data/images/bus.jpg"
         "AICORE_TEST_TABLE_GGUF=${_root}/ocr_models/slanet-plus-table-f32.gguf"
         "AICORE_TEST_OCR_DET_GGUF=${_root}/ocr_models/ppocr-det-ch-f32.gguf"

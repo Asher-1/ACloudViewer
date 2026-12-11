@@ -7,7 +7,8 @@ material {
     parameters : [
         { type : float4,    name : baseColor },
         { type : float,     name : pointSize },
-        { type : sampler2d, name : albedo }
+        { type : sampler2d, name : albedo },
+        { type : float,     name : srgbColor }
     ],
     requires : [
         color, uv0
@@ -21,14 +22,24 @@ vertex {
 }
 
 fragment {
+    float sRGB_to_linear(float color) {
+        return color <= 0.04045 ? color / 12.92 : pow((color + 0.055) / 1.055, 2.4);
+    }
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
 
         float4 tex_color = texture(materialParams_albedo, getUV0());
         float combined_alpha = tex_color.a * materialParams.baseColor.a;
+        float3 linear_color = getColor().rgb;
+        if (materialParams.srgbColor > 0.0) {
+            linear_color.r = sRGB_to_linear(linear_color.r);
+            linear_color.g = sRGB_to_linear(linear_color.g);
+            linear_color.b = sRGB_to_linear(linear_color.b);
+        }
 
         // Pre-multiply alpha
-        material.baseColor.rgb = materialParams.baseColor.rgb * getColor().rgb * tex_color.rgb * combined_alpha;
+        material.baseColor.rgb = materialParams.baseColor.rgb * linear_color * tex_color.rgb * combined_alpha;
         material.baseColor.a = combined_alpha;
     }
 }

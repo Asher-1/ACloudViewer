@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -39,11 +40,18 @@ public:
                       bool f32_accuracy = true,
                       const std::string& lpips_path = "",
                       double tto_lr = 5e-3,
-                      double tto_lpips_weight = 0.05);
+                      double tto_lpips_weight = 0.05,
+                      const std::array<int, 2>& image_size = {0, 0},
+                      const std::array<float, 3>& background = {0.5f, 0.5f,
+                                                                0.5f},
+                      float opacity_threshold = 0.05f,
+                      int tto_steps = 0,
+                      const std::vector<int32_t>& tto_snapshot_steps = {},
+                      const std::string& tto_snapshot_dir = "");
     ~QuerySplatSession();
     MultiViewResult Infer(const std::vector<aicore_image_view>& images);
     std::vector<float> Render(int view);
-    QuerySplatTtoResult RunTTO(int steps);
+    QuerySplatTtoResult RunTTO(int steps = 0);
     void ExportPly(const std::string& path);
     void Close();
 
