@@ -13,6 +13,95 @@ NAMES = ("test_qpythonruntime_binding_types", "test_qpythonruntime_plugin_loadin
          "test_qpythonruntime_binding_contracts")
 
 
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_minimal_python_install_keeps_runtime_without_test_payload(platform, tmp_path):
+    source, dest = tmp_path / "source with spaces", tmp_path / "installed"
+    source.mkdir()
+    prefix = source / "python"
+    stdlib = "Lib" if platform == "windows" else "lib/python3.13"
+    dynload = "DLLs" if platform == "windows" else stdlib + "/lib-dynload"
+    site = stdlib + "/site-packages"
+    keep = [
+        stdlib + "/json/__init__.py", stdlib + "/ctypes/__init__.py",
+        stdlib + "/unittest/__init__.py", dynload + "/_ssl.so",
+        dynload + "/_ctypes.so", site + "/numpy/__init__.py",
+        site + "/numpy/testing/__init__.py",
+        site + "/numpy/_core/_multiarray_umath.so",
+        site + "/numpy/_core/_multiarray_tests.so",
+        site + "/numpy-2.0.dist-info/METADATA", site + "/numpy.libs/blas.dll",
+        site + "/setuptools/__init__.py",
+        site + "/setuptools-75.0.dist-info/METADATA",
+        site + "/_distutils_hack/__init__.py",
+        site + "/distutils-precedence.pth",
+        site + "/pip/_internal/operations/build/__init__.py",
+        site + "/pip/_vendor/test/runtime.py",
+        site + "/pip-26.0.dist-info/entry_points.txt",
+    ]
+    omit = [
+        stdlib + "/test/support/data.dat", stdlib + "/idlelib/idle_test/data.dat",
+        dynload + "/_testcapi.pyd", dynload + "/_ctypes_test.so",
+        dynload + "/_xxtestfuzz.so", site + "/numpy/_core/tests/sample.bin",
+        site + "/numpy/random/tests/data/sample.csv",
+        site + "/numpy/benchmarks/sample.bin",
+        site + "/pytest/__init__.py", site + "/_pytest/__init__.py",
+        site + "/pytest-7.4.4.dist-info/METADATA",
+    ]
+    for name in (*keep, *omit):
+        path = prefix / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    (prefix / site / "setuptools" / "__init__.py").write_text(
+        "import _distutils_hack\nVERSION = _distutils_hack.VERSION\n",
+        encoding="utf-8",
+    )
+    (prefix / site / "_distutils_hack" / "__init__.py").write_text(
+        'VERSION = "fixture"\n', encoding="utf-8")
+    (prefix / site / "distutils-precedence.pth").write_text(
+        "import _distutils_hack\n", encoding="utf-8")
+    (source / "requirements-release.txt").write_text("numpy\npip\nsetuptools\n")
+    (source / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.24)\nproject(python_copy NONE)\n"
+        f'include("{ROOT.as_posix()}/cmake/CMakeInclude.cmake")\n'
+        f'include("{ROOT.as_posix()}/plugins/core/Standard/qPythonRuntime/cmake/Helpers.cmake")\n'
+        f'set(PYTHON_BASE_PREFIX "{prefix.as_posix()}")\n'
+        f'set(PYTHON_VERSION_DIR "{prefix.as_posix()}/{stdlib}")\n'
+        f'set(PYTHON_SITELIB "{prefix.as_posix()}/{site}")\n'
+        f'set(PYTHON_LIB_NAME "{stdlib.split("/")[0]}")\n'
+        'set(PYTHON_NAME "python3.13")\n'
+        f'set(PYTHON_EXECUTABLE "{Path(sys.executable).as_posix()}")\n'
+        f'copy_{"win" if platform == "windows" else "linux"}_python_env_minimal("{dest.as_posix()}")\n')
+    build = source / "build"
+    for args in (["cmake", "-S", str(source), "-B", str(build)],
+                 ["cmake", "--install", str(build)]):
+        result = subprocess.run(args, capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+    special_contents = {
+        site + "/setuptools/__init__.py": (
+            b"import _distutils_hack\nVERSION = _distutils_hack.VERSION\n"),
+        site + "/_distutils_hack/__init__.py": b'VERSION = "fixture"\n',
+        site + "/distutils-precedence.pth": b"import _distutils_hack\n",
+    }
+    for name in keep:
+        assert (dest / name).read_bytes() == special_contents.get(name, b"fixture"), name
+    for name in omit:
+        assert not (dest / name).exists(), name
+        assert (prefix / name).exists(), name
+
+    installed_site = dest / stdlib / "site-packages"
+    result = subprocess.run(
+        [sys.executable, "-S", "-c",
+         "import site, sys; site.addsitedir(sys.argv[1]); "
+         "sys.path.insert(0, sys.argv[1]); import setuptools; "
+         "assert setuptools.VERSION == 'fixture'",
+         str(installed_site)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (installed_site / "pytest").exists()
+    assert not (installed_site / "_pytest").exists()
+    assert not list(installed_site.glob("pytest-*.dist-info"))
+
+
 def configure_gate(scenario, tmp_path):
     assert shutil.which("cmake") and shutil.which("ctest")
     source = tmp_path / "source with spaces"

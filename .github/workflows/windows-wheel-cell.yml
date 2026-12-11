@@ -310,13 +310,19 @@ jobs:
           retention-days: 14
           compression-level: 0
           if-no-files-found: ignore
-      - name: Upload Wheel to GitHub artifacts
+      # Keep each installable wheel independently downloadable, including PRs.
+      - name: Upload CUDA wheel to GitHub artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PIP_PKG_NAME }}
-          path: |
-            ${{ env.INSTALL_DIR }}/${{ env.PIP_PKG_NAME }}
-            ${{ env.INSTALL_DIR }}/${{ env.PIP_CPU_PKG_NAME }}
+          path: ${{ env.INSTALL_DIR }}/${{ env.PIP_PKG_NAME }}
+          if-no-files-found: error
+
+      - name: Upload CPU wheel to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PIP_CPU_PKG_NAME }}
+          path: ${{ env.INSTALL_DIR }}/${{ env.PIP_CPU_PKG_NAME }}
           if-no-files-found: error
 
       - name: Update devel release
