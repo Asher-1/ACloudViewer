@@ -76,6 +76,16 @@ macro(colmap_add_app PROJECT_ROOT_PATH APP_NAME TARGET_NAME)
             VERBATIM
             )
 
+    # The bundle is an external process artifact, not a GoogleTest unit target;
+    # the signature guard below launches it through the gate.
+    set_property(TARGET ${TARGET_NAME} PROPERTY CLOUDVIEWER_TEST_KIND integration)
+    cloudviewer_add_test(NAME test_colmap_bundle_signature
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DBUNDLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
+                    -P "${PROJECT_ROOT_PATH}/cmake/VerifyMacBundle.cmake"
+            BUILD_TARGETS ${TARGET_NAME}
+            LABELS "reconstruction")
+
     set(APP_INSTALL_DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/${APP_NAME}")
     install(DIRECTORY "${APP_DIR}/${APP_NAME}.app"
             DESTINATION ${APP_INSTALL_DESTINATION}
