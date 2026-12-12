@@ -100,6 +100,83 @@ function(ensure_ggml_backends_in_app app_frameworks_dir install_lib_dir module_s
     endif()
 endfunction()
 
+# AICore resolves its ggml backend modules from the directory of the loaded
+# libggml (dladdr anchor in core/AICore/src/common/ggml_backend_utils.hpp), so
+# a payload that ships libAICore without libggml and at least one backend
+# module in the same directory starts with an empty device registry: every
+# AICore plugin dialog reports "Auto (CPU)" and no Metal/CUDA/Vulkan. Refuse
+# to build the installer instead of shipping such a bundle.
+function(verify_ggml_runtime_in_app app_frameworks_dir module_suffix)
+    if(NOT IS_DIRECTORY "${app_frameworks_dir}")
+        return()
+    endif()
+    file(GLOB _aicore_libs "${app_frameworks_dir}/libAICore*")
+    if(NOT _aicore_libs)
+        return()
+    endif()
+    file(GLOB _ggml_core "${app_frameworks_dir}/libggml*.dylib")
+    file(GLOB _ggml_modules "${app_frameworks_dir}/libggml-*${module_suffix}")
+    if(NOT _ggml_core OR NOT _ggml_modules)
+        message(FATAL_ERROR
+            "PostInstall: ${app_frameworks_dir} ships libAICore without a usable "
+            "ggml runtime (libggml*.dylib: ${_ggml_core}; "
+            "libggml-*${module_suffix}: ${_ggml_modules}). AICore loads its "
+            "backend modules from the directory of the loaded libggml, so the "
+            "app would start without any accelerator device.")
+    endif()
+    message(STATUS "PostInstall: verified ggml runtime in ${app_frameworks_dir}")
+endfunction()
+
+# AICore anchors its backend-module search directory to the directory of the
+# loaded libggml, and dyld resolves @rpath/libggml*.dylib against the first
+# rpath that provides it. A build-tree directory left in the shipped
+# executable therefore wins over Contents/Frameworks on the build machine and
+# silently disables every accelerator. Require that first provider to also
+# ship a backend module; later entries are shadowed and cannot change where
+# AICore looks.
+function(verify_ggml_rpath_anchor app_executable module_suffix)
+    if(NOT EXISTS "${app_executable}")
+        return()
+    endif()
+    execute_process(COMMAND otool -l "${app_executable}"
+        OUTPUT_VARIABLE _otool_out RESULT_VARIABLE _otool_rc)
+    if(NOT _otool_rc EQUAL 0)
+        message(FATAL_ERROR "PostInstall: cannot read load commands of ${app_executable}")
+    endif()
+    get_filename_component(_exe_dir "${app_executable}" DIRECTORY)
+    string(REGEX MATCHALL "path [^ \n]+ \\(offset" _rpath_matches "${_otool_out}")
+    foreach(_match IN LISTS _rpath_matches)
+        string(REGEX REPLACE "path ([^ ]+) \\(offset" "\\1" _rpath "${_match}")
+        if(_rpath MATCHES "^@executable_path/")
+            string(REGEX REPLACE "^@executable_path/" "" _rel "${_rpath}")
+            set(_dir "${_exe_dir}/${_rel}")
+        elseif(_rpath MATCHES "^@loader_path/")
+            string(REGEX REPLACE "^@loader_path/" "" _rel "${_rpath}")
+            set(_dir "${_exe_dir}/${_rel}")
+        elseif(IS_ABSOLUTE "${_rpath}")
+            set(_dir "${_rpath}")
+        else()
+            continue()
+        endif()
+        if(NOT IS_DIRECTORY "${_dir}")
+            continue()
+        endif()
+        file(GLOB _rpath_core "${_dir}/libggml*.dylib")
+        if(NOT _rpath_core)
+            continue()
+        endif()
+        file(GLOB _rpath_modules "${_dir}/libggml-*${module_suffix}")
+        if(NOT _rpath_modules)
+            message(FATAL_ERROR
+                "PostInstall: ${app_executable} resolves libggml from ${_dir} "
+                "(${_rpath_core}), which ships no libggml-*${module_suffix} "
+                "backend module. AICore would start without any accelerator "
+                "device on a machine where that rpath exists.")
+        endif()
+        return()
+    endforeach()
+endfunction()
+
 # 1. Config
 ## update ACloudViewer version and build time
 replace_version_in_file("${CONFIG_FILE_PATH}")
@@ -135,6 +212,12 @@ if (APPLE AND GGML_MODULE_SUFFIX)
     ensure_ggml_backends_in_app(
         "${SOURCE_BIN_PATH}/${MAIN_APP_NAME}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
         "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+    verify_ggml_runtime_in_app(
+        "${MAIN_DEPLOY_PATH}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+        "${GGML_MODULE_SUFFIX}")
+    verify_ggml_rpath_anchor(
+        "${MAIN_DEPLOY_PATH}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${MAIN_APP_NAME}"
+        "${GGML_MODULE_SUFFIX}")
 endif()
 
 # Spirula Studio executable (BUILD_SPIRULA): on macOS the install step places
@@ -345,6 +428,12 @@ if (${BUILD_GUI} STREQUAL "ON")
         ensure_ggml_backends_in_app(
             "${SOURCE_BIN_PATH}/${CLOUDVIEWER_APP_NAME}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
             "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+        verify_ggml_runtime_in_app(
+            "${CLOUDVIEWER_DEPLOY_PATH}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+            "${GGML_MODULE_SUFFIX}")
+        verify_ggml_rpath_anchor(
+            "${CLOUDVIEWER_DEPLOY_PATH}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${CLOUDVIEWER_APP_NAME}"
+            "${GGML_MODULE_SUFFIX}")
     endif()
     if ((WIN32 OR UNIX) AND NOT APPLE)
         file(COPY "${SOURCE_BIN_PATH}/${CLOUDVIEWER_APP_NAME}/resources"
@@ -364,6 +453,12 @@ if (${BUILD_RECONSTRUCTION} STREQUAL "ON")
         ensure_ggml_backends_in_app(
             "${SOURCE_BIN_PATH}/${COLMAP_APP_NAME}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
             "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+        verify_ggml_runtime_in_app(
+            "${COLMAP_DEPLOY_PATH}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+            "${GGML_MODULE_SUFFIX}")
+        verify_ggml_rpath_anchor(
+            "${COLMAP_DEPLOY_PATH}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${COLMAP_APP_NAME}"
+            "${GGML_MODULE_SUFFIX}")
     endif()
 
     if (UNIX AND NOT APPLE)

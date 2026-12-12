@@ -24,9 +24,16 @@ macro(cloudViewer_add_app SRC_DIR APP_NAME TARGET_NAME)
         set(MACOSX_BUNDLE_COPYRIGHT "Copyright (C) 2018-2025 by www.cloudViewer.org")
         add_executable(${TARGET_NAME} ${SOURCE_FILES} ${HEADER_FILES})
 
+        # AICore resolves its ggml backend modules from the directory of the
+        # loaded libggml (dladdr anchor in
+        # core/AICore/src/common/ggml_backend_utils.hpp); the modules ship
+        # beside the runtime copy in bin/ while external/lib only holds libggml
+        # itself. Keep the runtime output directory ahead of external/lib, as
+        # libs/Reconstruction/cmake/CMakeHelper.cmake does for its targets.
         set_target_properties(${TARGET_NAME} PROPERTIES
                 MACOSX_BUNDLE TRUE
                 INSTALL_RPATH "@executable_path/../Frameworks"
+                BUILD_RPATH "${CMAKE_RUNTIME_OUTPUT_DIRECTORY};${CMAKE_BINARY_DIR}/external/lib"
                 MACOSX_BUNDLE_NAME ${APP_NAME}
                 MACOSX_BUNDLE_GUI_IDENTIFIER com.asher.${APP_NAME}
                 MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST}"
@@ -100,8 +107,34 @@ macro(cloudViewer_add_app SRC_DIR APP_NAME TARGET_NAME)
                 COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/Frameworks"
                 COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/Frameworks"
                 COMMAND "${mac_deploy_qt}" "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>" -no-plugins -verbose=1
+                # macdeployqt rewrites every LC_RPATH, discarding the BUILD_RPATH
+                # order set above. Restore the runtime output directory ahead of
+                # external/lib so AICore finds its ggml backend modules.
+                COMMAND ${CMAKE_COMMAND}
+                        "-DEXECUTABLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/MacOS/${APP_NAME}"
+                        "-DFIRST_RPATH=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+                        "-DEXTRA_RPATH=${CMAKE_BINARY_DIR}/external/lib"
+                        -P "${PROJECT_ROOT_PATH}/cmake/MacRpathReorder.cmake"
+                # macdeployqt rewrites the Mach-O load commands of the app and of
+                # every library it copies into Frameworks, which invalidates their
+                # ad-hoc linker signatures; macOS then refuses to map the tainted
+                # pages and kills the process on launch. Re-sign so the build-tree
+                # bundle stays runnable - signature_app.py strips and re-signs
+                # everything again for the installer.
+                COMMAND /usr/bin/codesign --deep --force --sign -
+                        "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
                 VERBATIM
                 )
+
+        # The bundle is an external process artifact, not a GoogleTest unit
+        # target; the signature guard below launches it through the gate.
+        set_property(TARGET ${TARGET_NAME} PROPERTY CLOUDVIEWER_TEST_KIND integration)
+        cloudviewer_add_test(NAME test_cloudviewer_bundle_signature
+                COMMAND "${CMAKE_COMMAND}"
+                        "-DBUNDLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
+                        -P "${PROJECT_ROOT_PATH}/cmake/VerifyMacBundle.cmake"
+                BUILD_TARGETS ${TARGET_NAME}
+                LABELS "cvviewer")
 
         install(DIRECTORY "${APP_DIR}/${APP_NAME}.app"
                 DESTINATION ${APP_INSTALL_DESTINATION}

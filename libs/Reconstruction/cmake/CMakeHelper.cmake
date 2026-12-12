@@ -379,7 +379,12 @@ macro(COLMAP_ADD_TEST TARGET_NAME)
         # platforms without relying on the caller's shell environment.
         # A CMake list (see COLMAP_ADD_EXECUTABLE): ':'-joined for GNU ld,
         # one -rpath per entry for Apple ld64.
-        set(_COLMAP_TEST_BUILD_RPATH "${CMAKE_BINARY_DIR}/external/lib" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+        # The runtime directory must precede external/lib: the ggml dynamic
+        # backends (libggml-cpu.so, libggml-metal.so) are deployed next to the
+        # runtime copy in bin/ and not into external/lib, and AICore resolves
+        # its backend search directory from the loaded libggml. Preferring
+        # external/lib left the relocated tests without any usable device.
+        set(_COLMAP_TEST_BUILD_RPATH "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}" "${CMAKE_BINARY_DIR}/external/lib")
         # Version-agnostic Qt runtime directory (Qt5/Qt6/unprefixed alias).
         cloudviewer_resolve_qt_lib_dir(_COLMAP_QT_LIB_DIR)
         if (_COLMAP_QT_LIB_DIR)
