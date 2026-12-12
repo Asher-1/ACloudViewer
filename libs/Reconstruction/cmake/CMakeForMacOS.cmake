@@ -55,6 +55,24 @@ macro(colmap_add_app PROJECT_ROOT_PATH APP_NAME TARGET_NAME)
             # (uses private macOS APIs, not Mac App Store compliant).
             # cmake -E remove never fails if the file doesn't exist.
             COMMAND ${CMAKE_COMMAND} -E remove "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/PlugIns/sqldrivers/libqsqlpsql.dylib"
+            # macdeployqt rewrites every LC_RPATH, discarding the BUILD_RPATH
+            # order from COLMAP_ADD_EXECUTABLE. Restore the runtime output
+            # directory ahead of external/lib so AICore resolves libggml from
+            # the directory that carries the backend modules (dladdr anchor in
+            # core/AICore/src/common/ggml_backend_utils.hpp).
+            COMMAND ${CMAKE_COMMAND}
+                    "-DEXECUTABLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/MacOS/${APP_NAME}"
+                    "-DFIRST_RPATH=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+                    "-DEXTRA_RPATH=${CMAKE_BINARY_DIR}/external/lib"
+                    -P "${PROJECT_ROOT_PATH}/cmake/MacRpathReorder.cmake"
+            # macdeployqt rewrites the Mach-O load commands of the app and of
+            # every library it copies into Frameworks, which invalidates their
+            # ad-hoc linker signatures; macOS then refuses to map the tainted
+            # pages and kills the process on launch. Re-sign so the build-tree
+            # bundle stays runnable - signature_app.py strips and re-signs
+            # everything again for the installer.
+            COMMAND /usr/bin/codesign --deep --force --sign -
+                    "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
             VERBATIM
             )
 

@@ -115,6 +115,14 @@ macro(cloudViewer_add_app SRC_DIR APP_NAME TARGET_NAME)
                         "-DFIRST_RPATH=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
                         "-DEXTRA_RPATH=${CMAKE_BINARY_DIR}/external/lib"
                         -P "${PROJECT_ROOT_PATH}/cmake/MacRpathReorder.cmake"
+                # macdeployqt rewrites the Mach-O load commands of the app and of
+                # every library it copies into Frameworks, which invalidates their
+                # ad-hoc linker signatures; macOS then refuses to map the tainted
+                # pages and kills the process on launch. Re-sign so the build-tree
+                # bundle stays runnable - signature_app.py strips and re-signs
+                # everything again for the installer.
+                COMMAND /usr/bin/codesign --deep --force --sign -
+                        "$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
                 VERBATIM
                 )
 
