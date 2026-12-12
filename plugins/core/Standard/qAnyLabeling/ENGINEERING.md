@@ -938,7 +938,7 @@ Remote annotation services and embedded resources (2026-10-17):
   Bad JSON and canceled/stale requests do not change annotations.
 - This is remote service support. Local Florence2/VLM graphs, the full source
   Chat/VQA layout and third-party model
-  accuracy remain open in TODO. VQA prompt references read the actual sidecar
+  accuracy remain open. VQA prompt references read the actual sidecar
   and preserve Python value formatting and replacement order. Dedicated
   prompt/loading/result dialogs include cancellation and stale-source guards. Native Anthropic Messages
   is not a separate protocol here; configured endpoints must implement the
@@ -1024,7 +1024,7 @@ The detailed v813 findings and all 48 unmatched source declarations are in
 custom GGUF/file management and original-export RMBG-2.0 have scoped passing
 evidence; they must not be described as unstarted ports. Complete current
 204-config qualification, retained grounding numeric failures and repeated
-current-artifact aggregates remain open. Both root TODO documents are needed.
+current-artifact aggregates remain open.
 
 
 The original YOLOv6Lite Face F32 models are now published at

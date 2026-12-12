@@ -139,6 +139,18 @@ Mat3 rodrigues(const Vec3 &axis,
     return R;
 }
 
+// Rotation angle of R from its axial vector. acos((tr-1)/2) cannot resolve
+// anything below acos(1-2^-52) = 2.1e-8 rad, so a rotation that is exact to one
+// ULP of the trace still reads as a 2.1e-8 rad angle and defeats the small-angle
+// guards that consume it; atan2 of the skew part stays conditioned at theta -> 0.
+double rotation_angle(const Mat3 &R) {
+    const double sx = R(2, 1) - R(1, 2), sy = R(0, 2) - R(2, 0),
+                 sz = R(1, 0) - R(0, 1);
+    const double sin_theta = std::sqrt(sx * sx + sy * sy + sz * sz) / 2.0;
+    const double cos_theta = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) / 2.0;
+    return std::atan2(sin_theta, cos_theta);
+}
+
 }  // namespace
 
 // ---- focal ----------------------------------------------------------------
@@ -435,9 +447,7 @@ LoopError loop_closure_error(const std::vector<Sim3> &links) {
     for (const Sim3 &Ti : links) T = sim_compose(Ti, T);
     LoopError e;
     e.scale_err = std::fabs(std::log(T.s));
-    const double tr = T.R(0, 0) + T.R(1, 1) + T.R(2, 2);
-    e.rot_deg = std::acos(std::max(-1.0, std::min(1.0, (tr - 1.0) / 2.0))) *
-                180.0 / M_PI;
+    e.rot_deg = rotation_angle(T.R) * 180.0 / M_PI;
     e.trans = std::sqrt(T.t[0] * T.t[0] + T.t[1] * T.t[1] + T.t[2] * T.t[2]);
     return e;
 }
@@ -457,9 +467,7 @@ Mat4 sim_frac_power(const Mat4 &M, double f) {
     const double s = std::cbrt(det3(A));
     Mat3 R = A;
     for (int i = 0; i < 9; i++) R.a[i] /= s;
-    const double tr = R(0, 0) + R(1, 1) + R(2, 2);
-    const double ang =
-            std::acos(std::max(-1.0, std::min(1.0, (tr - 1.0) / 2.0)));
+    const double ang = rotation_angle(R);
 
     Mat3 Rf;
     if (ang < 1e-12) {

@@ -55,9 +55,16 @@ Mat3 GaussianPose::rand_rotation() {
 }
 
 static double rot_angle(const Mat3& R) {
-    const double tr = R(0, 0) + R(1, 1) + R(2, 2);
-    return std::acos(std::max(-1.0, std::min(1.0, (tr - 1) / 2))) * 180.0 /
-           M_PI;
+    // atan2 of the axial vector, not acos((tr-1)/2): acos has no resolution
+    // below acos(1-2^-52) = 1.2074182697257333e-06 deg, so a recovered rotation
+    // that is exact to one ULP of the trace still reads as 1.2e-6 deg and fails
+    // the 1e-7 deg roundtrip assertion below. The skew part stays well
+    // conditioned at theta -> 0.
+    const double sx = R(2, 1) - R(1, 2), sy = R(0, 2) - R(2, 0),
+                 sz = R(1, 0) - R(0, 1);
+    const double sin_theta = std::sqrt(sx * sx + sy * sy + sz * sz) / 2.0;
+    const double cos_theta = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) / 2.0;
+    return std::atan2(sin_theta, cos_theta) * 180.0 / M_PI;
 }
 
 static Mat3 mul(const Mat3& A, const Mat3& B) { return fsla::mat3_mul(A, B); }

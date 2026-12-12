@@ -78,12 +78,11 @@ YOLO detector is not part of their numeric comparison.
   it does not change model qualification or accuracy thresholds. The failed
   run remains preserved, and the corrected helper gets a focused dual-Qt check
   before the complete repeated matrix.
-- The landed runner passes **186/186** checks and strict plugin boundaries
-  pass. RAM/RAM++ source inspection compares original checkpoints with the
-  existing GGUF/AICore owner before any implementation change. Cleanup remains
-  **128.739 GiB** reclaimed, about **148 GiB** available; both TODO files remain
-  necessary until the full migration and remaining acceptance gaps close.
-  Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+- The landed runner passes **186/186** checks and strict plugin boundaries pass.
+  RAM/RAM++ source inspection compares original checkpoints with the existing
+  GGUF/AICore owner before any implementation change. Cleanup remains
+  **128.739 GiB** reclaimed, about **148 GiB** available. Evidence under
+  `build_app/Testing/parity-continuation/model-port-inspection/`:
   `yolonas-v668-cpu-matrix/`, `yolonas-v672-integration/`,
   `yolonas-v677-native/qt6-receipt.json`, `gpu-v673-patched/`,
   `regression-v676-nas/`, `publication-v679-helper/`, and `gpu-v680-nas/`.
@@ -111,8 +110,8 @@ YOLO detector is not part of their numeric comparison.
 - Cleanup remains **128.739 GiB** reclaimed, with approximately **160 GiB**
   currently available. Active snapshots, reference assets and failure evidence
   remain preserved. Complete migration, remaining accuracy failures, three
-  backends and aggregate/UI acceptance remain open; both TODO files are needed.
-  Evidence: `regression-v654-yolox/source-change-rebuild.json`,
+  backends and aggregate/UI acceptance remain open. Evidence:
+  `regression-v654-yolox/source-change-rebuild.json`,
   `yolox-v657-qt6-source/qt6-receipt.json`, and `yolonas-v663-inspection/`.
 
 ### Continuation v659-v662: exact classification and explicit SAM2 queue ownership
@@ -133,11 +132,11 @@ YOLO detector is not part of their numeric comparison.
   **186/186** checks. Landing, dual-Qt verification, CUDA/Vulkan qualification
   and model publication remain pending. No extra inference runtime is added.
 - Obsolete v634 UI repeats retire only after their active first round finishes,
-  preserving its results and runtime. The latest complete UI matrix still
-  requires three rounds on each Qt major. Full 204-config migration remains
-  open; both TODO files are retained. Cleanup remains **128.739 GiB** reclaimed.
-  Evidence: `yolov5-cls-v659-inspection/`, `sam2-v661-tiny-native/`,
-  `gpu-v655-patched/grounding-split-review.json`, and `retirement-v658/`.
+  preserving its results and runtime. The latest complete UI matrix still requires
+  three rounds on each Qt major. Full 204-config migration remains open. Cleanup
+  remains **128.739 GiB** reclaimed. Evidence: `yolov5-cls-v659-inspection/`,
+  `sam2-v661-tiny-native/`, `gpu-v655-patched/grounding-split-review.json`, and
+  `retirement-v658/`.
 
 ### Continuation v648-v657: current source qualification and queued integration
 
@@ -159,10 +158,9 @@ YOLO detector is not part of their numeric comparison.
   v657 prepares all nine formal Qt6 source checks. The serial v655 GPU queue
   uses the new frozen runtime for native, depth, YOLOv7, GELAN and grounding
   matrices, with selected-backend graph/coordinate contracts first.
-- Complete 204-config qualification and the previously recorded accuracy
-  failures remain open. Cleanup remains **128.739 GiB** reclaimed. Both TODO
-  files remain required. Evidence is under the existing model-port inspection
-  root; queued gates are not reported as passes.
+- Complete 204-config qualification and the previously recorded accuracy failures
+  remain open. Cleanup remains **128.739 GiB** reclaimed. Evidence is under the
+  existing model-port inspection root; queued gates are not reported as passes.
 
 ### Continuation v638-v647: scoped coordinates and source-gate failures
 
@@ -220,8 +218,8 @@ YOLO detector is not part of their numeric comparison.
 - v633 runner checks pass **186/186** and the repository-wide strict plugin
   boundary gate passes. v635 counts **135/204 exact checkpoint declarations**,
   still PARTIAL; declarations do not mean complete source/workflow acceptance.
-  Neither TODO document is complete. Cleanup remains **128.739 GiB** reclaimed.
-  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`.
+  Cleanup remains **128.739 GiB** reclaimed. Evidence:
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ### Continuation v604-v612: exact metrics and continued source migration
 
@@ -242,8 +240,7 @@ YOLO detector is not part of their numeric comparison.
   the existing offline converter and source probe; conversion and all numeric,
   backend, publication and UI acceptance remain pending.
 - CUDA ordered patch rebuilding and the retained old Vulkan matrix continue.
-  **131/204 checkpoint declarations remain partial**; neither TODO document
-  is complete. Evidence is under
+  **131/204 checkpoint declarations remain partial**. Evidence is under
   `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ### Continuation v593-v600: exact V1 Base and corrected source fixtures
@@ -297,10 +294,10 @@ YOLO detector is not part of their numeric comparison.
 - Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`
   (`depth-v576-class-position`, `depth-v577-f32-native`,
   `upstream-52017c-v583-inventory.json`, `depth-v581-current`,
-  `depth-v584-qt6-current`, `depth-v589-typed-contract`,
-  `depth-v590-v1-base`, `depth-v591-v1-base`, `depth-v592-base-zidane`,
-  `cuda-v586-empty-graph`, `native-v588-current-cpu`, `gpu-v570-current`).
-  Neither TODO document is complete; no release or performance claim is made.
+  `depth-v584-qt6-current`, `depth-v589-typed-contract`, `depth-v590-v1-base`,
+  `depth-v591-v1-base`, `depth-v592-base-zidane`, `cuda-v586-empty-graph`,
+  `native-v588-current-cpu`, `gpu-v570-current`). No release or performance claim
+  is made.
 
 ### Continuation v562-v575: reclaimed intermediates and source isolation
 
@@ -367,9 +364,9 @@ solely as offline references/conversion inputs.
 - Cleanup remains **127.982 GiB** reclaimed; approximately 198 GiB is free
   at this checkpoint. Source checkpoints, failure receipts and active frozen
   runtimes are retained.
-- Inventory `upstream-52017c-v527-inventory.json` records **119/204 declared
-  checkpoint matches**, PARTIAL. Full workflow and publication acceptance
-  remain separate requirements; both TODO documents remain open.
+- Inventory `upstream-52017c-v527-inventory.json` records
+  **119/204 declared checkpoint matches**, PARTIAL. Full workflow and publication
+  acceptance remain separate requirements.
 - v527 registers the exact Paddle R50 checkpoint through the existing D-FINE
   executor, catalog and typed API, with five source-pinned scenarios. The
   original 416 F32 tensors are preserved. Source behavior includes cubic
@@ -443,12 +440,11 @@ solely as offline references/conversion inputs.
   to exact zero/original-row selection through existing GatherND. R50 is
   not registered or counted yet; independent numeric acceptance is pending.
 - Full 204 migration, strict numeric failures, OCR and aggregate/UI gates,
-  remaining native backend acceptance and model publication stay open.
-  Both TODO documents remain until all required work is complete.
-  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  remaining native backend acceptance and model publication stay open. Evidence:
+  `build_app/Testing/parity-continuation/model-port-inspection/`
   (`rtdetr-v503-registration`, `rtdetr-v504-build`, `rtdetr-v507-source`,
-  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`,
-  `rtdetr-r50-v512-lowering`, `gpu-v483-continuation`).
+  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`, `rtdetr-r50-v512-lowering`,
+  `gpu-v483-continuation`).
 
 ### Continuation v486-v492: DocLayout source migration
 
@@ -480,9 +476,9 @@ solely as offline references/conversion inputs.
 - v492 acquires the three exact RT-DETR upstream checkpoints independently;
   Ultralytics and Paddle adapters have different numeric contracts and are
   not treated as interchangeable. Acquisition is not migration acceptance.
-- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes.
-  Full 204 migration, OCR/aggregate gates, serialized GPU acceptance and
-  remaining strict numeric failures are still open. Both TODOs remain.
+- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes. Full
+  204 migration, OCR/aggregate gates, serialized GPU acceptance and remaining
+  strict numeric failures are still open.
 
 ### Native variant continuation — 2026-12-04 (v473-v485)
 
@@ -506,7 +502,7 @@ DocLayout-YOLO's original dilated/gated graph is being checked against two
 pinned official document pages before registration. Application inference
 remains GGML/GGUF. Full migration, remaining numerical failures, OCR and
 aggregate/UI acceptance remain open; publication stays held.
-Evidence: `TODOS2.md`, continuation v473-v485, and
+Evidence: continuation v473-v485 and
 `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ### Native variant continuation — 2026-12-04 (v460-v472)
@@ -527,7 +523,7 @@ native prototypes pass CPU 12/12 and await serialized GPU qualification and
 existing-model regression before production registration.
 
 Cleanup has reclaimed 127.982 GiB. Receipts and remaining failures are in
-`TODOS.md` / `TODOS2.md`, continuation v460-v472, and their referenced
+continuation v460-v472 and its referenced
 `build_app/Testing/parity-continuation/model-port-inspection/` artifacts.
 The full migration, strict numeric failures and remaining aggregate/UI gates
 remain open; publication stays held.
@@ -545,9 +541,8 @@ and actual saved-output comparisons (1000 flags, 3 people / 46 keypoints,
 
 Inventory v303 has 59 declared checkpoint dependency matches, not 59 completed
 workflows. The 204-config migration, strict quantized failures, full OCR and
-aggregate gates remain open. Both TODOs and the publication hold remain.
-Detailed receipts, exact errors and the fixture correction are recorded in
-`TODOS2.md`, section v299–v313, and
+aggregate gates remain open. The publication hold remains. Detailed receipts,
+exact errors and the fixture correction are recorded in section v299–v313 and
 `build_app/Testing/parity-continuation/model-port-inspection/continuation-v314/`.
 
 ### Grounding three-backend closure and YOLO continuation — 2026-12-04 (v283–v298)
@@ -580,10 +575,10 @@ probe omission skipped the pinned constructor's class-dictionary normalization;
 the probe now executes that exact constructor statement before comparing all
 1000 probabilities and flags. Classification is not yet accepted.
 
-The v293 inventory reports **56 declared checkpoint dependency matches**;
-these are not 56 completed workflows. The 204-config complete migration,
-remaining accuracy failures, full OCR and aggregate/UI regressions remain
-open. Both root TODOs stay in place and publication remains held.
+The v293 inventory reports **56 declared checkpoint dependency matches**; these
+are not 56 completed workflows. The 204-config complete migration, remaining
+accuracy failures, full OCR and aggregate/UI regressions remain open.
+Publication remains held.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `continuation-v297/grounding-readback.json`, `restart-v165/grounding/`,
@@ -619,12 +614,12 @@ detections. The old failed matrices and new failures are retained.
 
 The first Qt6 run exposed a missing old YOLO26 F32 pose fixture; its pinned
 canonical file is now explicitly staged. Controller failures before inference
-(hard-coded closure size and unfiltered mixed published/local preflight)
-remain recorded; v282 uses the verified owner snapshot and six exact model
-selectors. GPU rows await the serialized queue. YOLO11 OBB is being verified
-separately. A checkpoint binding does not qualify tracking, SAHI or an entire
-upstream workflow. The complete 204-config migration and other regressions
-remain open, publication stays held, and both root TODO documents remain.
+(hard-coded closure size and unfiltered mixed published/local preflight) remain
+recorded; v282 uses the verified owner snapshot and six exact model selectors.
+GPU rows await the serialized queue. YOLO11 OBB is being verified separately. A
+checkpoint binding does not qualify tracking, SAHI or an entire upstream
+workflow. The complete 204-config migration and other regressions remain open,
+publication stays held.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo11s-pose-v273-registration/`, `yolo11s-pose-v274-build/`,
@@ -635,16 +630,16 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 
 ## Exact YOLO11s segmentation — 2026-12-03 (v259–v272)
 
-The existing converter/graph now consume all official 100 learned groups and
-201 tensors; three local GGUF precisions retain exact source F32 parameters.
-Both Qt majors pass sixteen registrations 3x, verified frozen loaders/sample
-preparation and unchanged 691-row published metadata. Both actual saved F32
-UI outputs have five exact source polygons. CPU finishes 5/9: all F32 and empty
-rows pass; four quantized contour/count/score failures retain the strict gates.
-Same-weight diagnostics show weight-induced and additional arithmetic drift.
-GPU rows remain serialized behind earlier gates. The v263 inventory's 52 source
-bindings do not qualify 204 complete workflows. Detailed failures and retained
-preflight/build attempts are in both root TODOs and `continuation-v272/` under
+The existing converter/graph now consume all official 100 learned groups and 201
+tensors; three local GGUF precisions retain exact source F32 parameters. Both Qt
+majors pass sixteen registrations 3x, verified frozen loaders/sample preparation
+and unchanged 691-row published metadata. Both actual saved F32 UI outputs have
+five exact source polygons. CPU finishes 5/9: all F32 and empty rows pass; four
+quantized contour/count/score failures retain the strict gates. Same-weight
+diagnostics show weight-induced and additional arithmetic drift. GPU rows remain
+serialized behind earlier gates. The v263 inventory's 52 source bindings do not
+qualify 204 complete workflows. Detailed failures and retained preflight/build
+attempts are in `continuation-v272/` under
 `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ## Four remaining YOLOv8 segmentation sizes — 2026-12-03 (v241–v257)
@@ -663,9 +658,9 @@ and unchanged 691-row published metadata. All eight real saved F32 UI outputs
 have exact source vertices; Run/Preserve and eight warm sample preparations
 pass. Inventory v249's 50 source bindings include Medium ByteTrack's shared
 weight, not accepted tracking behavior or 204 complete workflows. Grounding
-CPU/Vulkan pass 23/23 each; its CUDA, these segmentation GPU rows, full OCR
-and aggregate Qt gates remain open. Publication stays held; both root
-TODOs retain detailed failures and evidence in the v241–v257 checkpoint and
+CPU/Vulkan pass 23/23 each; its CUDA, these segmentation GPU rows, full OCR and
+aggregate Qt gates remain open. Publication stays held. Detailed failures and
+evidence are retained in the v241–v257 checkpoint and
 `build_app/Testing/parity-continuation/model-port-inspection/continuation-v257/`.
 
 ## Complete Grounding Vulkan source gate — 2026-12-03 (v255)
@@ -676,7 +671,7 @@ attempts, reports the requested Vulkan backend and retains its pinned golden
 identity. CPU passes 23/23; final CUDA is running. This closes source accuracy
 and stability for the full Vulkan matrix, with no performance/release or
 vendor-service claim. Detailed scope and evidence are in the v255 checkpoint
-in `TODOS2.md` and `continuation-v255/grounding-vulkan-readback.json` under
+`continuation-v255/grounding-vulkan-readback.json` under
 `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ## YOLOv8s segmentation source and UI checkpoint — 2026-12-03 (v227–v245)
@@ -696,7 +691,7 @@ six. Loader/sample audits and unchanged 691-row published metadata pass.
 Inventory v243's 45 checkpoint declarations do not qualify 204 complete
 workflows. GPU, full OCR and aggregate Qt gates remain open; publication stays
 held and vendor-service acceptance remains explicitly deferred. Details and
-retained failures are in the v227–v245 checkpoint in `TODOS2.md` and
+retained failures are in the v227–v245 checkpoint
 `build_app/Testing/parity-continuation/model-port-inspection/continuation-v245/`.
 
 ## Segmentation source checkpoint — 2026-12-03 (v210–v226)
@@ -712,7 +707,7 @@ arithmetic differences without replacing the original oracle or thresholds.
 Runner 186/186 and retained-output controls pass. Inventory v224's 44 source
 dependency declarations do not qualify 204 configs / 91 adapters. Full GPU,
 OCR and Qt aggregate gates remain open. Detailed metrics and evidence are in
-the v210–v226 checkpoint in `TODOS2.md` and
+the v210–v226 checkpoint
 `build_app/Testing/parity-continuation/model-port-inspection/yolo26s-seg-v222-source/`.
 
 
@@ -731,7 +726,7 @@ with frozen-runtime loader audits and unchanged 691-row published metadata.
 Runner 185/185 and inventory 31/31 pass. Inventory v209's 42 source dependency
 declarations do not qualify 204 configs / 91 adapters. Full GPU, OCR and Qt
 aggregate acceptance remains open; publication remains held. Detailed failures
-and retained evidence are in the v199–v209 checkpoint in `TODOS2.md` and
+and retained evidence are in the v199–v209 checkpoint
 `build_app/Testing/parity-continuation/model-port-inspection/yolo26s-obb-v208-source/`.
 
 ## Exact RF-DETR source continuation — 2026-12-03 (v92–v94)
@@ -790,7 +785,7 @@ implemented through the existing catalog picker. A real paired OCR import
 test exposed a filename-derived language-tag defect; its owner fix and the
 complete dual-Qt repeats are in progress. The fresh frozen v83 complete
 23-scenario three-backend regression is also running. Current receipts and
-boundaries are recorded in `TODOS2.md` (v83–v87); historical passes below do not
+boundaries are recorded for v83–v87; historical passes below do not
 substitute for these pending final-runtime gates.
 
 ## Current acceptance checkpoint — 2026-12-02 (v81/v82)
@@ -802,8 +797,7 @@ Vulkan bus box errors are now 0 px; shared SAM2 implementation/assets are
 reused. This is an affected-checkpoint gate, not a fresh complete 23-row Vulkan
 matrix. The exact-GGUF/cache picker and populated-cache image/region description
 workflow also pass repeated real-GL Qt5/Qt6 workspace checks. Full receipts and
-explicit remaining work are in the v81/v82 checkpoint at the top of
-`TODOS2.md` and
+explicit remaining work are in the v81/v82 checkpoint
 `build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/`.
 The executable source inventory now pins `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
 (204 configs / 91 adapters); structural manifest matches do not certify complete
@@ -1445,9 +1439,8 @@ also exposes the two existing service pseudo-entries (GroundingDINO API and
 Remote Server); those entries route through their existing service owners and
 do not create model assets. Selecting a local leaf updates the existing family
 and quantization controls, while download and digest verification remain in
-the task-owned AICore catalog path. The Qt test now exercises Florence exact-
-file selection and both service rows; build and runtime gates are recorded in
-the latest TODO status.
+the task-owned AICore catalog path. The Qt test now exercises Florence
+exact-file selection and both service rows.
 
 The existing `ChatModelPopup` was inspected before keeping this separate
 hierarchical browser. Its row contract is a provider-specific string model ID
@@ -1613,8 +1606,7 @@ not hold.
 This map moved here from the retired `TODO.md` and predates several landed
 ports. Its checkboxes, “missing” labels and dated rollout narratives are kept
 for provenance, not as current status. Use the 2026-12-02 source denominator
-and migration policy above, together with the latest acceptance table in
-`TODOS2.md`, to determine current state. No historical “wired” or
+and migration policy above to determine current state. No historical “wired” or
 “served-by-equivalent” row closes an exact source checkpoint without the
 per-config evidence required above.
 
@@ -2584,12 +2576,12 @@ queued after the existing RF GPU matrix with an immutable runtime, probe,
 manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
 publication and native Windows/macOS acceptance remain open.
 
-The regenerated inventory has 22 exact source-checkpoint declarations out of
-204 configurations / 91 adapters. Declarations do not establish completed
-consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
-204 missing qualified consumer bindings remain. The two root TODO documents
-must therefore remain. Earlier detection-only descriptions of unimplemented
-D-FINE segmentation are historical and superseded by this checkpoint.
+The regenerated inventory has 22 exact source-checkpoint declarations out of 204
+configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and 204
+missing qualified consumer bindings remain. Earlier detection-only descriptions
+of unimplemented D-FINE segmentation are historical and superseded by this
+checkpoint.
 
 ## D-FINE complete backend checkpoint — 2026-12-03 (v140)
 
@@ -2706,12 +2698,12 @@ count/score failures remain unresolved. GPU queue v304 waits for the running
 v279 batch to finish and takes over idle controllers only; corrected OBB,
 classifier and all three YOLOv8 head jobs precede the remaining OCR stages.
 
-Inventory v303 reports **59 declared checkpoint dependency matches** across
-204 configurations. These declarations are not completed upstream workflows.
-The complete 204-config migration, remaining numeric failures, full OCR and
-aggregate/UI gates remain open. Both root TODOs stay, and publication stays
-held. YOLO-World source inspection v313 first checks existing assets; no new
-World engine or completed-port claim has been introduced.
+Inventory v303 reports **59 declared checkpoint dependency matches** across 204
+configurations. These declarations are not completed upstream workflows. The
+complete 204-config migration, remaining numeric failures, full OCR and
+aggregate/UI gates remain open. Publication stays held. YOLO-World source
+inspection v313 first checks existing assets; no new World engine or
+completed-port claim has been introduced.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `storage-cleanup-v258/`, `yolo11s-cls-v299-build/`,
@@ -2750,8 +2742,8 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   comparison. The remaining OpenImages/P6 conversions, owning catalog/UI
   registration, quantized matrices, and GPU gates are still in progress under
   `yolov8-oiv7-v321-source/`. Acquisition alone is not migration.
-- The v323 inventory records 63 declared checkpoint dependency matches and
-  204 incomplete workflow coverage rows. Both TODO documents remain required.
+- The v323 inventory records 63 declared checkpoint dependency matches and 204
+  incomplete workflow coverage rows.
 
 
 ### Continuation v328-v345 source additions
@@ -2883,7 +2875,6 @@ and reference assets; application inference uses the native monolithic AICore.
   (`ram-v694-original-plus/upstream-inventory.json`). Declarations do not prove
   completed workflows. RiO N is an unpublished reuse experiment in the existing
   D-FINE executor; it has no completed numeric, UI or publication qualification.
-  Both TODO documents remain necessary.
 
 ### Continuation v810: exact source identity overrides family aliases
 
@@ -2896,14 +2887,14 @@ and reference assets; application inference uses the native monolithic AICore.
 
 The earlier broad YOLO-family alias rows do not qualify YOLOv6Face. Its Small
 export takes `[1,3,192,320]`; Medium/Large take `[1,3,320,320]`. Selected graphs
-contain 154 learned convolutions, 114 parameterized HardSigmoid operations,
-14 squeeze/excitation pools and ten channel shuffles. The source rounds boxes
-and all five landmarks after continuous-padding unscale and emits the exact
-landmark name `nost_tip`. Ordinary square detection or COCO-17 pose routing
-does not establish those semantics. Static evidence is under
+contain 154 learned convolutions, 114 parameterized HardSigmoid operations, 14
+squeeze/excitation pools and ten channel shuffles. The source rounds boxes and
+all five landmarks after continuous-padding unscale and emits the exact landmark
+name `nost_tip`. Ordinary square detection or COCO-17 pose routing does not
+establish those semantics. Static evidence is under
 `model-port-inspection/yolov6-face-v809-source/owner-compatibility.json` and is
-explicitly not conversion, inference or release qualification. Both TODOs remain
-required; complete acceptance of all 204 configurations is still open.
+explicitly not conversion, inference or release qualification. Complete
+acceptance of all 204 configurations is still open.
 
 
 ### Continuation v820-v821: qualified local YOLOv6Face F32 variants
@@ -2927,7 +2918,7 @@ Final F32 identities and checkpoint/configuration hashes are in
 import is qualified. Publication, catalog/digest registration and common-runner
 consumers remain pending. The 156/204 declaration count is unchanged. The full
 23-scenario new-binary gate and real SAM3 shared-tracker-owner regression are
-running or queued separately; both TODO documents remain required.
+running or queued separately.
 
 
 ### Continuation v830-v831: reuse the published original SAM2 Small model
@@ -2958,13 +2949,13 @@ running or queued separately; both TODO documents remain required.
   `sam2-v831-common-video/{landing.json,pack-checks.json,serial-queue.json}`
   under the retained model-port inspection directory. No new compiled or
   model acceptance is claimed by these code/format results.
-- Current v817 Vulkan regression has fourteen passing source scenarios and
-  nine VRAM skips while another session retains GPU compute allocations.
-  The latter remain unverified; CUDA and CPU continue serially with the
-  frozen current runtime. Foreign sessions and desktop processes are retained,
-  and the VRAM gate is unchanged. This does not close the complete 23-scene
-  three-backend regression, the remaining 204 workflows, PDF/formula support,
-  or the user-deferred vendor-service acceptance. Both TODO files remain.
+- Current v817 Vulkan regression has fourteen passing source scenarios and nine
+  VRAM skips while another session retains GPU compute allocations. The latter
+  remain unverified; CUDA and CPU continue serially with the frozen current
+  runtime. Foreign sessions and desktop processes are retained, and the VRAM gate
+  is unchanged. This does not close the complete 23-scene three-backend
+  regression, the remaining 204 workflows, PDF/formula support, or the
+  user-deferred vendor-service acceptance.
 
 - v831 preparation follow-up: four common camera-source scenarios and four
   exact official checkpoint inputs are now appended in both source views.
@@ -3018,13 +3009,13 @@ not current runtime qualification.
 | Python exposure | The formal wheel imports 32 AICore tasks; the four SAM tracker methods are present. The installed SAM API suite reports 194 passed and one skipped native SAM3 Q4 inference case; that exact case subsequently passed in a focused run from the same installed wheel. An installed Q8 SAM2 session and public example also run. | The original aggregate report is retained as INCOMPLETE; remaining task/operation gaps and full-suite rerun remain open. |
 | Installed wheel/platform | Linux CPU cp311 `manylinux_2_31_x86_64` formal wheel was built and installed in an isolated venv; bundled `libAICore`, pybind and Qt libraries were observed from that installation. Q8 SAM2 inference and a two-frame example pass. | CUDA/Vulkan inference, Qt6, macOS/Windows wheels and native runs, and exact-head remote CI remain unverified. |
 
-Per-configuration identities, source roles and all five acceptance fields are
-in `build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/model-coverage-matrix.json`.
+Per-configuration identities, source roles and all five acceptance fields are in
+`build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/model-coverage-matrix.json`.
 `UPSTREAM_PARITY_AUDIT.md` records the current commands, test scope and retained
-failures. Native components that happen to share a family name do not qualify
-an unmatched official checkpoint. GUI DB insertion and annotation widgets stay
-with qAnyLabeling; reusable headless inference stays in the existing AICore
-owners and typed public bindings. Both TODO documents remain necessary.
+failures. Native components that happen to share a family name do not qualify an
+unmatched official checkpoint. GUI DB insertion and annotation widgets stay with
+qAnyLabeling; reusable headless inference stays in the existing AICore owners
+and typed public bindings.
 
 #### Formal Linux CPU wheel continuation
 
