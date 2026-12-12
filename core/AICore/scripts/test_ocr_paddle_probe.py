@@ -22,7 +22,7 @@ from run_ocr_paddle_probe import (comparison, execute, main, passes, run,
                                   source_environment)
 from digest_utils import sha256_file
 from ocr_paddle_metadata import distribution_environment
-from runtime_environment import windows_reference_path
+from runtime_environment import loader_variable, windows_reference_path
 
 
 class PaddleGraphTests(unittest.TestCase):
@@ -90,14 +90,22 @@ class PaddleGraphTests(unittest.TestCase):
         self.assertTrue(passes(metrics, .5, .5))
 
     def test_source_environment_drops_foreign_python_and_shared_libraries(self):
-        with patch.dict(os.environ, {"PYTHONPATH": "/foreign", "LD_PRELOAD": "foreign.so",
-                                     "LD_LIBRARY_PATH": "/foreign/lib"}):
+        loader_var = loader_variable()
+        overrides = {
+            "PYTHONPATH": "/foreign",
+            "LD_PRELOAD": "foreign.so",
+            "DYLD_INSERT_LIBRARIES": "foreign.dylib"
+        }
+        if os.name != "nt":
+            overrides[loader_var] = "/foreign/lib"
+        with patch.dict(os.environ, overrides):
             environment = source_environment(Path("/no-such-venv/bin/python"))
         self.assertNotIn("PYTHONPATH", environment)
         self.assertNotIn("LD_PRELOAD", environment)
+        self.assertNotIn("DYLD_INSERT_LIBRARIES", environment)
         self.assertEqual(environment["PYTHONNOUSERSITE"], "1")
         if os.name != "nt":
-            self.assertNotIn("/foreign/lib", environment.get("LD_LIBRARY_PATH", ""))
+            self.assertNotIn("/foreign/lib", environment.get(loader_var, ""))
 
     def test_windows_reference_path_keeps_system_and_excludes_test_runtime(self):
         with tempfile.TemporaryDirectory() as directory:

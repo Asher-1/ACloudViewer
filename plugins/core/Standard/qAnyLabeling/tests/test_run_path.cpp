@@ -2399,7 +2399,7 @@ int runYoloAnnotation(ccStdPluginInterface* plugin,
     const bool gold = family.startsWith("gold_yolo_");
     const bool doclayout = family == "doclayout_yolo-source";
     const bool v12 = family.startsWith("yolo12");
-    const bool hyper = family.startsWith("hyper-yolos");
+    const bool hyperYolo = family.startsWith("hyper-yolos");
     const bool detection = doclayout || gold || v5 || v6 || v7 || v12 ||
                            world || family.contains("-oiv7-source") ||
                            family.startsWith("yolov10") || v9 ||
@@ -2410,7 +2410,7 @@ int runYoloAnnotation(ccStdPluginInterface* plugin,
             tracking ? QString::fromUtf8(tracking->detector_filename)
                      : family + "-f32.gguf";
     QStringList expectedLabels{"bus", "person", "person", "person"};
-    if (yolov8 || yolo11 || hyper) expectedLabels.append("person");
+    if (yolov8 || yolo11 || hyperYolo) expectedLabels.append("person");
     if (family == "yolov8n-seg") expectedLabels.append("skateboard");
     if (family == "yolov8s-seg" || family == "yolov8m-seg")
         expectedLabels.append("tie");
@@ -2580,10 +2580,10 @@ int runYoloAnnotation(ccStdPluginInterface* plugin,
                              : family.startsWith("yolov10") || v9 || v12 ||
                                              v5 || v6 || v7 || gold || doclayout
                                      ? .25
-                             : world || frozenWorld             ? .1
-                             : pose                             ? .5
-                             : yolov8 || yolo11 || obb || hyper ? .25
-                                                                : .5;
+                             : world || frozenWorld                 ? .1
+                             : pose                                 ? .5
+                             : yolov8 || yolo11 || obb || hyperYolo ? .25
+                                                                    : .5;
     const QString weights =
             catalogWeight(filename.toUtf8().constData(),
                           aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
@@ -2642,7 +2642,7 @@ int runYoloAnnotation(ccStdPluginInterface* plugin,
 
     if (!carBus &&
         (yolov8 || yolo11 || obb || family.startsWith("yolov10") || v9 || v12 ||
-         v5 || v6 || v7 || gold || doclayout || hyper)) {
+         v5 || v6 || v7 || gold || doclayout || hyperYolo)) {
         confidence->setValue(threshold);
         iou->setValue(csl                    ? .2
                       : world || frozenWorld ? .3

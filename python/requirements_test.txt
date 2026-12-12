@@ -14,3 +14,6 @@ certifi
 pillow
 # The native qAnyLabeling formula test renders LaTeX with Matplotlib.
 matplotlib
+# AICore video tests/examples decode fixtures with headless OpenCV, matching
+# setup.py with AICore_ENABLED=ON without loading Qt plugins.
+opencv-python-headless>=4.8.0
