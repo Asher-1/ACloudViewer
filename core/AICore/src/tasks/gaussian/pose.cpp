@@ -141,8 +141,9 @@ Mat3 rodrigues(const Vec3 &axis,
 
 // Rotation angle of R from its axial vector. acos((tr-1)/2) cannot resolve
 // anything below acos(1-2^-52) = 2.1e-8 rad, so a rotation that is exact to one
-// ULP of the trace still reads as a 2.1e-8 rad angle and defeats the small-angle
-// guards that consume it; atan2 of the skew part stays conditioned at theta -> 0.
+// ULP of the trace still reads as a 2.1e-8 rad angle and defeats the
+// small-angle guards that consume it; atan2 of the skew part stays conditioned
+// at theta -> 0.
 double rotation_angle(const Mat3 &R) {
     const double sx = R(2, 1) - R(1, 2), sy = R(0, 2) - R(2, 0),
                  sz = R(1, 0) - R(0, 1);
