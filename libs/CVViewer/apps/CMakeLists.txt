@@ -127,11 +127,13 @@ macro(cloudViewer_add_app SRC_DIR APP_NAME TARGET_NAME)
                 )
 
         # The bundle is an external process artifact, not a GoogleTest unit
-        # target; the signature guard below launches it through the gate.
+        # target; the guard below checks it through the gate.
         set_property(TARGET ${TARGET_NAME} PROPERTY CLOUDVIEWER_TEST_KIND integration)
         cloudviewer_add_test(NAME test_cloudviewer_bundle_signature
                 COMMAND "${CMAKE_COMMAND}"
                         "-DBUNDLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>"
+                        "-DEXECUTABLE=$<TARGET_BUNDLE_DIR:${TARGET_NAME}>/Contents/MacOS/${APP_NAME}"
+                        "-DMODULE_SUFFIX=${GGML_MODULE_SUFFIX}"
                         -P "${PROJECT_ROOT_PATH}/cmake/VerifyMacBundle.cmake"
                 BUILD_TARGETS ${TARGET_NAME}
                 LABELS "cvviewer")
