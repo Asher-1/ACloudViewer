@@ -44,7 +44,8 @@ target_sources(benchmarks PRIVATE
 )
 target_link_libraries(benchmarks PRIVATE benchmark::benchmark)
 target_include_directories(benchmarks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${PROJECT_SOURCE_DIR}/libs/cloudViewer)
 cloudviewer_add_benchmark(NAME cvviewer_micro SUITE cvviewer KIND micro
     COMMAND benchmarks LABELS cpp google-benchmark headless core geometry io pipelines tensor
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
