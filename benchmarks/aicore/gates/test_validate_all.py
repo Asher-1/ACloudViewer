@@ -1101,11 +1101,15 @@ class ValidateAllTests(unittest.TestCase):
                         str(output), "--backend", "cpu", "--full", "--offline",
                         "--repeats", "1"
                     ]
-                    with mock.patch.object(sys, "argv", argv), \
+                    # Keep the mocked asset service in this process; spawn
+                    # reloads the module without these fixture mocks.
+                    with mock.patch.dict(os.environ), \
+                         mock.patch.object(sys, "argv", argv), \
                          mock.patch.object(VALIDATE_ALL, "REPO_ROOT", root), \
                          mock.patch.object(VALIDATE_ALL, "read_catalog_stdout", return_value=""), \
                          mock.patch.object(VALIDATE_ALL, "NativeAssets"), \
                          mock.patch.object(VALIDATE_ALL, "_ASSET_SERVICE"), \
+                         mock.patch.object(VALIDATE_ALL, "ProcessPoolExecutor", side_effect=lambda **_: VALIDATE_ALL.ThreadPoolExecutor(max_workers=1)), \
                          mock.patch("sys.stdout", new_callable=io.StringIO):
                         result = VALIDATE_ALL.main()
                     report = json.loads(output.read_text())
@@ -5205,9 +5209,12 @@ class ValidateAllTests(unittest.TestCase):
             child = ("import os,time; from pathlib import Path; "
                      f"Path({str(child_pid)!r}).write_text(str(os.getpid())); "
                      "time.sleep(30)")
-            adapter = ("import subprocess,sys; "
-                       f"p=subprocess.Popen([sys.executable,'-c',{child!r}]); "
-                       "print('native child started',flush=True); p.wait()")
+            # Leave reaping to this subreaper; p.wait() could consume the
+            # child's exit status before the adapter receives SIGKILL.
+            adapter = (
+                "import subprocess,sys,time; "
+                f"p=subprocess.Popen([sys.executable,'-c',{child!r}]); "
+                "print('native child started',flush=True); time.sleep(30)")
             spec = self.make_spec(temp,
                                   command=(sys.executable, "-c", adapter),
                                   report_path=root / "probe.json")
