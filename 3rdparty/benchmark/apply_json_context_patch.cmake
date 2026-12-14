@@ -22,12 +22,12 @@ if(NOT identity STREQUAL "e3c5c9af74f5e627f657b18056406f23fdf0aa92bcf3d398bce536
     message(FATAL_ERROR "Benchmark JSON reporter source drift: ${identity}")
 endif()
 find_program(GIT_EXECUTABLE git REQUIRED)
-execute_process(COMMAND "${GIT_EXECUTABLE}" -c core.autocrlf=false apply --no-index --check "${patch}"
+execute_process(COMMAND "${GIT_EXECUTABLE}" -c core.autocrlf=false -c core.eol=lf apply --no-index --check "${patch}"
     WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE status)
 if(NOT status EQUAL 0)
     message(FATAL_ERROR "Benchmark JSON context patch check failed")
 endif()
-execute_process(COMMAND "${GIT_EXECUTABLE}" -c core.autocrlf=false apply --no-index "${patch}"
+execute_process(COMMAND "${GIT_EXECUTABLE}" -c core.autocrlf=false -c core.eol=lf apply --no-index "${patch}"
     WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE status)
 file(SHA256 "${file}" identity)
 if(NOT status EQUAL 0 OR NOT identity STREQUAL "dd93bc3923b05261e817cb011ec9adca20d61e452a47279fc692923bccb6a566")
