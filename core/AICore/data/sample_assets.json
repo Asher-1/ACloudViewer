@@ -9630,7 +9630,8 @@
         "attribute",
         "reid",
         "yolo",
-        "dfine"
+        "dfine",
+        "sam3"
       ],
       "relative_path": "anylabeling_test_data_v2.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip",
@@ -24064,6 +24065,72 @@
         ]
       },
       "default_model": "yolo_models/yoloe-26n-seg-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
+    },
+    {
+      "id": "yoloe-source-text",
+      "task": "yolo",
+      "selector": "yolo_models/yoloe-(?:11s|v8l)-seg-source-f32\\.gguf",
+      "session": "YoloSession",
+      "method": "segment",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "yolo_models/mobileclip-blt-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/party_hats.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "classes": [
+          "person",
+          "party hat"
+        ],
+        "letterbox_auto": false,
+        "mask_policy": 3
+      },
+      "default_enabled": false,
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
+    },
+    {
+      "id": "yoloe-source-prompt-free",
+      "task": "yolo",
+      "selector": "yolo_models/yoloe-(?:11s|v8l)-seg-pf-source-f32\\.gguf",
+      "session": "YoloSession",
+      "method": "segment",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "yolo_models/mobileclip-blt-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/party_hats.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "classes": [
+          "person",
+          "party hat"
+        ],
+        "letterbox_auto": false,
+        "mask_policy": 3
+      },
+      "default_enabled": false,
       "video_inputs": [
         {
           "asset": "objects-detection-samples",

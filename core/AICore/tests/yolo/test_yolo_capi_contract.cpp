@@ -479,10 +479,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable), plus one hundred and forty-three pinned source
-    // conversion recipes.
+    // counts must be stable), plus pinned source conversion recipes
+    // (including four original YOLOE segmenters and their BLT text tower).
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    EXPECT_EQ(n_total, 373);
+    EXPECT_EQ(n_total, 377);
     EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
     EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
@@ -492,7 +492,7 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
                     e->download_url != nullptr && e->display_name != nullptr &&
                     e->license_note != nullptr && e->task != nullptr);
     }
-    // Per-role counts: 77 variants x 3 quants, partitioned by role.
+    // Per-role counts include the published variants and source conversions.
     struct RoleCount {
         enum aicore_yolo_model_role role;
         int expected;
@@ -510,7 +510,8 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
              40},  // Includes YOLOv5s and ResNet50 source F32/F16
             {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
             {AICORE_YOLO_ROLE_WORLD, 24},     // 4 published + 4 source x 3
-            {AICORE_YOLO_ROLE_YOLOE, 30},     // 10 yoloe (incl. -pf) x 3
+            {AICORE_YOLO_ROLE_YOLOE,
+             34},  // 10 YOLOE26 (incl. -pf) x 3 + 4 original YOLOE F32
             {AICORE_YOLO_ROLE_TEXT,
              9},  // 2 towers x 3 + mclip f16/q8_0 + BLT F32
     };
@@ -750,6 +751,27 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
             aicore_yolo_model_by_filename("yoloe-26n-seg-f16.gguf");
     EXPECT_TRUE(yoloe != nullptr && yoloe->text_input == 1 &&
                 std::strcmp(yoloe->task, "segment") == 0);
+    for (const char* filename :
+         {"yoloe-11s-seg-source-f32.gguf", "yoloe-11s-seg-pf-source-f32.gguf",
+          "yoloe-v8l-seg-source-f32.gguf",
+          "yoloe-v8l-seg-pf-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_STREQ(entry->filename, filename);
+        EXPECT_STREQ(entry->task, "segment");
+        EXPECT_EQ(entry->text_input, 1);
+        bool in_yoloe_role = false;
+        for (int i = 0; i < aicore_yolo_model_count(AICORE_YOLO_ROLE_YOLOE);
+             ++i)
+            in_yoloe_role |=
+                    aicore_yolo_model_at(i, AICORE_YOLO_ROLE_YOLOE) == entry;
+        EXPECT_TRUE(in_yoloe_role) << filename;
+    }
+    const auto* blt =
+            aicore_yolo_model_by_filename("mobileclip-blt-source-f32.gguf");
+    ASSERT_NE(blt, nullptr);
+    EXPECT_STREQ(blt->task, "text");
+    EXPECT_EQ(blt->text_input, 1);
     const aicore_yolo_model_entry* clip =
             aicore_yolo_model_by_filename("clip-ViT-B-32-f16.gguf");
     EXPECT_TRUE(clip != nullptr && std::strcmp(clip->task, "text") == 0);

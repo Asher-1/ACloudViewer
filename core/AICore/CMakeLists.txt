@@ -317,6 +317,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
+# YOLO mask topology depends on separately rounded half-pixel coordinates.
+# FMA contraction moves exact zero logits across the strict >0 threshold in
+# OriginalYoloeLogitCropMatchesCudaGolden. This source property covers both
+# AICore and the AICore_test whitebox library compiled in this directory.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        ${AICORE_YOLO_SRC_DIR}/yolo_postprocess.cpp
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 # OCR det/rec geometry parity: ocr_rec_crop.cpp and ocr_db_postprocess.cpp
 # port cv2.minAreaRect / contourArea / arcLength / warpPerspective(
 # INTER_CUBIC) from OpenCV's x86-64 baseline build and the Clipper offset

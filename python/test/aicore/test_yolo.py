@@ -32,11 +32,19 @@ def test_recipe_signature(ai, recipe):
         assert recipe["options"]["mask_policy"] == 2
 
 
-@pytest.mark.parametrize("policy", [-1, 3, 2147483647])
+@pytest.mark.parametrize("policy", [-1, 4, 2147483647])
 def test_invalid_mask_policy_fails_before_model_loading(ai, tmp_path, policy):
     model = tmp_path / "unloaded.gguf"
     model.write_bytes(b"GGUF")
     with pytest.raises(ValueError, match="invalid YOLO mask policy"):
+        ai.YoloSession(str(model), device="cpu", mask_policy=policy)
+
+
+@pytest.mark.parametrize("policy", [0, 1, 2, 3])
+def test_valid_mask_policy_reaches_model_loading(ai, tmp_path, policy):
+    model = tmp_path / "unloaded.gguf"
+    model.write_bytes(b"GGUF")
+    with pytest.raises(RuntimeError):
         ai.YoloSession(str(model), device="cpu", mask_policy=policy)
 
 

@@ -69,7 +69,7 @@ YoloSession::YoloSession(
                                                        accumulation) != 0)
         throw std::runtime_error("failed to configure YOLO accumulation");
     if (mask_policy < AICORE_YOLO_MASK_NEAREST ||
-        mask_policy > AICORE_YOLO_MASK_BILINEAR_PROBABILITIES ||
+        mask_policy > AICORE_YOLO_MASK_ULTRALYTICS ||
         aicore_yolo_options_set_mask_policy(
                 options.get(),
                 static_cast<aicore_yolo_mask_policy>(mask_policy)) != 0)

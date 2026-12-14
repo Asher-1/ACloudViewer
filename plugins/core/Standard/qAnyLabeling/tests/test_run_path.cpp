@@ -3719,8 +3719,10 @@ int runInternImage(QMainWindow* window,
                                saved["fixture_extra"] == "preserved",
                        "replace=false preserves manual shape and metadata");
         if (!check(runAndWait(window, &status, nullptr) &&
-                           readJson(sidecar)["flags"] == flags &&
-                           readJson(sidecar)["shapes"] == shapes,
+                           readJson(sidecar).value("flags") ==
+                                   QJsonValue(flags) &&
+                           readJson(sidecar).value("shapes") ==
+                                   QJsonValue(shapes),
                    "Repeat classification is deterministic without new shapes"))
             return 1;
         const QString capture =

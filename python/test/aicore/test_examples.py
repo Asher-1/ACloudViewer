@@ -1497,9 +1497,13 @@ def test_gaussian_bare_sample_prefers_registered_video(monkeypatch):
         args, dict(task='facedetect')) == ['/cache/faces/gallery/a.png']
 
 
-def mock_example_inputs(monkeypatch, module, models):
+def mock_example_inputs(monkeypatch, module, models, method='infer'):
     import numpy as np
-    recipe = dict(id='offline', task='offline', models=models, call={})
+    recipe = dict(id='offline',
+                  task='offline',
+                  method=method,
+                  models=models,
+                  call={})
     monkeypatch.setattr(module, 'select_recipe', lambda *args: recipe)
     monkeypatch.setattr(module.cv.aicore, 'prepare_model',
                         lambda asset, root: '/models/' + asset)
@@ -1567,7 +1571,10 @@ def test_sam_interactive_encodes_once_and_retains_session(monkeypatch):
     from contextlib import contextmanager
     import numpy as np
     module = load_example('sam3_inference')
-    mock_example_inputs(monkeypatch, module, dict(model_path='model'))
+    mock_example_inputs(monkeypatch,
+                        module,
+                        dict(model_path='model'),
+                        method='segment')
     image = np.zeros((4, 4, 3), np.uint8)
     monkeypatch.setattr(module, 'read_inputs', lambda *args: ([image], {}))
     active, encoded, segmented = [], [], []

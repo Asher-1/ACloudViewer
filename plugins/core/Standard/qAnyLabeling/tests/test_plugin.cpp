@@ -1103,8 +1103,8 @@ bool wave2RoundTrip(QMainWindow* window, QString* importedName) {
     if (!check(import("type: yolov8\nmodel_path: custom.onnx\n", false,
                       "not a GGUF"),
                "explicit ONNX rejection") ||
-        !check(import("type: clrnet\nmodel_path: custom.gguf\n", false,
-                      "no binding"),
+        !check(import("type: unsupported_family\nmodel_path: custom.gguf\n",
+                      false, "no binding"),
                "unsupported family rejection") ||
         !check(import("type: depth_anything_v2\nmodel_path: custom.gguf\n",
                       false, "no compatible native catalog"),
