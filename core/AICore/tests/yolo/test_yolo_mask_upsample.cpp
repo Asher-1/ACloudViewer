@@ -222,6 +222,51 @@ TEST(YoloMaskUpsample, ProbabilityCropMatchesPinnedUpstreamPixels) {
     }
 }
 
+TEST(YoloMaskUpsample, OriginalYoloeLogitCropMatchesCudaGolden) {
+    // Original YOLOE 40cd606 process_mask(..., upsample=True), evaluated on
+    // CUDA0. Crop logits before interpolation and threshold only afterward.
+    const auto meta = makeMeta(2);
+    const std::vector<float> proto = {8,  -3, 1, -7, -1, 5, -4, 2,
+                                      6,  -2, 3, -5, 1,  4, -6, 2,
+                                      -3, 2,  5, -1, 2,  1, -2, 7};
+    const auto raw = makeRaw(meta, 4, {{1, .3f}, {-.7f, 1}, {.1f, -2}, {1, 1}});
+    const std::vector<yolo::Detection> dets = {
+            {1.2f, 1.1f, 10.4f, 7.2f, .9f, 0, 0},
+            {-2, -3, 15, 11, .9f, 0, 1},
+            {5.1f, 3.4f, 5.2f, 3.5f, .9f, 0, 2},
+            {0, 0, 13, 9, .9f, 0, 3}};
+    const char* expected[4][9] = {
+            {"0000000000000", "0000000000000", "0011111000111", "0011111000111",
+             "0011111000111", "0011111000011", "0011111110000", "0000001111000",
+             "0000001111000"},
+            {"0001110000111", "0001110000111", "0001111001111", "0000111111111",
+             "0000011111100", "0000011111111", "0000111111111", "0001110001111",
+             "0001110001111"},
+            {"0000000000000", "0000000000000", "0000000000000", "0000000000000",
+             "0000000000000", "0000000000000", "0000000000000", "0000000000000",
+             "0000000000000"},
+            {"1111100000000", "1111100000000", "1111111000000", "1111111100000",
+             "0001111111111", "1111111111111", "1111111111111", "1111100111111",
+             "1111100111111"}};
+    const auto masks = yolo::compose_masks(dets, raw, 4, meta, proto, 4, 3, 13,
+                                           9, AICORE_YOLO_MASK_ULTRALYTICS);
+    ASSERT_EQ(masks.size(), 4);
+    for (size_t k = 0; k < masks.size(); ++k) {
+        const auto& m = masks[k];
+        ASSERT_EQ(m.bits.size(), size_t(m.w) * m.h);
+        for (int y = 0; y < 9; ++y) {
+            for (int x = 0; x < 13; ++x) {
+                const int got =
+                        x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h
+                                ? m.bits[size_t(y - m.y) * m.w + x - m.x]
+                                : 0;
+                EXPECT_EQ(got, expected[k][y][x] - '0')
+                        << "mask=" << k << " x=" << x << " y=" << y;
+            }
+        }
+    }
+}
+
 // (a) default path == reference on random data, several geometries.
 TEST(YoloMaskUpsample, DefaultAndDisabledModesMatchOriginalAlgorithm) {
     struct Geo {

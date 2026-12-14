@@ -2151,6 +2151,9 @@ void VideoTab::populateTestVideoCombo() {
             const QString name = QFileInfo(path).fileName();
             m_testVideoCombo->addItem(name, name);
         }
+        const int market = m_testVideoCombo->findData(
+                QStringLiteral("test_video_market_4.mp4"));
+        if (market >= 0) m_testVideoCombo->setCurrentIndex(market);
     }
     m_testVideoCombo->blockSignals(false);
 }

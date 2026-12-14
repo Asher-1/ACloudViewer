@@ -9,6 +9,7 @@
 #include <Shortcuts/ecvKeySequences.h>
 #include <aicore/ocr_capi.h>
 #include <aicore/vision_language_capi.h>
+#include <ecvModelDownloader.h>
 #include <ecvStdPluginInterface.h>
 
 #include <QAction>
@@ -58,6 +59,7 @@
 #include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QPointer>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -806,6 +808,329 @@ bool reviewStatusRoundTrip(QMainWindow* window) {
     std::puts(
             "Review failed/pass/clear save-reopen and unchecked navigation: "
             "PASS");
+    return true;
+}
+// Dataset dialogs and recipe imports run through the loaded plugin's real
+// actions/meta-object API; synthetic GGUF bytes exercise import validation
+// only.
+bool downloadProgressRoundTrip(QMainWindow* window) {
+    auto* downloader = window->findChild<ecvModelDownloader*>(
+            QString(), Qt::FindDirectChildrenOnly);
+    auto* row = window->findChild<QWidget*>("AnnotationDownloadRow");
+    auto* bar = window->findChild<QProgressBar*>("AnnotationDownloadProgress");
+    auto* label = window->findChild<QLabel*>("AnnotationDownloadLabel");
+    auto* cancel = window->findChild<QPushButton*>("AnnotationDownloadCancel");
+    auto* model = window->findChild<QComboBox*>("AnnotationModelFamily");
+    if (!downloader || !row || !bar || !label || !cancel || !model ||
+        !row->isHidden())
+        return false;
+    // Exercise the production signal wiring without external network access.
+    QTemporaryDir directory;
+    ecvModelDownloader::Request request;
+    request.url = QStringLiteral("http://127.0.0.1:1/wave3.gguf");
+    request.destPath = directory.filePath("wave3.gguf");
+    downloader->download(request);
+    if (!downloader->isBusy()) return false;
+    downloader->progress(32768, 65536);
+    if (row->isHidden() || bar->minimum() != 0 || bar->maximum() != 100 ||
+        bar->value() != 50 || !label->text().contains("50%") ||
+        model->isEnabled() || !cancel->isEnabled())
+        return false;
+    downloader->progress(1024, -1);
+    if (bar->maximum() != 0 || label->text().isEmpty()) return false;
+    cancel->click();
+    if (downloader->isBusy() || !row->isHidden() || !model->isEnabled())
+        return false;
+    downloader->progress(65536, 65536);
+    downloader->finished(true, request.destPath);
+    if (!row->isHidden()) return false;
+    downloader->progress(0, 0);
+    downloader->finished(false, request.destPath);
+    if (!row->isHidden()) return false;
+    std::puts("Wave 3 download progress lifecycle: PASS");
+    return true;
+}
+
+bool wave2RoundTrip(QMainWindow* window, QString* importedName) {
+    const auto check = [](bool ok, const char* what) {
+        if (!ok) std::fprintf(stderr, "Wave 2 regression: %s\n", what);
+        return ok;
+    };
+    const auto action = [window](const char* id) -> QAction* {
+        for (auto* item : window->findChildren<QAction*>())
+            if (item->property("qAnyShortcutId").toString() ==
+                QLatin1String(id))
+                return item;
+        return nullptr;
+    };
+    QTemporaryDir directory;
+    if (!directory.isValid()) return false;
+    const auto write = [&](const QString& name, const QByteArray& bytes) {
+        QFile file(directory.filePath(name));
+        return file.open(QIODevice::WriteOnly) &&
+               file.write(bytes) == bytes.size();
+    };
+    const auto read = [&](const QString& name) {
+        QFile file(directory.filePath(name));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    for (const auto* name : {"a.png", "b.png", "c.png"})
+        if (!image.save(directory.filePath(name))) return false;
+    const QString liveLabel = QStringLiteral("live,\"quoted\"\nlabel");
+    const auto shape = [](const QString& label, const QString& type) {
+        return QJsonObject{
+                {"label", label},
+                {"shape_type", type},
+                {"points", QJsonArray{QJsonArray{2, 3}, QJsonArray{20, 30}}}};
+    };
+    if (!write("a.json",
+               QJsonDocument(
+                       QJsonObject{{"imagePath", "a.png"},
+                                   {"shapes", QJsonArray{}},
+                                   {"flags", QJsonObject{{"cat", true},
+                                                         {"dog", false}}}})
+                       .toJson()) ||
+        !write("b.json",
+               QJsonDocument(QJsonObject{{"imagePath", "b.png"},
+                                         {"shapes",
+                                          QJsonArray{shape("disk", "polygon"),
+                                                     shape("ignored",
+                                                           "unsupported")}},
+                                         {"flags", QJsonObject{{"cat", false},
+                                                               {"dog", true}}}})
+                       .toJson()) ||
+        !QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, directory.filePath("a.png"))))
+        return false;
+    for (auto* item : window->findChildren<QAction*>())
+        if (item->text() == QStringLiteral("Save Automatically"))
+            item->setChecked(false);
+    auto* clipboard = action("use_system_clipboard");
+    auto* paste = action("paste_polygon");
+    auto* overview = action("show_overview");
+    auto* save = action("save");
+    auto* navigator = window->findChild<QDockWidget*>("Navigator");
+    if (!check(clipboard && paste && overview && save && navigator,
+               "dataset actions"))
+        return false;
+    clipboard->setChecked(true);
+    auto* payload = new QMimeData;
+    payload->setData(
+            "application/x-xanylabeling-shapes+json",
+            QJsonDocument(QJsonArray{shape(liveLabel, "rectangle")}).toJson());
+    QApplication::clipboard()->setMimeData(payload);
+    QCoreApplication::processEvents();
+    paste->trigger();
+    if (!check(QJsonDocument::fromJson(read("a.json"))
+                       .object()["shapes"]
+                       .toArray()
+                       .isEmpty(),
+               "unsaved canvas edit modified disk"))
+        return false;
+    navigator->hide();
+    window->activateWindow();
+    window->setFocus();
+    QCoreApplication::processEvents();
+    bool overviewOk = false;
+    QTimer::singleShot(0, window, [&] {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* from = dialog->findChild<QSpinBox*>("AnnotationOverviewFrom");
+        auto* to = dialog->findChild<QSpinBox*>("AnnotationOverviewTo");
+        auto* table =
+                dialog->findChild<QTableWidget*>("AnnotationOverviewTable");
+        auto* summary = dialog->findChild<QLabel*>("AnnotationOverviewSummary");
+        overviewOk = dialog->objectName() == "AnnotationOverviewDialog" &&
+                     navigator->isHidden() && from && to && table && summary &&
+                     from->value() == 1 && to->value() == 3 &&
+                     summary->property("total").toInt() == 3 &&
+                     summary->property("labeled").toInt() == 2 &&
+                     summary->property("unlabeled").toInt() == 1 &&
+                     table->rowCount() == 3;
+        if (overviewOk) {
+            from->setValue(2);
+            overviewOk &= summary->property("total").toInt() == 2 &&
+                          summary->property("labeled").toInt() == 1 &&
+                          table->rowCount() == 2;
+            to->setValue(2);
+            overviewOk &= summary->property("total").toInt() == 1 &&
+                          table->item(0, 0)->text() == "disk";
+            from->setValue(1);
+            to->setValue(3);
+            QString error;
+            bool exported = false;
+            overviewOk &=
+                    QMetaObject::invokeMethod(
+                            window, "exportOverviewCsv",
+                            Q_RETURN_ARG(bool, exported),
+                            Q_ARG(QString, directory.filePath("overview.csv")),
+                            Q_ARG(QString*, &error)) &&
+                    exported && error.isEmpty();
+            const QByteArray expected =
+                    "Label,polygon,rectangle,rotation,quadrilateral,point,line,"
+                    "circle,linestrip,cuboid,Total\r\n"
+                    "disk,1,0,0,0,0,0,0,0,0,1\r\n"
+                    "\"live,\"\"quoted\"\"\nlabel\",0,1,0,0,0,0,0,0,0,1\r\n"
+                    "Total,1,1,0,0,0,0,0,0,0,2\r\n";
+            overviewOk &= read("overview.csv") == expected;
+            exported = true;
+            overviewOk &=
+                    QMetaObject::invokeMethod(
+                            window, "exportOverviewCsv",
+                            Q_RETURN_ARG(bool, exported),
+                            Q_ARG(QString,
+                                  directory.filePath("missing/export.csv")),
+                            Q_ARG(QString*, &error)) &&
+                    !exported && !error.isEmpty();
+        }
+        dialog->reject();
+    });
+    if (!check(overview->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_G),
+               "Overview Ctrl+G binding"))
+        return false;
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_G, Qt::ControlModifier);
+    QApplication::sendEvent(window, &key);
+    QCoreApplication::processEvents();
+    if (!check(overviewOk,
+               "Overview shortcut, ranges, live shapes, exact CSV and error "
+               "path"))
+        return false;
+    save->trigger();
+    auto* classifier =
+            window->findChild<QAction*>("AnnotationImageClassifierAction");
+    if (!classifier) return false;
+    bool statisticsOk = false;
+    QTimer::singleShot(0, window, [&] {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* stats = dialog->findChild<QPushButton*>("ClassifierStatistics");
+        if (!stats) {
+            dialog->reject();
+            return;
+        }
+        QTimer::singleShot(0, dialog, [&] {
+            auto* statistics =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!statistics) return;
+            auto* total =
+                    statistics->findChild<QLabel*>("ClassifierStatisticsTotal");
+            auto* labeled = statistics->findChild<QLabel*>(
+                    "ClassifierStatisticsLabeled");
+            auto* unlabeled = statistics->findChild<QLabel*>(
+                    "ClassifierStatisticsUnlabeled");
+            auto* completion = statistics->findChild<QLabel*>(
+                    "ClassifierStatisticsCompletion");
+            auto* distribution = statistics->findChild<QTableWidget*>(
+                    "ClassifierStatisticsDistribution");
+            statisticsOk =
+                    statistics->objectName() == "ClassifierStatisticsDialog" &&
+                    total && labeled && unlabeled && completion &&
+                    distribution && total->text() == "3" &&
+                    labeled->text() == "2" && unlabeled->text() == "1" &&
+                    completion->text() == "66.7%" &&
+                    distribution->rowCount() == 2;
+            if (statisticsOk)
+                for (int row = 0; row < 2; ++row) {
+                    auto* bar = qobject_cast<QProgressBar*>(
+                            distribution->cellWidget(row, 1));
+                    statisticsOk &=
+                            distribution->item(row, 0)->text() ==
+                                    (row == 0 ? "cat" : "dog") &&
+                            distribution->item(row, 2)->text() == "1" &&
+                            distribution->item(row, 3)->text() == "50.0%" &&
+                            bar && bar->value() == 1 && bar->maximum() == 1;
+                }
+            statistics->reject();
+        });
+        stats->click();
+        dialog->reject();
+    });
+    classifier->trigger();
+    if (!check(statisticsOk, "classifier KPI counts and distribution bars"))
+        return false;
+    QByteArray gguf(64 * 1024, '\0');
+    gguf.replace(0, 4, "GGUF");
+    if (!write("custom.gguf", gguf)) return false;
+    const auto import = [&](const QByteArray& recipe, bool expected,
+                            const char* errorText) {
+        if (!write("model.yaml", recipe)) return false;
+        bool imported = !expected;
+        QString error;
+        return QMetaObject::invokeMethod(
+                       window, "importCustomModelRecipe",
+                       Q_RETURN_ARG(bool, imported),
+                       Q_ARG(QString, directory.filePath("model.yaml")),
+                       Q_ARG(QString*, &error)) &&
+               imported == expected &&
+               (expected ? error.isEmpty()
+                         : error.contains(QLatin1String(errorText)));
+    };
+    const int before =
+            QSettings().value("qAnyLabeling/customModels").toList().size();
+    if (!check(import("type: yolov8\ndisplay_name: Wave 2 "
+                      "detector\nmodel_path: custom.gguf\nconf_threshold: "
+                      "0.37\niou_threshold: 0.62\nclasses: [cat, dog]\n",
+                      true, ""),
+               "GGUF-backed relative YAML import"))
+        return false;
+    auto* models = window->findChild<QComboBox*>("AnnotationModelFamily");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    if (!check(models && confidence && iou &&
+                       models->currentText() == "Wave 2 detector" &&
+                       qAbs(confidence->value() - .37) < .001 &&
+                       qAbs(iou->value() - .62) < .001,
+               "recipe display name and thresholds"))
+        return false;
+    *importedName = models->currentText();
+    const auto references =
+            QSettings().value("qAnyLabeling/customModels").toList();
+    const auto reference = references.last().toMap();
+    if (!check(references.size() == before + 1 &&
+                       reference.value("path").toString() ==
+                               directory.filePath("custom.gguf") &&
+                       reference.value("displayName").toString() ==
+                               *importedName &&
+                       reference.value("classes").toStringList() ==
+                               QStringList({"cat", "dog"}),
+               "recipe persistence"))
+        return false;
+    if (!check(import("type: yolov8\nmodel_path: custom.onnx\n", false,
+                      "not a GGUF"),
+               "explicit ONNX rejection") ||
+        !check(import("type: clrnet\nmodel_path: custom.gguf\n", false,
+                      "no binding"),
+               "unsupported family rejection") ||
+        !check(import("type: depth_anything_v2\nmodel_path: custom.gguf\n",
+                      false, "no compatible native catalog"),
+               "missing native template rejection") ||
+        !check(import("type: yolov8\nmodel_path: missing.gguf\n", false,
+                      "readable, verified GGUF"),
+               "missing weights rejection") ||
+        !check(import("type: yolov8\nmodel_path: custom.gguf\nconf_threshold: "
+                      "9\n",
+                      false, "between 0 and 1"),
+               "invalid threshold rejection") ||
+        !check(QSettings().value("qAnyLabeling/customModels").toList().size() ==
+                       before + 1,
+               "rejections mutated saved recipes"))
+        return false;
+    const auto* quant = window->findChild<QComboBox*>("AnnotationQuantization");
+    if (!quant || !write(quant->currentData().toString(), gguf)) return false;
+    const QByteArray mismatched = "type: segment_anything_2\nmodel_path: " +
+                                  quant->currentData().toString().toUtf8() +
+                                  "\n";
+    if (!check(import(mismatched, false, "no compatible native catalog"),
+               "catalog family mismatch rejection"))
+        return false;
+    std::puts(
+            "Wave 2 Overview, CSV, classifier statistics and YAML recipe "
+            "tests: PASS");
     return true;
 }
 }  // namespace
@@ -5276,6 +5601,30 @@ int main(int argc, char** argv) {
                      "workspace restoration\n");
         return 1;
     }
+    if (!downloadProgressRoundTrip(restored)) return 1;
+    QString recipeName;
+    if (!wave2RoundTrip(restored, &recipeName)) return 1;
     delete restored;
+    pluginActions.first()->trigger();
+    QCoreApplication::processEvents();
+    QMainWindow* recipeRestored = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets())
+        if (widget->objectName() == "qAnyLabelingWorkspace")
+            recipeRestored = qobject_cast<QMainWindow*>(widget);
+    auto* recipeModels = recipeRestored ? recipeRestored->findChild<QComboBox*>(
+                                                  "AnnotationModelFamily")
+                                        : nullptr;
+    if (!recipeModels || recipeModels->findText(recipeName) < 0) return 1;
+    recipeModels->setCurrentText(recipeName);
+    const auto* recipeConfidence =
+            recipeRestored->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    const auto* recipeIou =
+            recipeRestored->findChild<QDoubleSpinBox*>("AnnotationIou");
+    if (!recipeConfidence || !recipeIou ||
+        qAbs(recipeConfidence->value() - .37) > .001 ||
+        qAbs(recipeIou->value() - .62) > .001)
+        return 1;
+    std::puts("Wave 2 YAML recipe reload: PASS");
+    delete recipeRestored;
     return 0;
 }

@@ -62,7 +62,10 @@ def segment_frames(images,
                 image = np.repeat(image, 3, axis=-1)
             image = np.ascontiguousarray(image[:, :, :3])
             if track:
-                result = session.track(image, text=text, propagate=index > 0)
+                result = session.track(image,
+                                       text=text,
+                                       propagate=session.visual_only or
+                                       not bool(text))
                 if index == 0 and (points or boxes):
                     box = boxes[0] if boxes else []
                     instance = session.add_instance(points, box=box)

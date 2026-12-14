@@ -34,7 +34,8 @@ YoloSession::YoloSession(
         int mask_policy,
         const std::string& attention_accumulation,
         uint32_t top_k,
-        const std::array<int, 2>& input_size)
+        const std::array<int, 2>& input_size,
+        const std::vector<int32_t>& visual_prompt_classes)
     : impl_(new Impl) {
     if (top_k > INT32_MAX)
         throw std::invalid_argument("top_k exceeds the native detection limit");
@@ -88,6 +89,16 @@ YoloSession::YoloSession(
             options.get(),
             visual_prompts.empty() ? nullptr : visual_prompts.front().data(),
             static_cast<int32_t>(visual_prompts.size()));
+    if (!visual_prompt_classes.empty() &&
+        (visual_prompt_classes.size() != visual_prompts.size() ||
+         aicore_yolo_options_get_visual_prompt_count(options.get()) !=
+                 static_cast<int32_t>(visual_prompts.size()) ||
+         !aicore_yolo_options_set_visual_prompt_classes(
+                 options.get(), visual_prompt_classes.data(),
+                 static_cast<int32_t>(visual_prompt_classes.size()))))
+        throw std::invalid_argument(
+                "visual_prompt_classes must assign contiguous IDs from zero "
+                "to every valid visual prompt box");
     impl_->context.reset(
             aicore_yolo_load_opts(model_path.c_str(), options.get()));
     if (!aicore_yolo_is_ready(impl_->context.get()))

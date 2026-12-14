@@ -16,6 +16,40 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_sam3d_Sam3D(pybind11::module& ai) {
+    py::class_<aicore::Sam3DSceneResult> scene(ai, "Sam3DSceneResult");
+    scene.def_readonly("splat_count", &aicore::Sam3DSceneResult::splat_count);
+    scene.def_property_readonly(
+            "positions", [](const aicore::Sam3DSceneResult& r) {
+                auto a = planeArray(r.positions, r.splat_count, 3);
+                a.resize({static_cast<py::ssize_t>(r.splat_count),
+                          py::ssize_t(3)});
+                return a;
+            });
+    scene.def_property_readonly("sh0", [](const aicore::Sam3DSceneResult& r) {
+        auto a = planeArray(r.sh0, r.splat_count, 3);
+        a.resize({static_cast<py::ssize_t>(r.splat_count), py::ssize_t(3)});
+        return a;
+    });
+    scene.def_property_readonly(
+            "opacities", [](const aicore::Sam3DSceneResult& r) {
+                auto a = planeArray(r.opacities, r.splat_count, 1);
+                a.resize({static_cast<py::ssize_t>(r.splat_count)});
+                return a;
+            });
+    scene.def_property_readonly(
+            "scales", [](const aicore::Sam3DSceneResult& r) {
+                auto a = planeArray(r.scales, r.splat_count, 3);
+                a.resize({static_cast<py::ssize_t>(r.splat_count),
+                          py::ssize_t(3)});
+                return a;
+            });
+    scene.def_property_readonly(
+            "rotations", [](const aicore::Sam3DSceneResult& r) {
+                auto a = planeArray(r.rotations, r.splat_count, 4);
+                a.resize({static_cast<py::ssize_t>(r.splat_count),
+                          py::ssize_t(4)});
+                return a;
+            });
     auto sam3d = py::class_<aicore::Sam3DSession>(
             ai, "Sam3DSession", "Reusable SAM 3D Objects generation pipeline.");
 
@@ -52,6 +86,10 @@ void pybind_aicore_sam3d_Sam3D(pybind11::module& ai) {
             "capabilities", &aicore::Sam3DSession::GetCapabilities,
             "Native capability bits: Gaussian=1, mesh=2, optional PBR=4. "
             "Availability does not override native device requirements.");
+    sam3d.def_static("assemble_scene", &aicore::Sam3DSession::AssembleScene,
+                     "objects"_a, "normalize"_a = true,
+                     "Assemble owned Gaussian arrays from scene objects.",
+                     py::call_guard<py::gil_scoped_release>());
     bindSessionLifetime(sam3d);
 
     sam3d.def(

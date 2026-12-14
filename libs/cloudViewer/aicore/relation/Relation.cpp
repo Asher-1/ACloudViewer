@@ -70,6 +70,12 @@ RelationSession::RelationSession(const std::string& model_path,
                 nativeError(aicore_relation_last_error(impl_->context.get())));
 }
 
+std::string RelationSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("RelationSession is closed");
+    return aicore_relation_context_device(impl_->context.get());
+}
+
 RelationResult RelationSession::Infer(
         const aicore_image_view& image,
         const std::vector<std::array<float, 4>>& boxes,
@@ -103,6 +109,10 @@ RelationResult RelationSession::Infer(
         raw->pair_count > SIZE_MAX / raw->predicate_count / sizeof(float))
         throw std::runtime_error("invalid relation result size");
     RelationResult result;
+    if ((raw->spatial_count || raw->semantic_count) &&
+        aicore_relation_calibration(impl_->context.get(), &result.calibration_a,
+                                    &result.calibration_b))
+        throw std::runtime_error("Relation calibration unavailable");
     if (raw->relations && raw->relation_count)
         result.relations.assign(raw->relations,
                                 raw->relations + raw->relation_count);
@@ -134,6 +144,37 @@ RelationResult RelationSession::Infer(
                                             : "");
     result.timings = raw->timings;
     return result;
+}
+
+std::vector<aicore_relation_picked_edge> RelationResult::SelectEdges(
+        const aicore_relation_decode_options& options,
+        const std::vector<float>& confidences) const {
+    auto raw = aicore_relation_result{};
+    raw.struct_size = sizeof(raw);
+    raw.abi_version = AICORE_RELATION_ABI_VERSION;
+    raw.relations = relations.data();
+    raw.relation_count = relations.size();
+    raw.spatial_relations = spatial.data();
+    raw.spatial_count = spatial.size();
+    raw.semantic_relations = semantic.data();
+    raw.semantic_count = semantic.size();
+    std::vector<const char*> names;
+    for (const auto& p : predicates) names.push_back(p.c_str());
+    raw.predicate_names = names.data();
+    raw.predicate_count = names.size();
+    const bool decomposed = !spatial.empty() || !semantic.empty();
+    size_t count = 0;
+    if (aicore_relation_pick_edges(&raw, &options, decomposed, calibration_a,
+                                   calibration_b, confidences.data(),
+                                   confidences.size(), nullptr, 0, &count))
+        throw std::invalid_argument("Invalid relation decode inputs");
+    std::vector<aicore_relation_picked_edge> picked(count);
+    if (count && aicore_relation_pick_edges(
+                         &raw, &options, decomposed, calibration_a,
+                         calibration_b, confidences.data(), confidences.size(),
+                         picked.data(), count, &count))
+        throw std::runtime_error("Relation decode failed");
+    return picked;
 }
 
 EmbeddingResult RelationSession::EncodeText(

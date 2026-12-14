@@ -69,14 +69,15 @@ struct SessionOptions {
     // The class count fixes the text-input shape and every nc-dependent
     // tensor in the graph, so changing it requires a new session.
     int world_nc = 0;
-    // Visual-prompt mode (YOLOE savpe): box count > 0 switches the session to
-    // image-derived class embeddings (one per box) and fixes nc = count,
+    // Visual-prompt mode (YOLOE savpe): class count > 0 switches the session to
+    // image-derived class embeddings (one per mask) and fixes nc = count,
     // exactly like world_nc does for the text path. Box coordinates ride on
     // the session options (original-image pixels, [x1, y1, x2, y2] per box)
     // and are rasterized to P3 binary masks per image via
     // session_prepare_visual_masks.
     int visual_count = 0;
-    std::vector<float> visual_boxes;  // [4 * visual_count], original pixels
+    std::vector<float> visual_boxes;      // [4 * box count], original pixels
+    std::vector<int32_t> visual_classes;  // empty = one class per box
     aicore_yolo_attention_accumulation attention_accumulation =
             AICORE_YOLO_ATTENTION_UPSTREAM;
 };
@@ -112,8 +113,9 @@ struct ModelMeta {
                        // "semantic" | "classify"
     std::string dtype;
     // Open-vocabulary models: name of the matching text tower declared by
-    // the GGUF ("mobileclip2_b" for YOLOE, empty for YOLO-World / closed
-    // set). has_text_input mirrors the yolo.world KV flag.
+    // the GGUF ("mobileclip:blt" for original YOLOE, "mobileclip2_b" for
+    // YOLOE26, empty for YOLO-World / closed set). has_text_input mirrors
+    // the yolo.world KV flag.
     std::string text_model;
     bool has_text_input = false;
     int nc = 80;

@@ -71,6 +71,9 @@ struct Session {
 
     /* Most recent detect results + stage timings. */
     std::vector<Detection> detections;
+    std::vector<float> classification_logits, classification_probabilities;
+    std::vector<float> embedding, normalized_embedding;
+    std::array<int32_t, 52> clip_tokens{};
     int mask_width = 0, mask_height = 0;
     float iou_threshold = 0.f;  // <= 0 uses the model's configured threshold
     aicore_pipeline_timings timings{};
@@ -89,6 +92,11 @@ struct Session {
     /* Run one detection on a borrowed decoded image. threshold <= 0 selects
      * the model's configured confidence; top_k = 0 keeps every detection
      * above the threshold. Returns OK or an error Status (error set). */
+    Status classify(const aicore_image_view& image);
+    Status embed_image(const aicore_image_view& image);
+    Status embed_text(const char* text);
+    Status embed(HostVal input);
+
     Status detect(const aicore_image_view& image,
                   float threshold,
                   uint32_t top_k);

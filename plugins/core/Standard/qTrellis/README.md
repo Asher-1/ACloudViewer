@@ -96,7 +96,7 @@ image ──► (RMBG-2.0 background removal, optional) ──► preprocess
   chain (DINO, sparse/SLAT flows, occupancy and shape decoders). Texture-only
   weights remain on their published f16 files; all required files download
   from the same HF catalog.
-- **Backend A/B harness** — `core/AICore/src/tasks/trellis/tools/trellis_backend_ab.py` runs one image
+- **Backend A/B harness** — `benchmarks/aicore/tasks/trellis/trellis_backend_ab.py` runs one image
   through several backends/qualities and prints a per-stage timing table
   with geometry hashes (same methodology as `ggml_upgrade_verify.py`).
 

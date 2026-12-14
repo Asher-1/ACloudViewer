@@ -1476,6 +1476,7 @@ void AnnotationCanvas::setTool(const QString& type) {
     clearMagicWand();
     m_promptBoxDragging = false;
     m_tool = type;
+    if (!type.startsWith(QStringLiteral("sam_"))) setAutoDecode(false);
     // Upstream set_editing leaves brush polygon mode with the edit tool.
     if (type == QStringLiteral("edit")) setBrushPolygonMode(false);
     emit toolChanged();
@@ -1494,13 +1495,49 @@ AnnotationPrompt AnnotationCanvas::prompt() const {
         else if (positive) {
             result.box = QRectF(mark.points[0], mark.points[2]).normalized();
             result.useBox = true;
+            result.exemplarBoxes.append(result.box);
         }
     }
     result.label = m_label.isEmpty() ? tr("object") : m_label;
     return result;
 }
 
+void AnnotationCanvas::setAutoDecode(bool enabled) {
+    if (m_autoDecode == enabled) return;
+    m_autoDecode = enabled;
+    if (!m_autoDecodeTimer) {
+        m_autoDecodeTimer = new QTimer(this);
+        m_autoDecodeTimer->setSingleShot(true);
+        m_autoDecodeTimer->setInterval(100);
+        connect(m_autoDecodeTimer, &QTimer::timeout, this, [this] {
+            if (!m_autoDecode || m_promptMarks.isEmpty() ||
+                (m_tool != QLatin1String("sam_point") &&
+                 m_tool != QLatin1String("sam_negative_point")))
+                return;
+            // Keep the latest pointer position while the worker completes.
+            // Do not invalidate every result during a continuous mouse move.
+            if (m_promptInferenceRunning) {
+                m_autoDecodeTimer->start();
+                return;
+            }
+            if (m_promptMarks.size() >= 42) m_promptMarks.removeFirst();
+            AnnotationShape mark;
+            mark.type = QStringLiteral("point");
+            mark.label = m_tool == QLatin1String("sam_point")
+                                 ? QStringLiteral("AUTOLABEL_ADD")
+                                 : QStringLiteral("AUTOLABEL_REMOVE");
+            mark.points = {m_autoDecodePosition};
+            m_promptMarks.append(mark);
+            emit promptChanged();
+            update();
+        });
+    }
+    if (!enabled) m_autoDecodeTimer->stop();
+    emit autoDecodeChanged(enabled);
+}
+
 void AnnotationCanvas::clearPrompt() {
+    setAutoDecode(false);
     m_promptMarks.clear();
     m_promptBoxDragging = false;
     emit promptChanged();
@@ -3780,6 +3817,18 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent* event) {
 
 void AnnotationCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (m_image.isNull()) return;
+    if (m_autoDecode && !m_promptMarks.isEmpty() &&
+        (m_tool == QLatin1String("sam_point") ||
+         m_tool == QLatin1String("sam_negative_point"))) {
+        const QPointF pos = toImage(qtCompatMouseEventPos(event));
+        if (QRectF(QPointF(), m_image.size()).contains(pos) &&
+            m_promptMarks.constLast().type == QLatin1String("point") &&
+            QLineF(m_promptMarks.constLast().points.first(), pos).length() >=
+                    5) {
+            m_autoDecodePosition = pos;
+            if (!m_autoDecodeTimer->isActive()) m_autoDecodeTimer->start();
+        }
+    }
     if (event->buttons() & Qt::RightButton) {
         // An armed right drag pans (source mouseMoveEvent). Ctrl+right is not
         // armed and moves the shadow copies; brush, magic wand and drawing
@@ -4405,8 +4454,13 @@ void AnnotationCanvas::keyPressEvent(QKeyEvent* event) {
             clearMagicWand();
         else if (m_tool.startsWith(QStringLiteral("sam_")))
             clearPrompt();
-        else
+        else if (!m_brushEditing) {
+            finishKeyboardEdit();
+            m_hoverVertex = m_hoverShape = -1;
+            emit vertexHovered(false);
+            setSelectedShapes({});
             setTool(QStringLiteral("edit"));
+        }
         event->accept();
         return;
     }

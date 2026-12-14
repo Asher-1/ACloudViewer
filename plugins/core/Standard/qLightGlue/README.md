@@ -45,7 +45,7 @@ make -j4 QLIGHTGLUE_PLUGIN
 ## Usage
 
 1. **Plugins → LightGlue Feature Matching**
-2. Select model variant — **F16 (recommended)**; downloads on first Run if missing
+2. Select model variant — **F32 (default)**; downloads on first Run if missing
 3. Pick two images → **Run**
 
 ### Model families
@@ -70,8 +70,8 @@ make -j4 QLIGHTGLUE_PLUGIN
 
 Default matching models:
 
-- SIFT: [sift-lightglue-f16.gguf](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f16.gguf)
-- ALIKED: [aliked-lightglue-f16.gguf](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-f16.gguf) + `aliked-n16rot-f16.gguf`
+- SIFT: [sift-lightglue-f32.gguf](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f32.gguf)
+- ALIKED: [aliked-lightglue-f32.gguf](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-f32.gguf) + `aliked-n16rot-f16.gguf`
 
 User guide: [docs/guides/plugins/qLightGlue.md](../../../../docs/guides/plugins/qLightGlue.md)
 
@@ -79,3 +79,17 @@ User guide: [docs/guides/plugins/qLightGlue.md](../../../../docs/guides/plugins/
 
 - [LightGlue (ICCV 2023)](https://github.com/cvg/LightGlue)
 - [LightGlue-GGML](https://github.com/Asher-1/LightGlue-GGML)
+
+### Default precision audit (Phase 1)
+
+Fresh GUI and batch defaults use `sift-lightglue-f32.gguf`, matching the wheel
+SIFT recipe. An explicit model/quantization choice or saved GUI selection still
+wins. The 2026-12-10 audit receipts (`lightglue-cpu.json` and
+`lightglue-vulkan.json`) measured SIFT F16 maximum score errors of
+0.0025309920 / 0.0025144219 against the pinned original LightGlue reference,
+exceeding the unchanged 0.001 bound. SIFT F32 passed at
+0.0000185370 / 0.0000364184. ALIKED matcher F16 also failed
+(0.0019112229 / 0.0019066334); its F32 wheel recipe passed. These are historical
+CPU/Vulkan receipts, not a new wheel, CUDA, or dataset-quality qualification.
+Explicit F16 and Q8 variants remain available; the underlying quantization
+accuracy issue is still open. The ALIKED detector is a separate model.

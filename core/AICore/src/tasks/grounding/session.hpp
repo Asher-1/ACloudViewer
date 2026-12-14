@@ -46,7 +46,8 @@ public:
                       int height,
                       const std::vector<int32_t>& tokens,
                       Observations* observations = nullptr,
-                      const std::vector<std::array<float, 4>>& exemplars = {});
+                      const std::vector<std::array<float, 4>>& exemplars = {},
+                      bool fine_proposals = false);
     const std::string& device() const;
 
 private:

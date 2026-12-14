@@ -6,6 +6,8 @@
 # ----------------------------------------------------------------------------
 """Streaming multi-view mapping: a persistent windowed session and explicit reset between sequences."""
 
+import json
+
 import cloudViewer as cv
 import numpy as np
 from pathlib import Path
@@ -37,6 +39,7 @@ def main(argv=None):
     parser.add_argument(
         '--sky-sample',
         help='Registered processed LingBot sky masks; image stems must match')
+    parser.add_argument('--stream-progress', action='store_true')
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "lingbot")
     if recipe is None:
@@ -88,24 +91,70 @@ def main(argv=None):
         sky_masks = None
         if selected is not None:
             import cv2
-            width, height = session.processed_size(images[0])
             masks = []
             for path in selected:
-                if path is None:
-                    masks.append(np.full((height, width), 255, np.uint8))
+                mask = None
+                if path is not None:
+                    mask = np.asarray(cv.io.read_image(path))
+                    if mask.ndim == 3:
+                        if mask.shape[2] == 1:
+                            mask = mask[..., 0]
+                        else:
+                            mask = cv2.cvtColor(mask, cv2.COLOR_RGB2GRAY)
+                    mask = np.asarray(mask, dtype=np.uint8)
+                masks.append(mask)
+            shape = next((mask.shape for mask in masks if mask is not None),
+                         None)
+            if shape is None:
+                width, height = session.processed_size(images[0])
+                shape = (height, width)
+            # Uniform native masks go directly to AICore for resizing.
+            sky_masks = np.full((len(masks), *shape), 255, np.uint8)
+            for index, mask in enumerate(masks):
+                if mask is None:
                     continue
-                mask = np.asarray(cv.io.read_image(path)).squeeze()
-                if mask.ndim == 3:
-                    mask = cv2.cvtColor(mask, cv2.COLOR_RGB2GRAY)
-                mask = cv2.resize(mask, (width, height),
-                                  interpolation=cv2.INTER_LINEAR)
-                masks.append((mask != 0).astype(np.uint8) * 255)
-            sky_masks = np.stack(masks)
-        results = session.infer(images, sky_masks=sky_masks)
+                if mask.shape != shape:
+                    mask = cv2.resize(mask, (shape[1], shape[0]),
+                                      interpolation=cv2.INTER_LINEAR)
+                sky_masks[index] = mask
+        completed = []
+
+        def progress(frame):
+            completed.append(frame)
+            print(f'Completed frame {len(completed)} / {len(images)}',
+                  flush=True)
+
+        results = session.infer(
+            images,
+            sky_masks=sky_masks,
+            frame_callback=progress if args.stream_progress else None)
         session.reset()
     reconstruction = multi_view_data(results, images)
     reconstruction.update(metadata)
-    show_result(args, recipe, reconstruction, paths, images)
+
+    def export(directory):
+        stem = Path(paths[0]).stem
+        cameras = reconstruction['cam2world']
+        intrinsics = reconstruction['intrinsics']
+        indices = metadata['source_frame_indices']
+        video = Path(paths[0]).suffix.lower() in VIDEO_SUFFIXES
+        rows = [
+            dict(index=int(indices[i]),
+                 source=paths[0] if video else paths[indices[i]],
+                 width=reconstruction['width'],
+                 height=reconstruction['height'],
+                 intrinsics=np.asarray(k).tolist(),
+                 cam2world=np.asarray(camera).reshape(-1).tolist())
+            for i, (camera, k) in enumerate(zip(cameras, intrinsics))
+        ]
+        (directory / f'{stem}_cameras.json').write_text(
+            json.dumps(dict(cameras=rows), indent=2) + '\n', encoding='utf-8')
+        # export_multi_view already wrote the native point cloud without inventing Gaussian attributes.
+        combined = directory / 'combined.ply'
+        if combined.exists():
+            combined.replace(directory / f'{stem}.ply')
+
+    show_result(args, recipe, reconstruction, paths, images, export=export)
     return 0
 
 

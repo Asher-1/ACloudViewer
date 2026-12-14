@@ -9,6 +9,8 @@
 
 #include <fmt/chrono.h>
 
+#include <QRegularExpression>
+#include <QString>
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>
@@ -237,6 +239,79 @@ std::string &RightStripString(std::string &str, const std::string &chars) {
 
 std::string &StripString(std::string &str, const std::string &chars) {
     return LeftStripString(RightStripString(str, chars), chars);
+}
+
+std::string StringUnescapeHtml(const std::string &utf8) {
+    const auto text = QString::fromUtf8(utf8.data(), int(utf8.size()));
+    // Python html.unescape: HTML5 names, optional semicolons, longest matching
+    // legacy prefix, and numeric invalid-codepoint/Windows-1252 replacements.
+    // The mapping is compiled in; installed consumers need no external data.
+    struct Entity {
+        const char *name;
+        uint first, second;
+    };
+    static const Entity entities[] = {
+#include "HtmlEntities.inc"
+    };
+    static const uint controls[] = {
+            0x20ac, 0x81,   0x201a, 0x192,  0x201e, 0x2026, 0x2020, 0x2021,
+            0x2c6,  0x2030, 0x160,  0x2039, 0x152,  0x8d,   0x17d,  0x8f,
+            0x90,   0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+            0x2dc,  0x2122, 0x161,  0x203a, 0x153,  0x9d,   0x17e,  0x178};
+    static const QRegularExpression pattern(
+            "&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\\t\\n\\f <&#;]{1,32};?)");
+    QString output;
+    int offset = 0;
+    auto matches = pattern.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        output += text.mid(offset, match.capturedStart() - offset);
+        QString reference = match.captured(1), replacement;
+        if (reference.startsWith('#')) {
+            const bool hex =
+                    reference.size() > 1 && reference[1].toLower() == 'x';
+            if (reference.endsWith(';')) reference.chop(1);
+            bool valid = false;
+            auto number = reference.mid(hex ? 2 : 1)
+                                  .toULongLong(&valid, hex ? 16 : 10);
+            uint point = 0xfffd;
+            if (valid && number <= 0x10ffff &&
+                !(number >= 0xd800 && number <= 0xdfff))
+                point = uint(number);
+            if (point >= 0x80 && point <= 0x9f)
+                point = controls[point - 0x80];
+            else if (point == 0)
+                point = 0xfffd;
+            else if ((point >= 1 && point <= 8) || point == 11 ||
+                     (point >= 14 && point <= 31) || point == 127 ||
+                     (point >= 0xfdd0 && point <= 0xfdef) ||
+                     (point & 0xffff) >= 0xfffe)
+                point = 0;
+            if (point) replacement = QString::fromUcs4(&point, 1);
+        } else {
+            replacement = match.captured();
+            // At most 33 prefix probes. Binary search avoids building a
+            // per-dialog hash and keeps the 2231-entry constant table shared.
+            for (int length = reference.size(); length > 1; --length) {
+                const auto name = reference.left(length).toUtf8();
+                const auto found = std::lower_bound(
+                        std::begin(entities), std::end(entities), name,
+                        [](const Entity &item, const QByteArray &value) {
+                            return QByteArray(item.name) < value;
+                        });
+                if (found == std::end(entities) || name != found->name)
+                    continue;
+                const uint points[] = {found->first, found->second};
+                replacement = QString::fromUcs4(points, found->second ? 2 : 1) +
+                              reference.mid(length);
+                break;
+            }
+        }
+        output += replacement;
+        offset = match.capturedEnd();
+    }
+    output += text.mid(offset);
+    return output.toUtf8().toStdString();
 }
 
 std::string ToLower(const std::string &str) {

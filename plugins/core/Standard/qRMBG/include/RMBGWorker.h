@@ -17,7 +17,7 @@
 struct aicore_cancel_token;
 struct aicore_rmbg_ctx;
 
-/** Background RMBG-2.0 removal worker (single image).
+/** Background removal worker (single image).
  *  The model context is created inside run() on the worker thread; it is
  *  released on the main thread via releaseContextOnMainThread() so GPU
  *  teardown never races the render thread. */

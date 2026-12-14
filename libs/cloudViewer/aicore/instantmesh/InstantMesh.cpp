@@ -95,6 +95,14 @@ MeshResult InstantMeshSession::Generate(const aicore_image_view& image,
     if (!mesh) throw std::runtime_error(nativeError(error));
     auto* raw = mesh.get();
     MeshResult r;
+    r.rmbg_width = aicore_instantmesh_mesh_rmbg_w(raw);
+    r.rmbg_height = aicore_instantmesh_mesh_rmbg_h(raw);
+    r.rmbg_rgba = copyPlane(aicore_instantmesh_mesh_rmbg_rgba(raw),
+                            r.rmbg_width * 4, r.rmbg_height);
+    r.views_width = aicore_instantmesh_mesh_views_w(raw);
+    r.views_height = aicore_instantmesh_mesh_views_h(raw);
+    r.views_rgb = copyPlane(aicore_instantmesh_mesh_views_rgb(raw),
+                            r.views_width * 3, r.views_height);
     const int vertices = aicore_instantmesh_mesh_n_verts(raw),
               triangles = aicore_instantmesh_mesh_n_tris(raw);
     if (vertices < 0 || triangles < 0)
@@ -115,6 +123,48 @@ MeshResult InstantMeshSession::Generate(const aicore_image_view& image,
     }
     aicore_instantmesh_last_pipeline_timings(impl_->context.get(), &r.timings);
     return r;
+}
+
+std::vector<uint8_t> InstantMeshSession::BakeGlb(const MeshResult& mesh) {
+    if (mesh.vertices.empty() || mesh.vertices.size() % 3 ||
+        mesh.vertices.size() / 3 > INT32_MAX || mesh.triangles.empty() ||
+        mesh.triangles.size() % 3 || mesh.triangles.size() / 3 > INT32_MAX ||
+        (!mesh.uv.empty() && mesh.uv.size() != mesh.vertices.size() / 3 * 2))
+        throw std::invalid_argument("invalid mesh arrays");
+    for (int32_t index : mesh.triangles)
+        if (index < 0 || static_cast<size_t>(index) >= mesh.vertices.size() / 3)
+            throw std::invalid_argument("triangle index out of range");
+    if (!mesh.texture.empty() &&
+        (mesh.uv.empty() || mesh.texture_width <= 0 ||
+         mesh.texture_height <= 0 ||
+         mesh.texture.size() != static_cast<size_t>(mesh.texture_width) *
+                                        mesh.texture_height * 4))
+        throw std::invalid_argument("texture must be RGBA with UV coordinates");
+    char error[2048]{};
+    int length = 0;
+    std::unique_ptr<void, decltype(&aicore_instantmesh_free_buffer)> bytes(
+            aicore_instantmesh_bake_glb(
+                    mesh.vertices.data(), mesh.vertices.size() / 3,
+                    mesh.triangles.data(), mesh.triangles.size() / 3,
+                    mesh.uv.empty() ? nullptr : mesh.uv.data(),
+                    mesh.texture.empty() ? nullptr : mesh.texture.data(),
+                    mesh.texture_width, mesh.texture_height, &length, error,
+                    sizeof(error)),
+            aicore_instantmesh_free_buffer);
+    if (!bytes || length <= 0) throw std::runtime_error(nativeError(error));
+    const auto* data = static_cast<const uint8_t*>(bytes.get());
+    return std::vector<uint8_t>(data, data + length);
+}
+std::vector<uint8_t> InstantMeshSession::PreprocessImage(
+        const aicore_image_view& image, int out_size) {
+    if (out_size < 1 || out_size > 4096)
+        throw std::invalid_argument("out_size must be in [1,4096]");
+    std::vector<uint8_t> rgb(static_cast<size_t>(out_size) * out_size * 3);
+    char error[2048]{};
+    if (aicore_instantmesh_preprocess_image_view(&image, out_size, rgb.data(),
+                                                 error, sizeof(error)))
+        throw std::runtime_error(nativeError(error));
+    return rgb;
 }
 
 }  // namespace aicore

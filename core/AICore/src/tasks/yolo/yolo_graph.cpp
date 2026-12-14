@@ -64,6 +64,7 @@ struct GraphBuilder {
     bool cuda_backend = false;
     aicore_yolo_attention_accumulation attention_accumulation =
             AICORE_YOLO_ATTENTION_UPSTREAM;
+    bool fuse_original_text = false;
 
     ggml_tensor* w(const std::string& prefix, const char* suffix) {
         const std::string name = prefix + "." + suffix;
@@ -98,10 +99,85 @@ struct GraphBuilder {
         return ggml_reshape_4d(gctx, wT, kw, kh, in, out);
     }
 
+    void fold_batch_norm(const std::string& prefix,
+                         ggml_tensor*& weight,
+                         ggml_tensor*& bias,
+                         const std::string& tag = "") {
+        if (!fuse_original_text || !w(prefix, (tag + "bn_mean").c_str()))
+            return;
+        auto parameter = [&](const char* suffix) {
+            ggml_tensor* value = w(prefix, (tag + "bn_" + suffix).c_str());
+            return value->type == GGML_TYPE_F32
+                           ? value
+                           : ggml_cast(gctx, value, GGML_TYPE_F32);
+        };
+        ggml_tensor* gamma = parameter("w");
+        ggml_tensor* denominator = ggml_sqrt(
+                gctx, ggml_add(gctx, parameter("var"), parameter("eps")));
+        ggml_elementwise_set_hint(denominator, GGML_HINT_STRICT_F32);
+        auto divide = [&](ggml_tensor* numerator) {
+            ggml_tensor* value = ggml_div(gctx, numerator, denominator);
+            ggml_elementwise_set_hint(value, GGML_HINT_STRICT_F32);
+            return value;
+        };
+        ggml_tensor* alpha = divide(gamma);
+        // Preserve fuse_conv_and_bn's bias order: gamma * mean / sqrt(var+eps).
+        ggml_tensor* shift =
+                ggml_sub(gctx, parameter("b"),
+                         divide(ggml_mul(gctx, gamma, parameter("mean"))));
+        if (weight->type != GGML_TYPE_F32)
+            weight = ggml_cast(gctx, weight, GGML_TYPE_F32);
+        GGML_ASSERT(weight->ne[3] == gamma->ne[0]);
+        weight = ggml_mul(gctx, weight,
+                          ggml_reshape_4d(gctx, alpha, 1, 1, 1, alpha->ne[0]));
+        if (bias) {
+            if (bias->type != GGML_TYPE_F32)
+                bias = ggml_cast(gctx, bias, GGML_TYPE_F32);
+            shift = ggml_add(gctx, ggml_mul(gctx, alpha, bias), shift);
+        }
+        bias = shift;
+    }
+
+    ggml_tensor* batch_norm(const std::string& prefix,
+                            ggml_tensor* out,
+                            const std::string& tag = "") {
+        ggml_tensor* mean = w(prefix, (tag + "bn_mean").c_str());
+        if (!mean) return out;
+        // Visual prompts retain the original unfused BN evaluation.
+        const ggml_type output_type = out->type;
+        if (out->type != GGML_TYPE_F32)
+            out = ggml_cast(gctx, out, GGML_TYPE_F32);
+        auto channel = [&](const std::string& suffix) {
+            ggml_tensor* value = w(prefix, (tag + "bn_" + suffix).c_str());
+            GGML_ASSERT(value && value->ne[0] == out->ne[2]);
+            if (value->type != GGML_TYPE_F32)
+                value = ggml_cast(gctx, value, GGML_TYPE_F32);
+            return value;
+        };
+        ggml_tensor* epsilon = w(prefix, (tag + "bn_eps").c_str());
+        GGML_ASSERT(epsilon && ggml_nelements(epsilon) == 1);
+        if (!ggml_is_contiguous(out)) out = ggml_cont(gctx, out);
+        out = ggml_batch_norm(gctx, out, channel("w"), channel("b"),
+                              channel("mean"), channel("var"), epsilon);
+        return output_type == GGML_TYPE_F32 ? out
+                                            : ggml_cast(gctx, out, output_type);
+    }
+
+    ggml_tensor* silu(ggml_tensor* input) {
+        ggml_tensor* output = ggml_silu(gctx, input);
+        // Original YOLOE's F32 PyTorch activation uses float expf rounding.
+        if (cuda_backend && model.meta.text_model == "mobileclip:blt" &&
+            input->type == GGML_TYPE_F32)
+            ggml_elementwise_set_hint(output, GGML_HINT_STRICT_F32);
+        return output;
+    }
+
     ggml_tensor* add_bias_act(const OpDef& op,
                               const std::string& prefix,
-                              ggml_tensor* out) {
-        if (ggml_tensor* b = w(prefix, "b")) {
+                              ggml_tensor* out,
+                              ggml_tensor* bias = nullptr) {
+        ggml_tensor* b = bias ? bias : w(prefix, "b");
+        if (b) {
             const ggml_type output_type = out->type;
             // Keep GGUF bias in F32; narrowing it first incorrectly turns -2048
             // + 2048.25 into zero. ADD consumes original values in F32, then
@@ -116,9 +192,10 @@ struct GraphBuilder {
             if (out->type != output_type)
                 out = ggml_cast(gctx, out, output_type);
         }
+        if (!fuse_original_text) out = batch_norm(prefix, out);
         auto act = op.sparams.find("act");
         if (act != op.sparams.end() && act->second == "silu") {
-            out = ggml_silu(gctx, out);
+            out = silu(out);
         } else if (act != op.sparams.end() && act->second == "relu") {
             out = ggml_relu(gctx, out);
         }
@@ -136,20 +213,24 @@ struct GraphBuilder {
         }
         const bool depthwise = op.type == "dwconv";
         ggml_tensor* bias = w(prefix, "b");
+        fold_batch_norm(prefix, wT, bias);
         const auto act = op.sparams.find("act");
         const bool silu = act != op.sparams.end() && act->second == "silu";
+        const bool has_batch_norm = w(prefix, "bn_mean") != nullptr;
         const bool direct_types =
                 wT->type == x->type &&
                 (wT->type == GGML_TYPE_F32 || wT->type == GGML_TYPE_F16);
         ggml_tensor* out;
-        if (((use_direct_conv && wT->type != GGML_TYPE_F32) ||
+        if (((use_direct_conv &&
+              (wT->type != GGML_TYPE_F32 ||
+               (cuda_backend && model.meta.text_model == "mobileclip:blt"))) ||
              (depthwise && x->type == GGML_TYPE_F32)) &&
             direct_types) {
             // CUDA/Vulkan f16 (or f32/f32) fast path: the patched direct conv
             // op skips the im2col materialization entirely (CUDA: tensor-core
             // mma throughput; Vulkan: fused shader).
             ggml_tensor* w4d = kernel4d(op, wT);
-            if (!depthwise && bias && silu) {
+            if (!depthwise && bias && silu && !has_batch_norm) {
                 return ggml_conv_2d_direct_bias_silu(
                         gctx, w4d, x, bias, (int)op.ai("s", 0),
                         (int)op.ai("s", 1), (int)op.ai("p", 0),
@@ -174,7 +255,7 @@ struct GraphBuilder {
                 if (x->type != GGML_TYPE_F16)
                     x = ggml_cast(gctx, x, GGML_TYPE_F16);
                 ggml_tensor* w4d = kernel4d(op, wT);
-                if (bias && silu) {
+                if (bias && silu && !has_batch_norm) {
                     return ggml_conv_2d_direct_bias_silu(
                             gctx, w4d, x, bias, (int)op.ai("s", 0),
                             (int)op.ai("s", 1), (int)op.ai("p", 0),
@@ -215,7 +296,7 @@ struct GraphBuilder {
                         w4d, x, (int)op.ai("s", 0), (int)op.ai("s", 1),
                         (int)op.ai("p", 0), (int)op.ai("p", 1),
                         (int)op.ai("d", 0), (int)op.ai("d", 1));
-                return add_bias_act(op, prefix, out);
+                return add_bias_act(op, prefix, out, bias);
             }
             if (depthwise) w4d = dw_kernel(w4d);
             out = depthwise
@@ -229,7 +310,7 @@ struct GraphBuilder {
                                          (int)op.ai("p", 1), (int)op.ai("d", 0),
                                          (int)op.ai("d", 1));
         }
-        return add_bias_act(op, prefix, out);
+        return add_bias_act(op, prefix, out, bias);
     }
 
     ggml_tensor* conv_transpose(const OpDef& op,
@@ -290,7 +371,7 @@ struct GraphBuilder {
                 gctx, wT, ggml_reshape_2d(gctx, im2, im2->ne[0], P));
         if (wT->type == GGML_TYPE_F32) {
             // Do not substitute TF32/F16 for F32-model convolution inputs.
-            ggml_mul_mat_set_prec(dst, GGML_PREC_F32);
+            ggml_prec_set_acc(dst, GGML_PREC_F32);
             if (use_direct_conv && !cuda_backend) {
                 // Vulkan PREC_F32 constrains only accumulators; coopmat still
                 // narrows operands. An explicit strict hint preserves F32
@@ -319,6 +400,8 @@ struct GraphBuilder {
                            prefix.c_str(), tag);
             return nullptr;
         }
+        ggml_tensor* bias = w(prefix, (std::string(tag) + "_b").c_str());
+        fold_batch_norm(prefix, wT, bias, std::string(tag) + "_");
         ggml_tensor* out;
         if (ggml_is_quantized(wT->type) && k == 1) {
             ggml_tensor* w4d =
@@ -340,7 +423,10 @@ struct GraphBuilder {
             const bool direct_types =
                     wT->type == x->type &&
                     (wT->type == GGML_TYPE_F32 || wT->type == GGML_TYPE_F16);
-            if (((use_direct_conv && wT->type != GGML_TYPE_F32) ||
+            if (((use_direct_conv &&
+                  (wT->type != GGML_TYPE_F32 ||
+                   (cuda_backend &&
+                    model.meta.text_model == "mobileclip:blt"))) ||
                  (k > 1 && x->type == GGML_TYPE_F32)) &&
                 direct_types) {
                 out = k > 1 ? ggml_conv_2d_dw_direct(gctx, wT, x, 1, 1,
@@ -359,11 +445,13 @@ struct GraphBuilder {
                             : ggml_conv_2d(gctx, wT, x, 1, 1, 0, 0, 1, 1);
             }
         }
-        if (ggml_tensor* b = w(prefix, (std::string(tag) + "_b").c_str())) {
+        if (bias) {
             out = ggml_add(gctx, out,
-                           ggml_reshape_4d(gctx, b, 1, 1, b->ne[0], 1));
+                           ggml_reshape_4d(gctx, bias, 1, 1, bias->ne[0], 1));
         }
-        return out;
+        return fuse_original_text
+                       ? out
+                       : batch_norm(prefix, out, std::string(tag) + "_");
     }
 
     ggml_tensor* hypergraph(const OpDef& op,
@@ -412,7 +500,7 @@ struct GraphBuilder {
             fc_w = ggml_cast(gctx, fc_w, GGML_TYPE_F32);
         GGML_ASSERT(fc_w->ne[0] == channels && fc_w->ne[1] == channels);
         ggml_tensor* linear = ggml_mul_mat(gctx, fc_w, x);
-        ggml_mul_mat_set_prec(linear, GGML_PREC_F32);
+        ggml_prec_set_acc(linear, GGML_PREC_F32);
         if (use_direct_conv && !cuda_backend)
             ggml_mul_mat_set_hint(linear, GGML_HINT_STRICT_F32);
         ggml_tensor* features =
@@ -423,7 +511,7 @@ struct GraphBuilder {
                     gctx, ggml_cont(gctx, ggml_transpose(gctx, values)), path);
             // These are original F32 messages; Vulkan accumulator precision
             // alone still permits operand narrowing on cooperative matrices.
-            ggml_mul_mat_set_prec(sum, GGML_PREC_F32);
+            ggml_prec_set_acc(sum, GGML_PREC_F32);
             if (use_direct_conv && !cuda_backend)
                 ggml_mul_mat_set_hint(sum, GGML_HINT_STRICT_F32);
             ggml_tensor* degree = ggml_sum_rows(gctx, path);
@@ -455,7 +543,7 @@ struct GraphBuilder {
                                                        1.f, epsilon)));
         out = ggml_add(gctx, ggml_mul(gctx, out, channel("bn_w")),
                        channel("bn_b"));
-        return ggml_silu(gctx, out);
+        return silu(out);
     }
 
     ggml_tensor* psa_attention(const OpDef& op,
@@ -471,7 +559,7 @@ struct GraphBuilder {
         GGML_ASSERT(area > 0 && HW % area == 0);
         const int64_t tokens = HW / area, batches = N * area;
 
-        ggml_tensor* qkv = attention_conv(prefix, "qkv", x);  // [W,H,nh*k2d,N]
+        ggml_tensor* qkv = attention_conv(prefix, "qkv", x);
         if (area > 1) {
             qkv = ggml_reshape_4d(gctx, qkv, tokens, area, nh * k2d, N);
             qkv = ggml_cont(gctx, ggml_permute(gctx, qkv, 0, 2, 1, 3));
@@ -486,12 +574,16 @@ struct GraphBuilder {
                                           qkv->nb[1], qkv->nb[2], qkv->nb[3],
                                           start * qkv->nb[1]));
         };
+        const bool scale_after =
+                op.ip("area", 0) || model.meta.text_model == "mobileclip:blt";
         ggml_tensor* q = view(0, kd);
-        if (!op.ip("area", 0)) q = ggml_scale(gctx, q, scale);  // [HW,kd,nh,N]
+        if (!scale_after) q = ggml_scale(gctx, q, scale);  // [HW,kd,nh,N]
         ggml_tensor* k = view(kd, kd);
         ggml_tensor* v = view(2 * kd, hd);  // [HW,hd,nh,N]
 
-        // torch: attn = softmax((q*scale)^T @ k, dim=-1); x = v @ attn^T.
+        // Original YOLOE scales QK after matmul; moving the scale to Q changes
+        // F32 rounding. Other graphs retain their exported operation order.
+        // x = v @ softmax(QK * scale, dim=-1)^T.
         // ggml dst[m,n] = sum_k A[k,m]B[k,n] with ne0 from A->ne1, so
         // mul_mat(kT, qT) puts k-tokens on ne0 — ggml_soft_max then
         // normalizes over keys exactly like torch dim=-1 (llama.cpp KQ
@@ -502,7 +594,7 @@ struct GraphBuilder {
         ggml_tensor* scores = ggml_mul_mat(gctx, kT, qT);
         const bool f32_model = w(prefix, "qkv_w")->type == GGML_TYPE_F32;
         if (f32_model) {
-            ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+            ggml_prec_set_acc(scores, GGML_PREC_F32);
             if (use_direct_conv && !cuda_backend)
                 ggml_mul_mat_set_hint(scores, GGML_HINT_STRICT_F32);
         }
@@ -512,11 +604,11 @@ struct GraphBuilder {
             // retain the graph contract.
             GGML_ASSERT(ggml_prec_set_acc(scores, GGML_PREC_F32));
         }
-        if (op.ip("area", 0)) scores = ggml_scale(gctx, scores, scale);
+        if (scale_after) scores = ggml_scale(gctx, scores, scale);
         ggml_tensor* attn = ggml_soft_max(gctx, scores);
         ggml_tensor* out = ggml_mul_mat(gctx, v, attn);  // [hd,q_tok,nh,N]
         if (f32_model) {
-            ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+            ggml_prec_set_acc(out, GGML_PREC_F32);
             if (use_direct_conv && !cuda_backend)
                 ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
         }
@@ -712,7 +804,7 @@ struct GraphBuilder {
                 e_m = ggml_cast(gctx, e_m, guide->type);
             ggml_tensor* aw = ggml_mul_mat(gctx, g_m, e_m);  // [nc, HW]
             if (guide->type == GGML_TYPE_F32) {
-                ggml_mul_mat_set_prec(aw, GGML_PREC_F32);
+                ggml_prec_set_acc(aw, GGML_PREC_F32);
                 if (use_direct_conv && !cuda_backend)
                     ggml_mul_mat_set_hint(aw, GGML_HINT_STRICT_F32);
             }
@@ -851,68 +943,105 @@ struct GraphBuilder {
         ggml_tensor* out = nullptr;
         const bool has_masks = op.ip("has_masks", 0) != 0;
         const bool bn_contrastive = op.ip("bn_contrastive", 0) != 0;
-        const size_t stride = has_masks ? 3 : 2;
+        const bool proposal_filter = op.ip("proposal_filter", 0) != 0;
+        const size_t stride = proposal_filter ? 4 : has_masks ? 3 : 2;
         const size_t n_levels = feats.size() / stride;
         for (size_t l = 0; l < n_levels; l++) {
             ggml_tensor* box = feats[stride * l];      // [w, h, 4*rm]
             ggml_tensor* emb = feats[stride * l + 1];  // [w, h, embed]
             const int64_t W = box->ne[0], H = box->ne[1], HW = W * H;
-            // World normalizes image embeddings. YOLOE's BNContrastiveHead
-            // instead applies its folded BatchNorm affine transform. The
-            // [embed, HW] matrix is a RESHAPE of the contiguous [embed, W,
-            // H] tensor (not a view): the L2-normalise chain below
-            // (sum_rows/sqr/sqrt/div) and the final mul_mat require
-            // contiguous inputs on the GPU backends.
-            ggml_tensor* eT = ggml_cont(
-                    gctx, ggml_permute(gctx, emb, 1, 2, 0, 3));  // [em,W,H]
-            ggml_tensor* eT32 = eT->type == GGML_TYPE_F32
-                                        ? eT
-                                        : ggml_cast(gctx, eT, GGML_TYPE_F32);
-            ggml_tensor* e2 = ggml_reshape_2d(gctx, eT32, emb->ne[2],
-                                              HW);  // contiguous
-            if (bn_contrastive) {
-                ggml_tensor* scale =
-                        w(prefix,
-                          ("cv4_" + std::to_string(l) + "_bn_scale").c_str());
-                ggml_tensor* shift =
-                        w(prefix,
-                          ("cv4_" + std::to_string(l) + "_bn_shift").c_str());
-                if (!scale || !shift) {
-                    YOLO_LOG_ERROR(
-                            "world head '%s' missing BN contrastive affine "
-                            "tensors",
-                            prefix.c_str());
-                    return nullptr;
-                }
-                if (scale->type != GGML_TYPE_F32)
-                    scale = ggml_cast(gctx, scale, GGML_TYPE_F32);
-                if (shift->type != GGML_TYPE_F32)
-                    shift = ggml_cast(gctx, shift, GGML_TYPE_F32);
-                e2 = ggml_mul(gctx, e2,
-                              ggml_reshape_2d(gctx, scale, scale->ne[0], 1));
-                e2 = ggml_add(gctx, e2,
-                              ggml_reshape_2d(gctx, shift, shift->ne[0], 1));
-            } else {
-                e2 = ggml_div(
-                        gctx, e2,
-                        ggml_sqrt(gctx,
-                                  ggml_sum_rows(gctx, ggml_sqr(gctx, e2))));
-            }
-            ggml_tensor* scores = ggml_mul_mat(gctx, t_norm, e2);  // [nc,HW]
-            // scores = scores * logit_scale.exp() + bias (per level), from
-            // the load-time scalar_params extraction.
             const std::string lv = std::to_string(l);
-            auto ls_it = model.scalar_params.find(prefix + ".cv4_" + lv +
-                                                  "_logit_scale");
-            auto bs_it =
-                    model.scalar_params.find(prefix + ".cv4_" + lv + "_bias");
-            const float ls = ls_it != model.scalar_params.end()
-                                     ? ls_it->second[0]
-                                     : 1.0f;
-            const float bs = bs_it != model.scalar_params.end()
-                                     ? bs_it->second[0]
-                                     : 0.0f;
-            scores = ggml_scale_bias(gctx, scores, ls, bs);
+            auto scalar = [&](const char* name, float fallback) {
+                auto it =
+                        model.scalar_params.find(prefix + ".cv4_" + lv + name);
+                return it == model.scalar_params.end() ? fallback
+                                                       : it->second[0];
+            };
+            const float ls = scalar("_logit_scale", 1.f);
+            const float bs = scalar("_bias", 0.f);
+            ggml_tensor* scores;
+            if (fuse_original_text) {
+                const std::string embedding =
+                        "op." + std::to_string(op.inputs[stride * l + 1]);
+                ggml_tensor* weight = w(embedding, "w");
+                ggml_tensor* bias = w(embedding, "b");
+                fold_batch_norm(prefix, weight, bias, "cv4_" + lv + "_");
+                GGML_ASSERT(weight->ne[0] == 1 && weight->ne[1] == 1 && bias);
+                const int64_t channels = weight->ne[2], embed = weight->ne[3];
+                ggml_tensor* scaled_text = ggml_scale(gctx, t_norm, ls);
+                ggml_tensor* transposed = ggml_cont(
+                        gctx,
+                        ggml_transpose(gctx, ggml_reshape_2d(gctx, weight,
+                                                             channels, embed)));
+                ggml_tensor* fused_weight =
+                        ggml_mul_mat(gctx, transposed, scaled_text);
+                ggml_tensor* fused_bias =
+                        ggml_mul_mat(gctx, scaled_text,
+                                     ggml_reshape_2d(gctx, bias, embed, 1));
+                ggml_mul_mat_set_prec(fused_weight, GGML_PREC_F32);
+                ggml_mul_mat_set_prec(fused_bias, GGML_PREC_F32);
+                ggml_tensor* features = ggml_reshape_2d(
+                        gctx,
+                        ggml_cont(gctx, ggml_permute(gctx, emb, 1, 2, 0, 3)),
+                        channels, HW);
+                scores = ggml_mul_mat(gctx, fused_weight, features);
+                ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+                if (use_direct_conv && !cuda_backend) {
+                    ggml_mul_mat_set_hint(fused_weight, GGML_HINT_STRICT_F32);
+                    ggml_mul_mat_set_hint(fused_bias, GGML_HINT_STRICT_F32);
+                    ggml_mul_mat_set_hint(scores, GGML_HINT_STRICT_F32);
+                }
+                scores = ggml_add(gctx, scores,
+                                  ggml_scale_bias(gctx, fused_bias, 1.f, bs));
+            } else {
+                const std::string tag = "cv4_" + std::to_string(l) + "_";
+                const bool raw_bn =
+                        w(prefix, (tag + "bn_mean").c_str()) != nullptr;
+                if (raw_bn) emb = batch_norm(prefix, emb, tag);
+                ggml_tensor* eT = ggml_cont(
+                        gctx, ggml_permute(gctx, emb, 1, 2, 0, 3));  // [em,W,H]
+                ggml_tensor* eT32 =
+                        eT->type == GGML_TYPE_F32
+                                ? eT
+                                : ggml_cast(gctx, eT, GGML_TYPE_F32);
+                ggml_tensor* e2 = ggml_reshape_2d(gctx, eT32, emb->ne[2],
+                                                  HW);  // contiguous
+                if (bn_contrastive && !raw_bn) {
+                    ggml_tensor* scale = w(
+                            prefix,
+                            ("cv4_" + std::to_string(l) + "_bn_scale").c_str());
+                    ggml_tensor* shift = w(
+                            prefix,
+                            ("cv4_" + std::to_string(l) + "_bn_shift").c_str());
+                    if (!scale || !shift) {
+                        YOLO_LOG_ERROR(
+                                "world head '%s' missing BN contrastive affine "
+                                "tensors",
+                                prefix.c_str());
+                        return nullptr;
+                    }
+                    if (scale->type != GGML_TYPE_F32)
+                        scale = ggml_cast(gctx, scale, GGML_TYPE_F32);
+                    if (shift->type != GGML_TYPE_F32)
+                        shift = ggml_cast(gctx, shift, GGML_TYPE_F32);
+                    e2 = ggml_mul(
+                            gctx, e2,
+                            ggml_reshape_2d(gctx, scale, scale->ne[0], 1));
+                    e2 = ggml_add(
+                            gctx, e2,
+                            ggml_reshape_2d(gctx, shift, shift->ne[0], 1));
+                } else if (!bn_contrastive) {
+                    e2 = ggml_div(
+                            gctx, e2,
+                            ggml_sqrt(gctx,
+                                      ggml_sum_rows(gctx, ggml_sqr(gctx, e2))));
+                }
+                scores = ggml_mul_mat(gctx, t_norm, e2);  // [nc,HW]
+                ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+                if (use_direct_conv && !cuda_backend)
+                    ggml_mul_mat_set_hint(scores, GGML_HINT_STRICT_F32);
+                scores = ggml_scale_bias(gctx, scores, ls, bs);
+            }
             ggml_tensor* s4 = ggml_reshape_3d(
                     gctx,
                     ggml_cont(gctx, ggml_permute(gctx, scores, 1, 0, 2, 3)), W,
@@ -924,8 +1053,23 @@ struct GraphBuilder {
                 ggml_tensor* mask = feats[stride * l + 2];
                 level = ggml_concat(gctx, level, mask, 2);
             }
-            const int64_t level_no =
-                    4 * rm + nc + (has_masks ? op.ip("nm", 0) : 0);
+            if (proposal_filter) {
+                // Original YOLOE LRPC gates P3/P4 by sigmoid(pf) > conf;
+                // P5 keeps every anchor. Keep the score beside the raw head
+                // until readback, where the current per-call threshold applies.
+                ggml_tensor* proposal = feats[stride * l + 3];
+                if (proposal->type != GGML_TYPE_F32)
+                    proposal = ggml_cast(gctx, proposal, GGML_TYPE_F32);
+                proposal = l + 1 == n_levels
+                                   ? ggml_scale_bias(gctx, proposal, 0.0f, 1.0f)
+                                   : ggml_sigmoid(gctx, proposal);
+                if (proposal->type != level->type)
+                    proposal = ggml_cast(gctx, proposal, level->type);
+                level = ggml_concat(gctx, level, proposal, 2);
+            }
+            const int64_t level_no = 4 * rm + nc +
+                                     (has_masks ? op.ip("nm", 0) : 0) +
+                                     (proposal_filter ? 1 : 0);
             ggml_tensor* r = ggml_reshape_2d(gctx, level, HW, level_no);
             out = out ? ggml_concat(gctx, out, r, 0) : r;
         }
@@ -962,7 +1106,7 @@ struct GraphBuilder {
         // the graph every frame.
         x1 = ggml_cont(gctx, x1);
         x2 = ggml_cont(gctx, x2);
-        ggml_tensor* hidden = ggml_mul(gctx, ggml_silu(gctx, x1), x2);
+        ggml_tensor* hidden = ggml_mul(gctx, silu(x1), x2);
         ggml_tensor* y = ggml_mul_mat(gctx, w3, hidden);  // [512, nc]
         y = ggml_add(gctx, y, ggml_reshape_2d(gctx, b3, b3->ne[0], 1));
         return ggml_add(gctx, x, y);  // Residual: x + SwiGLUFFN(x)
@@ -1125,6 +1269,11 @@ struct GraphBuilder {
                     gctx, ggml_view_2d(gctx, s_all, HW3, Q, s_all->nb[1] * c16,
                                        (size_t)g * s_all->nb[1]));
             ggml_tensor* agg = ggml_mul_mat(gctx, x_g, s_g);  // [d, Q]
+            if (x_g->type == GGML_TYPE_F32 && s_g->type == GGML_TYPE_F32) {
+                ggml_mul_mat_set_prec(agg, GGML_PREC_F32);
+                if (use_direct_conv && !cuda_backend)
+                    ggml_mul_mat_set_hint(agg, GGML_HINT_STRICT_F32);
+            }
             out = out ? ggml_concat(gctx, out, agg, 0) : agg;
         }
         // The official encoder L2-normalizes here; world_detect re-normalizes
@@ -1191,8 +1340,10 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
     const bool class_attention = std::any_of(
             s->model.ops.begin(), s->model.ops.end(),
             [](const OpDef& op) { return op.type == "max_sigmoid_attn"; });
+    const bool fuse_original_text =
+            !visual && meta.text_model == "mobileclip:blt";
     const size_t node_budget =
-            s->model.ops.size() * 12 + 512 +
+            s->model.ops.size() * (fuse_original_text ? 40 : 12) + 512 +
             (s->model.has_text_input || class_attention
                      ? (size_t)s->world_nc * 256
                      : 0) +
@@ -1213,7 +1364,8 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
                     s->q8_direct,
                     use_direct_conv,
                     s->backend.is_cuda,
-                    s->opts.attention_accumulation};
+                    s->opts.attention_accumulation,
+                    fuse_original_text};
     std::vector<ggml_tensor*> values(s->model.ops.size(), nullptr);
     // Detect-head input feature levels [P3, P4, P5] (feature export); the
     // standard detect/segment/pose/obb heads record them when their op is
@@ -1320,8 +1472,15 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
             const bool has_masks = op.type == "world_segment";
             const size_t n =
                     has_masks ? op.inputs.size() - 1 : op.inputs.size();
-            for (size_t j = 0; j < n; j++)
-                feats.push_back(values[op.inputs[j]]);
+            const size_t stride = op.ip("proposal_filter", 0) ? 4
+                                  : has_masks                 ? 3
+                                                              : 2;
+            for (size_t j = 0; j < n; j++) {
+                const int index = op.inputs[j];
+                feats.push_back(fuse_original_text && j % stride == 1
+                                        ? values[s->model.ops[index].inputs[0]]
+                                        : values[index]);
+            }
             if (has_masks) output_proto = values[op.inputs.back()];
             out = gb.world_detect(op, prefix, feats, in_text(), meta.nc);
         } else if (op.type == "hypergraph") {
@@ -2154,7 +2313,8 @@ bool session_read_embed(Session* s, std::vector<float>& out, int& dim) {
 bool session_read_output(Session* s,
                          std::vector<float>& out,
                          int& no,
-                         int& na) {
+                         int& na,
+                         float conf_threshold) {
     if (s->model.meta.task != "detect" && s->model.meta.task != "segment" &&
         s->model.meta.task != "pose" && s->model.meta.task != "obb") {
         YOLO_LOG_ERROR(
@@ -2182,6 +2342,17 @@ bool session_read_output(Session* s,
     } else {
         ggml_backend_tensor_get(s->output, out.data(), 0,
                                 out.size() * sizeof(float));
+    }
+    if (s->model.detect_op_index >= 0 &&
+        s->model.ops[s->model.detect_op_index].ip("proposal_filter", 0)) {
+        const int box_channels = 4 * s->model.meta.reg_max;
+        const float* proposal = out.data() + (size_t)(no - 1) * na;
+        for (int a = 0; a < na; ++a) {
+            if (proposal[a] > conf_threshold) continue;
+            for (int c = 0; c < s->model.meta.nc; ++c)
+                out[(size_t)(box_channels + c) * na + a] = -INFINITY;
+        }
+        out.resize((size_t)--no * na);
     }
     if (s->opts.profile_gaps) {
         s->gap_get_ms += std::chrono::duration<double, std::milli>(
@@ -2264,7 +2435,12 @@ bool session_set_text(Session* s, const float* text_embed) {
 bool session_prepare_visual_masks(Session* s, const LetterboxInfo& info) {
     if (!s || !s->visual_mode() || !s->model.has_savpe) return false;
     const int q = s->opts.visual_count;
-    if (s->opts.visual_boxes.size() != (size_t)q * 4) return false;
+    const size_t box_count = s->opts.visual_boxes.size() / 4;
+    const auto& classes = s->opts.visual_classes;
+    if (s->opts.visual_boxes.size() % 4 != 0 ||
+        (classes.empty() ? box_count != size_t(q)
+                         : classes.size() != box_count))
+        return false;
     const int stride0 =
             s->model.meta.strides.empty() ? 8 : (int)s->model.meta.strides[0];
     const int w3 = s->input_w / stride0;
@@ -2281,29 +2457,37 @@ bool session_prepare_visual_masks(Session* s, const LetterboxInfo& info) {
     if (dbg_log)
         std::fprintf(stderr, "[savpe-dbg] masks %dx%d q=%d boxes=%zu\n", w3, h3,
                      q, s->opts.visual_boxes.size());
-    for (int i = 0; i < q; i++) {
-        const float* box = &s->opts.visual_boxes[(size_t)i * 4];
-        const float sx1 = (box[0] * info.scale + info.pad_w) / stride0;
-        const float sy1 = (box[1] * info.scale + info.pad_h) / stride0;
-        const float sx2 = (box[2] * info.scale + info.pad_w) / stride0;
-        const float sy2 = (box[3] * info.scale + info.pad_h) / stride0;
-        int x0 = std::max(0, std::min((int)std::lround(sx1), w3));
-        int y0 = std::max(0, std::min((int)std::lround(sy1), h3));
-        int x1 = std::max(x0, std::min((int)std::lround(sx2), w3));
-        int y1 = std::max(y0, std::min((int)std::lround(sy2), h3));
-        float* plane = masks + (size_t)i * w3 * h3;
+    for (size_t i = 0; i < box_count; i++) {
+        const int class_id = classes.empty() ? int(i) : classes[i];
+        if (class_id < 0 || class_id >= q) return false;
+        const float* box = &s->opts.visual_boxes[i * 4];
+        // Match Instances.normalize/xyxy2xywh followed by LoadVisualPrompt's
+        // xywh2xyxy. Its integer grid satisfies r >= x1 && r < x2; both
+        // half-open bounds therefore use ceil, never nearest rounding.
+        const float left = (box[0] * info.scale + info.pad_w) / info.imgsz_w;
+        const float top = (box[1] * info.scale + info.pad_h) / info.imgsz_h;
+        const float right = (box[2] * info.scale + info.pad_w) / info.imgsz_w;
+        const float bottom = (box[3] * info.scale + info.pad_h) / info.imgsz_h;
+        const float cx = (left + right) / 2.0f;
+        const float cy = (top + bottom) / 2.0f;
+        const float bw = (right - left) / 2.0f;
+        const float bh = (bottom - top) / 2.0f;
+        const int x0 = std::clamp(int(std::ceil((cx - bw) * w3)), 0, w3);
+        const int y0 = std::clamp(int(std::ceil((cy - bh) * h3)), 0, h3);
+        const int x1 = std::clamp(int(std::ceil((cx + bw) * w3)), x0, w3);
+        const int y1 = std::clamp(int(std::ceil((cy + bh) * h3)), y0, h3);
+        float* plane = masks + size_t(class_id) * w3 * h3;
         for (int y = y0; y < y1; ++y) {
             float* row = plane + (size_t)y * w3;
             for (int x = x0; x < x1; ++x) row[x] = 1.0f;
         }
         size_t nz = 0;
         if (dbg_log) {
-            for (size_t k = 0; k < (size_t)w3 * h3; ++k)
-                nz += masks[(size_t)i * w3 * h3 + k] > 0.f;
+            for (size_t k = 0; k < (size_t)w3 * h3; ++k) nz += plane[k] > 0.f;
             std::fprintf(
                     stderr,
                     "[savpe-dbg] plane %d nonzero=%zu rect=[%d,%d)-[%d,%d)\n",
-                    i, nz, x0, y0, x1, y1);
+                    class_id, nz, x0, y0, x1, y1);
         }
     }
     if (const char* mdump = aicore::debug::savpe_mask_dump_path()) {

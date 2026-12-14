@@ -46,7 +46,7 @@ def test_pi4_recipe_uses_plugin_official_video(ai):
     for recipe in pi4:
         assert recipe['inputs'] == [
             dict(asset='pi4-examples-test-data',
-                 path='pi4_examples/bmx_pump_track.mp4')
+                 path='pi4_examples/figure_skating.mp4')
         ]
         assert recipe['input_options']['catalog'] == 'pi4_examples/catalog.json'
         assert recipe['input_options']['max_frames'] == 150
@@ -82,6 +82,58 @@ def test_sample_selection_verifies_members_and_preserves_order(monkeypatch):
         assert common.input_paths(args, dict(task='demo')) == [
             '/cache/data/a.jpg', '/cache/data/b.jpg'
         ]
+
+
+@pytest.mark.parametrize('task,asset,member', [
+    ('sam3', 'sam3-samples', 'sam_test_data/videos/test_video_market_4.mp4'),
+    ('multi_view_recon', 'pi4-examples-test-data',
+     'pi4_examples/figure_skating.mp4'),
+    ('yolo', 'objects-detection-samples',
+     'objects_detection_data/videos/people-walking.mp4'),
+    ('rfdetr', 'objects-detection-samples',
+     'objects_detection_data/videos/traffic.mp4'),
+    ('rmbg', 'friends-faces', 'friends_faces/query/friends_demo.mp4'),
+    ('facedetect', 'friends-faces', 'friends_faces/query/friends_demo.mp4'),
+    ('gaussian', 'friends-faces', 'friends_faces/query/friends_demo.mp4'),
+    ('tagging', 'ram-official-dataset', 'ram_datasets/demo/ram_demo1_to_4.avi'),
+    ('relation', 'relate-datasets',
+     'relate_datasets/demo_videos/r3c_adoption_54729571599.webm'),
+])
+def test_plugin_default_video_selection(ai, monkeypatch, task, asset, member):
+    common = load_example('_common')
+    recipe = next(r for r in ai.example_catalog() if r['task'] == task and (
+        r.get('mode') == 'pi4' if task == 'multi_view_recon' else r['default']))
+    assert recipe['video_inputs'] == [dict(asset=asset, path=member)]
+    sample = next(s for s in ai.sample_catalog(task) if s['id'] == asset)
+    monkeypatch.setattr(
+        ai, 'prepare_sample',
+        lambda *a: ['/cache/' + p for p in sample['relative_paths']])
+    args = SimpleNamespace(video=True,
+                           track=False,
+                           inputs=None,
+                           sample=None,
+                           data_root='cache')
+    assert common.input_paths(args, recipe) == ['/cache/' + member]
+    args.sample = [asset]
+    assert common.input_paths(args, recipe) == ['/cache/' + member]
+    args.video = False
+    args.track = True
+    assert common.input_paths(args, recipe) == ['/cache/' + member]
+
+
+def test_bare_sample_keeps_recipe_image_default_and_explicit_member(
+        monkeypatch):
+    common = load_example('_common')
+    monkeypatch.setattr(
+        common.cv.aicore, 'sample_catalog', lambda task:
+        [dict(id='sam', relative_paths=['data/a.jpg', 'data/b.jpg'])])
+    monkeypatch.setattr(common.cv.aicore, 'prepare_sample',
+                        lambda *a: ['/cache/data/a.jpg', '/cache/data/b.jpg'])
+    args = SimpleNamespace(sample=['sam'], inputs=None, data_root='cache')
+    recipe = dict(task='sam3', inputs=[dict(asset='sam', path='data/b.jpg')])
+    assert common.input_paths(args, recipe) == ['/cache/data/b.jpg']
+    args.sample = ['sam:data/a.jpg']
+    assert common.input_paths(args, recipe) == ['/cache/data/a.jpg']
 
 
 @pytest.mark.parametrize('dataset,method,recipe_id,frame,expected', [
@@ -285,7 +337,7 @@ def test_lingbot_video_sky_masks_follow_sampled_frame_stems(monkeypatch):
         def processed_size(self, image):
             return (6, 4)
 
-        def infer(self, frames, sky_masks=None):
+        def infer(self, frames, sky_masks=None, frame_callback=None):
             captured['masks'] = sky_masks
             return []
 
@@ -307,7 +359,7 @@ def test_lingbot_video_sky_masks_follow_sampled_frame_stems(monkeypatch):
     monkeypatch.setattr(module, '_read_video', lambda *args, **kwargs:
                         (images, metadata))
     monkeypatch.setattr(module, 'multi_view_data', lambda *args: {})
-    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+    monkeypatch.setattr(module, 'show_result', lambda *args, **kwargs: None)
     assert module.main(['--sky-sample', 'sky', '--no-visualize']) == 0
     np.testing.assert_array_equal(captured['masks'][:, 0, 0], [0, 255, 0])
     assert captured['reset']
@@ -429,16 +481,55 @@ def test_direct_image_reader_does_not_require_new_private_wheel_signature(
         [[[255, 255, 255], [40, 50, 60]]])
 
 
+@pytest.mark.parametrize("reader", ["batch", "direct"])
+@pytest.mark.parametrize("suffix", [".webp", ".bmp"])
+def test_image_reader_decodes_pillow_formats(monkeypatch, tmp_path, reader,
+                                             suffix):
+    import numpy as np
+    import cloudViewer as cv
+    from PIL import Image
+    from cloudViewer._aicore_examples import _read_image
+
+    read = _read_image if reader == "batch" else load_example(
+        "_common").read_image
+    monkeypatch.setattr(
+        cv.io, "read_image", lambda path: pytest.fail(
+            "WebP/BMP must not use the native PNG/JPEG-only decoder"))
+    rgba = np.array([[[10, 20, 30, 0], [40, 50, 60, 255], [80, 90, 100, 128]]],
+                    dtype=np.uint8)
+    path = tmp_path / ("sample" + suffix)
+    Image.fromarray(rgba).save(path, lossless=True, exact=True)
+    with Image.open(path) as source:
+        decoded = np.asarray(source.convert("RGBA"))
+    for background in (None, 255):
+        actual = read(path, background=background)
+        expected = decoded[:, :, :3]
+        if background is not None:
+            alpha = decoded[:, :, 3:4].astype(np.float32) / 255
+            expected = np.rint(expected * alpha + background * (1 - alpha))
+        np.testing.assert_array_equal(actual, expected.astype(np.uint8))
+        assert actual.dtype == np.uint8 and actual.flags.c_contiguous
+    path.write_bytes(b"not an image")
+    with pytest.raises(ValueError, match="could not be decoded"):
+        read(path)
+
+
 @pytest.mark.parametrize("thresholds", [(0.5, 0.1), (0.0, 0.0), (0.7, 0.3)])
 @pytest.mark.parametrize("input_height", [684, 682])
+@pytest.mark.parametrize('prompt_args,expected_text',
+                         [([], 'watermelon'), (['--text', 'apple'], 'apple'),
+                          (['--points', '[[1,1]]'], ''),
+                          (['--boxes', '[]'], '')])
 def test_sam_example_preserves_explicit_thresholds(monkeypatch, thresholds,
-                                                   input_height):
+                                                   input_height, prompt_args,
+                                                   expected_text):
     import numpy as np
 
     module = load_example("sam3_inference")
     calls = {}
 
     class Session:
+        device = "vulkan"
 
         def __init__(self, *args, **kwargs):
             calls["session"] = kwargs
@@ -455,19 +546,23 @@ def test_sam_example_preserves_explicit_thresholds(monkeypatch, thresholds,
 
     monkeypatch.setattr(
         module, "select_recipe", lambda *args: {
+            "id": "sam3/test-model",
+            "task": "sam3",
+            "method": "segment",
             "models": {
                 "model_path": "sam-model"
             },
-            "call": {}
+            "call": {
+                "text": "watermelon"
+            }
         })
     monkeypatch.setattr(module.cv.aicore, "prepare_model",
                         lambda *args: "model")
     monkeypatch.setattr(module.cv.aicore, "SamSession", Session)
     monkeypatch.setattr(module, "input_paths", lambda *args: ["image"])
-    monkeypatch.setattr(sys.modules["_common"], "read_image",
-                        lambda *args: np.zeros((2, 3, 3), np.uint8))
-    monkeypatch.setattr(sys.modules["_common"], "show_result",
-                        lambda *args: None)
+    monkeypatch.setattr(module, "read_inputs", lambda *args:
+                        ([np.zeros((2, 3, 3), np.uint8)], {}))
+    monkeypatch.setattr(module, "show_sequence", lambda *args, **kwargs: None)
     args = [] if thresholds == (0.5, 0.1) else [
         "--score-threshold",
         str(thresholds[0]), "--nms-threshold",
@@ -475,7 +570,9 @@ def test_sam_example_preserves_explicit_thresholds(monkeypatch, thresholds,
     ]
     if input_height != 684:
         args += ["--original-sam-input-height", str(input_height)]
+    args += prompt_args
     assert module.main(args) == 0
+    assert calls['segment']['text'] == expected_text
     assert calls["session"]["original_sam_input_height"] == input_height
     for stage in ("session", "segment"):
         assert calls[stage]["score_threshold"] == thresholds[0]
@@ -617,6 +714,20 @@ def test_multiview_family_prefers_small_precision(family):
     assert not recipe['primary_model'].endswith('-f16.gguf')
 
 
+@pytest.mark.parametrize('task,mode,expected_model', [
+    ('sam3', 'sam3-visual', 'sam3_models/sam3-visual-f16.gguf'),
+    ('multi_view_recon', 'pi4', 'multi_view_recon_models/pi4-q8_0.gguf'),
+])
+def test_explicit_family_uses_catalog_recommendation(task, mode,
+                                                     expected_model):
+    common = load_example('_common')
+    parser = common.parser_for(task, 'example')
+    args = parser.parse_args(['--mode', mode])
+    recipe = common.select_recipe(parser, args, task)
+    assert recipe['primary_model'] == expected_model
+    assert not recipe['default']
+
+
 @pytest.mark.parametrize("mode", [
     "detection", "referring", "point", "count_box", "count_point", "ocr",
     "ocr_grounding", "segmentation", "matting", "visual_prompt", "freeform"
@@ -687,9 +798,9 @@ def test_yolo_heads_dispatch_through_one_entry(monkeypatch, head, confidence):
     monkeypatch.setattr(cv.aicore, 'YoloSession', Session)
     monkeypatch.setattr(cv.aicore, 'ReidSession', Session)
     monkeypatch.setattr(module, 'input_paths', lambda *a: ['sample.png'])
-    monkeypatch.setattr(sys.modules['_common'], 'read_image',
-                        lambda *a: np.zeros((8, 8, 3), np.uint8))
-    monkeypatch.setattr(sys.modules['_common'], 'show_result', lambda *a: None)
+    monkeypatch.setattr(module, 'read_inputs', lambda *a:
+                        ([np.zeros((8, 8, 3), np.uint8)], {}))
+    monkeypatch.setattr(module, 'show_sequence', lambda *a: None)
     args = ['--recipe', recipe['id'], '--no-visualize']
     if confidence is not None:
         args += ['--confidence', str(confidence)]
@@ -838,11 +949,10 @@ def test_no_argument_task_selects_native_default(ai, path, monkeypatch,
     module = load_example(path.stem)
     if task == "multi_view_recon":
         import numpy as np
-        # This test stops at model preparation; input downloads are tested
-        # separately by the sample-selection contract above.
-        monkeypatch.setattr(module, "input_paths", lambda *args: ["sample.png"])
-        monkeypatch.setattr(module, "read_image", lambda *args: np.zeros(
-            (2, 3, 3), np.uint8))
+        # Multiview decodes its inputs before preparing the selected model.
+        monkeypatch.setattr(module, "input_paths", lambda *args: ["frame.png"])
+        monkeypatch.setattr(module, "read_image", lambda path: np.zeros(
+            (8, 8, 3), dtype=np.uint8))
     with pytest.raises(RuntimeError,
                        match="default selected before preparation"):
         module.main([])
@@ -988,7 +1098,13 @@ def test_rgb_session_tools_convert_decoded_image_formats(
     assert all(Path(path).is_file() for path in outputs)
 
 
-def test_sam_tracking_archive_keeps_assigned_instance_id(monkeypatch, tmp_path):
+@pytest.mark.parametrize('text,points,visual_only,propagate', [
+    ('', [[1, 1]], True, True),
+    ('watermelon', [], False, False),
+    ('', [[1, 1]], False, True),
+])
+def test_sam_tracking_archive_keeps_assigned_instance_id(
+        monkeypatch, tmp_path, text, points, visual_only, propagate):
     from contextlib import nullcontext
     import numpy as np
 
@@ -999,11 +1115,13 @@ def test_sam_tracking_archive_keeps_assigned_instance_id(monkeypatch, tmp_path):
             instance_ids=[instance_id],
             masks=[SimpleNamespace(alpha=np.ones((2, 2), dtype=np.uint8))])
 
-    session = SimpleNamespace(
-        track=lambda image, text, propagate: result(7 if propagate else -1),
-        add_instance=lambda points, box: 7,
-        segment_tracked_frame=lambda **kwargs: result(-1),
-        reset_tracker=lambda: None)
+    calls = []
+    session = SimpleNamespace(visual_only=visual_only,
+                              track=lambda image, text, propagate: calls.append(
+                                  propagate) or result(7),
+                              add_instance=lambda points, box: 7,
+                              segment_tracked_frame=lambda **kwargs: result(-1),
+                              reset_tracker=lambda: None)
     ai = SimpleNamespace(
         is_device_available=lambda device: True,
         prepare_model=lambda asset, root: asset,
@@ -1018,7 +1136,8 @@ def test_sam_tracking_archive_keeps_assigned_instance_id(monkeypatch, tmp_path):
     for path in paths:
         path.touch()
     outputs = load_example("sam3_prompt_segmentation").segment_frames(
-        paths, "sam", tmp_path / "output", points=[[1, 1]], track=True)
+        paths, "sam", tmp_path / "output", text=text, points=points, track=True)
+    assert calls == [propagate, propagate]
     for path in outputs:
         with np.load(path, allow_pickle=False) as archive:
             np.testing.assert_array_equal(archive["instance_ids"], [7])
@@ -1185,8 +1304,14 @@ def test_direct_example_execution(recipe, data_root, model_execution, request,
             assert rgba.shape[2] == 4
             np.testing.assert_array_equal(rgba[:, :, 3], alpha)
     if recipe["task"] in ("gaussian", "querysplat"):
-        ply = list((tmp_path / "results").rglob("gaussians.ply"))
-        assert len(ply) == 1 and ply[0].stat().st_size > 256
+        source = Path(rows[0]["input_paths"][0])
+        is_video = recipe["task"] == "gaussian" and source.suffix.lower() in (
+            ".mp4", ".avi", ".mov", ".mkv", ".webm")
+        name = source.stem + (".splat" if is_video else "_3dgs.ply")
+        exported = list((tmp_path / "results").rglob(name))
+        assert len(exported) == 1 and exported[0].stat().st_size > 256
+        if is_video:
+            assert exported[0].stat().st_size % 32 == 0
     if recipe["task"] in ("gaussian", "openpcdet", "multi_view_recon"):
         assert list((tmp_path / "results").rglob("preview/*.ply"))
     if recipe["task"] == "sam3" and "sam2" in recipe["id"]:
@@ -1235,3 +1360,377 @@ def test_binary_result_export_roundtrip(tmp_path):
     artifact = target / metadata["pbr_glb"]["file"]
     assert artifact.suffix == ".glb" and artifact.read_bytes() == payload
     assert metadata["empty"] is None and str(artifact) in outputs
+
+
+@pytest.mark.parametrize('script', [
+    'depth_inference',
+    'sam3_inference',
+    'facedetect_inference',
+    'trellis_inference',
+    'instantmesh_inference',
+    'gaussian_inference',
+    'grounding_inference',
+    'ocr_inference',
+    'llm_inference',
+    'lingbot_inference',
+    'multi_view_recon_inference',
+])
+def test_phase3_example_help_is_fast_and_exposes_options(script):
+    command = [sys.executable, str(EXAMPLES / (script + '.py')), '--help']
+    result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert 'usage:' in result.stdout.lower()
+    assert '--help' in result.stdout
+
+
+def test_multi_view_recon_lists_eth3d_scenes_without_loading_models(capsys):
+    module = load_example('multi_view_recon_inference')
+    assert module.main(['--list-scenes']) == 0
+    output = capsys.readouterr().out
+    assert 'courtyard: querysplat-fixture-courtyard' in output
+    assert 'terrains: multi-view-recon-eth3d-terrains' in output
+    assert len(output.strip().splitlines()) == 13
+
+
+@pytest.mark.parametrize('script,flags', [
+    ('sam3', ['--interactive']),
+    ('gaussian', [
+        '--min-parallax', '--refine', '--refine-voxel-frac', '--refine-iters',
+        '--refine-alpha', '--fuse', '--fuse-voxel-frac', '--fuse-k',
+        '--fuse-mode'
+    ]),
+    ('sam3d', ['--assemble-scene', '--no-normalize', '--mask']),
+    ('llm', ['--interactive']),
+    ('table', ['--export-html', '--export-csv']),
+])
+def test_phase5a_help_is_model_free(script, flags, monkeypatch, capsys):
+    module = load_example(script + '_inference')
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: pytest.fail('Help prepared a model'))
+    with pytest.raises(SystemExit) as error:
+        module.main(['--help'])
+    assert error.value.code == 0
+    help_text = capsys.readouterr().out
+    assert all(flag in help_text for flag in flags)
+
+
+@pytest.mark.parametrize('flags', [['--no-visualize'], ['--track']])
+def test_sam_interactive_rejects_incompatible_flags(flags, monkeypatch):
+    module = load_example('sam3_inference')
+    monkeypatch.setattr(
+        module, 'select_recipe',
+        lambda *args: pytest.fail('Invalid mode reached models'))
+    with pytest.raises(SystemExit) as error:
+        module.main(['--interactive', *flags])
+    assert error.value.code == 2
+
+
+def test_llm_interactive_history_reset_and_streaming(monkeypatch, capsys):
+    module = load_example('llm_inference')
+    prompts = iter(['hello', 'again', '/reset', 'fresh', '/quit'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(prompts))
+    calls = []
+
+    def generate(history, **options):
+        calls.append(list(history))
+        options['stream_callback']('answer')
+        return SimpleNamespace(text='answer')
+
+    module.chat(SimpleNamespace(generate=generate), [], [])
+    assert calls == [[('user', 'hello')],
+                     [('user', 'hello'), ('assistant', 'answer'),
+                      ('user', 'again')], [('user', 'fresh')]]
+    assert capsys.readouterr().out.count('answer') == 3
+
+
+def test_llm_interactive_cancel_joins_worker(monkeypatch):
+    module = load_example('llm_inference')
+    import threading
+    real_event = threading.Event
+    cancelled, finished = real_event(), real_event()
+    prompts = iter(['hello', '/quit'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(prompts))
+
+    class InterruptOnce:
+
+        def __init__(self):
+            self.event = real_event()
+            self.interrupted = False
+
+        def set(self):
+            self.event.set()
+
+        def wait(self, timeout):
+            if not self.interrupted:
+                self.interrupted = True
+                raise KeyboardInterrupt
+            return self.event.wait(timeout)
+
+    # Replace only the completion event, leaving threading's own events intact.
+    monkeypatch.setitem(
+        module.chat.__globals__, 'threading',
+        SimpleNamespace(Event=InterruptOnce, Thread=threading.Thread))
+
+    def generate(*args, **kwargs):
+        assert cancelled.wait(2), 'Cancellation did not reach the worker'
+        finished.set()
+        return SimpleNamespace(text='partial')
+
+    module.chat(SimpleNamespace(generate=generate, cancel=cancelled.set), [],
+                [])
+    assert finished.is_set()
+
+
+def test_gaussian_bare_sample_prefers_registered_video(monkeypatch):
+    common = load_example('_common')
+    members = ['faces/gallery/a.png', 'faces/query/demo.mp4']
+    monkeypatch.setattr(
+        common.cv.aicore, 'sample_catalog',
+        lambda task: [dict(id='friends-faces', relative_paths=members)])
+    monkeypatch.setattr(common.cv.aicore, 'prepare_sample',
+                        lambda *args: ['/cache/' + p for p in members])
+    args = SimpleNamespace(sample=['friends-faces'], inputs=None, data_root='')
+    assert common.input_paths(
+        args, dict(task='gaussian'),
+        prefer_video=True) == ['/cache/faces/query/demo.mp4']
+    assert common.input_paths(
+        args, dict(task='facedetect')) == ['/cache/faces/gallery/a.png']
+
+
+def mock_example_inputs(monkeypatch, module, models):
+    import numpy as np
+    recipe = dict(id='offline', task='offline', models=models, call={})
+    monkeypatch.setattr(module, 'select_recipe', lambda *args: recipe)
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda asset, root: '/models/' + asset)
+    monkeypatch.setattr(module, 'input_paths',
+                        lambda *args, **kw: ['input.png'])
+    monkeypatch.setattr(module, 'read_image', lambda *args, **kw: np.zeros(
+        (4, 4, 3), np.uint8))
+    displayed = []
+    monkeypatch.setattr(
+        module, 'show_result',
+        lambda args, recipe, result, *a, **kw: displayed.append(result))
+    return displayed
+
+
+def test_gaussian_video_gates_keyframes_and_uses_fused_cloud(monkeypatch):
+    from contextlib import nullcontext
+    import numpy as np
+    module = load_example('gaussian_inference')
+    displayed = mock_example_inputs(monkeypatch, module,
+                                    dict(model_path='model'))
+    frames = list(range(4))
+    import _common
+    monkeypatch.setattr(_common, '_read_video', lambda *a, **kw: (frames, {}))
+    pairs, accepted, operations = [], [], []
+    angles = iter([1, 5, 7])
+
+    def infer(images):
+        pairs.append(images)
+        angle = next(angles)
+        return SimpleNamespace(values=np.zeros((2, 4, 4, 22)),
+                               pair_parallax=lambda threshold: SimpleNamespace(
+                                   tri_angle_deg=angle))
+
+    monkeypatch.setattr(
+        module.cv.aicore, 'GaussianSession',
+        lambda *a, **kw: nullcontext(SimpleNamespace(infer=infer)))
+    fused = object()
+
+    def accumulator(h, w, channels, degree, threshold):
+        assert (h, w, channels, degree) == (4, 4, 22, 1)
+        return nullcontext(
+            SimpleNamespace(
+                add_pair=accepted.append,
+                refine=lambda *args: operations.append(('refine', args)),
+                fuse=lambda *args: operations.append(('fuse', args)) or fused,
+                cloud=lambda: pytest.fail('Fusion output was discarded')))
+
+    monkeypatch.setattr(module.cv.aicore,
+                        'GaussianAccumulator',
+                        accumulator,
+                        raising=False)
+    assert module.main([
+        '--video', 'clip.mp4', '--min-parallax', '3', '--refine',
+        '--refine-voxel-frac', '.02', '--refine-iters', '4', '--refine-alpha',
+        '.6', '--fuse', '--fuse-voxel-frac', '.03', '--fuse-k', '3',
+        '--fuse-mode', '2'
+    ]) == 0
+    assert pairs == [[0, 1], [0, 2], [2, 3]]
+    assert len(accepted) == 2
+    assert operations == [('refine', (.02, 4, .6)), ('fuse', (.03, 3, 2))]
+    assert displayed == [fused]
+
+
+def test_sam_interactive_encodes_once_and_retains_session(monkeypatch):
+    from contextlib import contextmanager
+    import numpy as np
+    module = load_example('sam3_inference')
+    mock_example_inputs(monkeypatch, module, dict(model_path='model'))
+    image = np.zeros((4, 4, 3), np.uint8)
+    monkeypatch.setattr(module, 'read_inputs', lambda *args: ([image], {}))
+    active, encoded, segmented = [], [], []
+
+    def segment(source, **options):
+        assert active == [True] and source is image
+        segmented.append(options)
+        return {}
+
+    @contextmanager
+    def session(*args, **kwargs):
+        active.append(True)
+        yield SimpleNamespace(device='vulkan',
+                              encode=lambda *a, **kw: encoded.append(a),
+                              set_score_threshold=lambda value: None,
+                              segment=segment,
+                              generate_masks=lambda *a, **kw: {})
+        active.clear()
+
+    monkeypatch.setattr(module.cv.aicore, 'SamSession', session)
+    import visualize_results
+
+    class Window:
+
+        def __init__(self, *args, **kwargs):
+            self.controller = kwargs['interactive_prompt']
+
+        def select_view(self, *args):
+            pass
+
+        def run(self):
+            assert active == [True]
+            self.controller['segment']([[1, 2]], [], [], True, .7)
+            self.controller['segment']([], [[2, 1]], [], False, .3)
+            self.controller['amg']()
+
+    monkeypatch.setattr(visualize_results, 'ResultWindow', Window)
+    assert module.main(['--interactive']) == 0
+    assert not active and len(encoded) == 1 and len(segmented) == 2
+    assert segmented[0]['positive_points'] == [[1, 2]]
+    assert segmented[1]['score_threshold'] == .3
+
+
+def test_sam3d_default_matting_releases_before_generation(monkeypatch):
+    from contextlib import contextmanager
+    import numpy as np
+    module = load_example('sam3d_inference')
+    displayed = mock_example_inputs(
+        monkeypatch, module, dict(bundle=dict(model='object'),
+                                  moge_path='moge'))
+    monkeypatch.setattr(
+        module.cv.aicore, 'example_catalog', lambda: [
+            dict(id='rmbg/alternate',
+                 task='rmbg',
+                 default=False,
+                 models=dict(model_path='alternate')),
+            dict(id='rmbg/recommended',
+                 task='rmbg',
+                 default=True,
+                 models=dict(model_path='matting'))
+        ])
+    image = np.zeros((4, 4, 3), np.uint8)
+    monkeypatch.setattr(module.cv.io, 'read_image', lambda path: image)
+    alpha = np.zeros((4, 4), np.float32)
+    alpha[1:3, 1:3] = .01
+    active = []
+    events = []
+    result = object()
+
+    @contextmanager
+    def matting(*args, **options):
+        assert args == ('/models/matting',)
+        active.append('rmbg')
+        events.append('matting')
+        yield SimpleNamespace(infer=lambda value: SimpleNamespace(alpha=alpha))
+        active.clear()
+        events.append('released')
+
+    def generate(value, **options):
+        assert value is image
+        np.testing.assert_array_equal(options['mask'], (alpha > 0) * 255)
+        assert options['mask'].dtype == np.uint8
+        return result
+
+    @contextmanager
+    def sam3d(*args, **options):
+        assert not active
+        events.append('sam3d')
+        yield SimpleNamespace(generate=generate)
+
+    monkeypatch.setattr(module.cv.aicore, 'RmbgSession', matting)
+    monkeypatch.setattr(module.cv.aicore, 'Sam3DSession', sam3d)
+    assert module.main([]) == 0
+    assert events == ['matting', 'released', 'sam3d']
+    assert displayed == [result]
+
+
+def test_sam3d_multiple_masks_assemble_with_scene_attributes(monkeypatch):
+    import numpy as np
+    module = load_example('sam3d_inference')
+    displayed = mock_example_inputs(
+        monkeypatch, module, dict(bundle=dict(model='object'),
+                                  moge_path='moge'))
+    monkeypatch.setattr(module.cv.io, 'read_image', lambda path: np.ones(
+        (4, 4), np.uint8))
+    objects, assembly = [], []
+    scene = object()
+
+    class Session:
+
+        def __init__(self, *args, **options):
+            assert options['scene_attributes'] is True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def generate(self, image, **options):
+            assert options['mask'].shape == (4, 4)
+            result = object()
+            objects.append(result)
+            return result
+
+        @staticmethod
+        def assemble_scene(results, **options):
+            assembly.append((results, options))
+            return scene
+
+    monkeypatch.setattr(module.cv.aicore, 'Sam3DSession', Session)
+    assert module.main(
+        ['--mask', 'one.png', '--mask', 'two.png', '--no-normalize']) == 0
+    assert len(objects) == 2
+    assert assembly == [(objects, dict(normalize=False))]
+    assert displayed == [scene]
+
+
+@pytest.mark.parametrize('export', [False, True])
+def test_table_exports_are_opt_in(monkeypatch, tmp_path, export):
+    from contextlib import nullcontext
+    module = load_example('table_inference')
+    mock_example_inputs(
+        monkeypatch, module,
+        dict(model_path='table', detector='detector', recognizer='recognizer'))
+    result = SimpleNamespace(tables=[
+        SimpleNamespace(html='<table>hello</table>', csv='hello\n'),
+        SimpleNamespace(html='<table>world</table>', csv='world\n')
+    ])
+    monkeypatch.setattr(module.cv.aicore, 'OcrSession',
+                        lambda *a, **kw: nullcontext(object()))
+    monkeypatch.setattr(
+        module.cv.aicore, 'TableSession', lambda *a, **kw: nullcontext(
+            SimpleNamespace(infer=lambda *a, **kw: result)))
+    monkeypatch.chdir(tmp_path)
+    options = ['--export-html', 'table.html', '--export-csv', 'table.csv'
+              ] if export else []
+    assert module.main(options) == 0
+    if export:
+        assert (tmp_path / 'table.html').read_text() == (
+            '<table>hello</table>\n<table>world</table>')
+        assert (tmp_path / 'table.csv').read_text(
+            encoding='utf-8-sig') == 'hello\n\nworld\n'
+        assert (tmp_path / 'table.csv').read_bytes().startswith(b'\xef\xbb\xbf')
+    else:
+        assert list(tmp_path.iterdir()) == []

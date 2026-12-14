@@ -1685,8 +1685,8 @@ def build_selected_source_graph(converter,
             ]
             restore = following(product, 'Reshape')
             restore_shape = weights[restore.input[1]].tolist()
-            assert restore_shape in ([1, nh * hc, height, width],
-                                     [1, -1, height, width])
+            assert restore_shape in ([1, nh * hc, height,
+                                      width], [1, -1, height, width])
             op = converter.Op('max_sigmoid_attn', [],
                               nh=nh,
                               hc=hc,
@@ -2381,6 +2381,396 @@ def build_selected_source_graph(converter,
     return builder, metadata, rows, dfl_name, provenance
 
 
+ORIGINAL_YOLOE_PINS = {
+    "yoloe-11s-seg":
+        "8e439445c87338b79d9ce21dec109f4621e26df67e94d26ea1a98c1e64dce3e3",
+    "yoloe-11s-seg-pf":
+        "22ed131030aaf1985d34f2ed58576c2fb7f30d5dbe0c435574a1c073c475920f",
+    "yoloe-v8l-seg":
+        "14e9c146f7f7efa0bfea8c5f82952c9f95fb1f9c3bf0f18b3727b76624f9d746",
+    "yoloe-v8l-seg-pf":
+        "a247e963341bafca421deae39a82f0a6627c3c7fac4564473b4e0149f65b2fd8",
+}
+
+
+def convert_original_yoloe(args):
+    """Convert the original YOLOE topology, including the LRPC proposal gate."""
+    import sys
+    import gguf
+    import numpy as np
+    import torch
+    from convert_yoloe_savpe_gguf import copy_gguf, extract_savpe_weights
+
+    original = args.original_yoloe_source
+    if original is None:
+        raise ValueError(
+            "original YOLOE conversion needs --original-yoloe-source")
+    original = original.resolve()
+    source_tree = hashlib.sha256()
+    files = sorted((original / "ultralytics").rglob("*.py"))
+    for path in files:
+        source_tree.update((str(path.relative_to(original)) + "\0" +
+                            sha256(path) + "\n").encode())
+    if len(files) != 151 or source_tree.hexdigest(
+    ) != "aab76308ad1b60a1fd80ff0453c39e816427a3c68b7cc86b87467ae4c6ed6844":
+        raise ValueError("original YOLOE 40cd606c source tree differs")
+    config = "anylabeling/configs/auto_labeling/" + (
+        "yoloe_11s.yaml" if "11s" in args.variant else "yoloe_v8l.yaml")
+    source_file = "anylabeling/services/auto_labeling/yoloe.py"
+    check_checkout(args.upstream, SOURCE_REVISION, [source_file, config])
+    expected_config = (
+        "c8138a6d649377bf72c5ae8fbc2d925c0b661e026959d36661a813d3980d8d02"
+        if "11s" in args.variant else
+        "5493a4a7225dd5d3a147ac4d3cf6083c3c3af8e98024f3e43d567307518e69f3")
+    if sha256(
+            args.upstream / source_file
+    ) != "5853134695947d16b5711eff04bfeda4605e8a426c9dc660e6dfe2e2cd68879e" or sha256(
+            args.upstream / config) != expected_config:
+        raise ValueError("frozen YOLOE wrapper/config differs")
+    check_checkout(args.converter_source, CONVERTER_REVISION, [CONVERTER_FILE])
+    converter_file = args.converter_source / CONVERTER_FILE
+    if sha256(converter_file) != PINS["converter"] or sha256(
+            args.source) != ORIGINAL_YOLOE_PINS[args.variant]:
+        raise ValueError("pinned converter or YOLOE checkpoint differs")
+    prompt_free = args.variant.endswith("-pf")
+    if prompt_free and (
+            args.checkpoint is None or sha256(args.checkpoint)
+            != ORIGINAL_YOLOE_PINS[args.variant.removesuffix("-pf")]):
+        raise ValueError("PF conversion needs the matching normal --checkpoint")
+
+    # Import the pinned implementation before the modern serializer. Only the
+    # serializer's primitive graph emitters are reused; no model forward runs.
+    sys.path.insert(0, str(original))
+    import ultralytics
+    from ultralytics.nn.modules import C2PSA, SPPF, C2f, C3k2, Concat, Conv, DWConv
+    from ultralytics.nn.modules.head import YOLOESegment
+    if Path(ultralytics.__file__).resolve(
+    ) != original / "ultralytics/__init__.py":
+        raise ValueError("ultralytics was imported from another checkout")
+    torch.set_num_threads(args.threads)
+
+    def load(path):
+        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+        model = checkpoint["model"].float().eval()
+        if model.args.get("text_model") != "mobileclip:blt":
+            raise ValueError("original MobileCLIP-B text contract differs")
+        return model
+
+    model = load(args.source)
+    normal = load(args.checkpoint) if prompt_free else model
+    head, vocabulary_head = model.model[-1], normal.model[-1]
+    if not isinstance(head, YOLOESegment) or hasattr(
+            head, "lrpc") or head.is_fused != prompt_free:
+        raise ValueError("original unfused/PF head layout differs")
+    head.end2end = vocabulary_head.end2end = False
+    spec = importlib.util.spec_from_file_location("original_yoloe_serializer",
+                                                  converter_file)
+    converter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(converter)
+
+    class OriginalBuilder(converter.GraphBuilder):
+
+        def retain_batch_norm(self, op, layer, tag=""):
+            bn = getattr(layer, "bn", getattr(layer, "norm", None))
+            if bn is None:
+                return
+            op.tensors[tag + "bn_eps"] = np.array([bn.eps], dtype=np.float32)
+            for key, value in (("w", bn.weight), ("b", bn.bias),
+                               ("mean", bn.running_mean), ("var",
+                                                           bn.running_var)):
+                op.tensors[tag + "bn_" + key] = np.ascontiguousarray(
+                    value.detach().numpy(), dtype=np.float32)
+
+        def emit_conv_module(self, layer, idx):
+            result = super().emit_conv_module(layer, idx)
+            self.retain_batch_norm(self.ops[result], layer)
+            return result
+
+        def emit_attention(self, layer, idx):
+            result = super().emit_attention(layer, idx)
+            for tag in ("qkv", "proj", "pe"):
+                self.retain_batch_norm(self.ops[result], getattr(layer, tag),
+                                       tag + "_")
+            return result
+
+        def emit_proto(self, proto, inputs):
+            x = self.emit_conv_module(proto.cv1, inputs[0])
+            x = self.emit_conv_transpose(proto.upsample, x)
+            return self.emit_conv_module(proto.cv3,
+                                         self.emit_conv_module(proto.cv2, x))
+
+        def emit_world_detect(self, layer, inputs, text_in, op_type="world_detect"):
+            result = super().emit_world_detect(layer, inputs, text_in, op_type)
+            for i, contrastive in enumerate(layer.cv4):
+                self.retain_batch_norm(self.ops[result], contrastive,
+                                       f"cv4_{i}_")
+            return result
+
+        def emit_pf(self, layer, inputs):
+            feats = []
+            for i, src in enumerate(inputs):
+                box = self.emit_sequential(layer.cv2[i], src)
+                cls = self.emit_sequential(layer.cv3[i][:-1], src)
+                proposal = self.emit_conv2d(layer.cv3[i][-1], cls)
+                emb = self.emit_conv2d(vocabulary_head.cv3[i][-1], cls)
+                mask = self.emit_sequential(layer.cv5[i], src)
+                feats.extend([box, emb, mask, proposal])
+            proto = self.emit_proto(layer.proto, inputs)
+            idx = self.emit_world_detect(vocabulary_head, [],
+                                         -1,
+                                         op_type="world_segment")
+            self.ops[idx].inputs = feats + [proto]
+            self.ops[idx].params.update(nm=int(layer.nm),
+                                        has_masks=1,
+                                        proposal_filter=1)
+            return idx
+
+        def build(self, network):
+            outputs = []
+            self.layers = []
+            for i, layer in enumerate(network.model):
+                f = layer.f
+                src = -1 if i == 0 else (outputs[-1] if f == -1 else None
+                                         if isinstance(f, list) else outputs[f])
+                if isinstance(layer, YOLOESegment):
+                    inputs = [outputs[j] for j in f]
+                    idx = self.emit_pf(
+                        layer,
+                        inputs) if prompt_free else self.emit_world_segment(
+                            layer, inputs, -1)
+                    ffn = vocabulary_head.reprta.m
+                    for block in ("w12", "w3"):
+                        for key in ("weight", "bias"):
+                            value = getattr(getattr(ffn, block),
+                                            key).detach().numpy()
+                            self.ops[idx].tensors[
+                                f"reprta_{block}_{key[0]}"] = np.ascontiguousarray(
+                                    value)
+                elif isinstance(layer, (C2f, C3k2)):
+                    idx = self.emit_c2f_like(layer, src)
+                elif isinstance(layer, C2PSA):
+                    idx = self.emit_c2psa(layer, src)
+                elif isinstance(layer, SPPF):
+                    idx = self.emit_sppf(layer, src)
+                elif isinstance(layer, torch.nn.Upsample):
+                    if layer.mode != "nearest" or not isinstance(
+                            layer.scale_factor, (float, int)):
+                        raise ValueError(
+                            "original nearest upsampling layout differs")
+                    idx = self.add(
+                        converter.Op("upsample", [src],
+                                     sf=int(layer.scale_factor)))
+                elif isinstance(layer, Concat):
+                    idx = self.add(
+                        converter.Op("concat", [outputs[j] for j in f]))
+                elif isinstance(layer, (Conv, DWConv)):
+                    idx = self.emit_conv_module(layer, src)
+                else:
+                    raise TypeError(
+                        f"unsupported original layer {i}: {type(layer).__name__}"
+                    )
+                outputs.append(idx)
+                self.layers.append(
+                    dict(idx=i, type=type(layer).__name__, op=idx))
+
+    builder = OriginalBuilder()
+    builder.build(model)
+    meta = dict(task="segment",
+                nc=80,
+                nm=int(head.nm),
+                nl=int(head.nl),
+                imgsz=640,
+                strides=[float(x) for x in head.stride.tolist()],
+                names=normal.names,
+                world=1,
+                text_model="mobileclip:blt")
+    if len(normal.names) != 80 or meta["strides"] != [8., 16., 32.]:
+        raise ValueError("original model class/stride layout differs")
+    args.output.mkdir(parents=True, exist_ok=True)
+    path = args.output / (args.variant + "-source-f32.gguf")
+    receipt_path = args.output / (args.variant + "-conversion.json")
+    if path.exists() or receipt_path.exists():
+        raise ValueError(
+            "output already exists; use a new conversion directory")
+    converter.write_gguf(str(path), args.variant + "-source", builder, meta,
+                         "f32")
+    weights = {
+        f"op.{i}.{key}": value.astype(np.float32)
+        for i, op in enumerate(builder.ops)
+        for key, value in op.tensors.items()
+    }
+    savpe = {} if prompt_free else extract_savpe_weights(head.savpe)
+    reader = gguf.GGUFReader(str(path))
+    temporary = path.with_suffix(".metadata.gguf")
+    writer = gguf.GGUFWriter(str(temporary), "yolo")
+    copy_gguf(reader, writer)
+    writer.add_string("general.license", "agpl-3.0")
+    writer.add_string("yolo.source_sha256", ORIGINAL_YOLOE_PINS[args.variant])
+    writer.add_string("yolo.source_revision",
+                      "40cd606cabdbe2b566d6f14a6b162c89206e9a1b")
+    writer.add_string("yolo.wrapper_revision", SOURCE_REVISION)
+    if prompt_free:
+        writer.add_string("yolo.vocabulary_source_sha256",
+                          sha256(args.checkpoint))
+    else:
+        writer.add_uint32("yolo.savpe", 1)
+        for name, value in savpe.items():
+            if value is None:
+                raise ValueError("original SAVPE bias is missing: " + name)
+            writer.add_tensor(name, np.ascontiguousarray(value,
+                                                         dtype=np.float32))
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    del reader
+    temporary.replace(path)
+    weights.update(savpe)
+    reader = gguf.GGUFReader(str(path))
+    if len(reader.tensors) != len(weights) or any(
+            t.tensor_type != gguf.GGMLQuantizationType.F32 or
+            not np.array_equal(t.data, weights[t.name])
+            for t in reader.tensors):
+        raise ValueError("original YOLOE F32 payload readback differs")
+    receipt = dict(status="passed",
+                   inference_acceptance=False,
+                   forward_executed=False,
+                   variant=args.variant,
+                   source_sha256=sha256(args.source),
+                   original_source_tree_sha256=source_tree.hexdigest(),
+                   ultralytics_package=ultralytics.__file__,
+                   converter_sha256=sha256(converter_file),
+                   vocabulary_source_sha256=sha256(args.checkpoint)
+                   if prompt_free else None,
+                   output=str(path),
+                   output_sha256=sha256(path),
+                   proposal_filter=prompt_free,
+                   batch_norm_folded_into_convolution=False,
+                   savpe_tensors=len(savpe),
+                   layers=builder.layers,
+                   parameter_sha256={
+                       key: hashlib.sha256(value.tobytes()).hexdigest()
+                       for key, value in weights.items()
+                   })
+    receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
+
+
+def convert_mobileclip_b(args):
+    """Serialize the original YOLOE text tower without changing its weights."""
+    import gguf
+    import numpy as np
+    import open_clip
+    import torch
+
+    source_sha = "670844f7a886dd6eff7a9285adfc53f3d3c889c03bfc8354010cb5c6bf27441a"
+    config = "anylabeling/configs/auto_labeling/yoloe_11s.yaml"
+    check_checkout(args.upstream, SOURCE_REVISION, [config])
+    if sha256(args.source) != source_sha:
+        raise ValueError("pinned original MobileCLIP-B checkpoint differs")
+    torch.set_num_threads(args.threads)
+    state = torch.load(args.source, map_location="cpu", weights_only=True)
+    source = {
+        name.removeprefix("text_encoder."): value
+        for name, value in state.items()
+        if name.startswith("text_encoder.")
+    }
+    consumed, weights = set(), {}
+
+    def take(name, target, shape, transpose=False):
+        value = source[name]
+        if tuple(value.shape) != shape or value.dtype != torch.float32:
+            raise ValueError("pinned text tensor layout differs: " + name)
+        consumed.add(name)
+        array = value.numpy().reshape(shape)
+        weights[target] = np.ascontiguousarray(array.T if transpose else array)
+
+    take("embedding_layer.weight", "mobileclip.token_embedding.weight",
+         (49408, 512))
+    take("positional_embedding.pos_embed.pos_embed",
+         "mobileclip.positional_embedding", (1, 1, 77, 512))
+    weights["mobileclip.positional_embedding"] = weights[
+        "mobileclip.positional_embedding"].reshape(77, 512)
+    take("transformer.0.pre_norm_mha.0.weight", "mobileclip.ln_pre.weight",
+         (512,))
+    take("transformer.0.pre_norm_mha.0.bias", "mobileclip.ln_pre.bias", (512,))
+    mapping = [("pre_norm_mha.1.qkv_proj", "attn.in_proj", 1536, 512),
+               ("pre_norm_mha.1.out_proj", "attn.out_proj", 512, 512),
+               ("pre_norm_ffn.0", "ln_mid", 512, None),
+               ("pre_norm_ffn.1", "mlp.c_fc", 2048, 512),
+               ("pre_norm_ffn.4", "mlp.c_proj", 512, 2048)]
+    for i in range(12):
+        prefix = f"mobileclip.blk{i}."
+        for original, native, rows, cols in mapping:
+            for suffix in ("weight", "bias"):
+                separator = "_" if native == "attn.in_proj" else "."
+                shape = (rows, cols) if suffix == "weight" and cols else (rows,)
+                take(f"transformer.{i}.{original}.{suffix}",
+                     prefix + native + separator + suffix, shape)
+        next_norm = (f"transformer.{i + 1}.pre_norm_mha.0"
+                     if i < 11 else "final_layer_norm")
+        for suffix in ("weight", "bias"):
+            take(next_norm + "." + suffix, prefix + "ln_post." + suffix, (512,))
+    take("projection_layer",
+         "mobileclip.text_projection", (512, 512),
+         transpose=True)
+    if consumed != set(source) or len(weights) != 149:
+        raise ValueError("text parameter mapping is incomplete")
+
+    tokenizer = open_clip.get_tokenizer("ViT-B-16")
+    vocab = [None] * len(tokenizer.encoder)
+    for token, index in tokenizer.encoder.items():
+        vocab[index] = token
+    merges = [
+        " ".join(pair) for pair, _ in sorted(tokenizer.bpe_ranks.items(),
+                                             key=lambda item: item[1])
+    ]
+    if len(vocab) != 49408 or not all(vocab) or len(merges) != 48894:
+        raise ValueError("CLIP BPE vocabulary differs")
+    args.output.mkdir(parents=True, exist_ok=True)
+    path = args.output / "mobileclip-blt-source-f32.gguf"
+    writer = gguf.GGUFWriter(str(path), "mobileclip")
+    writer.add_string("general.name", "mobileclip-blt-source-f32")
+    writer.add_string("general.license", "LicenseRef-Apple-ML-MobileCLIP")
+    writer.add_string("yolo.task", "text")
+    writer.add_string("mobileclip.target_space", "mobileclipb")
+    writer.add_string("mobileclip.source_sha256", source_sha)
+    writer.add_string("mobileclip.dtype", "f32")
+    for key, value in dict(embed_dim=512,
+                           n_layers=12,
+                           n_heads=8,
+                           text_ctx=77,
+                           vocab_size=49408).items():
+        writer.add_uint32("mobileclip." + key, value)
+    writer.add_array("mobileclip.vocab", vocab)
+    writer.add_array("mobileclip.merges", merges)
+    for name, value in weights.items():
+        writer.add_tensor(name, value)
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    reader = gguf.GGUFReader(str(path))
+    if len(reader.tensors) != len(weights) or any(
+            tensor.tensor_type != gguf.GGMLQuantizationType.F32 or
+            not np.array_equal(tensor.data, weights[tensor.name])
+            for tensor in reader.tensors):
+        raise ValueError("GGUF tensor payload differs from source")
+    receipt = dict(status="passed",
+                   inference_acceptance=False,
+                   source_sha256=source_sha,
+                   output=str(path),
+                   output_sha256=sha256(path),
+                   source_text_tensors=len(source),
+                   output_tensors=len(weights),
+                   target_space="mobileclipb",
+                   parameter_sha256={
+                       name: hashlib.sha256(value.tobytes()).hexdigest()
+                       for name, value in weights.items()
+                   })
+    (args.output / "mobileclip-blt-conversion.json"
+    ).write_text(json.dumps(receipt, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",
@@ -2405,17 +2795,27 @@ def main():
                         required=True,
                         help="Pinned ultralytics-ggml checkout")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--original-yoloe-source",
+                        type=Path,
+                        help="Original YOLOE 40cd606c source archive checkout")
     parser.add_argument(
         "--variant",
         choices=("yolo11s", "yolo11s-seg", "yolo11s-pose", "yolo11s-obb",
                  "yolo11s-cls", *YOLOV8_PINS, *WORLD_PINS, *YOLOV10_PINS,
                  *YOLOV9_PINS, *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
                  *GOLD_PINS, *DOCLAYOUT_PINS, *NATIVE_CLASSIFY_PINS,
-                 *YOLOV6_FACE_PINS, *HYPER_PINS, *FROZEN_WORLD_PINS, *TRAINED_OBB_PINS),
+                 *YOLOV6_FACE_PINS, *HYPER_PINS, *FROZEN_WORLD_PINS,
+                 *TRAINED_OBB_PINS, "mobileclip-blt", *ORIGINAL_YOLOE_PINS),
         default="yolo11s")
     args = parser.parse_args()
     if args.threads < 1:
         parser.error("threads must be positive")
+    if args.variant == "mobileclip-blt":
+        convert_mobileclip_b(args)
+        return
+    if args.variant in ORIGINAL_YOLOE_PINS:
+        convert_original_yoloe(args)
+        return
     anchor_based = args.variant in ANCHOR_PINS
     csl = anchor_based and '_obb_' in ANCHOR_PINS[args.variant]['config_name']
     doclayout = args.variant in DOCLAYOUT_PINS
@@ -2479,8 +2879,8 @@ def main():
             parser.error(f"pinned input differs: {path}")
     # Full Q8 and a final-convolution F16 recipe both change the source's
     # top label on Zidane. Register only independently qualified precisions.
-    quantizations = (("f32",) if trained_obb or csl or hyper or frozen_world else
-                     ("f32", "f16") if native_classify else
+    quantizations = (("f32",) if trained_obb or csl or hyper or frozen_world
+                     else ("f32", "f16") if native_classify else
                      ("f32",) if doclayout else ("f32", "f16", "q8_0"))
     outputs = [
         args.output / f"{args.variant}-source-{q}.gguf" for q in quantizations

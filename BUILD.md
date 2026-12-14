@@ -124,7 +124,7 @@ cmake --build . --config Release --target install
 | `BUILD_SHARED_LIBS` | OFF | Build shared libraries instead of static |
 | `BUILD_EXAMPLES` | ON | Build example programs |
 | `BUILD_UNIT_TESTS` | OFF | Build unit tests |
-| `BUILD_BENCHMARKS` | OFF | Build micro benchmarks |
+| `BUILD_BENCHMARKS` | OFF | Unified root `benchmarks/`: CVViewer C++/Python, AICore performance/acceptance, numerical gates and A/B matrices; see [benchmarks/README.md](benchmarks/README.md) |
 | `BUILD_PYTHON_MODULE` | ON | Build Python bindings (cloudViewer package) |
 | `BUILD_GUI` | ON | Build GUI applications (ACloudViewer, CloudViewer) |
 | `BUILD_RECONSTRUCTION` | OFF | Build COLMAP 3D reconstruction integration |
@@ -867,3 +867,12 @@ prerequisites and runs all enabled headless registrations. Select
 New modules register tests in CMake without CI execution lists. GoogleTest is
 the first-party C++ unit framework; third-party suites, standalone compiler
 fixtures, Python/package tests and strict model validation retain their scope.
+
+### Benchmark ownership and targets
+
+`-DBUILD_BENCHMARKS=ON` is required for `benchmarks_aicore`, all AICore `bench_*`
+executables, `aicore-validate-all` and `aicore-yolo-model-matrix`. Runtime
+benchmarks and acceptance never belong under `core/AICore/`. Correctness probes
+remain controlled by `AICore_BUILD_TESTS` and are exported to the root gate.
+See [benchmarks/README.md](benchmarks/README.md) for C++/Python, matrix and upgrade
+commands and `check_benchmark_boundaries.py` for the automatic ownership check.

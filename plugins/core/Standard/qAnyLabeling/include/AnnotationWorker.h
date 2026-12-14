@@ -44,6 +44,7 @@ inline bool annotationHasReplaceToggle(const QString& task,
            task == QStringLiteral("groundingdino") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
            (task.startsWith(QStringLiteral("sam3-")) &&
+            task != QStringLiteral("sam3-count") &&
             (catalogFilename.isEmpty() ||
              catalogFilename.startsWith(QStringLiteral("sam3-")))) ||
            task.startsWith(QStringLiteral("facedetect")) ||
@@ -59,8 +60,10 @@ inline bool annotationHasMaskFineness(const QString& task) {
            task == QStringLiteral("rfdetr-segment") ||
            task == QStringLiteral("dfine-segment") ||
            task == QStringLiteral("grounding-sam2") ||
+           task == QStringLiteral("grounding-sam") ||
            annotationIsYoloMobileSam(task) ||
-           task.startsWith(QStringLiteral("sam3-")) ||
+           (task.startsWith(QStringLiteral("sam3-")) &&
+            task != QStringLiteral("sam3-count")) ||
            task.startsWith(WeVisOneLabeling::prefix());
 }
 
@@ -103,6 +106,8 @@ struct AnnotationInference {
     // indices). Display-only: drawn as a transient overlay and listed in the
     // relation table, never written to the sidecar.
     QJsonArray relations;
+    // Public SAM timings: zero means the image embedding was reused.
+    double samEncodeMs = -1;
     QString summary;
     QString error;
     QString device;
@@ -164,6 +169,10 @@ private:
     void* m_landmarkContext = nullptr;
     void* m_groundingSegmenter = nullptr;
     void* m_classifierContext = nullptr;
+    void* m_clipContext = nullptr;
+    QString m_clipImagePath;
+    QString m_clipTextPath;
+    QStringList m_clipClasses;
     std::unique_ptr<cloudViewer::tracking::Tracker> m_tracker;
     QString m_trackingTask;
     QString m_modelPath;

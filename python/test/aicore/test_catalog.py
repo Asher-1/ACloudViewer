@@ -10,6 +10,40 @@ from pathlib import PurePosixPath
 import re
 
 
+def test_sam_text_and_visual_recipes_partition_the_model_catalog(ai):
+    recipes = [r for r in ai.example_catalog() if r['task'] == 'sam3']
+    models = [m['id'] for m in ai.model_catalog('sam3')]
+    assert sorted(r['primary_model'] for r in recipes) == sorted(models)
+    for recipe in recipes:
+        assert recipe['inputs'] == [
+            dict(asset='sam3-samples', path='sam_test_data/images/cand1.jpg')
+        ]
+        assert recipe['video_inputs'] == [
+            dict(asset='sam3-samples',
+                 path='sam_test_data/videos/test_video_market_4.mp4')
+        ]
+        visual = recipe['id'].startswith('sam3-visual/')
+        assert recipe['call'] == ({
+            'relative_box': [0.2, 0.2, 0.8, 0.8]
+        } if visual else {
+            'text': 'watermelon'
+        })
+        assert recipe['default'] == (
+            recipe['primary_model'] == 'sam3_models/sam3-f16.gguf')
+
+
+def test_default_compositions_follow_plugin_selections(ai):
+    defaults = [r for r in ai.example_catalog() if r['default']]
+    expected = {
+        'gaussian': 'freesplatter_models/freesplatter-scene-q8_0.gguf',
+        'trellis': 'trellis_models/tex_slat_flow_512_q8.gguf',
+        'lightglue': 'lightglue_models/sift-lightglue-f32.gguf',
+    }
+    for task, model in expected.items():
+        assert [r['primary_model'] for r in defaults if r['task'] == task
+               ] == [model]
+
+
 def test_model_identity(ai, model):
     assert model["task"] in ai.tasks()
     assert model["id"] and model["relative_path"]

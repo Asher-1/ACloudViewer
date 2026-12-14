@@ -1442,6 +1442,7 @@ void PointCloudWindow::startCreation(bool checked) {
     m_view->setCreating(true);
     for (auto* view : m_orthographic) view->setCreating(true);
     m_view->setFocus();
+    m_view->initializeCreationPreview();
     statusBar()->showMessage(
             tr("Move the preview in 3D and double-click to create; or draw a "
                "rectangle in Top, Front or Side. Esc cancels."),

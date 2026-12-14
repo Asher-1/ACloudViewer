@@ -34,6 +34,9 @@ public:
                         int texture_resolution = 0,
                         bool bake_texture = false,
                         float grid_scale = 0);
+    static std::vector<uint8_t> BakeGlb(const MeshResult& mesh);
+    static std::vector<uint8_t> PreprocessImage(const aicore_image_view& image,
+                                                int out_size);
     void Close();
 
 private:

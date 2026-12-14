@@ -71,3 +71,30 @@ patches:
     note: "Per-node CPU F32 vector-dot reduction intent. QuerySplat strict TTO annotates non-aligned F32 reductions to retain pinned-reference arithmetic; unannotated nodes and GPU dispatch are unchanged. Registered everywhere because task graph construction references the shared hint enum."
   - file: 0040-acv-cpu-f32-attention-fma.patch
     note: "Explicit F32 CPU online attention uses rounded FMA for its softmax sum across compilers. Default precision keeps existing arithmetic; QuerySplat's strict encoder annotates its own graph. Require real-image encoder and complete TTO numerical gates."
+
+  - file: 0059-acv-group-norm-hint-api.patch
+    note: "Owner-scoped GroupNorm arithmetic hint at op parameter 2. Existing unhinted graphs and CPU/Vulkan/Metal dispatch retain their arithmetic; the shared symbol is registered on all backends."
+
+  - file: 0060-acv-cuda-strict-group-norm.patch
+    note: "CUDA STRICT_F32 GroupNorm uses PyTorch 2.6 scalar Welford, rounded channel bias and fused output multiply-add, including a validated channel MUL/ADD epilogue. Five independent original-CUDA same-input projections have exact moments and affine outputs; require the full UPN original-source gate and existing-family regression."
+
+  - file: 0061-acv-batch-norm-vocabulary-gpu.patch
+    note: "Append the BatchNorm op to this backend vocabulary without renumbering existing ops."
+
+  - file: 0061-acv-batch-norm-api.patch
+    note: "Unfolded inference BatchNorm over original running statistics; appended op id and shared fallback. Extend the existing owner-scoped elementwise hint to DIV without changing unhinted graphs."
+
+  - file: 0062-acv-cuda-batch-norm-div.patch
+    note: "Centered BatchNorm with explicit rounded multiply/FMA, and round-to-nearest DIV for marked contiguous F32 nodes. Require frozen original GPU numerical gates; no CPU inference fallback."
+
+  - file: 0065-acv-sqrt-hint-api.patch
+    note: "Extend the existing owner-scoped STRICT_F32 hint to SQRT. Default arithmetic and non-CUDA dispatch remain unchanged."
+
+  - file: 0066-acv-cuda-strict-sqrt.patch
+    note: "Round marked contiguous F32 square roots to nearest for original YOLOE BatchNorm folding. Unmarked CUDA nodes retain their existing kernel; require same-input and full-model GPU gates."
+
+  - file: 0070-acv-onnx-f32-hint-api.patch
+    note: "Isolated original ONNX F32 arithmetic intent. Existing STRICT and default hints retain their semantics; registered for shared graph compilation on every backend."
+
+  - file: 0071-acv-cuda-onnx-f32-arithmetic.patch
+    note: "Explicit CUDA F32 scalar Welford LayerNorm, normal-CDF GELU, ILP4 softmax and transposed NN projection. Original SAM3 opts in; require independent frozen GPU boundaries and full-model gates."

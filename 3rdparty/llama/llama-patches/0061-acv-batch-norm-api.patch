@@ -1,0 +1,127 @@
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -1091,7 +1091,7 @@
+             struct ggml_context * ctx,
+             struct ggml_tensor  * a);
+ 
+-    // Select arithmetic policy explicitly for SIN, COS, LOG and the SILU/TANH
++    // Select arithmetic policy explicitly for SIN, COS, LOG, DIV and the SILU/TANH
+     // unary ops. STRICT_F32 makes CUDA evaluate contiguous F32 data with the
+     // precise libdevice functions and IEEE division PyTorch's kernels use
+     // (sinf, cosf, logf, tanhf, x / (1 + expf(-x))), unfused; other
+@@ -1908,6 +1908,19 @@
+             struct ggml_tensor  * a,  // destination
+             struct ggml_tensor  * b,  // source
+             struct ggml_tensor  * c); // row indices
++
++    // Inference BatchNorm with original running statistics, without folding
++    // scale into a convolution: fma(gamma * (x - mean), rsqrt(var + eps), beta).
++    // All inputs are contiguous F32. x is [W,H,C,N]; the four parameter
++    // vectors have C elements and epsilon has one element. Result matches x.
++    GGML_API struct ggml_tensor * ggml_batch_norm(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * x,
++            struct ggml_tensor  * gamma,
++            struct ggml_tensor  * beta,
++            struct ggml_tensor  * mean,
++            struct ggml_tensor  * var,
++            struct ggml_tensor  * epsilon);
+ 
+     GGML_API struct ggml_tensor * ggml_diag(
+         struct ggml_context     * ctx,
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -2529,7 +2529,7 @@
+ 
+ void ggml_elementwise_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
+     GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
+-    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG) {
++    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG || a->op == GGML_OP_DIV) {
+         ggml_set_op_params_i32(a, 0, (int32_t) hint);
+         return;
+     }
+@@ -4207,6 +4207,28 @@
+ }
+ 
+ // ggml_get_rows_back
++
++// ggml_batch_norm
++
++struct ggml_tensor * ggml_batch_norm(
++        struct ggml_context * ctx,
++        struct ggml_tensor * x,
++        struct ggml_tensor * gamma,
++        struct ggml_tensor * beta,
++        struct ggml_tensor * mean,
++        struct ggml_tensor * var,
++        struct ggml_tensor * epsilon) {
++    struct ggml_tensor * inputs[] = { x, gamma, beta, mean, var, epsilon };
++    for (int i = 0; i < 6; ++i) {
++        GGML_ASSERT(inputs[i]->type == GGML_TYPE_F32 && ggml_is_contiguous(inputs[i]));
++        if (i > 0) GGML_ASSERT(ggml_nelements(inputs[i]) == (i == 5 ? 1 : x->ne[2]));
++    }
++    struct ggml_tensor * result = ggml_dup_tensor(ctx, x);
++    result->op = GGML_OP_BATCH_NORM;
++    for (int i = 0; i < 6; ++i) result->src[i] = inputs[i];
++    return result;
++}
++
+ 
+ struct ggml_tensor * ggml_get_rows_back(
+         struct ggml_context * ctx,
+--- a/src/ggml-cpu/ggml-cpu.c
++++ b/src/ggml-cpu/ggml-cpu.c
+@@ -1980,6 +1980,10 @@
+             {
+                 ggml_compute_forward_rms_norm_back(params, tensor);
+             } break;
++        case GGML_OP_BATCH_NORM:
++            {
++                ggml_compute_forward_batch_norm(params, tensor);
++            } break;
+         case GGML_OP_GROUP_NORM:
+             {
+                 ggml_compute_forward_group_norm(params, tensor);
+@@ -2507,6 +2511,7 @@
+         case GGML_OP_DIV:
+         case GGML_OP_POW:
+         case GGML_OP_NORM:
++        case GGML_OP_BATCH_NORM:
+         case GGML_OP_RMS_NORM:
+         case GGML_OP_RMS_NORM_BACK:
+         case GGML_OP_L2_NORM:
+--- a/src/ggml-cpu/ops.h
++++ b/src/ggml-cpu/ops.h
+@@ -45,6 +45,7 @@
+ void ggml_compute_forward_rms_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_rms_norm_mul_fused(const struct ggml_compute_params * params, struct ggml_tensor * dst_rms_norm, struct ggml_tensor * dst_mul);
+ void ggml_compute_forward_rms_norm_back(const struct ggml_compute_params * params, struct ggml_tensor * dst);
++void ggml_compute_forward_batch_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_group_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_l2_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_out_prod(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -12892,3 +12892,22 @@
+         }
+     }
+ }
++
++void ggml_compute_forward_batch_norm(const ggml_compute_params * params, ggml_tensor * dst) {
++    const float * x = (const float *) dst->src[0]->data;
++    const float * gamma = (const float *) dst->src[1]->data;
++    const float * beta = (const float *) dst->src[2]->data;
++    const float * mean = (const float *) dst->src[3]->data;
++    const float * var = (const float *) dst->src[4]->data;
++    const float eps = *(const float *) dst->src[5]->data;
++    float * y = (float *) dst->data;
++    const int64_t spatial = dst->ne[0] * dst->ne[1];
++    const int64_t n = ggml_nelements(dst);
++    const int64_t block = (n + params->nth - 1) / params->nth;
++    const int64_t end = std::min(n, (params->ith + 1) * block);
++    for (int64_t i = params->ith * block; i < end; ++i) {
++        const int64_t c = (i / spatial) % dst->ne[2];
++        const float inv = 1.0f / sqrtf(var[c] + eps);
++        y[i] = fmaf(gamma[c] * (x[i] - mean[c]), inv, beta[c]);
++    }
++}

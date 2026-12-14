@@ -379,11 +379,25 @@ AICORE_CAPI int aicore_lingbot_infer_stream(aicore_lingbot_ctx* ctx,
     // model segments every frame first. Either way the sky depth
     // confidence is zeroed per frame during result delivery.
     c->sky_masks.clear();
-    const bool external_masks = !c->external_masks.empty() &&
-                                c->external_mask_w == width &&
-                                c->external_mask_h == height;
+    const bool external_masks =
+            c->external_masks.size() == static_cast<size_t>(n_frames);
     if (external_masks) {
-        c->sky_masks = std::move(c->external_masks);
+        if (c->external_mask_w == width && c->external_mask_h == height) {
+            c->sky_masks = std::move(c->external_masks);
+        } else {
+            c->sky_masks.resize(static_cast<size_t>(n_frames));
+            for (int f = 0; f < n_frames; ++f) {
+                auto& mask = c->sky_masks[static_cast<size_t>(f)];
+                mask.resize(static_cast<size_t>(width) * height);
+                lingbot::skyseg_resize_mask_u8(
+                        c->external_masks[static_cast<size_t>(f)].data(),
+                        c->external_mask_w, c->external_mask_h, mask.data(),
+                        width, height);
+            }
+        }
+        for (auto& mask : c->sky_masks) {
+            for (auto& value : mask) value = value != 0 ? 255 : 0;
+        }
         c->external_masks.clear();
         c->external_mask_w = 0;
         c->external_mask_h = 0;

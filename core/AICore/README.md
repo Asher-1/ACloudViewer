@@ -1,5 +1,9 @@
 # AICore
 
+## Benchmark ownership
+
+All AICore benchmarks, runtime performance/acceptance executables, speed/A-B scripts and numerical gates live in root `benchmarks/aicore/`. Enable `-DBUILD_BENCHMARKS=ON` for `aicore-validate-all`, `aicore-yolo-model-matrix` and `bench_*` targets. This directory owns production inference/catalogs, correctness tests, shared probe helpers and offline artifact tools only.
+
 AICore is ACloudViewer's monolithic inference runtime. Plugins, reconstruction
 code, tools, and bindings link one shared library and consume a stable C ABI;
 ggml and its CPU/GPU backends remain private implementation details.
@@ -127,8 +131,11 @@ core/AICore/
   src/common/           runtime, backend registry, logging, shared validation
   src/tasks/<task>/     task-owned loader, graph, preprocess, postprocess, C API
   tests/common/         shared ABI/image/timing/runtime contracts
-  tests/<task>/         task contracts, parity, model and performance tests
-  scripts/              complete validation runner and manifest
+  tests/<task>/         task contracts, whitebox and parity correctness tests
+  scripts/              shared runtime/artifact helpers and correctness adapters
+  tools/                offline converters, quantizers and fixture producers
+
+benchmarks/aicore/       opt-in runtime/inference, tasks and numerical gates
 ```
 
 A new task is added to the existing `AICore` target in
@@ -184,7 +191,7 @@ original Apache/GPL/AGPL terms. ReID reuses the YOLO classification entries;
 no separate model inventory or download implementation is introduced.
 
 ```bash
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cpu --tasks attribute \
   --output build_app/Testing/aicore_validation_attribute_cpu.json
 ```
@@ -211,7 +218,7 @@ Use the existing NumPy, Pillow and ONNX Runtime development environment:
 cmake --build build_app --parallel 4 --target \
   test_loma_detector_reference_gate test_loma_descriptor_reference_gate \
   test_loma_matcher_reference_gate test_loma_b128_e2e_reference_gate
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cpu --tasks loma --full --threads 4 --jobs 1 --download-jobs 1 \
   --output build_app/Testing/loma-reference-cpu.json
 ```
@@ -247,7 +254,7 @@ Use the existing PyTorch, NumPy and OmegaConf development environment:
 
 ```bash
 cmake --build build_app --parallel 4 --target test_deeplsd_capi_load
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cpu --tasks deeplsd --full --threads 4 --jobs 1 --download-jobs 1 \
   --output build_app/Testing/deeplsd-reference-cpu.json
 ```
@@ -356,7 +363,7 @@ ctest --test-dir build_app -L capi --output-on-failure -j1
 
 # Real-asset matrix for one backend (default light tier; add --full for the
 # complete matrix including all sam3/trellis models)
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation.json
 ```

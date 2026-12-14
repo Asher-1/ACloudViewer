@@ -38,6 +38,9 @@ std::vector<Detection> Model::detect(const Image& img) const {
 }
 
 std::vector<float> Model::embed(const Image& img) const {
+    if (!loader_.has_recognizer())
+        throw std::runtime_error(
+                "facedetect: loaded model pack has no recognizer weights");
     return embed(img, 0.0f);
 }
 
@@ -65,6 +68,9 @@ Landmarks5 portraitTemplateLandmarks(int w, int h) {
 std::vector<float> embedAlignedPortrait(const Model& model,
                                         const Image& img,
                                         const Landmarks5& landmarks) {
+    if (!model.loader().has_recognizer())
+        throw std::runtime_error(
+                "facedetect: loaded model pack has no recognizer weights");
     Image aligned;
     if (!norm_crop(img, landmarks, aligned,
                    static_cast<int>(model.config().rec_input_size))) {
@@ -80,6 +86,10 @@ std::vector<float> embedAlignedPortrait(const Model& model,
 
 std::vector<float> Model::embed(const Image& img,
                                 float min_detection_score) const {
+    if (!loader_.has_recognizer())
+        throw std::runtime_error(
+                "facedetect: loaded model pack has no recognizer weights");
+
     if (img.empty()) throw std::runtime_error("facedetect: empty image");
     std::vector<Detection> dets = scrfd_detect(loader_, img);
     if (min_detection_score > 0.0f) {
@@ -106,6 +116,10 @@ std::vector<float> Model::embed(const Image& img,
 }
 
 std::vector<float> Model::embed(const Image& img, const Detection& det) const {
+    if (!loader_.has_recognizer())
+        throw std::runtime_error(
+                "facedetect: loaded model pack has no recognizer weights");
+
     if (img.empty()) throw std::runtime_error("facedetect: empty image");
     return embedAlignedPortrait(*this, img, det.landmarks);
 }

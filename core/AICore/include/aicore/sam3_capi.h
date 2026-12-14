@@ -46,6 +46,10 @@ enum aicore_sam3_model_type {
     AICORE_SAM3_MODEL_SAM_HQ = 3,      /**< SAM-HQ ViT-B/L/H */
     AICORE_SAM3_MODEL_SAM2 = 2,        /**< SAM2 / SAM2.1 Hiera */
     AICORE_SAM3_MODEL_SAM = 4,         /**< original SAM ViT */
+    AICORE_SAM3_MODEL_SAM_MED2D = 5,   /**< SAM-Med2D ViT-B */
+    AICORE_SAM3_MODEL_EDGE_SAM = 6,    /**< EdgeSAM RepViT-M1 */
+    AICORE_SAM3_MODEL_EFFICIENTVIT_SAM = 7, /**< EfficientViT-SAM L0/L1 */
+    AICORE_SAM3_MODEL_GECO = 8, /**< SAM-HQ ViT-H exemplar counting */
 };
 
 /** Creates a default options struct (device "auto", threads 0 = backend
@@ -55,7 +59,7 @@ AICORE_CAPI aicore_sam3_options* aicore_sam3_options_new(void);
 AICORE_CAPI void aicore_sam3_options_free(aicore_sam3_options* opts);
 /** Selects the inference device: NULL or "auto" (platform order: Metal ->
  *  CPU on macOS, CUDA -> CPU on Linux/Windows), "cpu", "cuda", "vulkan",
- *  "metal" (macOS). */
+ *  "metal" (macOS). GPU names also accept the ":0" suffix. */
 AICORE_CAPI void aicore_sam3_options_set_device(aicore_sam3_options* opts,
                                                 const char* device);
 /** CPU thread count; <= 0 picks the backend default. */
@@ -172,6 +176,44 @@ typedef struct aicore_sam3_box {
     float x1; /**< bottom-right x */
     float y1; /**< bottom-right y */
 } aicore_sam3_box;
+
+/** GeCo exemplar counting uses the last successful image encode. Boxes use
+ *  source-image pixels and must have positive area within the image. The
+ *  result owns normalized raw candidates and source-pixel NMS outputs;
+ *  no segmentation masks or text prompts are involved. NULL reports an error
+ *  through last_error. A non-NULL result may contain zero boxes.
+ *  Last pipeline timings cover this decoder call, excluding the cached encode.
+ */
+typedef struct aicore_sam3_count_result aicore_sam3_count_result;
+AICORE_CAPI aicore_sam3_count_result* aicore_sam3_count_exemplars(
+        aicore_sam3_ctx* ctx, const aicore_sam3_box* boxes, int n_boxes);
+/** RGB8 stride-aware counting. Reuses features only for identical image
+ *  dimensions and content. Common pipeline timings include a fresh encode;
+ *  legacy preprocess_ms reports encode elapsed time (zero on a cache hit). */
+AICORE_CAPI aicore_sam3_count_result* aicore_sam3_count_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_box* boxes,
+        int n_boxes,
+        const aicore_image_view* image);
+AICORE_CAPI void aicore_sam3_count_result_free(
+        aicore_sam3_count_result* result);
+AICORE_CAPI int aicore_sam3_count_result_size(
+        const aicore_sam3_count_result* result);
+AICORE_CAPI int aicore_sam3_count_result_box(
+        const aicore_sam3_count_result* result,
+        int index,
+        aicore_sam3_box* box,
+        float* score);
+/** Candidates retain decoder order, before relative threshold and NMS. */
+AICORE_CAPI int aicore_sam3_count_candidate_size(
+        const aicore_sam3_count_result* result);
+AICORE_CAPI int aicore_sam3_count_candidate_box(
+        const aicore_sam3_count_result* result,
+        int index,
+        aicore_sam3_box* normalized_box,
+        float* score);
+/** Release cached image features while retaining the loaded model. */
+AICORE_CAPI int aicore_sam3_clear_image(aicore_sam3_ctx* ctx);
 
 /** Non-owning view of a binary mask (0/255, 1 byte per pixel). */
 typedef struct aicore_sam3_plane_view {

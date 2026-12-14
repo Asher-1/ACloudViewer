@@ -606,7 +606,7 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent* event) override {
-        auto* item = itemAt(event->pos());
+        auto* item = itemAt(qtCompatMouseEventPosInt(event));
         if (item && !item->data(0).toString().isEmpty() && selected)
             selected(item->data(0).toString());
         QGraphicsView::mousePressEvent(event);

@@ -707,7 +707,7 @@ All three are now handled, and none of the fixes relaxes anything:
 The invocation that reaches a verdict:
 
 ```bash
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda \
   --tasks multi_view_recon --model-budget-mib 2048 \
   --reference multi_view_recon_ggml=<reference checkout>
 ```

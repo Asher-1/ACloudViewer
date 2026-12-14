@@ -28,3 +28,18 @@ patches:
     note: "Per-node CPU F32 vector-dot reduction intent. QuerySplat strict TTO annotates non-aligned F32 reductions to retain pinned-reference arithmetic; unannotated nodes and GPU dispatch are unchanged. Registered everywhere because task graph construction references the shared hint enum."
   - file: 0040-acv-cpu-f32-attention-fma.patch
     note: "Explicit F32 CPU online attention uses rounded FMA for its softmax sum across compilers. Default precision keeps existing arithmetic; QuerySplat's strict encoder annotates its own graph. Require real-image encoder and complete TTO numerical gates."
+
+  - file: 0059-acv-group-norm-hint-api.patch
+    note: "Owner-scoped GroupNorm arithmetic hint at op parameter 2. Existing unhinted graphs and CPU/Vulkan/Metal dispatch retain their arithmetic; the shared symbol is registered on all backends."
+
+  - file: 0061-acv-batch-norm-vocabulary-cpu.patch
+    note: "Append the BatchNorm op to this backend vocabulary without renumbering existing ops."
+
+  - file: 0061-acv-batch-norm-api.patch
+    note: "Unfolded inference BatchNorm over original running statistics; appended op id and shared fallback. Extend the existing owner-scoped elementwise hint to DIV without changing unhinted graphs."
+
+  - file: 0065-acv-sqrt-hint-api.patch
+    note: "Extend the existing owner-scoped STRICT_F32 hint to SQRT. Default arithmetic and non-CUDA dispatch remain unchanged."
+
+  - file: 0070-acv-onnx-f32-hint-api.patch
+    note: "Isolated original ONNX F32 arithmetic intent. Existing STRICT and default hints retain their semantics; registered for shared graph compilation on every backend."

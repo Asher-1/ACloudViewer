@@ -20,7 +20,8 @@ def is_windows() -> bool:
 
 
 def executable_name(name: str) -> str:
-    return name + ".exe" if is_windows() and not name.lower().endswith(".exe") else name
+    return name + ".exe" if is_windows(
+    ) and not name.lower().endswith(".exe") else name
 
 
 def venv_python(root: Path) -> Path:
@@ -45,14 +46,33 @@ def build_configurations(build: Path) -> list[str]:
             if value.strip():
                 single_config.append(value.strip())
         elif variable == "CMAKE_CONFIGURATION_TYPES":
-            configured.extend(item.strip() for item in value.split(";") if item.strip())
+            configured.extend(
+                item.strip() for item in value.split(";") if item.strip())
     ordered: list[str] = []
     requested = os.environ.get("AICORE_BUILD_CONFIG", "").strip()
     for config in ([requested] if requested else []) + single_config + [
-            "Release", "RelWithDebInfo", "Debug", "MinSizeRel"] + configured:
+            "Release", "RelWithDebInfo", "Debug", "MinSizeRel"
+    ] + configured:
         if config and config.lower() not in {item.lower() for item in ordered}:
             ordered.append(config)
     return ordered
+
+
+def binary_runtime_directories(binary: Path) -> list[Path]:
+    """Locate libraries beside a relocated binary and in its build tree."""
+    folder = Path(binary).absolute().parent
+    # Do not resolve symlinks: an isolated build may borrow a cached binary.
+    bin_dir = next(
+        (path for path in (folder, *folder.parents) if path.name == "bin"),
+        None)
+    candidates = [folder]
+    if bin_dir is not None:
+        parts = folder.relative_to(bin_dir).parts
+        config = next((part for part in parts if part != "benchmarks"), "")
+        if config:
+            candidates.append(bin_dir / config)
+        candidates += [bin_dir, bin_dir.parent / "external/lib"]
+    return list(dict.fromkeys(path for path in candidates if path.is_dir()))
 
 
 def runtime_directories(build: Path) -> list[Path]:
@@ -61,13 +81,20 @@ def runtime_directories(build: Path) -> list[Path]:
     directories: list[Path] = []
     for config in build_configurations(build):
         for path in (bin_dir / config,
-                     *(bin_dir / config / group for group in
-                       ("aicore_tests", "plugin_test", "colmap_test", "cloudviewer_test", "examples")),
-                     *(bin_dir / group / config for group in
-                       ("aicore_tests", "plugin_test", "colmap_test", "cloudviewer_test", "examples"))):
+                     *(bin_dir / config / group
+                       for group in ("benchmarks", "aicore_tests",
+                                     "plugin_test", "colmap_test",
+                                     "cloudviewer_test", "examples")),
+                     *(bin_dir / group / config
+                       for group in ("benchmarks", "aicore_tests",
+                                     "plugin_test", "colmap_test",
+                                     "cloudviewer_test", "examples"))):
             if path not in directories:
                 directories.append(path)
-    directories.extend([bin_dir / "aicore_tests", bin_dir / "plugin_test", bin_dir])
+    directories.extend([
+        bin_dir / "benchmarks", bin_dir / "aicore_tests",
+        bin_dir / "plugin_test", bin_dir
+    ])
     return directories
 
 
@@ -84,7 +111,8 @@ def find_binary(build: Path, name: str) -> Path:
 def find_build_tool(build: Path, relative_name: str) -> Path:
     """Find an explicitly grouped tool, accepting legacy and config layouts."""
     relative = Path(relative_name)
-    names = tuple(dict.fromkeys((executable_name(relative.name), relative.name)))
+    names = tuple(dict.fromkeys(
+        (executable_name(relative.name), relative.name)))
     directories = []
     for config in build_configurations(build):
         directories.extend((build / "bin" / config / relative.parent,
@@ -136,8 +164,11 @@ def loader_variable() -> str:
     return "LD_LIBRARY_PATH"
 
 
-def load_shared_library(path: Path, *, global_symbols: bool = False,
-                        runtime_dirs: Iterable[Path] = ()) -> ctypes.CDLL:
+def load_shared_library(
+    path: Path,
+    *,
+    global_symbols: bool = False,
+    runtime_dirs: Iterable[Path] = ()) -> ctypes.CDLL:
     """Keep Windows DLL search registrations alive with the loaded library.
 
     CPython's secure Windows loader does not use PATH for ctypes dependencies.
@@ -151,15 +182,18 @@ def load_shared_library(path: Path, *, global_symbols: bool = False,
     try:
         if is_windows():
             directories = [path.parent, *runtime_dirs]
-            directories.extend(Path(entry) for entry in
-                               os.environ.get("PATH", "").split(os.pathsep) if entry)
+            directories.extend(
+                Path(entry)
+                for entry in os.environ.get("PATH", "").split(os.pathsep)
+                if entry)
             seen = set()
             for directory in directories:
                 directory = Path(directory).absolute()
                 if directory.is_dir() and directory not in seen:
                     handles.append(os.add_dll_directory(str(directory)))
                     seen.add(directory)
-        mode = ctypes.RTLD_GLOBAL if global_symbols and not is_windows() else ctypes.DEFAULT_MODE
+        mode = ctypes.RTLD_GLOBAL if global_symbols and not is_windows(
+        ) else ctypes.DEFAULT_MODE
         library = ctypes.CDLL(str(path), mode=mode)
         library._aicore_dll_directories = handles
         return library
@@ -180,41 +214,49 @@ def windows_reference_path(path: str) -> list[str]:
         except OSError:
             result.append(directory)
             continue
-        if any(name.lower().endswith(".dll") and
-               name.lower().startswith(("aicore", "libaicore", "ggml", "libggml"))
-               for name in names):
+        if any(name.lower().endswith(".dll") and name.lower().startswith((
+                "aicore", "libaicore", "ggml", "libggml")) for name in names):
             continue
         result.append(directory)
     return result
 
 
-def reference_runtime_environment(environment: dict[str, str]) -> dict[str, str]:
+def reference_runtime_environment(
+        environment: dict[str, str]) -> dict[str, str]:
     """Exclude the candidate's loader overrides from an independent reference.
 
     Windows must retain system/framework PATH entries to launch the interpreter;
     Unix can remove its separate library-path override entirely.
     """
     result = environment.copy()
-    for variable in ("GGML_BACKEND_PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"):
+    for variable in ("GGML_BACKEND_PATH", "LD_PRELOAD",
+                     "DYLD_INSERT_LIBRARIES"):
         result.pop(variable, None)
     variable = loader_variable()
     if is_windows():
-        result[variable] = os.pathsep.join(windows_reference_path(result.get(variable, "")))
+        result[variable] = os.pathsep.join(
+            windows_reference_path(result.get(variable, "")))
     else:
         result.pop(variable, None)
     return result
 
 
-def linked_library_paths(binary: Path, environment: dict[str, str]) -> list[Path]:
+def linked_library_paths(binary: Path, environment: dict[str,
+                                                         str]) -> list[Path]:
     """Inspect resolved ELF dependencies; other hosts have no ldd evidence."""
     if not sys.platform.startswith("linux"):
         return []
-    output = subprocess.check_output(["ldd", str(binary)], env=environment, text=True)
-    return [Path(path) for path in re.findall(
-        r"=>\s+(.+?)\s+\(0x[0-9a-fA-F]+\)", output)]
+    output = subprocess.check_output(["ldd", str(binary)],
+                                     env=environment,
+                                     text=True)
+    return [
+        Path(path)
+        for path in re.findall(r"=>\s+(.+?)\s+\(0x[0-9a-fA-F]+\)", output)
+    ]
 
 
-def preload_shared_libraries(directory: Path, stems: Iterable[str]) -> list[ctypes.CDLL]:
+def preload_shared_libraries(directory: Path,
+                             stems: Iterable[str]) -> list[ctypes.CDLL]:
     """Publish a caller-selected Unix dependency chain in the global namespace.
 
     Windows resolves imports through load_shared_library's DLL directories;
@@ -222,15 +264,17 @@ def preload_shared_libraries(directory: Path, stems: Iterable[str]) -> list[ctyp
     """
     if is_windows():
         return []
-    return [load_shared_library(directory / shared_library_names(stem)[0],
-                                global_symbols=True) for stem in stems]
+    return [
+        load_shared_library(directory / shared_library_names(stem)[0],
+                            global_symbols=True) for stem in stems
+    ]
 
 
-def prepend_runtime_paths(environment: dict[str, str], directories: Iterable[Path]) -> None:
+def prepend_runtime_paths(environment: dict[str, str],
+                          directories: Iterable[Path]) -> None:
     """Prepend existing runtime directories with the native list separator."""
     variable = loader_variable()
-    paths = [str(directory) for directory in directories
-             if directory.is_dir()]
+    paths = [str(directory) for directory in directories if directory.is_dir()]
     existing = environment.get(variable)
     if existing:
         paths.append(existing)
@@ -265,8 +309,8 @@ def configured_qt_library_dir(build: Path) -> Path | None:
     for directory in cmake_dirs:
         if len(directory.parents) >= 2:
             qt_lib = directory.parents[1]
-            candidates.extend(([qt_lib.parent / "bin", qt_lib]
-                               if is_windows() else [qt_lib]))
+            candidates.extend(
+                ([qt_lib.parent / "bin", qt_lib] if is_windows() else [qt_lib]))
     for prefix in prefixes:
         candidates.append(prefix / ("bin" if is_windows() else "lib"))
     return next((path.resolve() for path in candidates if path.is_dir()), None)
@@ -279,7 +323,9 @@ def _elf_runtime_dirs(binary: Path) -> list[Path]:
         return []
     try:
         result = subprocess.run([readelf, "-d", str(binary)],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True,
+                                text=True,
+                                timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return []
     dirs: list[Path] = []
@@ -304,7 +350,9 @@ def _macho_runtime_dirs(binary: Path) -> list[Path]:
         return []
     try:
         result = subprocess.run([otool, "-l", str(binary)],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True,
+                                text=True,
+                                timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return []
     dirs: list[Path] = []
@@ -317,7 +365,8 @@ def _macho_runtime_dirs(binary: Path) -> list[Path]:
             # LC_RPATH contains cmdsize between cmd and path in otool -l.
             match = re.fullmatch(r"path\s+(.+?)\s+\(offset\s+\d+\)", stripped)
             if match:
-                entry = match.group(1).replace("@loader_path", str(binary.parent))
+                entry = match.group(1).replace("@loader_path",
+                                               str(binary.parent))
                 if entry:
                     dirs.append(Path(entry))
                 in_rpath = False
@@ -351,8 +400,10 @@ def embedded_qt_library_dir(build: Path) -> Path | None:
         # PE has no runpath; Qt runtimes are deployed next to the binaries.
         candidates.extend(runtime_directories(build))
     else:
-        binaries = [bin_dir / ("libAICore.dylib" if sys.platform == "darwin"
-                               else "libAICore.so")]
+        binaries = [
+            bin_dir /
+            ("libAICore.dylib" if sys.platform == "darwin" else "libAICore.so")
+        ]
         tests_dir = bin_dir / "aicore_tests"
         if tests_dir.is_dir():
             for probe in sorted(tests_dir.iterdir()):
@@ -362,8 +413,8 @@ def embedded_qt_library_dir(build: Path) -> Path | None:
         for binary in binaries:
             if not binary.is_file():
                 continue
-            dirs = (_macho_runtime_dirs(binary) if sys.platform == "darwin"
-                    else _elf_runtime_dirs(binary))
+            dirs = (_macho_runtime_dirs(binary)
+                    if sys.platform == "darwin" else _elf_runtime_dirs(binary))
             candidates.extend(dirs)
     for candidate in candidates:
         try:
@@ -392,8 +443,7 @@ class NativeAssets:
                     ("maximum_attempts", ctypes.c_uint32),
                     ("timeout_seconds", ctypes.c_uint32),
                     ("require_gguf_magic", ctypes.c_uint32),
-                    ("reserved", ctypes.c_uint32),
-                    ("log", ctypes.c_void_p),
+                    ("reserved", ctypes.c_uint32), ("log", ctypes.c_void_p),
                     ("log_user_data", ctypes.c_void_p)]
 
     class Member(ctypes.Structure):
@@ -404,42 +454,55 @@ class NativeAssets:
     def __init__(self, build: Path):
         self.library = load_shared_library(resolve_aicore_library(build))
         self.library.aicore_asset_is_verified.argtypes = [
-            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_int]
+            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint64, ctypes.c_uint64,
+            ctypes.c_int
+        ]
         self.library.aicore_asset_is_verified.restype = ctypes.c_int
         self.library.aicore_asset_prepare_file.argtypes = [
             ctypes.POINTER(self.Request), ctypes.c_void_p, ctypes.c_void_p,
-            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t
+        ]
         self.library.aicore_asset_prepare_file.restype = ctypes.c_int
         self.library.aicore_asset_extract_archive_members.argtypes = [
             ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
             ctypes.POINTER(self.Member), ctypes.c_size_t, ctypes.c_void_p,
-            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t
+        ]
         self.library.aicore_asset_extract_archive_members.restype = ctypes.c_int
 
     def verified(self, path: Path, sha256: str, size: int) -> bool:
-        return bool(self.library.aicore_asset_is_verified(
-            str(path).encode("utf-8"), sha256.encode("ascii"), size, 0, 0))
+        return bool(
+            self.library.aicore_asset_is_verified(
+                str(path).encode("utf-8"), sha256.encode("ascii"), size, 0, 0))
 
     def prepare(self, url: str, destination: Path, sha256: str, size: int,
                 timeout: int, retries: int) -> None:
         urls = (ctypes.c_char_p * 1)(url.encode("utf-8"))
         request = self.Request(ctypes.sizeof(self.Request), 1, urls, 1,
-                               str(destination).encode("utf-8"), sha256.encode("ascii"),
-                               size, 0, retries, timeout, 0, 0)
+                               str(destination).encode("utf-8"),
+                               sha256.encode("ascii"), size, 0, retries,
+                               timeout, 0, 0)
         error = ctypes.create_string_buffer(1024)
-        status = self.library.aicore_asset_prepare_file(
-            ctypes.byref(request), None, None, None, error, len(error))
+        status = self.library.aicore_asset_prepare_file(ctypes.byref(request),
+                                                        None, None, None, error,
+                                                        len(error))
         if status:
-            raise RuntimeError(f"download failed ({status}): {error.value.decode('utf-8', 'replace')}")
+            raise RuntimeError(
+                f"download failed ({status}): {error.value.decode('utf-8', 'replace')}"
+            )
 
     def extract(self, archive: Path, sha256: str, root: Path, members) -> None:
         entries = (self.Member * len(members))(*[
-            self.Member(str(path).encode("utf-8"), digest.encode("ascii"), size)
-            for path, digest, size in members])
+            self.Member(
+                str(path).encode("utf-8"), digest.encode("ascii"), size)
+            for path, digest, size in members
+        ])
         error = ctypes.create_string_buffer(1024)
         status = self.library.aicore_asset_extract_archive_members(
             str(archive).encode("utf-8"), sha256.encode("ascii"),
-            str(root).encode("utf-8"), entries, len(entries),
-            None, None, None, error, len(error))
+            str(root).encode("utf-8"), entries, len(entries), None, None, None,
+            error, len(error))
         if status:
-            raise RuntimeError(f"archive preparation failed ({status}): {error.value.decode('utf-8', 'replace')}")
+            raise RuntimeError(
+                f"archive preparation failed ({status}): {error.value.decode('utf-8', 'replace')}"
+            )

@@ -186,8 +186,139 @@ bool Model::load(const std::string& path, std::string* error) {
     if (gguf_find_key(gguf, "dfine.task") >= 0 &&
         !kv_str(gguf, "dfine.task", &task))
         return fail("invalid dfine.task");
-    if (task != "detect" && task != "segment" && task != "obb")
+    if (task != "detect" && task != "segment" && task != "obb" &&
+        task != "pose" && task != "lane" && task != "classify" &&
+        task != "clip_text" && task != "clip_image")
         return fail("unknown dfine.task");
+    pose = task == "pose";
+    lane = task == "lane";
+    classification = task == "classify";
+    clip_text = task == "clip_text";
+    clip_image = task == "clip_image";
+    embedded_nms = variant == "rtmdet_m_coco_person" || variant == "rtmo_m";
+    if (embedded_nms || lane) image_input = "input";
+    input_height = input_width = image_size;
+    if (clip_text || clip_image) {
+        int size, length;
+        image_input = clip_text ? "text" : "image";
+        if (variant != (clip_text ? "chinese_clip_vit_b16_text"
+                                  : "chinese_clip_vit_b16_image") ||
+            image_size != 224 || num_classes != 1 ||
+            !kv_u32(gguf, "dfine.clip.embedding_size", &size) || size != 512 ||
+            !kv_u32(gguf, "dfine.clip.context_length", &length) || length != 52)
+            return fail("invalid Chinese-CLIP model contract");
+        if (clip_text) {
+            std::vector<std::string> vocabulary;
+            if (!kv_str_array(gguf, "tokenizer.ggml.tokens", &vocabulary) ||
+                vocabulary.size() != 21128)
+                return fail("invalid Chinese-CLIP vocabulary");
+            for (size_t i = 0; i < vocabulary.size(); ++i)
+                clip_vocabulary[vocabulary[i]] = static_cast<int32_t>(i);
+            if (clip_vocabulary["[PAD]"] != 0 ||
+                clip_vocabulary["[UNK]"] != 100 ||
+                clip_vocabulary["[CLS]"] != 101 ||
+                clip_vocabulary["[SEP]"] != 102)
+                return fail("invalid Chinese-CLIP special tokens");
+        }
+    }
+    if (lane) {
+        int cut, offsets, strips, maximum, width, height;
+        float nms;
+        if (variant != "clrnet_tusimple_r18" || num_classes != 1 ||
+            !kv_u32(gguf, "dfine.input_height", &input_height) ||
+            !kv_u32(gguf, "dfine.input_width", &input_width) ||
+            input_height != 320 || input_width != 800 ||
+            !kv_u32(gguf, "dfine.lane.cut_height", &cut) || cut != 160 ||
+            !kv_u32(gguf, "dfine.lane.n_offsets", &offsets) || offsets != 72 ||
+            !kv_u32(gguf, "dfine.lane.n_strips", &strips) || strips != 71 ||
+            !kv_u32(gguf, "dfine.lane.max_lanes", &maximum) || maximum != 5 ||
+            !kv_u32(gguf, "dfine.lane.image_width", &width) || width != 1280 ||
+            !kv_u32(gguf, "dfine.lane.image_height", &height) ||
+            height != 720 || !kv_f32(gguf, "dfine.lane.nms_threshold", &nms) ||
+            nms != 50.f || conf_threshold != .4f)
+            return fail("invalid CLRNet lane contract");
+        const auto samples = gguf_find_key(gguf, "dfine.lane.sample_y");
+        if (samples < 0 || gguf_get_arr_n(gguf, samples) != 56 ||
+            gguf_get_arr_type(gguf, samples) != GGUF_TYPE_INT32)
+            return fail("invalid CLRNet sample_y");
+        const auto* y =
+                static_cast<const int32_t*>(gguf_get_arr_data(gguf, samples));
+        for (int i = 0; i < 56; ++i)
+            if (y[i] != 710 - 10 * i) return fail("invalid CLRNet sample_y");
+    }
+    auto channels = [&](const char* key, std::array<double, 3>& out) {
+        const int64_t k = gguf_find_key(gguf, key);
+        if (k < 0 || gguf_get_arr_n(gguf, k) != 3 ||
+            gguf_get_arr_type(gguf, k) != GGUF_TYPE_FLOAT32)
+            return false;
+        const auto* data =
+                static_cast<const float*>(gguf_get_arr_data(gguf, k));
+        for (int i = 0; i < 3; ++i) out[i] = data[i];
+        return true;
+    };
+    if (classification) {
+        image_input = "input";
+        if (variant != "internimage_l_22kto1k_384" || image_size != 384 ||
+            num_classes != 1000 ||
+            !kv_u32(gguf, "dfine.input_height", &input_height) ||
+            !kv_u32(gguf, "dfine.input_width", &input_width) ||
+            input_height != 384 || input_width != 384 ||
+            !channels("dfine.preprocess.mean", pose_mean) ||
+            !channels("dfine.preprocess.std", pose_std))
+            return fail("invalid InternImage classification contract");
+        const double means[] = {.485, .456, .406};
+        const double stds[] = {.229, .224, .225};
+        for (int i = 0; i < 3; ++i) {
+            if (pose_mean[i] != double(float(means[i])) ||
+                pose_std[i] != double(float(stds[i])))
+                return fail("unsupported InternImage normalization");
+            pose_mean[i] = means[i];
+            pose_std[i] = stds[i];
+        }
+    }
+    if (pose && !embedded_nms) {
+        image_input = "input";
+        if (!kv_u32(gguf, "dfine.input_height", &input_height) ||
+            !kv_u32(gguf, "dfine.input_width", &input_width) ||
+            input_height != 384 || input_width != 288 || num_classes != 133 ||
+            !channels("dfine.preprocess.mean", pose_mean) ||
+            !channels("dfine.preprocess.std", pose_std) ||
+            !kv_f32(gguf, "dfine.pose.simcc_split_ratio", &simcc_split_ratio) ||
+            !kv_f32(gguf, "dfine.pose.padding", &pose_padding) ||
+            simcc_split_ratio != 2.f || pose_padding != 1.25f)
+            return fail("invalid DWPose preprocessing contract");
+        // The source normalizes in numpy float64 before converting to F32.
+        const double means[] = {123.675, 116.28, 103.53};
+        const double stds[] = {58.395, 57.12, 57.375};
+        for (int i = 0; i < 3; ++i) {
+            if (pose_mean[i] != double(float(means[i])) ||
+                pose_std[i] != double(float(stds[i])))
+                return fail("unsupported DWPose channel normalization");
+            pose_mean[i] = means[i];
+            pose_std[i] = stds[i];
+        }
+    }
+    if (embedded_nms) {
+        if (pose != (variant == "rtmo_m") || image_size != 640 ||
+            num_classes != (pose ? 17 : 1) ||
+            !kv_u32(gguf, "dfine.input_height", &input_height) ||
+            !kv_u32(gguf, "dfine.input_width", &input_width) ||
+            input_height != 640 || input_width != 640 ||
+            !channels("dfine.preprocess.mean", pose_mean) ||
+            !channels("dfine.preprocess.std", pose_std))
+            return fail("invalid RTMDet/RTMO input contract");
+        const double means[] = {103.53, 116.28, 123.675};
+        const double stds[] = {57.375, 57.12, 58.395};
+        for (int i = 0; i < 3; ++i) {
+            const double mean = pose ? 0.0 : means[i];
+            const double std = pose ? 1.0 : stds[i];
+            if (pose_mean[i] != double(float(mean)) ||
+                pose_std[i] != double(float(std)))
+                return fail("unsupported RTMDet/RTMO channel normalization");
+            pose_mean[i] = mean;
+            pose_std[i] = std;
+        }
+    }
     segmentation = task == "segment";
     oriented_boxes = task == "obb";
     if (oriented_boxes &&
@@ -215,7 +346,7 @@ bool Model::load(const std::string& path, std::string* error) {
         yolo_nas = !segmentation &&
                    resize == "opencv_linear_nas_center_pad_114_bgr";
         top_left_raw_pixels =
-                yolox ||
+                embedded_nms || yolox ||
                 (!segmentation && resize == "opencv_linear_top_left_pad_one");
         cubic_resize =
                 !segmentation && resize == "opencv_cubic_stretch_original_size";
@@ -226,8 +357,16 @@ bool Model::load(const std::string& path, std::string* error) {
         if (oriented_boxes &&
             resize != "pil_bilinear_aspect_preserving_top_left_pad")
             return fail("unsupported oriented-box preprocessing");
-        if (!oriented_boxes && !stretch_original_size && !top_left_raw_pixels &&
-            !yolo_nas &&
+        if (pose && !embedded_nms && resize != "opencv_affine_bgr_1.25")
+            return fail("unsupported pose preprocessing");
+        if (embedded_nms && resize != "opencv_linear_rgb_top_left_pad_114")
+            return fail("unsupported RTMDet/RTMO preprocessing");
+        if (lane && resize != "opencv_linear_clrnet_crop_bgr")
+            return fail("unsupported lane preprocessing");
+        if (classification && resize != "opencv_linear_rgb_imagenet")
+            return fail("unsupported classification preprocessing");
+        if (!classification && !lane && !pose && !oriented_boxes &&
+            !stretch_original_size && !top_left_raw_pixels && !yolo_nas &&
             resize != (segmentation ? "bilinear_stretch"
                                     : "bilinear_aspect_preserving_centred_pad"))
             return fail("unsupported dfine.preprocess.resize");
@@ -259,7 +398,7 @@ bool Model::load(const std::string& path, std::string* error) {
                 return fail("invalid normalized-box detection contract");
         }
     }
-    if (top_left_raw_pixels || yolo_nas) {
+    if (!embedded_nms && (top_left_raw_pixels || yolo_nas)) {
         std::string suppression;
         if (!kv_str(gguf, "dfine.postprocess.nms", &suppression) ||
             suppression != (yolox      ? "numpy_class_agnostic_inclusive_pixel"
@@ -289,12 +428,14 @@ bool Model::load(const std::string& path, std::string* error) {
         TensorInfo ti;
         for (const auto& d : v["shape"])
             ti.shape.push_back(d.isIntegral() ? d.asInt64() : 1);
-        ti.dtype = name == "orig_target_sizes" ? 7 : 1;
+        ti.dtype = v.isMember("dtype") ? v["dtype"].asInt()
+                                       : (name == "orig_target_sizes" ? 7 : 1);
         ti.host = name == "orig_target_sizes";
         info[name] = ti;
     }
     if (!info.count(image_input) ||
-        (!segmentation && !top_left_raw_pixels && !normalized_cxcywh &&
+        (!clip_text && !clip_image && !classification && !lane && !pose &&
+         !segmentation && !top_left_raw_pixels && !normalized_cxcywh &&
          !yolo_nas && !info.count("orig_target_sizes")))
         return fail("graph inputs do not match the D-FINE task");
     if (gguf_find_key(gguf, "dfine.postprocess.score_transform") >= 0) {
@@ -375,16 +516,19 @@ bool Model::load(const std::string& path, std::string* error) {
         }
     }
 
-    if (!infer_shapes(*this, error)) return false;
-    if (!plan_segments(*this, error)) return false;
+    if (!embedded_nms && !lane) {
+        if (!infer_shapes(*this, error)) return false;
+        if (!plan_segments(*this, error)) return false;
+    }
 
     // Contract checks against the audited topology.
     const TensorInfo* img = find(image_input);
-    if (!img || img->shape.size() != 4 || img->shape[0] != 1 ||
-        img->shape[1] != 3 || img->shape[2] != image_size ||
-        img->shape[3] != image_size)
-        return fail("images input is not [1,3,S,S]");
-    if (segments.empty() || segments.size() > 3)
+    if (!img ||
+        (clip_text ? img->shape != std::vector<int64_t>{1, 52}
+                   : img->shape != std::vector<int64_t>{1, 3, input_height,
+                                                        input_width}))
+        return fail("images input dimensions differ from metadata");
+    if (!embedded_nms && !lane && (segments.empty() || segments.size() > 3))
         return fail("expected one to three device segments");
     AICORE_LOG_INFO("[dfine] ",
                     "loaded %s (%zu nodes, %zu weights, %d classes)",

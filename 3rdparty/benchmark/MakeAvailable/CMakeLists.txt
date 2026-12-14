@@ -10,6 +10,9 @@ else()
 endif()
 
 FetchContent_MakeAvailable(ext_benchmark)
+# Population stamps do not verify reused extracted source content.
+set(SOURCE_DIR "${ext_benchmark_SOURCE_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/../apply_json_context_patch.cmake")
 
 # Set the cache vars introduced by the benchmark lib as advanced to not
 # clutter the CMake interfaces

@@ -1,0 +1,125 @@
+--- a/src/ggml-metal/ggml-metal-device.h
++++ b/src/ggml-metal/ggml-metal-device.h
+@@ -159,6 +159,7 @@
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_bin               (ggml_metal_library_t lib, const struct ggml_tensor * op, int32_t n_fuse);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_bin_one           (ggml_metal_library_t lib, enum ggml_op op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_l2_norm           (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_batch_norm        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_group_norm        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm              (ggml_metal_library_t lib, const struct ggml_tensor * op, int32_t n_fuse);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm_scale        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -2329,6 +2329,14 @@
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_batch_norm(ggml_metal_library_t lib, const ggml_tensor * op) {
++    GGML_ASSERT(op->op == GGML_OP_BATCH_NORM);
++    const char * name = "kernel_batch_norm_f32";
++    auto res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_group_norm(ggml_metal_library_t lib, const ggml_tensor * op) {
+     assert(op->op == GGML_OP_GROUP_NORM);
+ 
+--- a/src/ggml-metal/ggml-metal-ops.h
++++ b/src/ggml-metal/ggml-metal-ops.h
+@@ -79,6 +79,7 @@
+ int ggml_metal_op_bin               (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_silu_back         (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_l2_norm           (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_batch_norm        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_group_norm        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_norm              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_rope              (ggml_metal_op_t ctx, int idx);
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -410,6 +410,10 @@
+         case GGML_OP_L2_NORM:
+             {
+                 n_fuse = ggml_metal_op_l2_norm(ctx, idx);
++            } break;
++        case GGML_OP_BATCH_NORM:
++            {
++                n_fuse = ggml_metal_op_batch_norm(ctx, idx);
+             } break;
+         case GGML_OP_GROUP_NORM:
+             {
+@@ -4480,6 +4484,22 @@
+     return 1;
+ }
+ 
++int ggml_metal_op_batch_norm(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    ggml_metal_kargs_batch_norm args = {
++        (uint64_t) ggml_nelements(op), (uint64_t) (op->ne[0] * op->ne[1]), (uint64_t) op->ne[2],
++    };
++    auto pipeline = ggml_metal_library_get_pipeline_batch_norm(ctx->lib, op);
++    const int nth = std::min(256, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
++    ggml_metal_encoder_set_pipeline(ctx->enc, pipeline);
++    ggml_metal_encoder_set_bytes(ctx->enc, &args, sizeof(args), 0);
++    for (int i = 0; i < 6; ++i)
++        ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op->src[i]), i + 1);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op), 7);
++    ggml_metal_encoder_dispatch_threadgroups(ctx->enc, (args.n + nth - 1) / nth, 1, 1, nth, 1, 1);
++    return 1;
++}
++
+ int ggml_metal_op_group_norm(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+--- a/src/ggml-metal/ggml-metal-impl.h
++++ b/src/ggml-metal/ggml-metal-impl.h
+@@ -1452,4 +1452,11 @@
+     int64_t ne;
+ } ggml_metal_kargs_silu_back;
+ 
++
++typedef struct {
++    uint64_t n;
++    uint64_t spatial;
++    uint64_t channels;
++} ggml_metal_kargs_batch_norm;
+ #endif // GGML_METAL_IMPL
++
+--- a/src/ggml-metal/ggml-metal-device.m
++++ b/src/ggml-metal/ggml-metal-device.m
+@@ -1673,6 +1673,11 @@
+                    op->src[1]->type == GGML_TYPE_F32;
+         case GGML_OP_SUM:
+             return has_simdgroup_reduction && ggml_is_contiguous(op->src[0]);
++        case GGML_OP_BATCH_NORM:
++            for (int i = 0; i < 6; ++i) {
++                if (op->src[i]->type != GGML_TYPE_F32 || !ggml_is_contiguous(op->src[i])) return false;
++            }
++            return op->type == GGML_TYPE_F32 && ggml_is_contiguous(op);
+         case GGML_OP_TRI:
+             return ggml_is_contiguous_rows(op->src[0]);
+         case GGML_OP_SUM_ROWS:
+--- a/src/ggml-metal/kernels/norm.metal
++++ b/src/ggml-metal/kernels/norm.metal
+@@ -326,3 +326,21 @@
+         dst_b[j] *= scale;
+     }
+ }
++
++kernel void kernel_batch_norm_f32(
++        constant ggml_metal_kargs_batch_norm & args [[buffer(0)]],
++        device const float * x [[buffer(1)]],
++        device const float * gamma [[buffer(2)]],
++        device const float * beta [[buffer(3)]],
++        device const float * mean [[buffer(4)]],
++        device const float * var [[buffer(5)]],
++        device const float * epsilon [[buffer(6)]],
++        device float * y [[buffer(7)]],
++        uint i [[thread_position_in_grid]]) {
++    if (i >= args.n) return;
++    const uint64_t c = (i / args.spatial) % args.channels;
++    const float variance = var[c] + epsilon[0];
++    const float center = x[i] - mean[c];
++    const float scaled = gamma[c] * center;
++    y[i] = fma(scaled, rsqrt(variance), beta[c]);
++}

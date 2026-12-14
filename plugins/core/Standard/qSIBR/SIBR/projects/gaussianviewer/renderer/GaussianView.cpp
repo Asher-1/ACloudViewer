@@ -69,26 +69,73 @@ int loadPlyFromStream(std::istream& infile,
     if (!infile.good())
         SIBR_ERR << "Unable to read Gaussian PLY data from stream" << std::endl;
 
-    // "Parse" header (it has to be a specific format anyway)
+    // Gaussian exporters may omit normals or reorder the float properties.
+    // Resolve the stored columns before decoding the vertex payload.
     std::string buff;
     std::getline(infile, buff);
-    std::getline(infile, buff);
+    if (buff != "ply" && buff != "ply\r")
+        SIBR_ERR << "Invalid Gaussian PLY signature" << std::endl;
+    int count = 0;
+    bool binary = false, vertices = false, header = false;
+    std::vector<std::string> properties;
+    while (std::getline(infile, buff)) {
+        std::istringstream line(buff);
+        std::string key, type, name;
+        line >> key;
+        if (key == "format") {
+            line >> type >> name;
+            binary = type == "binary_little_endian" && name == "1.0";
+        } else if (key == "element") {
+            line >> name;
+            vertices = name == "vertex";
+            if (vertices) line >> count;
+        } else if (key == "property" && vertices) {
+            line >> type >> name;
+            if ((type != "float" && type != "float32") || name.empty())
+                SIBR_ERR << "Gaussian PLY vertex properties must be floats"
+                         << std::endl;
+            properties.push_back(name);
+        } else if (key == "end_header") {
+            header = true;
+            break;
+        }
+    }
+    if (!header || !binary || count <= 0)
+        SIBR_ERR << "Invalid binary Gaussian PLY header" << std::endl;
 
-    std::string dummy;
-    std::getline(infile, buff);
-    std::stringstream ss(buff);
-    int count;
-    ss >> dummy >> dummy >> count;
+    std::vector<std::string> fields = {"x", "y", "z"};
+    for (int j = 0; j < 3; ++j) fields.push_back("f_dc_" + std::to_string(j));
+    for (int j = 0; j < 3 * ((D + 1) * (D + 1) - 1); ++j)
+        fields.push_back("f_rest_" + std::to_string(j));
+    fields.push_back("opacity");
+    for (int j = 0; j < 3; ++j) fields.push_back("scale_" + std::to_string(j));
+    for (int j = 0; j < 4; ++j) fields.push_back("rot_" + std::to_string(j));
+    std::vector<size_t> offsets;
+    for (const auto& field : fields) {
+        const auto found =
+                std::find(properties.begin(), properties.end(), field);
+        if (found == properties.end())
+            SIBR_ERR << "Missing Gaussian PLY property: " << field << std::endl;
+        offsets.push_back(found - properties.begin());
+    }
 
     // Output number of Gaussians contained
     SIBR_LOG << "Loading " << count << " Gaussian splats" << std::endl;
 
-    while (std::getline(infile, buff))
-        if (buff.compare("end_header") == 0) break;
-
-    // Read all Gaussians at once (AoS)
     std::vector<RichPoint<D>> points(count);
-    infile.read((char*)points.data(), count * sizeof(RichPoint<D>));
+    std::vector<float> values(properties.size());
+    for (auto& point : points) {
+        if (!infile.read(reinterpret_cast<char*>(values.data()),
+                         values.size() * sizeof(float)))
+            SIBR_ERR << "Truncated Gaussian PLY vertex payload" << std::endl;
+        size_t column = 0;
+        for (int j = 0; j < 3; ++j) point.pos[j] = values[offsets[column++]];
+        for (float& value : point.shs.shs) value = values[offsets[column++]];
+        point.opacity = values[offsets[column++]];
+        for (float& value : point.scale.scale)
+            value = values[offsets[column++]];
+        for (float& value : point.rot.rot) value = values[offsets[column++]];
+    }
 
     // Resize our SoA data
     pos.resize(count);

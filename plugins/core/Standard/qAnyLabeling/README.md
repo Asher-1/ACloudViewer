@@ -104,12 +104,19 @@ The embedded model panel (`Ctrl+A`) consumes the public AICore catalogs; the
 runtime catalog remains the single source of truth for selectable files
 ([MODEL_MATRIX.md](MODEL_MATRIX.md)).
 
-Current parity status (2026-12-10): the frozen upstream inventory contains
+Current parity status (2026-12-11): the frozen upstream inventory contains
 204 configurations, 91 registered adapters and two custom-only loaders. The
 ledger has 185 configurations with declared checkpoint matches, 187 with
-verified source-role bindings and seventeen with unbound roles; these counts do
-not establish completed workflows. Complete numeric/backend, dual-Qt visual/interaction
-and native three-platform host delivery acceptance remain open. Python wheel
+verified source-role bindings, seventeen with unbound roles, and zero fully
+accepted configurations; these counts do not establish completed workflows.
+The rebuilt Qt5 `build_app` candidate passed all 176 registered qAnyLabeling
+tests and every recorded selected upstream comparison. Its strict runner receipt
+remains `INCOMPLETE` because an unrelated AICore source file changed after that
+build; the exact tested candidate artifact verdict is retained separately.
+The later cleanup of obsolete translation messages has passed XML parsing but
+still needs a Qt5 resource rebuild.
+Complete numeric/backend, Qt5 visual/interaction, Qt6 visual/interaction and
+native three-platform host delivery acceptance remain open. Python wheel
 bindings, tests and distribution belong to another workspace and are outside
 this plugin workstream. See [UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md).
 

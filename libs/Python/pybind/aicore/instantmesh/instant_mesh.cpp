@@ -30,6 +30,55 @@ void pybind_aicore_instantmesh_InstantMesh(pybind11::module& ai) {
                     "enables the existing background-removal stage.",
                     py::call_guard<py::gil_scoped_release>());
 
+    instantmesh.def_static(
+            "preprocess_image",
+            [](py::array image, int out_size) {
+                BorrowedImage input(std::move(image));
+                std::vector<uint8_t> rgb;
+                {
+                    py::gil_scoped_release release;
+                    rgb = aicore::InstantMeshSession::PreprocessImage(
+                            input.view(), out_size);
+                }
+                auto result = planeArray(rgb, out_size, out_size * 3);
+                result.resize({out_size, out_size, 3});
+                return result;
+            },
+            "image"_a, "out_size"_a,
+            "Composite alpha over white and center-crop into an owned uint8 "
+            "RGB array.");
+    instantmesh.def_static(
+            "bake_glb",
+            [](py::object vertices, py::object triangles, py::object uvs,
+               py::object texture) {
+                auto mesh = meshInput(vertices, triangles, py::none());
+                if (!uvs.is_none())
+                    mesh.uv = matrixVector<float>(uvs, 2, "uvs");
+                if (!texture.is_none()) {
+                    auto pixels =
+                            py::array_t<uint8_t, py::array::c_style>::ensure(
+                                    texture);
+                    if (!pixels || pixels.ndim() != 3 || pixels.shape(2) != 4 ||
+                        pixels.shape(0) > INT32_MAX ||
+                        pixels.shape(1) > INT32_MAX)
+                        throw py::value_error(
+                                "texture must have shape (H,W,4) and dtype "
+                                "uint8");
+                    mesh.texture_height = pixels.shape(0);
+                    mesh.texture_width = pixels.shape(1);
+                    mesh.texture.assign(pixels.data(),
+                                        pixels.data() + pixels.size());
+                }
+                std::vector<uint8_t> bytes;
+                {
+                    py::gil_scoped_release release;
+                    bytes = aicore::InstantMeshSession::BakeGlb(mesh);
+                }
+                return meshBytes(bytes);
+            },
+            "vertices"_a, "triangles"_a, "uvs"_a = py::none(),
+            "texture"_a = py::none(),
+            "Bake geometry and optional UV/RGBA texture into GLB bytes.");
     bindSessionLifetime(instantmesh);
 
     instantmesh.def(

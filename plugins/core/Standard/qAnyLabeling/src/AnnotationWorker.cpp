@@ -224,6 +224,11 @@ void AnnotationWorker::releaseMainModel() {
     m_groundingSegmenter = nullptr;
     aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_classifierContext));
     m_classifierContext = nullptr;
+    aicore_dfine_free(static_cast<aicore_dfine_ctx*>(m_clipContext));
+    m_clipContext = nullptr;
+    m_clipImagePath.clear();
+    m_clipTextPath.clear();
+    m_clipClasses.clear();
     if (m_landmarkContext)
         aicore_facedetect_free(
                 static_cast<aicore_facedetect_ctx*>(m_landmarkContext));
@@ -339,6 +344,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             : task.startsWith(QStringLiteral("florence2-"))
                     ? ModelKind::VisionLanguage
             : task == QStringLiteral("groundingdino") ||
+                            task == QStringLiteral("upn") ||
                             (task == QStringLiteral("grounding-sam2") ||
                              task == QStringLiteral("grounding-sam")) ||
                             task == QStringLiteral("openvision")
@@ -466,7 +472,11 @@ void AnnotationWorker::infer(const QString& modelPath,
             }
             aicore_dfine_options_set_device(options, deviceBytes.constData());
             aicore_dfine_options_set_threads(options, kInferenceThreads);
-            m_context = aicore_dfine_load_opts(pathBytes.constData(), options);
+            m_context = task == QStringLiteral("dfine-pose")
+                                ? aicore_dfine_load_pose_pipeline_opts(
+                                          pathBytes.constData(), options)
+                                : aicore_dfine_load_opts(pathBytes.constData(),
+                                                         options);
             aicore_dfine_options_free(options);
             if (!m_context) {
                 result.error =
@@ -519,9 +529,11 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             const bool openvision = task == QStringLiteral("openvision");
-            if (openvision !=
-                (QString::fromLatin1(aicore_grounding_context_family(
-                         context)) == QStringLiteral("openvision"))) {
+            const QString family = QString::fromLatin1(
+                    aicore_grounding_context_family(context));
+            if (openvision != (family == QStringLiteral("openvision")) ||
+                (task == QStringLiteral("upn")) !=
+                        (family == QStringLiteral("upn-large"))) {
                 result.error = tr(
                         "The selected grounding model has a different family");
                 aicore_grounding_free(context);
@@ -912,6 +924,13 @@ void AnnotationWorker::infer(const QString& modelPath,
                 aicore_yolo_options_set_visual_prompts(
                         options, boxes.data(),
                         int32_t(prompt.visualPrompts.size()));
+                // The frozen YOLOE adapter treats every mark as another
+                // example of object0, combining their masks before SAVPE.
+                const int32_t boxCount =
+                        aicore_yolo_options_get_visual_prompt_count(options);
+                const std::vector<int32_t> classes(size_t(boxCount), 0);
+                aicore_yolo_options_set_visual_prompt_classes(
+                        options, classes.data(), boxCount);
             }
             std::vector<QByteArray> names;
             std::vector<const char*> classPointers;
@@ -981,10 +1000,123 @@ void AnnotationWorker::infer(const QString& modelPath,
             return;
         }
         const int modelType = aicore_sam3_context_model_type(context);
+        if (modelType == AICORE_SAM3_MODEL_GECO) {
+            QVector<QRectF> exemplars = prompt.exemplarBoxes;
+            if (exemplars.isEmpty() && prompt.useBox)
+                exemplars.append(prompt.box);
+            result.replaceShapes = false;
+            if (!exemplars.isEmpty()) {
+                std::vector<aicore_sam3_box> boxes;
+                for (const auto& box : exemplars)
+                    boxes.push_back({float(box.left()), float(box.top()),
+                                     float(box.right()), float(box.bottom())});
+                const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
+                const aicore_image_view view{
+                        rgb.constBits(), rgb.width(), rgb.height(),
+                        size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
+                auto* counted = aicore_sam3_count_image_view(
+                        context, boxes.data(), int(boxes.size()), &view);
+                if (!counted)
+                    result.error =
+                            QString::fromUtf8(aicore_sam3_last_error(context));
+                else {
+                    for (int i = 0; i < aicore_sam3_count_result_size(counted);
+                         ++i) {
+                        aicore_sam3_box box{};
+                        float score = 0.f;
+                        if (aicore_sam3_count_result_box(counted, i, &box,
+                                                         &score))
+                            continue;
+                        AnnotationShape shape;
+                        shape.type = QStringLiteral("rectangle");
+                        shape.label = QStringLiteral("AUTOLABEL_OBJECT");
+                        const qreal x0 = qBound(0., double(box.x0),
+                                                double(image.width() - 1));
+                        const qreal y0 = qBound(0., double(box.y0),
+                                                double(image.height() - 1));
+                        const qreal x1 = qBound(0., double(box.x1),
+                                                double(image.width() - 1));
+                        const qreal y1 = qBound(0., double(box.y1),
+                                                double(image.height() - 1));
+                        shape.points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+                        result.shapes.append(shape);
+                    }
+                    aicore_sam3_count_result_free(counted);
+                }
+                aicore_sam3_timings timings{};
+                if (!aicore_sam3_last_timings(context, &timings))
+                    result.samEncodeMs = timings.preprocess_ms;
+            }
+            const char* resolved = aicore_sam3_context_backend_name(context);
+            result.device = resolved ? QString::fromUtf8(resolved) : device;
+            emit finished(result);
+            return;
+        }
         const bool sam2 = modelType == AICORE_SAM3_MODEL_SAM2;
         const bool originalSam = modelType == AICORE_SAM3_MODEL_SAM;
         const bool samHQ = modelType == AICORE_SAM3_MODEL_SAM_HQ;
+        const bool samMed2d = modelType == AICORE_SAM3_MODEL_SAM_MED2D;
+        const bool edgeSam = modelType == AICORE_SAM3_MODEL_EDGE_SAM;
+        const bool efficientVitSam =
+                modelType == AICORE_SAM3_MODEL_EFFICIENTVIT_SAM;
         const bool textPrompt = task == QStringLiteral("sam3-pcs");
+        const bool classifyCrop =
+                edgeSam && !prompt.automaticMasks &&
+                !prompt.clipClasses.isEmpty() &&
+                (prompt.groundingOutput == QStringLiteral("rectangle") ||
+                 prompt.groundingOutput == QStringLiteral("rotation"));
+        if (classifyCrop) {
+            if (m_clipImagePath != prompt.clipImageModelPath ||
+                m_clipTextPath != prompt.clipTextModelPath) {
+                aicore_dfine_free(
+                        static_cast<aicore_dfine_ctx*>(m_clipContext));
+                m_clipContext = nullptr;
+                m_clipClasses.clear();
+                m_clipImagePath = prompt.clipImageModelPath;
+                m_clipTextPath = prompt.clipTextModelPath;
+            }
+            if (!m_clipContext) {
+                aicore_dfine_options* options = aicore_dfine_options_new();
+                if (options) {
+                    const QByteArray selectedDevice = device.toUtf8();
+                    aicore_dfine_options_set_device(options,
+                                                    selectedDevice.constData());
+                    aicore_dfine_options_set_threads(options,
+                                                     kInferenceThreads);
+                    m_clipContext = aicore_dfine_load_clip_opts(
+                            m_clipImagePath.toUtf8().constData(),
+                            m_clipTextPath.toUtf8().constData(), options);
+                    aicore_dfine_options_free(options);
+                }
+            }
+            auto* clip = static_cast<aicore_dfine_ctx*>(m_clipContext);
+            if (!aicore_dfine_is_ready(clip)) {
+                result.error = QString::fromUtf8(aicore_dfine_last_error(clip));
+                if (result.error.isEmpty())
+                    result.error = tr("Cannot load Chinese-CLIP");
+                aicore_dfine_free(clip);
+                m_clipContext = nullptr;
+                emit finished(result);
+                return;
+            }
+            if (m_clipClasses != prompt.clipClasses) {
+                std::vector<QByteArray> labels;
+                std::vector<const char*> names;
+                for (const QString& label : prompt.clipClasses)
+                    labels.push_back(label.toUtf8());
+                for (const auto& label : labels)
+                    names.push_back(label.constData());
+                if (aicore_dfine_clip_set_classes(clip, names.data(),
+                                                  names.size()) != 0) {
+                    m_clipClasses.clear();
+                    result.error =
+                            QString::fromUtf8(aicore_dfine_last_error(clip));
+                    emit finished(result);
+                    return;
+                }
+                m_clipClasses = prompt.clipClasses;
+            }
+        }
         if (!prompt.automaticMasks &&
             (textPrompt ? prompt.text.isEmpty()
                         : (prompt.positive.isEmpty() &&
@@ -1080,7 +1212,8 @@ void AnnotationWorker::infer(const QString& modelPath,
                                     ? externalMaskContours(
                                               data, mask.width, mask.height,
                                               mask.row_stride_bytes, 100)
-                            : sam2 || originalSam || samHQ
+                            : sam2 || originalSam || samHQ || samMed2d ||
+                                            edgeSam || efficientVitSam
                                     ? refinedMaskPolygons(data, mask.width,
                                                           mask.height,
                                                           mask.row_stride_bytes,
@@ -1098,13 +1231,21 @@ void AnnotationWorker::infer(const QString& modelPath,
                                     ? QStringLiteral("polygon")
                                     : prompt.groundingOutput;
                     if (!prompt.automaticMasks && !sam2 && !originalSam &&
-                        !samHQ && !polygons.isEmpty() &&
-                        polygons.first().size() < 3)
+                        !samHQ && !samMed2d && !edgeSam && !efficientVitSam &&
+                        !polygons.isEmpty() && polygons.first().size() < 3)
                         polygons.clear();
+                    QRect cropBounds;
+                    if (classifyCrop && !polygons.isEmpty()) {
+                        QRectF bounds =
+                                QPolygonF(polygons.first()).boundingRect();
+                        bounds.adjust(0, 0, 1, 1);
+                        cropBounds = bounds.toRect().intersected(rgb.rect());
+                    }
                     if (!prompt.automaticMasks &&
                         output == QStringLiteral("rectangle")) {
                         QPolygonF all;
-                        if (samHQ && !polygons.isEmpty())
+                        if ((samHQ || samMed2d || edgeSam || efficientVitSam) &&
+                            !polygons.isEmpty())
                             all = QPolygonF(polygons.first());
                         else
                             for (const auto& polygon : polygons)
@@ -1152,6 +1293,47 @@ void AnnotationWorker::infer(const QString& modelPath,
                             shape.points.clear();
                             applyMaskRotation(shape, polygon);
                         }
+                        if (classifyCrop) {
+                            auto* clip = static_cast<aicore_dfine_ctx*>(
+                                    m_clipContext);
+                            if (cropBounds.isEmpty()) {
+                                result.error = tr("Empty Chinese-CLIP crop");
+                                break;
+                            }
+                            const aicore_image_view crop{
+                                    rgb.constScanLine(cropBounds.y()) +
+                                            3 * cropBounds.x(),
+                                    cropBounds.width(), cropBounds.height(),
+                                    size_t(rgb.bytesPerLine()),
+                                    AICORE_IMAGE_RGB8};
+                            if (aicore_dfine_clip_classify_image(clip, &crop) !=
+                                0) {
+                                result.error = QString::fromUtf8(
+                                        aicore_dfine_last_error(clip));
+                                if (result.error.isEmpty())
+                                    result.error =
+                                            tr("Empty Chinese-CLIP crop");
+                                break;
+                            }
+                            size_t count = 0;
+                            const float* probabilities =
+                                    aicore_dfine_clip_probabilities(clip,
+                                                                    &count);
+                            if (!probabilities ||
+                                count != size_t(prompt.clipClasses.size())) {
+                                result.error =
+                                        tr("Invalid Chinese-CLIP "
+                                           "classification result");
+                                break;
+                            }
+                            const size_t label =
+                                    std::max_element(probabilities,
+                                                     probabilities + count) -
+                                    probabilities;
+                            shape.extra.insert(
+                                    QStringLiteral("cache_label"),
+                                    prompt.clipClasses.at(int(label)));
+                        }
                         shape.mask = instanceMask(
                                 static_cast<const uint8_t*>(mask.data),
                                 mask.width, mask.height, mask.row_stride_bytes,
@@ -1167,10 +1349,18 @@ void AnnotationWorker::infer(const QString& modelPath,
                             shape.type == QStringLiteral("rotation"))
                             break;
                     }
+                    if (!result.error.isEmpty()) break;
                 }
                 aicore_sam3_seg_result_free(segment);
+                if (!result.error.isEmpty()) {
+                    result.shapes.clear();
+                    break;
+                }
             }
         }
+        aicore_sam3_timings timings{};
+        if (aicore_sam3_last_timings(context, &timings) == 0)
+            result.samEncodeMs = timings.preprocess_ms;
         const char* resolved = aicore_sam3_context_backend_name(context);
         result.device = resolved ? QString::fromUtf8(resolved) : device;
         if (prompt.automaticMasks && aicore_cancel_requested()) {
@@ -2142,6 +2332,8 @@ void AnnotationWorker::infer(const QString& modelPath,
     }
     if (kind == ModelKind::Grounding) {
         auto* context = static_cast<aicore_grounding_ctx*>(m_context);
+        const bool upn = task == QStringLiteral("upn");
+        if (upn) result.replaceShapes = true;
         const bool openvision = task == QStringLiteral("openvision");
         const bool groundingSam = (task == QStringLiteral("grounding-sam2") ||
                                    task == QStringLiteral("grounding-sam"));
@@ -2178,8 +2370,17 @@ void AnnotationWorker::infer(const QString& modelPath,
                 output(nullptr, aicore_grounding_result_free);
         if (!segment) {
             aicore_grounding_result* raw = nullptr;
-            const int status = aicore_grounding_infer_image(
-                    context, &view, &detectionRequest, &raw);
+            auto proposalRequest = aicore_grounding_default_proposal_request();
+            proposalRequest.mode = prompt.fineGrainedProposals
+                                           ? AICORE_GROUNDING_PROPOSAL_FINE
+                                           : AICORE_GROUNDING_PROPOSAL_COARSE;
+            proposalRequest.score_threshold = float(confidence);
+            proposalRequest.iou_threshold = float(prompt.iouThreshold);
+            const int status =
+                    upn ? aicore_grounding_propose_image(context, &view,
+                                                         &proposalRequest, &raw)
+                        : aicore_grounding_infer_image(context, &view,
+                                                       &detectionRequest, &raw);
             output.reset(raw);
             if (status != 0 || !output) {
                 result.error =
@@ -2568,6 +2769,61 @@ void AnnotationWorker::infer(const QString& modelPath,
     }
     if (dfine) {
         auto* context = static_cast<aicore_dfine_ctx*>(m_context);
+        if (aicore_dfine_context_has_classification(context)) {
+            result.replaceShapes = false;
+            if (aicore_dfine_classify_image(context, &view) != 0) {
+                result.error =
+                        QString::fromUtf8(aicore_dfine_last_error(context));
+            } else {
+                const int count = aicore_dfine_classification_count(context);
+                int best = 0;
+                float maximum = -1.f;
+                for (int i = 0; i < count; ++i) {
+                    aicore_dfine_classification item{};
+                    aicore_dfine_classification_at(context, i, &item);
+                    if (item.probability > maximum) {
+                        maximum = item.probability;
+                        best = i;
+                    }
+                }
+                for (int i = 0; i < count; ++i) {
+                    aicore_dfine_classification item{};
+                    aicore_dfine_classification_at(context, i, &item);
+                    result.flags.insert(QString::fromUtf8(item.class_name),
+                                        i == best);
+                }
+                result.hasFlags = true;
+            }
+            const char* resolved = aicore_dfine_context_device(context);
+            result.device = resolved ? QString::fromUtf8(resolved) : device;
+            emit finished(result);
+            return;
+        }
+        if (aicore_dfine_context_has_lanes(context)) {
+            if (aicore_dfine_detect_lanes_image(context, &view) != 0) {
+                result.error =
+                        QString::fromUtf8(aicore_dfine_last_error(context));
+            } else {
+                for (int i = 0; i < aicore_dfine_lane_count(context); ++i) {
+                    const int n = aicore_dfine_lane_point_count(context, i);
+                    if (n < 2) continue;
+                    aicore_dfine_lane_point first{}, last{};
+                    aicore_dfine_lane_point_at(context, i, 0, &first);
+                    aicore_dfine_lane_point_at(context, i, n - 1, &last);
+                    AnnotationShape shape;
+                    shape.type = QStringLiteral("line");
+                    shape.label = QStringLiteral("lane%1").arg(i + 1);
+                    shape.points = {QPointF(first.x, first.y),
+                                    QPointF(last.x, last.y)};
+                    result.shapes.append(shape);
+                }
+            }
+            const char* resolved = aicore_dfine_context_device(context);
+            result.device = resolved ? QString::fromUtf8(resolved) : device;
+            emit finished(result);
+            return;
+        }
+        const bool pose = aicore_dfine_context_has_pose(context);
         const bool oriented = aicore_dfine_context_has_oriented_boxes(context);
         if (aicore_dfine_context_has_segmentation(context) &&
             prompt.groundingOutput != QStringLiteral("polygon") &&
@@ -2607,6 +2863,48 @@ void AnnotationWorker::infer(const QString& modelPath,
             for (int i = 0; i < count; ++i) {
                 aicore_dfine_detection box{};
                 if (aicore_dfine_detection_at(context, i, &box) != 0) continue;
+                if (pose) {
+                    const int count =
+                            aicore_dfine_detection_keypoint_count(context, i);
+                    const bool coco =
+                            QString::fromUtf8(
+                                    aicore_dfine_context_variant(context)) ==
+                            QLatin1String("rtmdet_m_coco_person");
+                    if (coco) {
+                        AnnotationShape rectangle;
+                        rectangle.type = QStringLiteral("rectangle");
+                        rectangle.label = QStringLiteral("person");
+                        rectangle.points = {QPointF(int(box.x1), int(box.y1)),
+                                            QPointF(int(box.x2), int(box.y1)),
+                                            QPointF(int(box.x2), int(box.y2)),
+                                            QPointF(int(box.x1), int(box.y2))};
+                        rectangle.extra.insert(QStringLiteral("group_id"), i);
+                        result.shapes.append(rectangle);
+                    }
+                    for (int k = 0; k < count; ++k) {
+                        aicore_dfine_keypoint point{};
+                        if (aicore_dfine_detection_keypoint_at(context, i, k,
+                                                               &point) != 0 ||
+                            (coco ? point.score < .3f : point.score <= .3f))
+                            continue;
+                        AnnotationShape shape;
+                        shape.type = QStringLiteral("point");
+                        shape.label = QString::fromUtf8(
+                                aicore_dfine_detection_keypoint_name(context, i,
+                                                                     k));
+                        shape.points = {
+                                coco ? QPointF(int(point.x - int(box.x1)) +
+                                                       int(box.x1),
+                                               int(point.y - int(box.y1)) +
+                                                       int(box.y1))
+                                     : QPointF(point.x, point.y)};
+                        shape.extra.insert(QStringLiteral("group_id"), i);
+                        shape.extra.insert(QStringLiteral("score"),
+                                           double(point.score));
+                        result.shapes.append(shape);
+                    }
+                    continue;
+                }
                 AnnotationShape shape;
                 shape.type = QStringLiteral("rectangle");
                 shape.label = className(box.class_name, int(box.class_id));

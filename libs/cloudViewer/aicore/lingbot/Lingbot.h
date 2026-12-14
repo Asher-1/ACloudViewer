@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -37,8 +38,12 @@ public:
             const std::vector<aicore_image_view>& images,
             const std::vector<uint8_t>& sky_masks = {},
             int mask_width = 0,
-            int mask_height = 0);
+            int mask_height = 0,
+            const std::function<void(const MultiViewResult&)>& frame_callback =
+                    {});
     void Reset();
+    std::string GetDevice() const;
+    static uint64_t DeviceTotalMemory(const std::string& device);
     void Close();
 
 private:

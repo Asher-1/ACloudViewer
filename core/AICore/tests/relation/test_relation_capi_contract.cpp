@@ -163,3 +163,70 @@ TEST(RelationCApiContract, OwnedCacheNullReleaseAndIdempotentShutdown) {
     aicore_relation_shutdown();
     aicore_relation_shutdown();
 }
+
+TEST(RelationCApiContract,
+     SharedObjectSelectionRejectsDuplicatesAndBadBuffers) {
+    const float boxes[] = {0,  0,  100, 100, 10, 10, 30, 30,
+                           11, 11, 29,  29,  60, 60, 80, 80};
+    const float scores[] = {.99f, .9f, .8f, .7f};
+    size_t count = 99;
+    ASSERT_EQ(aicore_relation_select_objects(boxes, scores, 4, 24, 100, 100,
+                                             .85f, .7f, nullptr, 0, &count),
+              0);
+    ASSERT_EQ(count, 2);
+    uint32_t selected[] = {99, 99};
+    ASSERT_LT(aicore_relation_select_objects(boxes, scores, 4, 24, 100, 100,
+                                             .85f, .7f, selected, 1, &count),
+              0);
+    EXPECT_EQ(selected[0], 99);
+    ASSERT_EQ(aicore_relation_select_objects(boxes, scores, 4, 24, 100, 100,
+                                             .85f, .7f, selected, 2, &count),
+              0);
+    EXPECT_EQ(selected[0], 1);
+    EXPECT_EQ(selected[1], 3);
+    ASSERT_LT(aicore_relation_select_objects(boxes, scores, 4, 0, 100, 100,
+                                             .85f, .7f, selected, 2, &count),
+              0);
+    EXPECT_EQ(count, 0);
+}
+
+TEST(RelationCApiContract, SharedDecodeCalibratesRanksAndDeduplicates) {
+    const char* names[] = {"riding", "riding on", "near"};
+    const aicore_relation_edge semantic[] = {
+            {0, 1, 0, .8f}, {0, 1, 1, .75f}, {2, 1, 0, .7f}};
+    const aicore_relation_edge spatial[] = {{0, 1, 2, .6f}};
+    aicore_relation_result r{};
+    r.struct_size = sizeof(r);
+    r.abi_version = AICORE_RELATION_ABI_VERSION;
+    r.predicate_names = names;
+    r.predicate_count = 3;
+    r.semantic_relations = semantic;
+    r.semantic_count = 3;
+    r.spatial_relations = spatial;
+    r.spatial_count = 1;
+    auto options = aicore_relation_default_decode_options();
+    const float confidences[] = {1, 1, .1f};
+    size_t count = 0;
+    ASSERT_EQ(aicore_relation_pick_edges(&r, &options, 1, 1, 0, confidences, 3,
+                                         nullptr, 0, &count),
+              0);
+    ASSERT_EQ(count, 2);
+    aicore_relation_picked_edge picked[2]{};
+    ASSERT_EQ(aicore_relation_pick_edges(&r, &options, 1, 1, 0, confidences, 3,
+                                         picked, 2, &count),
+              0);
+    EXPECT_EQ(picked[0].edge.subject, 0);
+    EXPECT_EQ(picked[0].edge.predicate, 0);
+    EXPECT_NEAR(picked[0].edge.score, .8f, 1e-6f);
+    EXPECT_EQ(picked[1].spatial, 1);
+    // Calibration shifts every score to 0.5, below both configured floors.
+    options.relation_threshold = options.spatial_threshold = .55f;
+    ASSERT_EQ(aicore_relation_pick_edges(&r, &options, 1, 0, 0, confidences, 3,
+                                         nullptr, 0, &count),
+              0);
+    EXPECT_EQ(count, 0);
+    options.struct_size = 1;
+    EXPECT_LT(aicore_relation_pick_edges(&r, &options, 1, 1, 0, confidences, 3,
+                                         nullptr, 0, &count),
+              0);
+}

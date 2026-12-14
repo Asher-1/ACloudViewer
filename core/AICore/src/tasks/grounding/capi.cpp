@@ -12,6 +12,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -60,7 +61,10 @@ const aicore_grounding_preset_entry presets[] = {
          963273888ULL, .3f,
          "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
          "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
-         "grounding_models/groundingdino-fused-f32.gguf"}};
+         "grounding_models/groundingdino-fused-f32.gguf"},
+        {"upn-large-source-f32.gguf", "upn-large", "UPN (Swin-L)", "f32",
+         "77c59f34a52ccc9ccd7737b273974277bf1659966925d281b0e0eea33a083de0",
+         880430912ULL, .45f, nullptr}};
 
 const aicore_grounding_pipeline_entry pipelines[] = {
         {"openvision", "Open Vision", "openvision-countgd-f32.gguf",
@@ -296,6 +300,12 @@ aicore_grounding_request aicore_grounding_default_request(void) {
             nullptr,
             0};
 }
+aicore_grounding_proposal_request aicore_grounding_default_proposal_request(
+        void) {
+    return {sizeof(aicore_grounding_proposal_request),
+            AICORE_GROUNDING_ABI_VERSION, AICORE_GROUNDING_PROPOSAL_COARSE,
+            .45f, .25f};
+}
 aicore_grounding_ctx* aicore_grounding_create(
         const aicore_grounding_options* options) {
     auto ctx = std::unique_ptr<aicore_grounding_ctx>(
@@ -339,6 +349,8 @@ int aicore_grounding_infer_image(aicore_grounding_ctx* ctx,
     try {
         require(output && image && ctx->session && valid(request),
                 "invalid grounding request/context");
+        require(ctx->session->family() != "upn-large",
+                "UPN requires a proposal request");
         require(std::isfinite(request->box_threshold) &&
                         request->box_threshold >= 0 &&
                         request->box_threshold <= 1 &&
@@ -429,6 +441,123 @@ int aicore_grounding_infer_image(aicore_grounding_ctx* ctx,
 }
 void aicore_grounding_result_free(aicore_grounding_result* result) {
     if (result) delete static_cast<OwnedResult*>(result->private_owner);
+}
+int aicore_grounding_propose_image(
+        aicore_grounding_ctx* ctx,
+        const aicore_image_view* image,
+        const aicore_grounding_proposal_request* request,
+        aicore_grounding_result** output) {
+    if (output) *output = nullptr;
+    if (!ctx) return -1;
+    ctx->timings = {};
+    const auto start = Clock::now();
+    try {
+        require(output && image && ctx->session && valid(request) &&
+                        ctx->session->family() == "upn-large",
+                "invalid UPN proposal request/context");
+        require((request->mode == AICORE_GROUNDING_PROPOSAL_COARSE ||
+                 request->mode == AICORE_GROUNDING_PROPOSAL_FINE) &&
+                        std::isfinite(request->score_threshold) &&
+                        request->score_threshold >= 0 &&
+                        request->score_threshold <= 1 &&
+                        std::isfinite(request->iou_threshold) &&
+                        request->iou_threshold >= 0 &&
+                        request->iou_threshold <= 1,
+                "invalid UPN mode/thresholds");
+        aicore::img::Image borrowed;
+        require(aicore::img::image_from_view(*image, borrowed),
+                "invalid UPN image view/stride/format");
+        require(!aicore_cancel_requested(), "cancelled");
+        auto pixels = prepare(borrowed, true);
+        const auto prepared = Clock::now();
+        auto owner = std::make_unique<OwnedResult>();
+        owner->prediction = ctx->session->detect(
+                pixels.values, pixels.width, pixels.height, {}, nullptr, {},
+                request->mode == AICORE_GROUNDING_PROPOSAL_FINE);
+        const auto inferred = Clock::now();
+        require(!aicore_cancel_requested(), "cancelled");
+        const auto& prediction = owner->prediction;
+        require(prediction.boxes.size() == 3600 &&
+                        prediction.logits.size() == 900,
+                "invalid UPN prediction dimensions");
+        std::vector<float> scores(900);
+        std::vector<aicore_grounding_rect> boxes(900);
+        std::vector<int> order(900), kept;
+        std::iota(order.begin(), order.end(), 0);
+        for (int i = 0; i < 900; ++i) {
+            require(std::isfinite(prediction.logits[i]),
+                    "non-finite UPN logit");
+            scores[i] = 1.f / (1.f + std::exp(-prediction.logits[i]));
+            const float* b = prediction.boxes.data() + 4 * i;
+            for (int j = 0; j < 4; ++j)
+                require(std::isfinite(b[j]) && b[j] >= 0 && b[j] <= 1,
+                        "invalid normalized UPN box");
+            const float x1 = b[0] - b[2] / 2, y1 = b[1] - b[3] / 2;
+            boxes[i] = {x1 * image->width, y1 * image->height,
+                        (x1 + b[2]) * image->width,
+                        (y1 + b[3]) * image->height};
+        }
+        std::stable_sort(order.begin(), order.end(),
+                         [&](int a, int b) { return scores[a] > scores[b]; });
+        for (int i : order) {
+            if (scores[i] < request->score_threshold) continue;
+            const auto& a = boxes[i];
+            bool suppressed = false;
+            for (int j : kept) {
+                if (request->iou_threshold == 0) break;
+                const auto& b = boxes[j];
+                const float intersection =
+                        std::max(0.f,
+                                 std::min(a.x2, b.x2) - std::max(a.x1, b.x1)) *
+                        std::max(0.f,
+                                 std::min(a.y2, b.y2) - std::max(a.y1, b.y1));
+                const float area = (a.x2 - a.x1) * (a.y2 - a.y1) +
+                                   (b.x2 - b.x1) * (b.y2 - b.y1) - intersection;
+                if (intersection > request->iou_threshold * area) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (suppressed) continue;
+            kept.push_back(i);
+            owner->detections.push_back(
+                    {"OBJECT",
+                     std::nearbyint(scores[i] * 100.f) / 100.f,
+                     {std::trunc(a.x1), std::trunc(a.y1), std::trunc(a.x2),
+                      std::trunc(a.y2)}});
+        }
+        const auto end = Clock::now();
+        auto elapsed = [](auto a, auto b) {
+            return std::chrono::duration<double, std::milli>(b - a).count();
+        };
+        ctx->timings = {AICORE_PIPELINE_TIMINGS_ABI_VERSION,
+                        AICORE_TIMING_PREPROCESS | AICORE_TIMING_INFERENCE |
+                                AICORE_TIMING_POSTPROCESS | AICORE_TIMING_E2E,
+                        elapsed(start, prepared),
+                        elapsed(prepared, inferred),
+                        elapsed(inferred, end),
+                        0,
+                        elapsed(start, end)};
+        owner->result = {sizeof(aicore_grounding_result),
+                         AICORE_GROUNDING_ABI_VERSION,
+                         owner->detections.data(),
+                         owner->detections.size(),
+                         nullptr,
+                         0,
+                         prediction.boxes.data(),
+                         prediction.logits.data(),
+                         900,
+                         ctx->timings,
+                         owner.get()};
+        *output = &owner.release()->result;
+        ctx->error.clear();
+        return 0;
+    } catch (const std::exception& error) {
+        ctx->error = error.what();
+    } catch (...) {
+        ctx->error = "unknown UPN proposal error";
+    }
+    return aicore_cancel_requested() ? 1 : -1;
 }
 int aicore_grounding_segment_image(
         aicore_grounding_ctx* ctx,

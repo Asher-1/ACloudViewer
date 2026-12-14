@@ -1,0 +1,153 @@
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -878,6 +878,7 @@
+     vk_pipeline pipeline_norm_f16;   // ACV 0041: f16 in/out, f32 accumulation
+     vk_pipeline pipeline_group_norm_f32;
+     vk_pipeline pipeline_batch_norm_f32;
++    vk_pipeline pipeline_grid_sample_f32;
+     vk_pipeline pipeline_group_norm_f16;   // ACV 0041: f16 in/out, f32 accumulation
+     vk_pipeline pipeline_rms_norm_f32;
+     vk_pipeline pipeline_rms_norm_mul_f32;
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -295,6 +295,11 @@
+     GGML_ASSERT(tensor_offset - descriptor_offset <= UINT32_MAX);
+     return tensor_offset - descriptor_offset;
+ }
++
++struct vk_op_grid_sample_push_constants {
++    uint32_t n, width, height, channels, out_width, out_height;
++    uint32_t offsets[3];
++};
+ 
+ struct vk_op_batch_norm_push_constants {
+     uint32_t n, spatial, channels;
+@@ -3365,6 +3370,7 @@
+     ggml_vk_create_pipeline(device, device->pipeline_norm_f16, "norm_f16", norm_f16_len, norm_f16_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_group_norm_f32, "group_norm_f32", group_norm_f32_len, group_norm_f32_data, "main", 2, sizeof(vk_op_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_batch_norm_f32, "batch_norm_f32", batch_norm_f32_len, batch_norm_f32_data, "main", 7, sizeof(vk_op_batch_norm_push_constants), {256, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_grid_sample_f32, "grid_sample_f32", grid_sample_f32_len, grid_sample_f32_data, "main", 3, sizeof(vk_op_grid_sample_push_constants), {256, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_group_norm_f16, "group_norm_f16", group_norm_f16_len, group_norm_f16_data, "main", 2, sizeof(vk_op_push_constants), {1, 1, 1}, {}, 1);
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_rms_norm_f32, "rms_norm_f32", rms_norm_f32_len, rms_norm_f32_data, "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 0}, 1, true);
+@@ -7636,6 +7642,25 @@
+     return true;
+ }
+ 
++static void ggml_vk_grid_sample(ggml_backend_vk_context * ctx, vk_context & subctx, ggml_tensor * dst) {
++    const ggml_tensor * x = dst->src[0];
++    vk_pipeline pipeline = ctx->device->pipeline_grid_sample_f32;
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_op_grid_sample_push_constants pc = {
++        (uint32_t) ggml_nelements(dst), (uint32_t) x->ne[0], (uint32_t) x->ne[1],
++        (uint32_t) x->ne[2], (uint32_t) dst->ne[0], (uint32_t) dst->ne[1], {},
++    };
++    std::vector<vk_subbuffer> buffers;
++    for (int i = 0; i < 3; ++i) {
++        const ggml_tensor * t = i == 2 ? dst : dst->src[i];
++        buffers.push_back(ggml_vk_tensor_subbuffer(ctx, t, true));
++        pc.offsets[i] = get_misalign_bytes(ctx, t) / sizeof(float);
++    }
++    const uint64_t max_elements = uint64_t(ctx->device->properties.limits.maxComputeWorkGroupCount[0]) * 256;
++    const uint32_t elements = (uint32_t) std::min<uint64_t>(pc.n, max_elements);
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, {buffers[0], buffers[1], buffers[2]}, pc, {elements, 1, 1});
++}
++
+ static void ggml_vk_batch_norm(ggml_backend_vk_context * ctx, vk_context & subctx, ggml_tensor * dst) {
+     vk_pipeline pipeline = ctx->device->pipeline_batch_norm_f32;
+     ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+@@ -13601,6 +13626,9 @@
+     case GGML_OP_NORM:
+         ggml_vk_norm(ctx, compute_ctx, src0, node);
+ 
++        break;
++    case GGML_OP_GRID_SAMPLE:
++        ggml_vk_grid_sample(ctx, compute_ctx, node);
+         break;
+     case GGML_OP_BATCH_NORM:
+         ggml_vk_batch_norm(ctx, compute_ctx, node);
+@@ -17514,6 +17542,13 @@
+         case GGML_OP_TRANSPOSE:
+         case GGML_OP_RMS_NORM:
+             return true;
++        case GGML_OP_GRID_SAMPLE:
++            for (int i = 0; i < 3; ++i) {
++                const ggml_tensor * t = i == 0 ? op : op->src[i - 1];
++                if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) ||
++                    ggml_nbytes(t) > std::numeric_limits<uint32_t>::max()) return false;
++            }
++            return op->src[1]->ne[0] == 2 && op->src[1]->ne[3] == op->src[0]->ne[3];
+         case GGML_OP_BATCH_NORM:
+             if (ggml_nelements(op) > std::numeric_limits<uint32_t>::max()) return false;
+             for (int i = 0; i < 6; ++i) {
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -910,6 +910,7 @@
+ 
+     // Norms
+     string_to_spv("batch_norm_f32", "norm.comp", {{"ACV_BATCH_NORM", "1"}});
++    string_to_spv("grid_sample_f32", "upscale.comp", {{"ACV_GRID_SAMPLE", "1"}});
+     string_to_spv("norm_f32", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
+     // ACV 0041: f16 in/out norm and group norm (f32 accumulation)
+     string_to_spv("norm_f16", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float16_t"}, {"D_TYPE", "float16_t"}}));
+--- a/src/ggml-vulkan/vulkan-shaders/upscale.comp
++++ b/src/ggml-vulkan/vulkan-shaders/upscale.comp
+@@ -1,4 +1,52 @@
+ #version 450
++
++#if defined(ACV_GRID_SAMPLE)
++// F32 NCHW input, NHW2 normalized grid, bilinear / zeros / align_corners=false.
++layout(local_size_x = 256) in;
++layout(push_constant) uniform parameter {
++    uint n; uint width; uint height; uint channels; uint out_width; uint out_height;
++    uint offsets[3];
++} p;
++layout(binding = 0) readonly buffer Input { float x[]; };
++layout(binding = 1) readonly buffer Grid { float grid[]; };
++layout(binding = 2) writeonly buffer Output { float y[]; };
++
++float source_coordinate(float coord, uint size) {
++    precise float shifted = coord + 1.0;
++    precise float value = fma(shifted, float(size), -1.0) * 0.5;
++    return isnan(value) || isinf(value) || value >= 2147483648.0 || value < -2147483648.0 ? -100.0 : value;
++}
++
++bool inside(int h, int w) {
++    return h >= 0 && h < int(p.height) && w >= 0 && w < int(p.width);
++}
++
++void main() {
++    const uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
++    const uint plane = p.out_width * p.out_height;
++    for (uint i = gl_GlobalInvocationID.x; i < p.n;) {
++        const uint nc = i / plane;
++        const uint g = p.offsets[1] + 2 * ((nc / p.channels) * plane + i % plane);
++        const float ix = source_coordinate(grid[g], p.width);
++        const float iy = source_coordinate(grid[g + 1], p.height);
++        const int x0 = int(floor(ix)), y0 = int(floor(iy));
++        const int x1 = x0 + 1, y1 = y0 + 1;
++        precise float nw = (float(x1) - ix) * (float(y1) - iy);
++        precise float ne = (ix - float(x0)) * (float(y1) - iy);
++        precise float sw = (float(x1) - ix) * (iy - float(y0));
++        precise float se = (ix - float(x0)) * (iy - float(y0));
++        const uint base = p.offsets[0] + nc * p.width * p.height;
++        precise float value = 0.0;
++        if (inside(y0, x0)) value = fma(x[base + uint(y0) * p.width + uint(x0)], nw, value);
++        if (inside(y0, x1)) value = fma(x[base + uint(y0) * p.width + uint(x1)], ne, value);
++        if (inside(y1, x0)) value = fma(x[base + uint(y1) * p.width + uint(x0)], sw, value);
++        if (inside(y1, x1)) value = fma(x[base + uint(y1) * p.width + uint(x1)], se, value);
++        y[p.offsets[2] + i] = value;
++        if (p.n - i <= stride) break;
++        i += stride;
++    }
++}
++#else
+ 
+ layout (push_constant) uniform parameter
+ {
+@@ -180,3 +228,5 @@
+ 
+     data_d[p.d_offset + idx] = D_TYPE(result);
+ }
++
++#endif // ACV_GRID_SAMPLE

@@ -169,7 +169,11 @@ bool session_prepare_visual_masks(Session* s, const LetterboxInfo& info);
 // Read back the raw detect output [no, A] (row-major: no rows x A anchors).
 // For segment models `no` additionally carries nm mask-coefficient rows; for
 // pose +nk keypoint rows; for obb +ne angle rows.
-bool session_read_output(Session* s, std::vector<float>& out, int& no, int& na);
+bool session_read_output(Session* s,
+                         std::vector<float>& out,
+                         int& no,
+                         int& na,
+                         float conf_threshold = 0.25f);
 
 // Read back the segment mask prototypes [nm, H, W] (row-major, canvas/4 grid).
 bool session_read_proto(Session* s, std::vector<float>& out, int& nm, int& w,

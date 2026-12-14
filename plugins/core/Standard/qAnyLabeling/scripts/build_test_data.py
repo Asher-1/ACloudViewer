@@ -32,7 +32,7 @@ official format on official demo images, flagged "curated" in MANIFEST.txt.
 Determinism: every zip entry gets a fixed timestamp and permission, entries
 are added in sorted order, so the same upstream revision always produces the
 same SHA-256. The digest is pinned in libs/CVPluginAPI/src/
-ecvTestDataRepository.cpp and core/AICore/scripts/validation_manifest.json.
+ecvTestDataRepository.cpp and benchmarks/aicore/gates/validation_manifest.json.
 
 Usage:
     python3 build_test_data.py --upstream <X-AnyLabeling-GGML checkout> \
@@ -142,8 +142,7 @@ def rotation_shapes_from_dota(dota_txt: Path, limit: int = 10):
             continue
         coords = [float(value) for value in fields[:8]]
         points = [[coords[i], coords[i + 1]] for i in range(0, 8, 2)]
-        shapes.append(
-            empty_shape(fields[8], points, "rotation"))
+        shapes.append(empty_shape(fields[8], points, "rotation"))
         if len(shapes) >= limit:
             break
     return shapes
@@ -157,11 +156,22 @@ def line_shapes_for_lane():
     across a single dash. Coordinates are hand-placed approximations.
     """
     yellow_edge = [
-        [402, 719], [436, 648], [478, 561], [517, 478], [553, 405],
-        [585, 344], [612, 300], [634, 272], [650, 258],
+        [402, 719],
+        [436, 648],
+        [478, 561],
+        [517, 478],
+        [553, 405],
+        [585, 344],
+        [612, 300],
+        [634, 272],
+        [650, 258],
     ]
     white_dashed = [
-        [818, 514], [870, 468], [930, 424], [990, 382], [1045, 349],
+        [818, 514],
+        [870, 468],
+        [930, 424],
+        [990, 382],
+        [1045, 349],
         [1090, 325],
     ]
     dash_segment = [[1040, 545], [1170, 500]]
@@ -189,9 +199,10 @@ def cuboid_shapes_for_street():
         "back": [[1985, 188], [2490, 168], [2505, 398], [2005, 442]],
     }
     shapes = []
-    for label, box, description in (
-            ("car", suv, "Silver SUV waiting at the intersection"),
-            ("truck", truck, "White delivery truck on the right side")):
+    for label, box, description in (("car", suv,
+                                     "Silver SUV waiting at the intersection"),
+                                    ("truck", truck,
+                                     "White delivery truck on the right side")):
         points = box["front"] + box["back"]
         shape = empty_shape(label, points, "cuboid")
         shape["description"] = description
@@ -206,9 +217,10 @@ def circle_shapes_for_pandas():
     (the radius is their distance). Three hand-placed face circles.
     """
     faces = [([225, 352], 55), ([392, 325], 55), ([625, 395], 52)]
-    return [empty_shape("panda", [center, [center[0] + radius, center[1]]],
-                        "circle")
-            for center, radius in faces]
+    return [
+        empty_shape("panda", [center, [center[0] + radius, center[1]]],
+                    "circle") for center, radius in faces
+    ]
 
 
 def quadrilateral_shapes_for_car():
@@ -217,11 +229,9 @@ def quadrilateral_shapes_for_car():
     perspective skew is what the quadrilateral tool exists for.
     """
     return [
-        empty_shape("window",
-                    [[188, 184], [259, 180], [261, 240], [186, 242]],
+        empty_shape("window", [[188, 184], [259, 180], [261, 240], [186, 242]],
                     "quadrilateral"),
-        empty_shape("window",
-                    [[263, 180], [330, 178], [331, 236], [264, 238]],
+        empty_shape("window", [[263, 180], [330, 178], [331, 236], [264, 238]],
                     "quadrilateral"),
     ]
 
@@ -229,12 +239,10 @@ def quadrilateral_shapes_for_car():
 # (upstream-relative source, archive-relative destination)
 VERBATIM_FILES = [
     # Import/export format samples (official).
-    ("assets/annotations/coco_detection.json",
-     "formats/coco_detection.json"),
+    ("assets/annotations/coco_detection.json", "formats/coco_detection.json"),
     ("assets/annotations/coco_instance_segmentation.json",
      "formats/coco_instance_segmentation.json"),
-    ("assets/annotations/coco_keypoints.json",
-     "formats/coco_keypoints.json"),
+    ("assets/annotations/coco_keypoints.json", "formats/coco_keypoints.json"),
     ("assets/Annotations/demo.xml", "formats/voc_demo.xml"),
     ("assets/labelTxt/demo_obb.txt", "formats/dota_demo_obb.txt"),
     ("assets/classes.txt", "formats/yolo_classes.txt"),
@@ -305,12 +313,9 @@ VERBATIM_FILES = [
      'references/depth/depth-anything-v2-color.png'),
     ('examples/matting/image_matting/.data/British_Shorthair.png',
      'references/matting/British_Shorthair.png'),
-    ('assets/demo.jpg',
-     'formats/demo.jpg'),
-    ('assets/demo.json',
-     'formats/demo.json'),
-    ('assets/demo/demo_obb.png',
-     'formats/demo_obb.png'),
+    ('assets/demo.jpg', 'formats/demo.jpg'),
+    ('assets/demo.json', 'formats/demo.json'),
+    ('assets/demo/demo_obb.png', 'formats/demo_obb.png'),
     ('examples/segmentation/instance_segmentation/sources/cat_dog.webp',
      'formats/cat_dog.webp'),
     ('examples/estimation/pose_estimation/sources/human-pose.jpeg',
@@ -322,15 +327,12 @@ VERBATIM_FILES = [
 # an empty sidecar field copies the image only (the compare-view visible
 # half is matched to the compare_view/ infrared half by base name).
 IMAGE_MODES = [
-    ("assets/demo.jpg", "assets/demo.json",
-     "01_rectangle_demo.jpg", None),
+    ("assets/demo.jpg", "assets/demo.json", "01_rectangle_demo.jpg", None),
     ("examples/segmentation/instance_segmentation/sources/cat_dog.webp",
      "examples/segmentation/instance_segmentation/sources/cat_dog.json",
      "02_polygon_cat_dog.webp", None),
-    ("assets/demo/demo_obb.png", None,
-     "03_rotation_harbor.png", "rotation"),
-    ("assets/demo/demo_lane.jpg", None,
-     "04_line_lane.jpg", "lane"),
+    ("assets/demo/demo_obb.png", None, "03_rotation_harbor.png", "rotation"),
+    ("assets/demo/demo_lane.jpg", None, "04_line_lane.jpg", "lane"),
     ("examples/estimation/pose_estimation/sources/human-pose.jpeg",
      "examples/estimation/pose_estimation/sources/human-pose.json",
      "05_point_pose.jpg", None),
@@ -340,8 +342,7 @@ IMAGE_MODES = [
     ("examples/classification/shape-level/sources/multi-task/"
      "elon-musk-tesla.webp",
      "examples/classification/shape-level/sources/multi-task/"
-     "elon-musk-tesla.json",
-     "07_flags_shape_multi.webp", None),
+     "elon-musk-tesla.json", "07_flags_shape_multi.webp", None),
     ("examples/classification/image-level/sources/multi-class/apple.jpg",
      "examples/classification/image-level/sources/multi-class/apple.json",
      "08_flags_image_apple.jpg", None),
@@ -354,13 +355,11 @@ IMAGE_MODES = [
     ("examples/optical_character_recognition/text_recognition/sources/"
      "demo_ocr.png",
      "examples/optical_character_recognition/text_recognition/sources/"
-     "demo_ocr.json",
-     "11_ocr_document.png", None),
+     "demo_ocr.json", "11_ocr_document.png", None),
     ("examples/optical_character_recognition/text_recognition/sources/"
      "japan_1.jpg",
      "examples/optical_character_recognition/text_recognition/sources/"
-     "japan_1.json",
-     "12_ocr_japan.jpg", None),
+     "japan_1.json", "12_ocr_japan.jpg", None),
     ("examples/multiple_object_tracking/sources/Bangkok/Bangkok-0.jpg",
      "examples/multiple_object_tracking/sources/Bangkok/Bangkok-0.json",
      "13_mot_group_bangkok.jpg", None),
@@ -369,39 +368,28 @@ IMAGE_MODES = [
     ("examples/optical_character_recognition/key_information_extraction/"
      "sources/zh_train_0.jpg",
      "examples/optical_character_recognition/key_information_extraction/"
-     "sources/zh_train_0.json",
-     "15_kie_linking.jpg", None),
-    ("assets/demo/demo_pandas.jpg", None,
-     "16_circle_pandas.jpg", "pandas"),
-    ("assets/demo/demo_florence2.jpg", None,
-     "17_quadrilateral_car.jpg", "car"),
+     "sources/zh_train_0.json", "15_kie_linking.jpg", None),
+    ("assets/demo/demo_pandas.jpg", None, "16_circle_pandas.jpg", "pandas"),
+    ("assets/demo/demo_florence2.jpg", None, "17_quadrilateral_car.jpg", "car"),
     ('examples/segmentation/binary_semantic_segmentation/sources/cat_dog.webp',
      'examples/segmentation/binary_semantic_segmentation/sources/cat_dog.json',
      '18_semantic_binary_cat_dog.webp', None),
     ('examples/segmentation/multiclass_semantic_segmentation/sources/cat_dog.webp',
      'examples/segmentation/multiclass_semantic_segmentation/sources/cat_dog.json',
      '19_semantic_multiclass_cat_dog.webp', None),
-    ('assets/demo/demo_face.jpg',
-     '',
-     '20_face_demo.jpg', None),
-    ('examples/estimation/depth_estimation/sources/painting.jpg',
-     '',
+    ('assets/demo/demo_face.jpg', '', '20_face_demo.jpg', None),
+    ('examples/estimation/depth_estimation/sources/painting.jpg', '',
      '21_depth_painting.jpg', None),
-    ('examples/matting/image_matting/.data/British_Shorthair.jpg',
-     '',
+    ('examples/matting/image_matting/.data/British_Shorthair.jpg', '',
      '22_matting_cat.jpg', None),
     ('examples/description/tagging/sources/shape-level/parlor.jpeg',
      'examples/description/tagging/sources/shape-level/parlor.json',
      '23_tags_shape_parlor.jpeg', None),
-    ('assets/demo/demo_person_attribute.jpg',
-     '',
-     '24_attribute_person.jpg', None),
-    ('assets/demo/demo_vehicle_attribute.jpg',
-     '',
-     '25_attribute_vehicle.jpg', None),
-    ('assets/demo/demo_pigeons.jpg',
-     '',
-     '26_counting_pigeons.jpg', None),
+    ('assets/demo/demo_person_attribute.jpg', '', '24_attribute_person.jpg',
+     None),
+    ('assets/demo/demo_vehicle_attribute.jpg', '', '25_attribute_vehicle.jpg',
+     None),
+    ('assets/demo/demo_pigeons.jpg', '', '26_counting_pigeons.jpg', None),
 ]
 
 MODE_GUIDE = [
@@ -466,52 +454,55 @@ MODE_GUIDE = [
     ('20_face_demo.jpg',
      'Face detection and landmarks - official input; no upstream sidecar.'),
     ('21_depth_painting.jpg',
-     'Depth estimation - official input; reference outputs are in references/depth/.'),
+     'Depth estimation - official input; reference outputs are in references/depth/.'
+    ),
     ('22_matting_cat.jpg',
-     'Image matting - official input; the upstream alpha result is in references/matting/.'),
+     'Image matting - official input; the upstream alpha result is in references/matting/.'
+    ),
     ('23_tags_shape_parlor.jpeg',
-     'Shape descriptions - official region captions, not generated relation ground truth.'),
+     'Shape descriptions - official region captions, not generated relation ground truth.'
+    ),
     ('24_attribute_person.jpg',
      'Person attributes - official inference input; no upstream sidecar.'),
     ('25_attribute_vehicle.jpg',
      'Vehicle attributes - official inference input; no upstream sidecar.'),
     ('26_counting_pigeons.jpg',
-     'Counting - official input only; no counting model or labels are fabricated.'),
+     'Counting - official input only; no counting model or labels are fabricated.'
+    ),
 ]
 
 # Task routing for the existing canvas tools and public AICore task IDs.
-TASKS = [('rectangle',
-  'Horizontal boxes',
-  ['rectangle'],
-  ['detect', 'rfdetr-detect', 'world', 'yoloe-detect']),
- ('instance',
-  'Instance segmentation',
-  ['polygon', 'magic_wand', 'sam_point', 'sam_box'],
-  ['segment', 'rfdetr-segment', 'sam3-pvs', 'yoloe-segment']),
- ('rotation', 'Oriented boxes', ['rotation'], ['obb']),
- ('line', 'Lines and line strips', ['line', 'linestrip'], ['deeplsd']),
- ('pose', 'Pose and keypoints', ['point'], ['pose', 'gkd', 'aliked']),
- ('shape-flags', 'Shape multi-label attributes', [], []),
- ('shape-multitask', 'Shape multi-task attributes', [], []),
- ('classification', 'Image single-label classification', [], ['classify']),
- ('image-flags', 'Image multi-label classification', [], []),
- ('tags', 'Image descriptions and tags', [], ['ram', 'ram-caption']),
- ('ocr', 'OCR transcription', [], ['ocr']),
- ('ocr-cjk', 'Japanese OCR transcription', [], []),
- ('tracking', 'MOT group IDs', [], []),
- ('cuboid', 'Image cuboids', ['cuboid'], []),
- ('kie', 'Key information extraction and linking', [], []),
- ('circle', 'Circles', ['circle'], []),
- ('quadrilateral', 'Quadrilaterals', ['quadrilateral'], []),
- ('semantic-binary', 'Binary semantic segmentation', [], []),
- ('semantic', 'Multiclass semantic segmentation', [], ['semantic']),
- ('face', 'Face detection and landmarks', [], ['facedetect']),
- ('depth', 'Depth estimation', [], ['depth', 'depth-nested']),
- ('matting', 'Image matting', [], ['rmbg']),
- ('shape-tags', 'Shape descriptions and relation input', [], ['relate']),
- ('person-attributes', 'Person attributes', [], ['attribute']),
- ('vehicle-attributes', 'Vehicle attributes', [], ['attribute-vehicle']),
- ('counting', 'Counting input (no local model)', [], [])]
+TASKS = [
+    ('rectangle', 'Horizontal boxes', ['rectangle'],
+     ['detect', 'rfdetr-detect', 'world', 'yoloe-detect']),
+    ('instance', 'Instance segmentation',
+     ['polygon', 'magic_wand', 'sam_point',
+      'sam_box'], ['segment', 'rfdetr-segment', 'sam3-pvs', 'yoloe-segment']),
+    ('rotation', 'Oriented boxes', ['rotation'], ['obb']),
+    ('line', 'Lines and line strips', ['line', 'linestrip'], ['deeplsd']),
+    ('pose', 'Pose and keypoints', ['point'], ['pose', 'gkd', 'aliked']),
+    ('shape-flags', 'Shape multi-label attributes', [], []),
+    ('shape-multitask', 'Shape multi-task attributes', [], []),
+    ('classification', 'Image single-label classification', [], ['classify']),
+    ('image-flags', 'Image multi-label classification', [], []),
+    ('tags', 'Image descriptions and tags', [], ['ram', 'ram-caption']),
+    ('ocr', 'OCR transcription', [], ['ocr']),
+    ('ocr-cjk', 'Japanese OCR transcription', [], []),
+    ('tracking', 'MOT group IDs', [], []),
+    ('cuboid', 'Image cuboids', ['cuboid'], []),
+    ('kie', 'Key information extraction and linking', [], []),
+    ('circle', 'Circles', ['circle'], []),
+    ('quadrilateral', 'Quadrilaterals', ['quadrilateral'], []),
+    ('semantic-binary', 'Binary semantic segmentation', [], []),
+    ('semantic', 'Multiclass semantic segmentation', [], ['semantic']),
+    ('face', 'Face detection and landmarks', [], ['facedetect']),
+    ('depth', 'Depth estimation', [], ['depth', 'depth-nested']),
+    ('matting', 'Image matting', [], ['rmbg']),
+    ('shape-tags', 'Shape descriptions and relation input', [], ['relate']),
+    ('person-attributes', 'Person attributes', [], ['attribute']),
+    ('vehicle-attributes', 'Vehicle attributes', [], ['attribute-vehicle']),
+    ('counting', 'Counting input (no local model)', [], [])
+]
 
 README_TEMPLATE = """# qAnyLabeling official test data
 
@@ -578,19 +569,19 @@ def stage_archive(upstream: Path, staging: Path) -> list:
             # Official inference input without upstream annotation ground truth.
             continue
         sidecar_path = staging / "image_modes" / (
-                Path(image_name).with_suffix(".json").name)
+            Path(image_name).with_suffix(".json").name)
         if curated is None:
             sidecar_source = upstream / sidecar_rel
             if not sidecar_source.is_file():
                 raise SystemExit(f"missing upstream file: {sidecar_rel}")
-            sidecar = rewrite_image_path(load_json(sidecar_source),
-                                         image_name)
-            provenance.append((f"image_modes/{Path(image_name).with_suffix('.json').name}",
-                               f"upstream:{sidecar_rel} (imagePath rewritten)"))
+            sidecar = rewrite_image_path(load_json(sidecar_source), image_name)
+            provenance.append(
+                (f"image_modes/{Path(image_name).with_suffix('.json').name}",
+                 f"upstream:{sidecar_rel} (imagePath rewritten)"))
         else:
             if curated == "rotation":
                 shapes = rotation_shapes_from_dota(
-                        upstream / "assets/labelTxt/demo_obb.txt")
+                    upstream / "assets/labelTxt/demo_obb.txt")
                 source_note = ("curated: converted from upstream "
                                "assets/labelTxt/demo_obb.txt (DOTA quads)")
             elif curated == "lane":
@@ -620,29 +611,46 @@ def stage_archive(upstream: Path, staging: Path) -> list:
 
     assert len(TASKS) == len(IMAGE_MODES)
     tasks = []
-    for (task_id, label, tools, models), (_, _, name, _) in zip(TASKS, IMAGE_MODES):
+    for (task_id, label, tools, models), (_, _, name,
+                                          _) in zip(TASKS, IMAGE_MODES):
         image = f"image_modes/{name}"
         sidecar = str(Path(image).with_suffix(".json"))
-        tasks.append(dict(id=task_id, label=label, image=image,
-                          sidecar=sidecar if (staging / sidecar).is_file() else "",
-                          tools=tools, models=models))
+        tasks.append(
+            dict(id=task_id,
+                 label=label,
+                 image=image,
+                 sidecar=sidecar if (staging / sidecar).is_file() else "",
+                 tools=tools,
+                 models=models))
     tasks.extend([
-        dict(id="formats", label="Import/export formats", image="formats/demo.jpg",
-             sidecar="formats/demo.json", tools=[], models=[]),
-        dict(id="ppocr", label="PaddleOCR document", image="ppocr/zh_val_0.jpg",
-             sidecar="ppocr/zh_val_0.json", tools=[], models=[]),
+        dict(id="formats",
+             label="Import/export formats",
+             image="formats/demo.jpg",
+             sidecar="formats/demo.json",
+             tools=[],
+             models=[]),
+        dict(id="ppocr",
+             label="PaddleOCR document",
+             image="ppocr/zh_val_0.jpg",
+             sidecar="ppocr/zh_val_0.json",
+             tools=[],
+             models=[]),
     ])
-    catalog = dict(version=2, upstream=UPSTREAM_REVISION, tasks=tasks,
+    catalog = dict(version=2,
+                   upstream=UPSTREAM_REVISION,
+                   tasks=tasks,
                    required_files=[dest for _, dest in VERBATIM_FILES])
-    dump_json(emit("tasks.json", "generated: task routing and bundle inventory"), catalog)
+    dump_json(
+        emit("tasks.json", "generated: task routing and bundle inventory"),
+        catalog)
     return provenance
 
 
 def write_readme(staging: Path) -> None:
     rows = "\n".join(
         f"- `{name}` — {description}" for name, description in MODE_GUIDE)
-    (staging / "README.md").write_text(
-            README_TEMPLATE.format(mode_rows=rows), encoding="utf-8")
+    (staging / "README.md").write_text(README_TEMPLATE.format(mode_rows=rows),
+                                       encoding="utf-8")
 
 
 def write_manifest(staging: Path, provenance, commit: str) -> None:
@@ -668,19 +676,22 @@ def write_zip(staging: Path, output: Path) -> None:
                          compresslevel=9) as archive:
         for member in members:
             info = zipfile.ZipInfo(
-                    f"{ARCHIVE_ROOT}/{member.relative_to(staging).as_posix()}",
-                    date_time=ZIP_TIMESTAMP)
+                f"{ARCHIVE_ROOT}/{member.relative_to(staging).as_posix()}",
+                date_time=ZIP_TIMESTAMP)
             info.external_attr = 0o644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, member.read_bytes(),
-                             compresslevel=9)
+            archive.writestr(info, member.read_bytes(), compresslevel=9)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream", type=Path, required=True,
+    parser.add_argument("--upstream",
+                        type=Path,
+                        required=True,
                         help="X-AnyLabeling-GGML checkout to bundle")
-    parser.add_argument("--output", type=Path, required=True,
+    parser.add_argument("--output",
+                        type=Path,
+                        required=True,
                         help="destination zip path")
     args = parser.parse_args()
 
@@ -695,7 +706,9 @@ def main() -> int:
         tar_path = Path(tmp) / "upstream.tar"
         with tar_path.open("wb") as stream:
             subprocess.run(["git", "archive", UPSTREAM_REVISION],
-                           cwd=args.upstream, stdout=stream, check=True)
+                           cwd=args.upstream,
+                           stdout=stream,
+                           check=True)
         with tarfile.open(tar_path) as archive:
             archive.extractall(snapshot, filter="data")
         staging = Path(tmp) / ARCHIVE_ROOT

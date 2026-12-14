@@ -1,0 +1,37 @@
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -635,6 +635,8 @@
+         GGML_OP_SPARSE_SCATTER_ADD,
+         GGML_OP_BN_FOLD_RELU,
+ 
++        GGML_OP_BATCH_NORM,
++
+         GGML_OP_COUNT,
+     };
+ 
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -1118,9 +1118,10 @@
+     "SPARSE_GATHER",
+     "SPARSE_SCATTER_ADD",
+     "BN_FOLD_RELU",
++    "BATCH_NORM",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 109, "GGML_OP_COUNT != 109");
++static_assert(GGML_OP_COUNT == 110, "GGML_OP_COUNT != 110");
+ 
+ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "none",
+@@ -1241,9 +1242,10 @@
+     "sparse_gather(x)",
+     "sparse_scatter_add(x)",
+     "bn_fold_relu(x, scale, bias)",
++    "batch_norm(x, gamma, beta, mean, var, epsilon)",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 109, "GGML_OP_COUNT != 109");
++static_assert(GGML_OP_COUNT == 110, "GGML_OP_COUNT != 110");
+ 
+ static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
+ 

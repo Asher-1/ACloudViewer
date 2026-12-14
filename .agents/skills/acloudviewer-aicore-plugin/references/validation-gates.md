@@ -3,9 +3,33 @@
 This file owns the executable validation policy. The runner and probes are
 authoritative; this document defines what a report is allowed to claim.
 
+## Benchmark ownership
+
+Configure `-DBUILD_BENCHMARKS=ON` before building `aicore-validate-all`,
+`aicore-yolo-model-matrix`, or any `bench_*` executable. Root
+`benchmarks/aicore/gates` owns numerical acceptance, manifests and upgrade
+verification; `benchmarks/aicore/tasks` owns task performance/A-B tools.
+AICore production code, offline producers and correctness tests do not own
+these tools. Run `python3 benchmarks/contracts/check_benchmark_boundaries.py
+--root .` in the validation ladder and before review. See the
+[benchmark skill](../../acloudviewer-benchmarks/SKILL.md).
+
+## Local GPU-only acceptance
+
+The user's 2026-12-11 instruction requires GPU-only acceptance and end-to-end
+validation. Select an explicit supported GPU backend: Vulkan for the Linux
+release-style wheel, CUDA only when both compared builds support it, and Metal
+on macOS. Match the plugin and wheel backend, model, inputs and options. Do not
+run or queue CPU acceptance, or retry GPU failures on CPU. A GPU capacity or
+availability failure remains failed/incomplete until its cause is addressed.
+Preserve historical CPU receipts as history; they do not satisfy this scope.
+The `cloudviewer_cpu` extension name does not select the AICore inference
+backend. Record the actual GPU selected by the native runtime. This acceptance
+restriction does not remove the product's CPU API or automatic fallback support.
+
 ## Manifest Contract
 
-`core/AICore/scripts/validation_manifest.json` is the single matrix owner. A
+`benchmarks/aicore/gates/validation_manifest.json` is the single matrix owner. A
 scenario owns its model globs, required dependencies, probe, backend, pipeline
 and quantization coverage. Every catalog model must expand into at least one
 scenario in the requested tier.
@@ -113,11 +137,11 @@ The runner has explicit profiles:
 
 ```bash
 # Fast local diagnosis. Not release evidence.
-python3 core/AICore/scripts/validate_all.py --profile developer \
+python3 benchmarks/aicore/gates/validate_all.py --profile developer \
   --build build_app --backend cuda --output build_app/Testing/aicore.json
 
 # Release/regression claim. Requires a same-host baseline.
-python3 core/AICore/scripts/validate_all.py --profile release \
+python3 benchmarks/aicore/gates/validate_all.py --profile release \
   --build build_app --baseline-build build_app.before --backend cuda \
   --full --output build_app/Testing/aicore-release.json
 ```

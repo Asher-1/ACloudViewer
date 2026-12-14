@@ -9,6 +9,7 @@
 
 #include "aicore/grounding_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
+#include "cloudViewer/aicore/sam3/SamPrivate.hpp"
 
 namespace cloudViewer {
 namespace aicore {
@@ -38,6 +39,106 @@ GroundingSession::GroundingSession(const std::string& model_path,
 }
 
 GroundingSession::~GroundingSession() = default;
+
+std::string GroundingSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("GroundingSession is closed");
+    return aicore_grounding_context_device(impl_->context.get());
+}
+
+std::string GroundingSession::GetFamily() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("GroundingSession is closed");
+    return aicore_grounding_context_family(impl_->context.get());
+}
+
+GroundingSegmentResult GroundingSession::Segment(
+        SamSession& segmenter,
+        const aicore_image_view& image,
+        const std::string& text,
+        const std::string& keywords,
+        float box_threshold,
+        float text_threshold,
+        const std::vector<std::array<float, 4>>& exemplars,
+        const std::vector<std::array<float, 2>>& positive_points,
+        const std::vector<std::array<float, 2>>& negative_points,
+        const std::vector<float>& box,
+        bool multimask,
+        bool crop_to_box,
+        double crop_padding_ratio) {
+    std::scoped_lock lock(impl_->mutex, segmenter.impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("GroundingSession is closed");
+    if (!segmenter.impl_->context)
+        throw std::runtime_error("SamSession is closed");
+    if (!box.empty() && box.size() != 4)
+        throw std::invalid_argument("box must contain four coordinates");
+    if (positive_points.size() > INT32_MAX ||
+        negative_points.size() > INT32_MAX)
+        throw std::invalid_argument("too many prompt points");
+    aicore_grounding_segment_request request{};
+    request.struct_size = sizeof(request);
+    request.abi_version = AICORE_GROUNDING_ABI_VERSION;
+    request.detection = aicore_grounding_default_request();
+    request.detection.text = text.c_str();
+    request.detection.keywords = keywords.c_str();
+    request.detection.box_threshold = box_threshold;
+    request.detection.text_threshold = text_threshold;
+    std::vector<aicore_grounding_rect> rectangles;
+    for (const auto& b : exemplars)
+        rectangles.push_back({b[0], b[1], b[2], b[3]});
+    request.detection.exemplars = rectangles.data();
+    request.detection.exemplar_count = rectangles.size();
+    std::vector<aicore_sam3_point> positive, negative;
+    for (const auto& p : positive_points) positive.push_back({p[0], p[1]});
+    for (const auto& p : negative_points) negative.push_back({p[0], p[1]});
+    request.point_prompt.pos_points = positive.data();
+    request.point_prompt.n_pos_points = static_cast<int>(positive.size());
+    request.point_prompt.neg_points = negative.data();
+    request.point_prompt.n_neg_points = static_cast<int>(negative.size());
+    if (!box.empty())
+        request.point_prompt.box = {box[0], box[1], box[2], box[3]};
+    request.point_prompt.use_box = !box.empty();
+    request.point_prompt.multimask = multimask;
+    request.crop_to_box = crop_to_box;
+    request.crop_padding_ratio = crop_padding_ratio;
+    aicore_grounding_segment_result* raw = nullptr;
+    const int status = aicore_grounding_segment_image(
+            impl_->context.get(), segmenter.impl_->context.get(), &image,
+            &request, &raw);
+    NativeOwner<aicore_grounding_segment_result,
+                aicore_grounding_segment_result_free>
+            owner(raw, aicore_grounding_segment_result_free);
+    if (status || !raw)
+        throw std::runtime_error(
+                nativeError(aicore_grounding_last_error(impl_->context.get())));
+    if (raw->segment_count && !raw->segments)
+        throw std::runtime_error("invalid grounding segments");
+    GroundingSegmentResult r;
+    for (size_t i = 0; i < raw->segment_count; ++i) {
+        const auto& s = raw->segments[i];
+        const auto& d = s.detection;
+        r.detections.detections.push_back(
+                {d.box.x1, d.box.y1, d.box.x2, d.box.y2, d.score, -1});
+        r.detections.labels.emplace_back(d.label ? d.label : "");
+        r.mask_scores.push_back(s.mask_score);
+        MatteResult mask;
+        mask.width = s.mask.width;
+        mask.height = s.mask.height;
+        if (!s.mask.data || mask.width <= 0 || mask.height <= 0 ||
+            s.mask.row_stride_bytes < static_cast<size_t>(mask.width))
+            throw std::runtime_error("invalid grounding mask");
+        mask.alpha.resize(static_cast<size_t>(mask.width) * mask.height);
+        for (int y = 0; y < mask.height; ++y) {
+            const auto* row = static_cast<const uint8_t*>(s.mask.data) +
+                              y * s.mask.row_stride_bytes;
+            for (int x = 0; x < mask.width; ++x)
+                mask.alpha[static_cast<size_t>(y) * mask.width + x] = row[x];
+        }
+        r.masks.push_back(std::move(mask));
+    }
+    r.timings = r.detections.timings = raw->timings;
+    return r;
+}
 
 void GroundingSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);

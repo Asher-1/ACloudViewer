@@ -42,6 +42,7 @@ struct ggml_tensor;
 struct ggml_cgraph;
 struct gguf_context;
 
+#include "tasks/gkd/gkd_tokenizer.hpp"
 #include "tasks/yolo/backend.hpp"
 
 namespace clip {
@@ -55,12 +56,7 @@ constexpr int TEXT_N_HEADS = 8;
 
 // BPE tokenizer tables rebuilt from the GGUF KV arrays; shared by CLIP and
 // MobileCLIP (both embed the same CLIP SimpleTokenizer tables).
-struct ClipBpe {
-    std::vector<std::string> vocab;    // tokens by id
-    std::vector<std::pair<std::string, std::string>> merges;  // by rank
-    std::unordered_map<std::string, int> encoder;  // token -> id
-    std::unordered_map<std::string, std::string> bpe_cache;  // token -> merged
-};
+using ClipBpe = gkd::SimpleTokenizer;
 
 // Text-encoder session: weights + one causal transformer graph.
 struct TextSession {

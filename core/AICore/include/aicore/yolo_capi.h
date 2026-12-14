@@ -111,7 +111,11 @@ typedef enum aicore_yolo_mask_policy {
     /** X-AnyLabeling: sigmoid on the proto grid, crop probabilities to the
      *  scaled box, bilinear resize to the canvas, then threshold at > 0.5.
      *  Interpolation can extend the mask beyond the original float box. */
-    AICORE_YOLO_MASK_BILINEAR_PROBABILITIES = 2
+    AICORE_YOLO_MASK_BILINEAR_PROBABILITIES = 2,
+    /** Original Ultralytics: crop logits on the proto grid, bilinear resize,
+     *  then threshold at > 0. Source masks follow supervision's crop/resize
+     *  of the binary canvas, with every positive interpolated value set. */
+    AICORE_YOLO_MASK_ULTRALYTICS = 3
 } aicore_yolo_mask_policy;
 /** Takes effect at load. Returns 0 on success, -1 for NULL/invalid policy;
  *  invalid values preserve the current policy. */
@@ -156,7 +160,8 @@ AICORE_CAPI void aicore_yolo_options_set_classes(aicore_yolo_options* opts,
                                                  const char* const* classes,
                                                  int32_t count);
 /** Text-encoder GGUF used to encode the open-vocabulary class list:
- *  clip-ViT-B-32-*.gguf for YOLO-World, mobileclip2_b-*.gguf for YOLOE.
+ *  clip-ViT-B-32-*.gguf for YOLO-World, mobileclip2_b-*.gguf for YOLOE26,
+ *  mobileclip-blt-*.gguf for original YOLOE 11/v8 checkpoints.
  *  The string is copied; pass NULL to clear. Ignored for closed-set
  *  models. */
 AICORE_CAPI void aicore_yolo_options_set_text_model(
@@ -174,6 +179,14 @@ AICORE_CAPI void aicore_yolo_options_set_text_model(
  *  classes when both are present. */
 AICORE_CAPI void aicore_yolo_options_set_visual_prompts(
         aicore_yolo_options* opts, const float* boxes_xyxy, int32_t count);
+/** Group already-set visual boxes by class. IDs must be contiguous from
+ *  zero, and count must equal get_visual_prompt_count(). Boxes sharing an
+ *  ID contribute to one union mask and one object<ID> embedding. Returns
+ *  1 on success, 0 on invalid input (the previous grouping is retained).
+ *  Pass NULL and count=0 to restore one class per box. Setting new visual
+ *  prompts also restores that default. Must be called before load_opts. */
+AICORE_CAPI int aicore_yolo_options_set_visual_prompt_classes(
+        aicore_yolo_options* opts, const int32_t* classes, int32_t count);
 /** Number of visual prompts currently set (0 = text/vocabulary path). */
 AICORE_CAPI int32_t
 aicore_yolo_options_get_visual_prompt_count(const aicore_yolo_options* opts);

@@ -1,5 +1,9 @@
 # AICore Architecture (Runtime Topology · Ownership · Data Flow)
 
+## Benchmark ownership
+
+Root `benchmarks/aicore/` owns performance and acceptance: modular `runtime/` and `inference/` Google Benchmarks, `tasks/` performance tools and `gates/` numerical/upgrade orchestration. BUILD_BENCHMARKS is required. AICore tests retain unit, ABI, whitebox and parity correctness responsibilities.
+
 > **What this document is**: the single source of truth for AICore's runtime topology,
 > ownership model, and data flow (see the Documentation Ownership table in
 > [`../README.md`](../README.md)). The engineering contract (ABI rules, review
@@ -140,7 +144,7 @@ core/AICore/
 │   ├── check_no_env_getenv.sh       Environment variable whitelist check
 │   ├── check_capi_coverage.py       C API test coverage (threshold 95%)
 │   └── TESTING.md           Test protocol and evidence ladder
-├── scripts/                 validate_all.py + validation_manifest.json (one-click regression gate)
+├── scripts/                 shared runtime/artifact helpers and correctness adapters
 ├── cmake/                   aicore.exports.map (Linux version script) etc.
 ├── tools/                   aicore_gguf_quantize command-line quantization tool
 └── docs/ARCHITECTURE.md     This document
@@ -722,7 +726,7 @@ by `cmake/AICoreOptions.cmake` and must not be passed as user configuration.
 |---|---|---|
 | `tests/common/` | image_view / timing / runtime / backend_registry / data_root contracts | `capi` |
 | `tests/<task>/` | Task ABI contracts, optional white-box, parity, model/e2e | `capi` `model` `gpu` `parity` `e2e` `validation` `whitebox` `reference` `accuracy` |
-| `scripts/validate_all.py` + `validation_manifest.json` | Asset-driven one-click matrix (task/scenario/asset row counts live in the manifest — do not snapshot them here) | — |
+| `benchmarks/aicore/gates/validate_all.py` + `validation_manifest.json` | Asset-driven one-click matrix (task/scenario/asset row counts live in the manifest — do not snapshot them here) | — |
 
 GitHub-hosted CI disables model tests by default (a missing GPU must not be
 recorded as a parity pass); the GPU matrix = Linux CUDA, Linux/Windows Vulkan,
@@ -763,7 +767,7 @@ python3 core/AICore/tests/check_plugin_aicore_boundaries.py \
 # ~/cloudViewer_data/extract; probe outputs and the model cache are kept by default)
 cmake --build build_app --target aicore-validate-all -j1
 # Equivalent direct invocation:
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile developer \
   --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation.json
@@ -771,19 +775,19 @@ python3 core/AICore/scripts/validate_all.py \
 # Release/regression or speed claim: controlled same-host A/B. The release
 # profile enforces stronger sampling, requires the baseline argument, rejects
 # incomplete runs, and requires structured accuracy for every selected row.
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile release --baseline-build build_app.before \
   --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation-release.json
 
 # Complete matrix (the only form that supports a complete coverage claim;
 # release/parity/speedup also require the release profile and baseline above)
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda --full \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda --full \
   --output build_app/Testing/aicore_validation.json
 
 # Local diagnosis only (scenarios depending on unavailable models are skipped and
 # recorded; verdict = INCOMPLETE, never release evidence)
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda \
   --allow-incomplete --output build_app/Testing/aicore_validation-incomplete.json
 ```
 
@@ -825,9 +829,12 @@ intake checklist for new tasks/models/plugins is §13.1.
    list + include paths + existence checks); no task-specific shared libraries;
    backend handles must go through `BackendLease` (§6.2).
 4. **Probe**: a task-specific accuracy/stability/timing probe registered in
-   `core/AICore/tests/CMakeLists.txt` and attached to `aicore-validate-all`.
+   `core/AICore/tests/CMakeLists.txt` and exported through
+   `AICORE_VALIDATION_TARGETS`; performance tools are registered in
+   `benchmarks/aicore/tasks/CMakeLists.txt`. The root benchmark gate combines
+   both closures for `aicore-validate-all`.
 5. **Manifest**: register every pipeline × model × quantization row in
-   `scripts/validation_manifest.json` (ownership/coverage/dependency globs
+   `benchmarks/aicore/gates/validation_manifest.json` (ownership/coverage/dependency globs
    complete; declare a light subset for oversized tasks).
 6. **Runner tests**: catalog parsing, cache destination, failed download, scenario
    expansion, incomplete filtering; prove every catalog model has a consumer.

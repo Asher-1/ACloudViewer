@@ -78,6 +78,18 @@ bool writeRawDir(const QString& dir,
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
+    if (argc == 4 && QByteArray(argv[1]) == "--import-scene") {
+        MultiViewReconScene::Scene scene;
+        QString error;
+        if (!MultiViewReconSceneExport::readSceneZip(
+                    QString::fromLocal8Bit(argv[2]), &scene, &error) ||
+            !MultiViewReconSceneExport::writeSceneZip(
+                    scene, QString::fromLocal8Bit(argv[3]), &error)) {
+            std::fprintf(stderr, "%s\n", error.toUtf8().constData());
+            return 1;
+        }
+        return 0;
+    }
     if (argc < 5) {
         std::fprintf(stderr,
                      "usage: %s MODEL DEVICE RESPONSIVE OUT_PLY|- [--ref REF "

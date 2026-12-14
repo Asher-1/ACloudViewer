@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -12,40 +13,49 @@ import numpy as np
 try:
     import cv2  # noqa: F401
 except ModuleNotFoundError:  # test host without the opencv dep
-    import sys
     print("SKIP: paddle reference tests require cv2")
     sys.exit(77)
 from run_table_paddle_probe import compare_outputs, decoded_outputs, run
 from digest_utils import sha256_file
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[3] / "benchmarks/aicore/gates"))
 from validate_all import DEFAULT_MANIFEST, load_manifest
 
 
 class TableOriginalGraphTests(unittest.TestCase):
+
     def test_common_manifest_owns_original_source_and_all_quantizations(self):
         manifest = load_manifest(DEFAULT_MANIFEST)
         source = next(asset for asset in manifest['input_assets']
                       if asset['id'] == 'table-paddle-original')
         self.assertTrue(source['archive'])
         self.assertEqual(source['tasks'], ['table'])
-        self.assertEqual(source['sha256'],
-                         '68526c5c6573a8a17cdc14805e026f11c2545e42d89a1317bb58d3e1e4b58318')
-        self.assertEqual({Path(member['relative_path']).name
-                          for member in source['extracted_files']},
-                         {'inference.json', 'inference.pdiparams', 'inference.yml'})
+        self.assertEqual(
+            source['sha256'],
+            '68526c5c6573a8a17cdc14805e026f11c2545e42d89a1317bb58d3e1e4b58318')
+        self.assertEqual(
+            {
+                Path(member['relative_path']).name
+                for member in source['extracted_files']
+            }, {'inference.json', 'inference.pdiparams', 'inference.yml'})
         for quant in ('f32', 'f16', 'q8_0'):
             scenario = next(row for row in manifest['scenarios']
                             if row['id'] == 'table-structure-' + quant)
             self.assertEqual(scenario['executable'], 'python')
             self.assertEqual(scenario['accuracy']['reference'], 'upstream')
             self.assertIn(source['id'], scenario['input_ids'])
-            self.assertIn('{repo}/core/AICore/scripts/run_table_paddle_probe.py', scenario['args'])
+            self.assertIn(
+                '{repo}/core/AICore/scripts/run_table_paddle_probe.py',
+                scenario['args'])
             self.assertIn('{reference:ocr_paddle_gpu}', scenario['args'])
             self.assertIn('{profile}', scenario['args'])
             self.assertIn('{warmup_runs}', scenario['args'])
             self.assertIn('{inference_runs}', scenario['args'])
             for metric in ('max_diff', 'argmax_match', 'loc_max_diff'):
-                self.assertTrue(any(check['metric'] == 'json0/' + metric
-                                    for check in scenario['accuracy']['checks']))
+                self.assertTrue(
+                    any(check['metric'] == 'json0/' + metric
+                        for check in scenario['accuracy']['checks']))
 
     def outputs(self):
         # Two actual decoder steps, EOS, then the exported program's extra
@@ -84,8 +94,8 @@ class TableOriginalGraphTests(unittest.TestCase):
 
     def test_duplicate_wrong_steps_and_transposed_fetches_are_rejected(self):
         outputs = self.outputs()
-        for invalid in ([outputs[0], outputs[0]],
-                        [outputs[0][:, :3], outputs[1]],
+        for invalid in ([outputs[0],
+                         outputs[0]], [outputs[0][:, :3], outputs[1]],
                         [outputs[0], outputs[1].transpose(0, 2, 1)]):
             with self.assertRaises(ValueError):
                 decoded_outputs(invalid, 50, 49)
@@ -114,25 +124,37 @@ class TableOriginalGraphTests(unittest.TestCase):
             compare_outputs([expected[0], expected[1][:1]], expected)
 
     def test_gpu_truth_and_release_timing_do_not_execute_native_cpu(self):
-        for profile, mismatch, slow in (('developer', False, True),
-                                        ('release', False, False),
-                                        ('release', True, False),
-                                        ('release', False, True)):
+        for profile, mismatch, slow in (('developer', False,
+                                         True), ('release', False, False),
+                                        ('release', True,
+                                         False), ('release', False, True)):
             with self.subTest(profile=profile, mismatch=mismatch, slow=slow), \
                     tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                for name in ('model', 'program', 'parameters', 'config', 'probe'):
+                for name in ('model', 'program', 'parameters', 'config',
+                             'probe'):
                     (root / name).write_bytes(name.encode())
                 np.save(root / 'input.npy', np.zeros((1, 3, 2, 2), np.float32))
-                index = [dict(index=0, input=dict(file='input.npy',
-                                                sha256=sha256_file(root / 'input.npy')))]
+                index = [
+                    dict(index=0,
+                         input=dict(file='input.npy',
+                                    sha256=sha256_file(root / 'input.npy')))
+                ]
                 (root / 'index.json').write_text(json.dumps(index))
-                args = SimpleNamespace(backend='vulkan', measurement_profile=profile,
-                    warmups=2, runs=10, threads=4, gpu_idle_timeout=10,
-                    max_diff=.01, loc_max_diff=.01, model=root / 'model',
-                    probe=root / 'probe', input_index=root / 'index.json',
-                    input_index_sha256=sha256_file(root / 'index.json'),
-                    report=root / 'report.json')
+                args = SimpleNamespace(backend='vulkan',
+                                       measurement_profile=profile,
+                                       warmups=2,
+                                       runs=10,
+                                       threads=4,
+                                       gpu_idle_timeout=10,
+                                       max_diff=.01,
+                                       loc_max_diff=.01,
+                                       model=root / 'model',
+                                       probe=root / 'probe',
+                                       input_index=root / 'index.json',
+                                       input_index_sha256=sha256_file(
+                                           root / 'index.json'),
+                                       report=root / 'report.json')
                 # run() gates the reference environment on an existing
                 # interpreter file (absent reference = exit-77 skip), so the
                 # fakes must exist on disk; execute_fake matches the absolute
@@ -144,10 +166,17 @@ class TableOriginalGraphTests(unittest.TestCase):
                 for name in ('program', 'parameters', 'config'):
                     setattr(args, name, root / name)
                     setattr(args, name + '_sha256', sha256_file(root / name))
-                metadata = {'ocr.source.name': 'SLANet_plus_infer.tar',
-                    'ocr.source.sha256': args.parameters_sha256,
-                    'ocr.table.tokens': ['sos'] + [str(i) for i in range(1, 49)] + ['eos'],
-                    'ocr.table.pad_size': 2}
+                metadata = {
+                    'ocr.source.name':
+                        'SLANet_plus_infer.tar',
+                    'ocr.source.sha256':
+                        args.parameters_sha256,
+                    'ocr.table.tokens': ['sos'] +
+                                        [str(i) for i in range(1, 49)] +
+                                        ['eos'],
+                    'ocr.table.pad_size':
+                        2
+                }
                 source = self.outputs()
                 source[1][0, 0] = 0
                 source[1][0, 0, :2] = [.50001, .49999]
@@ -155,19 +184,27 @@ class TableOriginalGraphTests(unittest.TestCase):
 
                 def execute_fake(command, target, **kwargs):
                     launched.append(command)
-                    audit = dict(passed=True, archive_path='audit.json',
+                    audit = dict(passed=True,
+                                 archive_path='audit.json',
                                  sampled_process_peak_mib=20)
                     if command[0] == str(root / 'cuda-source'):
                         output = target.with_suffix('.npz')
                         np.savez(output, head0=source[0], head1=source[1])
-                        target.write_text(json.dumps(dict(device='cuda',
-                            output_sha256=sha256_file(output), program_sha256=args.program_sha256,
-                            parameters_sha256=args.parameters_sha256,
-                            input_sha256=index[0]['input']['sha256'],
-                            warmups=2, runs=10, threads=4,
-                            distribution_identity_sha256=sha256_file(
-                                Path(__file__).with_name('ocr_paddle_metadata.py')),
-                            p50_ms=1, p95_ms=1)))
+                        target.write_text(
+                            json.dumps(
+                                dict(device='cuda',
+                                     output_sha256=sha256_file(output),
+                                     program_sha256=args.program_sha256,
+                                     parameters_sha256=args.parameters_sha256,
+                                     input_sha256=index[0]['input']['sha256'],
+                                     warmups=2,
+                                     runs=10,
+                                     threads=4,
+                                     distribution_identity_sha256=sha256_file(
+                                         Path(__file__).with_name(
+                                             'ocr_paddle_metadata.py')),
+                                     p50_ms=1,
+                                     p95_ms=1)))
                         text = ''
                     else:
                         self.assertEqual(command[0], str(args.probe))
@@ -176,10 +213,14 @@ class TableOriginalGraphTests(unittest.TestCase):
                         if mismatch:
                             values[0][0, :2] = [.49999, .50001]
                         for name, value in zip(('probs', 'loc'), values):
-                            value.tofile(command[-1] + '.fixture0.' + name + '.bin')
-                        text = json.dumps(dict(warmups=2, runs=10, threads=4,
-                                               p50_ms=100 if slow else 1,
-                                               p95_ms=100 if slow else 1))
+                            value.tofile(command[-1] + '.fixture0.' + name +
+                                         '.bin')
+                        text = json.dumps(
+                            dict(warmups=2,
+                                 runs=10,
+                                 threads=4,
+                                 p50_ms=100 if slow else 1,
+                                 p95_ms=100 if slow else 1))
                     return subprocess.CompletedProcess(command, 0, text, ''), \
                         audit if kwargs.get('gpu') else None
 
@@ -192,10 +233,12 @@ class TableOriginalGraphTests(unittest.TestCase):
                 self.assertTrue(Path(report['fixture_directory']).is_dir())
                 self.assertTrue(Path(repeated['fixture_directory']).is_dir())
                 self.assertEqual(len(launched), 4)
-                self.assertNotIn('cpu-source', [command[0] for command in launched])
+                self.assertNotIn('cpu-source',
+                                 [command[0] for command in launched])
                 self.assertEqual(report['exit_code'],
                                  int(mismatch or profile == 'release' and slow))
-                self.assertEqual(report['source_performance_qualified'], int(profile == 'release'))
+                self.assertEqual(report['source_performance_qualified'],
+                                 int(profile == 'release'))
 
 
 if __name__ == '__main__':

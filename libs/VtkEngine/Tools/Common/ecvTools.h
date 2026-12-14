@@ -32,6 +32,7 @@ namespace ecvTools {
 static std::vector<int> IntersectionVector(std::vector<int>& a,
                                            std::vector<int>& b) {
     std::vector<int> c;
+    c.reserve(std::min(a.size(), b.size()));
     sort(a.begin(), a.end());
     sort(b.begin(), b.end());
     set_intersection(a.begin(), a.end(), b.begin(), b.end(), back_inserter(c));
@@ -40,6 +41,7 @@ static std::vector<int> IntersectionVector(std::vector<int>& a,
 
 static std::vector<int> UnionVector(std::vector<int>& a, std::vector<int>& b) {
     std::vector<int> c;
+    c.reserve(a.size() + b.size());
     // set_union requires sorted ranges; pick slices arrive in selection order.
     sort(a.begin(), a.end());
     sort(b.begin(), b.end());
@@ -52,6 +54,7 @@ static std::vector<int> UnionVector(std::vector<int>& a, std::vector<int>& b) {
 /// @return Elements in a but not in b.
 static std::vector<int> DiffVector(std::vector<int> a, std::vector<int> b) {
     std::vector<int> c;
+    c.reserve(a.size());
     sort(a.begin(), a.end());
     sort(b.begin(), b.end());
     set_difference(a.begin(), a.end(), b.begin(), b.end(), back_inserter(c));

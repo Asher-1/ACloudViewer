@@ -1,5 +1,9 @@
 # AICore table: table structure recognition and table reconstruction
 
+## Benchmark ownership
+
+Runtime speed benchmarks and A/B harnesses are owned by `benchmarks/aicore/tasks/table/`. Enable `BUILD_BENCHMARKS=ON` to build `bench_table` under `bin/benchmarks/`. Production inference and offline artifact tools remain in AICore.
+
 This directory implements the AICore `table` task: the SLANet_plus table
 structure model (HTML structure tokens plus a four-point polygon per cell) and
 the combination of that output with caller-supplied OCR results into a table
@@ -220,7 +224,7 @@ DB overlay.
 ctest --test-dir build_app -R "table|probe_table|probe_ocr_layout" --output-on-failure
 
 # Complete matrix (including the TEDS gate), run once per backend
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cuda --tasks ocr,table --full --output /tmp/table_cuda.json
 
 # The standalone GT matrix
@@ -229,7 +233,7 @@ python3 core/AICore/scripts/run_table_gt_matrix.py \
   --ground-truth-sha256 10e200ec714af4041f883cd5f07cb00cabd9c68d2c2eb93d6c6868ec3f3500ea \
   --dataset-revision paddlex-table_rec_dataset_examples-val \
   --image-root "$HOME/cloudViewer_data/extract/ppocr_testdata/table_rec" \
-  --bench build_app/bin/bench_table --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
+  --bench build_app/bin/benchmarks/bench_table --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
   --quants f16 --ocr-quant f16 --backends cuda vulkan \
   --paddle-teds 0.9646149 --paddle-teds-s 0.9959180 --output /tmp/table_gt
 ```
@@ -263,13 +267,13 @@ python3 core/AICore/tools/inspect_table_fixture.py \
   --images ~/cloudViewer_data/extract/ppocr_testdata/table_rec/images \
   --model-dir <extracted SLANet_plus_infer> \
   --gt ~/cloudViewer_data/extract/ppocr_testdata/table_rec/val.txt \
-  --bench build_app/bin/bench_table --table <slanet-plus-table-f32.gguf> --device cuda \
+  --bench build_app/bin/benchmarks/bench_table --table <slanet-plus-table-f32.gguf> --device cuda \
   --out /tmp/fixture_check/report
 ```
 
 ## Speed A/B against Paddle GPU
 
-`core/AICore/scripts/run_table_speed_ab.py`: both sides start timing from
+`benchmarks/aicore/tasks/table/run_table_speed_ab.py`: both sides start timing from
 already-decoded pixels (Paddle receives an ndarray, `bench_table` decodes before
 timing), warmup 3, 3 passes x 100 `table_rec` images, same host and same input.
 `structure` = SLANet only; `pipeline` = det + rec + SLANet (det
@@ -312,7 +316,7 @@ someone else's compilation jobs running (load 3-13).
 D=$HOME/cloudViewer_data/extract/ppocr_testdata/table_rec
 python3 -c "import json;[print(json.loads(l)['filename']) for l in open('$D/val.txt')]" \
   > /tmp/table_ab_list.txt
-python3 core/AICore/scripts/run_table_speed_ab.py --images "$D" --list /tmp/table_ab_list.txt \
-  --bench build_app/bin/bench_table --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
+python3 benchmarks/aicore/tasks/table/run_table_speed_ab.py --images "$D" --list /tmp/table_ab_list.txt \
+  --bench build_app/bin/benchmarks/bench_table --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
   --backends cuda vulkan --quants f32 f16 q8_0 --passes 3 --output /tmp/table_ab
 ```

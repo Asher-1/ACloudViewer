@@ -63,7 +63,13 @@ OcrSession::OcrSession(const std::string& detector_path,
                        const std::string& classifier_path,
                        int maximum_side,
                        int limit_type,
-                       int recognition_batch)
+                       int recognition_batch,
+                       float det_box_thresh,
+                       float det_unclip_ratio,
+                       float det_box_score_thresh,
+                       float cls_thresh,
+                       int cls_max_batch,
+                       int det_max_candidates)
     : impl_(new Impl) {
     requireLocalModel(detector_path);
     requireLocalModel(recognizer_path);
@@ -71,6 +77,12 @@ OcrSession::OcrSession(const std::string& detector_path,
     if (!layout_path.empty()) requireLocalModel(layout_path);
     if (!classifier_path.empty()) requireLocalModel(classifier_path);
     aicore_ocr_options options{};
+    options.det_box_thresh = det_box_thresh;
+    options.det_unclip_ratio = det_unclip_ratio;
+    options.det_box_score_thresh = det_box_score_thresh;
+    options.cls_thresh = cls_thresh;
+    options.cls_max_batch = cls_max_batch;
+    options.det_max_candidates = det_max_candidates;
     options.struct_size = sizeof(options);
     options.abi_version = AICORE_OCR_ABI_VERSION;
     options.det_model_path = detector_path.c_str();
@@ -90,6 +102,52 @@ OcrSession::OcrSession(const std::string& detector_path,
 }
 
 OcrSession::~OcrSession() = default;
+
+std::string OcrSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("OcrSession is closed");
+    return aicore_ocr_context_device(impl_->context.get());
+}
+
+OcrResult OcrSession::Recognize(
+        const aicore_image_view& image,
+        const std::vector<std::array<std::array<float, 2>, 4>>& quads) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("OcrSession is closed");
+    if (quads.size() > INT32_MAX)
+        throw std::invalid_argument("too many text regions");
+    NativeOwner<aicore_ocr_result, aicore_ocr_result_release> result(
+            aicore_ocr_recognize(
+                    impl_->context.get(), &image,
+                    quads.empty() ? nullptr : quads.front().front().data(),
+                    static_cast<int32_t>(quads.size())),
+            aicore_ocr_result_release);
+    if (!result) throw std::runtime_error(nativeError(aicore_ocr_last_error()));
+    return copyOcr(impl_->context.get(), result.get());
+}
+
+OcrResult OcrSession::RecognizeRegions(
+        const aicore_image_view& image,
+        const std::vector<std::vector<std::array<float, 2>>>& regions) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("OcrSession is closed");
+    if (regions.size() > INT32_MAX)
+        throw std::invalid_argument("too many text regions");
+    std::vector<aicore_ocr_text_region> native;
+    for (const auto& region : regions) {
+        if (region.size() > INT32_MAX)
+            throw std::invalid_argument("too many polygon points");
+        native.push_back({region.empty() ? nullptr : region.front().data(),
+                          static_cast<int32_t>(region.size())});
+    }
+    NativeOwner<aicore_ocr_result, aicore_ocr_result_release> result(
+            aicore_ocr_recognize_regions(impl_->context.get(), &image,
+                                         native.data(),
+                                         static_cast<int32_t>(regions.size())),
+            aicore_ocr_result_release);
+    if (!result) throw std::runtime_error(nativeError(aicore_ocr_last_error()));
+    return copyOcr(impl_->context.get(), result.get());
+}
 
 void OcrSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);

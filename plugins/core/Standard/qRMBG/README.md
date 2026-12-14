@@ -1,5 +1,9 @@
 # qRMBG
 
+## Benchmark ownership
+
+Enable `BUILD_BENCHMARKS=ON` for `bench_rmbg_capi_performance`; its source is `benchmarks/aicore/tasks/rmbg/` and its output is `bin/benchmarks/`. Numerical acceptance is owned by `benchmarks/aicore/gates/validate_all.py`.
+
 ![Plugin icon](images/qRMBG.svg)
 
 BiRefNet and BRIA background removal for ACloudViewer — **native C++ GGML**.
@@ -10,7 +14,7 @@ BiRefNet and BRIA background removal for ACloudViewer — **native C++ GGML**.
 Image/Video → borrowed image view → AICore background-removal model → raw RGBA/alpha → ccImage / PNG export
 ```
 
-![RMBG-2.0 one-click background removal](images/qRMBG.jpg)
+![One-click background removal](images/qRMBG.jpg)
 
 *Image tab — the shared BiRefNet corrected Q8 model removes the background in one click; the transparent RGBA result is added to the DB tree (metadata includes alpha mean / foreground ratio) and can be saved as PNG.*
 
@@ -76,7 +80,7 @@ hardware-specific median ceiling can be enabled in CI or locally:
 ```bash
 AICORE_TEST_RMBG_GGUF=/path/to/rmbg_f16.gguf \
 AICORE_TEST_RMBG_MAX_MEDIAN_MS=660 \
-./build_app/bin/aicore_tests/test_rmbg_capi_performance cuda
+./build_app/bin/benchmarks/bench_rmbg_capi_performance cuda
 ```
 
 ## Models

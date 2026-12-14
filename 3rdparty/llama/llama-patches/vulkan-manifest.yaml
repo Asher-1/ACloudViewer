@@ -79,3 +79,27 @@ patches:
 
   - file: 0058-acv-vulkan-exit-cleanup.patch
     note: "Destroy unused cached Vulkan devices and their instance before driver exit handlers unload EGL code. Break internal staging/buffer-type ownership cycles; retain live backend/imported-memory protection. No kernels, precision policy or public ABI change. Require real installed-wheel subprocess exit and model-output regression."
+
+  - file: 0059-acv-group-norm-hint-api.patch
+    note: "Owner-scoped GroupNorm arithmetic hint at op parameter 2. Existing unhinted graphs and CPU/Vulkan/Metal dispatch retain their arithmetic; the shared symbol is registered on all backends."
+
+  - file: 0061-acv-batch-norm-vocabulary-gpu.patch
+    note: "Append the BatchNorm op to this backend vocabulary without renumbering existing ops."
+
+  - file: 0061-acv-batch-norm-api.patch
+    note: "Unfolded inference BatchNorm over original running statistics; appended op id and shared fallback. Extend the existing owner-scoped elementwise hint to DIV without changing unhinted graphs."
+
+  - file: 0063-acv-vulkan-batch-norm.patch
+    note: "Unfolded F32 BatchNorm in the existing norm shader owner, including descriptor-relative offsets for all seven buffers. Require original YOLOE Vulkan numerical gates."
+
+  - file: 0065-acv-sqrt-hint-api.patch
+    note: "Extend the existing owner-scoped STRICT_F32 hint to SQRT. Default arithmetic and non-CUDA dispatch remain unchanged."
+
+  - file: 0067-acv-vulkan-grid-sample.patch
+    note: "F32 bilinear zero-padded GridSample in the existing image-sampling shader owner. Preserve normalized half-pixel coordinates and all descriptor offsets; require independent CUDA PyTorch operator truth, InternImage Vulkan parity and image-family regression."
+
+  - file: 0069-acv-vulkan-strict-f32-sqrt-div.patch
+    note: "Owner-scoped F32 SQRT and DIV use integer significands for IEEE round-to-nearest-even on Vulkan without optional shader float64 or int64. Unmarked arithmetic keeps its existing path; require independent bit-pattern, offset/broadcast, repeated-forward and original-model GPU regression gates."
+
+  - file: 0070-acv-onnx-f32-hint-api.patch
+    note: "Isolated original ONNX F32 arithmetic intent. Existing STRICT and default hints retain their semantics; registered for shared graph compilation on every backend."

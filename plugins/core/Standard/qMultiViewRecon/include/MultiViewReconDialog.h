@@ -154,6 +154,7 @@ signals:
     /** The pi4 page's chrome toggle was clicked (the plugin forwards it to
      *  the scene studio, the chrome-state owner). */
     void pi4ChromeVisibilityRequested(bool visible);
+    void pi4SceneImportRequested();
 
 private slots:
     void onModelComboChanged(int index);

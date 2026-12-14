@@ -93,7 +93,17 @@ def _read_image(path, *, background=None):
     import numpy as np
     from cloudViewer import io
 
-    image = np.asarray(io.read_image(str(path)))
+    if Path(path).suffix.lower() in (".webp", ".bmp"):
+        from PIL import Image
+
+        try:
+            with Image.open(path) as source:
+                image = np.asarray(source.convert("RGBA"))
+        except OSError as error:
+            raise ValueError("Example image could not be decoded: " +
+                             str(path)) from error
+    else:
+        image = np.asarray(io.read_image(str(path)))
     if image.dtype != np.uint8 or image.size == 0:
         raise ValueError("Example image must decode as nonempty uint8: " +
                          str(path))
@@ -273,12 +283,27 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                 raise RuntimeError(
                     "SAM3D bundle must share its native model directory")
             paths["models_dir"] = directories.pop()
+        elif kind == "DfineSession" and "bundle" in paths:
+            bundle = paths.pop("bundle")
+            if len({str(Path(p).parent) for p in bundle.values()}) != 1:
+                raise RuntimeError(
+                    "D-FINE pose models must share their native directory")
+            paths["model_path"] = bundle["detector"]
         active = session(kind, **paths, **options)
         timings["load_ms"] = (time.perf_counter() - started) * 1000
         started = time.perf_counter()
         call = dict(recipe.get("call", {}))
         method = getattr(active, recipe["method"])
-        if kind == "AnyCalibSession":
+        if kind == "DfineSession":
+            if "labels" in call:
+                active.set_classes(call.pop("labels"))
+            if "class_ids" in call and recipe["method"] != "detect_oriented":
+                active.set_class_filter(call.pop("class_ids"))
+            if "iou_threshold" in call and recipe["method"] != "detect_oriented":
+                active.set_iou_threshold(call.pop("iou_threshold"))
+        if kind == "DfineSession" and recipe["method"] == "encode_text":
+            result = method(**call)
+        elif kind == "AnyCalibSession":
             with np.load(input_paths[0], allow_pickle=False) as reference:
                 result = method(
                     np.ascontiguousarray(reference["image"][0],
@@ -551,16 +576,20 @@ def _install(ai):
             paths = custom["input_paths"]
             if paths is not None:
                 kind = recipes[0]["session"]
-                if kind not in ("GaussianSession", "MultiViewReconSession",
-                                "QuerySplatSession", "LingbotSession",
-                                "WeVisOneSession", "LlmSession"):
+                variable_inputs = kind in ("GaussianSession",
+                                           "MultiViewReconSession",
+                                           "QuerySplatSession",
+                                           "LingbotSession", "WeVisOneSession",
+                                           "LlmSession")
+                if not variable_inputs:
                     expected = len(recipes[0]["inputs"])
                     if len(paths) != expected:
                         raise ValueError(
                             f"This recipe requires {expected} local input "
                             f"file(s); received {len(paths)}")
-                if (not paths and kind != "LlmSession") or any(
-                        not Path(p).is_file() for p in paths):
+                if (not paths and variable_inputs and
+                        kind != "LlmSession") or any(
+                            not Path(p).is_file() for p in paths):
                     raise ValueError(
                         "input_paths must contain existing local files")
         if run_inference and not ai.is_device_available(device):
@@ -777,7 +806,7 @@ def _install(ai):
                 metadata or an NPZ fixture); inputs are not interchangeable.
                 Fixed-input recipes require the registered number of files.
                 Image-group sessions accept a variable number of images;
-                text-only language-model calls may pass an empty list.
+                text-only recipes may pass an empty list.
             device (str): Explicit native backend or "auto".
             data_root (str or pathlib.Path, optional): Verified native cache.
             output_dir (str or pathlib.Path, optional): Parent for a fresh

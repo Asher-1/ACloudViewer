@@ -1004,16 +1004,6 @@ message(STATUS "AICore (SHARED): tasks=${_aicore_enabled_tasks_csv}; ggml linked
 add_executable(aicore_gguf_quantize tools/aicore_gguf_quantize.cpp)
 target_link_libraries(aicore_gguf_quantize PRIVATE AICore)
 
-# End-to-end OCR benchmark (det+rec per image, p50/p95); the official
-# PaddleOCR counterpart lives in scripts/bench_paddle_official.py.
-add_executable(bench_ocr tools/bench_ocr.cpp)
-target_link_libraries(bench_ocr PRIVATE AICore)
-
-# Headless table reconstruction driver (OCR + table, one JSON line per
-# image); scripts/run_table_gt_matrix.py scores its HTML against GT.
-add_executable(bench_table tools/bench_table.cpp)
-target_link_libraries(bench_table PRIVATE AICore)
-
 add_executable(test_ocr_runtime tests/test_ocr_runtime.cpp
     src/tasks/ocr/ocr_runtime.cpp
     src/common/paddle_graph.cpp

@@ -65,8 +65,10 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPolygonF>
+#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -1068,11 +1070,12 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
     m_downloader = new ecvModelDownloader(this);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                m_status->setText(ecvModelDownloader::formatDownloadProgress(
-                        received, total));
+                updateDownloadProgress(received, total);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString&) {
+                m_downloadRow->hide();
+                updateActionState();
                 if (m_batchCancelRequested) {
                     finishBatch(tr("Auto Run cancelled (%1 images completed)")
                                         .arg(m_batchIndex));
@@ -2347,8 +2350,23 @@ void AnnotationWindow::createUi() {
             const QString filename = model->filename;
             const QString path = QFileDialog::getOpenFileName(
                     &dialog, tr("Import compatible GGUF"), QString(),
-                    tr("GGUF models (*.gguf)"));
+                    tr("Model files (*.gguf *.yaml *.yml)") +
+                            QStringLiteral(";;") + tr("GGUF models (*.gguf)"));
             if (path.isEmpty()) return;
+            const QString suffix = QFileInfo(path).suffix().toLower();
+            if (suffix == QStringLiteral("yaml") ||
+                suffix == QStringLiteral("yml")) {
+                QString error;
+                if (!importCustomModelRecipe(path, &error)) {
+                    QMessageBox::warning(&dialog, tr("Cannot import model"),
+                                         error);
+                    return;
+                }
+                importedFamily = m_model->currentText();
+                importedFilename = m_quant->currentData().toString();
+                dialog.accept();
+                return;
+            }
             if (!QFileInfo(path).isReadable() ||
                 !path.endsWith(QStringLiteral(".gguf"), Qt::CaseInsensitive) ||
                 !ecvAssetIntegrity::isVerified(
@@ -2594,6 +2612,15 @@ void AnnotationWindow::createUi() {
     });
     m_gdMode->setVisible(false);
     m_gdTokenButton->setVisible(false);
+    m_upnMode = new QComboBox(modelPanel);
+    m_upnMode->setObjectName(QStringLiteral("UpnMode"));
+    m_upnMode->addItem(tr("Coarse-grained objects"),
+                       QStringLiteral("coarse_grained_prompt"));
+    m_upnMode->addItem(tr("Fine-grained objects"),
+                       QStringLiteral("fine_grained_prompt"));
+    m_upnMode->setVisible(false);
+    connect(m_upnMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this] { ++m_promptRevision; });
     m_gkdSupportButton = new QPushButton(tr("Use selected points"), modelPanel);
     m_gkdSupportButton->setObjectName(QStringLiteral("GkdVisualSupport"));
     m_gkdSupportButton->setToolTip(
@@ -3069,12 +3096,23 @@ void AnnotationWindow::createUi() {
                 ++m_promptRevision;
                 ++m_generation;
             });
-    m_ocrSkipButton = new QPushButton(tr("Skip Detection"), modelPanel);
+    m_ocrSkipButton = new QPushButton(tr("Skip Det (Off)"), modelPanel);
     auto* skipDetButton = m_ocrSkipButton;
     skipDetButton->setObjectName(QStringLiteral("AnnotationOcrSkipDetection"));
+    skipDetButton->setCheckable(true);
     skipDetButton->setToolTip(
-            tr("Re-recognize the selected text regions without re-running text "
-               "detection"));
+            tr("Skip detection model and use existing annotations as detection "
+               "boxes"));
+    connect(skipDetButton, &QPushButton::toggled, this,
+            [this, skipDetButton](bool checked) {
+                skipDetButton->setText(checked ? tr("Skip Det (On)")
+                                               : tr("Skip Det (Off)"));
+                skipDetButton->setStyleSheet(
+                        checked ? QStringLiteral(
+                                          "QPushButton { background-color: "
+                                          "#90EE90; }")
+                                : QString());
+            });
     modelRow->addWidget(m_model);
     modelRow->addWidget(browseModels);
     modelRow->addWidget(m_quant);
@@ -3092,6 +3130,7 @@ void AnnotationWindow::createUi() {
     modelRow->addWidget(m_wevisoneTask);
     modelRow->addWidget(m_florenceTask);
     modelRow->addWidget(m_gdMode);
+    modelRow->addWidget(m_upnMode);
     modelRow->addWidget(m_remoteModel);
     modelRow->addWidget(m_remoteTask);
     auto* modelSeparator = new QFrame(modelControls);
@@ -3130,6 +3169,7 @@ void AnnotationWindow::createUi() {
         modelRow->addWidget(button);
         if (name == QLatin1String("button_send")) {
             addRemoteLabel("input_conf", QT_TR_NOOP("Confidence"));
+            addRemoteLabel("input_box_thres", QT_TR_NOOP("Box threshold"));
             modelRow->addWidget(m_confidence);
             addRemoteLabel("input_iou", QT_TR_NOOP("IoU"));
             modelRow->addWidget(m_iou);
@@ -3152,6 +3192,25 @@ void AnnotationWindow::createUi() {
                     }
                 });
     }
+    auto* autoDecode = new QPushButton(QStringLiteral("AMD"), modelPanel);
+    autoDecode->setObjectName(QStringLiteral("AnnotationAutoDecode"));
+    autoDecode->setCheckable(true);
+    modelRow->addWidget(autoDecode);
+    connect(autoDecode, &QPushButton::toggled, m_canvas,
+            &AnnotationCanvas::setAutoDecode);
+    connect(m_canvas, &AnnotationCanvas::autoDecodeChanged, this,
+            [this, autoDecode](bool enabled) {
+                autoDecode->setChecked(enabled);
+                autoDecode->setStyleSheet(
+                        enabled ? QStringLiteral("QPushButton { "
+                                                 "background-color: #87CEEB; }")
+                                : QString());
+                if (!enabled) {
+                    ++m_generation;
+                    m_pendingPromptGeneration = 0;
+                    if (m_worker) m_worker->cancel();
+                }
+            });
     modelRow->addWidget(m_automaticMasks);
     modelRow->addWidget(skipDetButton);
     modelRow->addWidget(m_groundingKeywords);
@@ -3174,6 +3233,31 @@ void AnnotationWindow::createUi() {
     modelRow->addWidget(m_maskFineness);
     modelRow->addWidget(m_maskFinenessLabel);
     modelLayout->addWidget(m_modelControlsScroll);
+    m_downloadRow = new QWidget(modelPanel);
+    m_downloadRow->setObjectName(QStringLiteral("AnnotationDownloadRow"));
+    auto* downloadLayout = new QHBoxLayout(m_downloadRow);
+    downloadLayout->setContentsMargins(0, 0, 0, 2);
+    m_downloadLabel = new QLabel(m_downloadRow);
+    m_downloadLabel->setObjectName(QStringLiteral("AnnotationDownloadLabel"));
+    m_downloadProgress = new QProgressBar(m_downloadRow);
+    m_downloadProgress->setObjectName(
+            QStringLiteral("AnnotationDownloadProgress"));
+    m_downloadProgress->setTextVisible(false);
+    auto* cancelDownload = new QPushButton(tr("Cancel"), m_downloadRow);
+    cancelDownload->setObjectName(QStringLiteral("AnnotationDownloadCancel"));
+    downloadLayout->addWidget(m_downloadProgress, 1);
+    downloadLayout->addWidget(m_downloadLabel);
+    downloadLayout->addWidget(cancelDownload);
+    modelLayout->addWidget(m_downloadRow);
+    m_downloadRow->hide();
+    connect(cancelDownload, &QPushButton::clicked, this, [this] {
+        m_runAfterDownload = false;
+        m_pendingPromptGeneration = 0;
+        m_automaticMasksRequested = false;
+        if (m_batchRunning) m_batchCancelRequested = true;
+        m_downloader->cancel();
+    });
+
     connect(m_canvas, &AnnotationCanvas::toolChanged, this,
             &AnnotationWindow::updatePromptButtonStyles);
     // The upstream workbench embeds the auto-labeling controls directly
@@ -3436,7 +3520,10 @@ void AnnotationWindow::createUi() {
     for (QComboBox* selector :
          {m_model, m_quant, m_backend, m_textModel, m_faceLandmark}) {
         connect(selector, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [this]() { ++m_generation; });
+                this, [this]() {
+                    m_canvas->setAutoDecode(false);
+                    ++m_generation;
+                });
     }
     connect(m_iou, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
             [this](double) { ++m_generation; });
@@ -3522,12 +3609,6 @@ void AnnotationWindow::createUi() {
                 m_remoteTaskId = m_remoteTask->currentData().toString();
                 updateRemoteControls();
             });
-    connect(skipDetButton, &QPushButton::clicked, this, [this]() {
-        if (m_inferenceRunning || (m_downloader && m_downloader->isBusy()))
-            return;
-        m_ocrSkipRequested = true;
-        runDetection();
-    });
 }
 
 void AnnotationWindow::updateNavigator() {
@@ -6382,6 +6463,16 @@ void AnnotationWindow::updatePromptButtonStyles() {
     if (!m_modelPanel || !m_canvas) return;
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     const QString tool = m_canvas->tool();
+    const QString toolbarTool =
+            tool == QLatin1String("sam_negative_point")
+                    ? QStringLiteral("sam_point")
+            : tool == QLatin1String("sam_positive_boxes") ||
+                            tool == QLatin1String("sam_negative_boxes")
+                    ? QStringLiteral("sam_box")
+                    : tool;
+    if (m_tools)
+        for (auto* action : m_tools->actions())
+            action->setChecked(action->data().toString() == toolbarTool);
     for (auto* button : m_modelPanel->findChildren<QPushButton*>()) {
         const QString name = button->property("remoteWidget").toString();
         if (name.isEmpty()) continue;
@@ -6389,7 +6480,8 @@ void AnnotationWindow::updatePromptButtonStyles() {
                                tool == QLatin1String("sam_point")) ||
                               ((name == QLatin1String("button_add_rect") ||
                                 name == QLatin1String("add_pos_rect")) &&
-                               tool == QLatin1String("sam_positive_boxes"));
+                               (tool == QLatin1String("sam_positive_boxes") ||
+                                tool == QLatin1String("sam_box")));
         const bool negative = (name == QLatin1String("button_remove_point") &&
                                tool == QLatin1String("sam_negative_point")) ||
                               (name == QLatin1String("add_neg_rect") &&
@@ -7582,11 +7674,8 @@ void AnnotationWindow::createActions() {
     overviewAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_G));
     registerShortcut(overviewAction, QStringLiteral("show_overview"),
                      tr("View"));
-    connect(overviewAction, &QAction::triggered, this, [this]() {
-        m_navigatorDock->show();
-        m_navigatorDock->raise();
-        updateNavigator();
-    });
+    connect(overviewAction, &QAction::triggered, this,
+            &AnnotationWindow::showOverview);
     const auto addShortcutAction =
             [this, &registerShortcut](
                     QMenu* menu, const QString& text, const QString& id,
@@ -8711,6 +8800,37 @@ void AnnotationWindow::updateActionState() {
     // behavior: commands start disabled and become available once an image
     // (or the required context) exists.
     const bool imageLoaded = !m_imagePath.isEmpty();
+    const bool busy = m_inferenceRunning || m_remoteInferenceRunning ||
+                      m_remoteVideoRunning ||
+                      (m_downloader && m_downloader->isBusy());
+    if (m_canvas) m_canvas->setPromptInferenceRunning(busy);
+    if (m_modelControlsScroll && m_modelControlsScroll->widget()) {
+        for (auto* control :
+             m_modelControlsScroll->widget()->findChildren<QWidget*>(
+                     QString(), Qt::FindDirectChildrenOnly)) {
+            if (qobject_cast<QComboBox*>(control) ||
+                qobject_cast<QAbstractButton*>(control) ||
+                qobject_cast<QLineEdit*>(control) ||
+                qobject_cast<QAbstractSpinBox*>(control) ||
+                qobject_cast<QSlider*>(control)) {
+                if (busy) {
+                    if (!control->property("inferenceEnabled").isValid())
+                        control->setProperty("inferenceEnabled",
+                                             control->isEnabled());
+                    control->setEnabled(false);
+                } else if (control->property("inferenceEnabled").isValid()) {
+                    control->setEnabled(
+                            control->property("inferenceEnabled").toBool());
+                    control->setProperty("inferenceEnabled", QVariant());
+                }
+            }
+        }
+    }
+    if (m_autoRunAction)
+        m_autoRunAction->setEnabled(!busy && m_modelPanel->isVisible());
+    if (m_ocrSkipButton)
+        m_ocrSkipButton->setEnabled(imageLoaded && !m_inferenceRunning &&
+                                    !m_batchRunning && !m_sidecarBlocked);
     if (auto* finish = findChild<QAction*>(
                 QStringLiteral("qAnyShortcut_auto_labeling_finish_object")))
         finish->setEnabled(imageLoaded && !m_inferenceRunning);
@@ -8745,7 +8865,8 @@ void AnnotationWindow::updateActionState() {
                                             sidecarExists);
     }
     if (m_autoRunAction)
-        m_autoRunAction->setEnabled(m_modelPanel && m_modelPanel->isVisible());
+        m_autoRunAction->setEnabled(m_modelPanel && m_modelPanel->isVisible() &&
+                                    !busy);
     for (QAction* action :
          {m_zoomInAction, m_zoomOutAction, m_zoomOriginalAction,
           m_fitWindowAction, m_fitWidthAction}) {
@@ -8771,7 +8892,7 @@ QString AnnotationWindow::modelCacheDirectory(const QString& task) const {
         return path;
     };
     if (task == QStringLiteral("groundingdino") ||
-        task == QStringLiteral("openvision") ||
+        task == QStringLiteral("upn") || task == QStringLiteral("openvision") ||
         task == QStringLiteral("grounding-sam2") ||
         task == QStringLiteral("grounding-sam")) {
         return resolve(aicore_grounding_model_cache_dir,
@@ -8791,7 +8912,7 @@ QString AnnotationWindow::modelCacheDirectory(const QString& task) const {
     if (task == QStringLiteral("aliked"))
         return resolve(aicore_aliked_model_cache_dir,
                        aicore_aliked_free_buffer);
-    if (task == QStringLiteral("sam3-pvs"))
+    if (task.startsWith(QStringLiteral("sam3-")))
         return resolve(aicore_sam3_model_cache_dir, aicore_sam3_free_buffer);
     if (task.startsWith(QStringLiteral("rfdetr-")))
         return resolve(aicore_rfdetr_model_cache_dir,
@@ -8822,9 +8943,535 @@ QString AnnotationWindow::modelCacheDirectory(const QString& task) const {
     return resolve(aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
 }
 
+void AnnotationWindow::showOverview() {
+    if (m_imagePath.isEmpty() || m_files->count() == 0) return;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("AnnotationOverviewDialog"));
+    dialog.setWindowTitle(tr("Overview"));
+    dialog.resize(960, 480);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* range = new QHBoxLayout;
+    auto* from = new QSpinBox(&dialog);
+    auto* to = new QSpinBox(&dialog);
+    from->setObjectName(QStringLiteral("AnnotationOverviewFrom"));
+    to->setObjectName(QStringLiteral("AnnotationOverviewTo"));
+    from->setRange(1, m_files->count());
+    to->setRange(1, m_files->count());
+    to->setValue(m_files->count());
+    range->addWidget(new QLabel(tr("Start"), &dialog));
+    range->addWidget(from);
+    range->addWidget(new QLabel(tr("End"), &dialog));
+    range->addWidget(to);
+    range->addStretch();
+    auto* exportCsv = new QPushButton(tr("Export CSV"), &dialog);
+    exportCsv->setObjectName(QStringLiteral("AnnotationOverviewExportCsv"));
+    range->addWidget(exportCsv);
+    layout->addLayout(range);
+    auto* summary = new QLabel(&dialog);
+    summary->setObjectName(QStringLiteral("AnnotationOverviewSummary"));
+    layout->addWidget(summary);
+    auto* errors = new QLabel(&dialog);
+    errors->setObjectName(QStringLiteral("AnnotationOverviewError"));
+    errors->setWordWrap(true);
+    layout->addWidget(errors);
+    auto* table = new QTableWidget(&dialog);
+    table->setObjectName(QStringLiteral("AnnotationOverviewTable"));
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->horizontalHeader()->setSectionResizeMode(
+            QHeaderView::ResizeToContents);
+    layout->addWidget(table);
+    // Shape.get_supported_shape at the pinned upstream revision, in order.
+    const QStringList types{
+            QStringLiteral("polygon"),  QStringLiteral("rectangle"),
+            QStringLiteral("rotation"), QStringLiteral("quadrilateral"),
+            QStringLiteral("point"),    QStringLiteral("line"),
+            QStringLiteral("circle"),   QStringLiteral("linestrip"),
+            QStringLiteral("cuboid")};
+    const auto refresh = [&, this] {
+        QMap<QString, QVector<int>> counts;
+        int labeled = 0;
+        QStringList failures;
+        for (int i = from->value() - 1; i < to->value(); ++i) {
+            const QString image =
+                    m_files->item(i)->data(Qt::UserRole).toString();
+            QVector<AnnotationShape> shapes;
+            if (image == m_imagePath) {
+                shapes = m_canvas->shapes();
+            } else {
+                QFile file(sidecarPathFor(image));
+                if (file.exists()) {
+                    QJsonParseError error;
+                    const bool opened = file.open(QIODevice::ReadOnly);
+                    const auto document = QJsonDocument::fromJson(
+                            opened ? file.readAll() : QByteArray(), &error);
+                    if (!opened || error.error != QJsonParseError::NoError ||
+                        !document.isObject()) {
+                        failures.append(tr("Unable to read annotation: %1")
+                                                .arg(file.fileName()));
+                        continue;
+                    }
+                    for (const auto& value :
+                         document.object()
+                                 .value(QStringLiteral("shapes"))
+                                 .toArray()) {
+                        const auto object = value.toObject();
+                        if (!object.contains(QStringLiteral("label")) ||
+                            !object.contains(QStringLiteral("shape_type")))
+                            continue;
+                        AnnotationShape shape;
+                        shape.label = object.value(QStringLiteral("label"))
+                                              .toString();
+                        shape.type = object.value(QStringLiteral("shape_type"))
+                                             .toString();
+                        shapes.append(shape);
+                    }
+                }
+            }
+            bool hasLabels = false;
+            for (const auto& shape : shapes) {
+                const int column = types.indexOf(shape.type);
+                if (column < 0) continue;
+                if (!counts.contains(shape.label))
+                    counts.insert(shape.label, QVector<int>(types.size(), 0));
+                ++counts[shape.label][column];
+                hasLabels = true;
+            }
+            labeled += hasLabels;
+        }
+        const int total = to->value() - from->value() + 1;
+        summary->setText(tr("Total Images: %1 | Labeled Images: %2 | Unlabeled "
+                            "Images: %3")
+                                 .arg(total)
+                                 .arg(labeled)
+                                 .arg(total - labeled));
+        summary->setProperty("total", total);
+        summary->setProperty("labeled", labeled);
+        summary->setProperty("unlabeled", total - labeled);
+        errors->setText(failures.join(QLatin1Char('\n')));
+        errors->setVisible(!failures.isEmpty());
+        exportCsv->setEnabled(failures.isEmpty());
+        QStringList headers{tr("Label")};
+        headers += types;
+        headers.append(tr("Total"));
+        table->setColumnCount(headers.size());
+        table->setHorizontalHeaderLabels(headers);
+        table->setRowCount(counts.size() + 1);
+        QVector<int> totals(types.size(), 0);
+        int row = 0;
+        const auto populate = [&](int r, const QString& label,
+                                  const QVector<int>& values) {
+            table->setItem(r, 0, new QTableWidgetItem(label));
+            int sum = 0;
+            for (int c = 0; c < values.size(); ++c) {
+                sum += values[c];
+                table->setItem(
+                        r, c + 1,
+                        new QTableWidgetItem(QString::number(values[c])));
+            }
+            table->setItem(r, values.size() + 1,
+                           new QTableWidgetItem(QString::number(sum)));
+        };
+        for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+            populate(row++, it.key(), it.value());
+            for (int c = 0; c < types.size(); ++c) totals[c] += it.value()[c];
+        }
+        populate(row, tr("Total"), totals);
+    };
+    connect(from, QOverload<int>::of(&QSpinBox::valueChanged), &dialog,
+            [&](int value) {
+                to->setMinimum(value);
+                refresh();
+            });
+    connect(to, QOverload<int>::of(&QSpinBox::valueChanged), &dialog,
+            [&](int value) {
+                from->setMaximum(value);
+                refresh();
+            });
+    connect(m_canvas, &AnnotationCanvas::shapesChanged, &dialog, refresh);
+    connect(exportCsv, &QPushButton::clicked, &dialog, [&] {
+        const QString path = QFileDialog::getSaveFileName(
+                &dialog, tr("Export CSV"), QStringLiteral("label_infos.csv"),
+                tr("CSV files (*.csv)"));
+        if (path.isEmpty()) return;
+        QString error;
+        if (!exportOverviewCsv(path, &error))
+            QMessageBox::warning(&dialog, tr("Export CSV"), error);
+    });
+    refresh();
+    dialog.exec();
+}
+
+bool AnnotationWindow::exportOverviewCsv(const QString& path,
+                                         QString* errorOut) {
+    if (errorOut) errorOut->clear();
+    const auto* dialog =
+            findChild<QDialog*>(QStringLiteral("AnnotationOverviewDialog"));
+    const auto* table =
+            dialog ? dialog->findChild<QTableWidget*>(
+                             QStringLiteral("AnnotationOverviewTable"))
+                   : nullptr;
+    const auto* errors = dialog ? dialog->findChild<QLabel*>(QStringLiteral(
+                                          "AnnotationOverviewError"))
+                                : nullptr;
+    if (!table || (errors && !errors->text().isEmpty())) {
+        if (errorOut)
+            *errorOut = tr("Overview data is unavailable or incomplete.");
+        return false;
+    }
+    QByteArray bytes;
+    for (int row = -1; row < table->rowCount(); ++row) {
+        QStringList cells;
+        for (int col = 0; col < table->columnCount(); ++col) {
+            const auto* item = row < 0 ? table->horizontalHeaderItem(col)
+                                       : table->item(row, col);
+            QString text = item ? item->text() : QString();
+            if (text.contains(QLatin1Char(',')) ||
+                text.contains(QLatin1Char('"')) ||
+                text.contains(QLatin1Char('\r')) ||
+                text.contains(QLatin1Char('\n'))) {
+                text.replace(QStringLiteral("\""), QStringLiteral("\"\""));
+                text = QLatin1Char('"') + text + QLatin1Char('"');
+            }
+            cells.append(text);
+        }
+        bytes += cells.join(QLatin1Char(',')).toUtf8() + "\r\n";
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
+        !file.commit()) {
+        if (errorOut)
+            *errorOut = tr("Unable to export CSV: %1").arg(file.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool AnnotationWindow::importCustomModelRecipe(const QString& yamlPath,
+                                               QString* errorOut) {
+    if (errorOut) errorOut->clear();
+    const auto reject = [&](const QString& error) {
+        if (errorOut) *errorOut = error;
+        return false;
+    };
+    if (m_inferenceRunning || m_remoteInferenceRunning || m_batchRunning)
+        return reject(
+                tr("Wait for prediction to finish before importing a model."));
+    QFile yaml(yamlPath);
+    if (!yaml.open(QIODevice::ReadOnly))
+        return reject(
+                tr("Unable to read model recipe: %1").arg(yaml.errorString()));
+    const auto parsed = parseAnnotationYaml(QString::fromUtf8(yaml.readAll()));
+    if (!parsed.error.isEmpty()) return reject(parsed.error);
+    if (parsed.root.type != AnnotationYamlNode::Mapping)
+        return reject(tr("The model recipe must be a YAML mapping."));
+    const auto node = [&](const QString& key) {
+        for (const auto& entry : parsed.root.mapping)
+            if (entry.first == key) return entry.second;
+        return AnnotationYamlNode{};
+    };
+    const QString type =
+            node(QStringLiteral("type")).scalar.trimmed().toLower();
+    QString task;
+    QString prefix;
+    const auto yolo =
+            QRegularExpression(
+                    QStringLiteral("^(yolov5|yolov6|yolov7|yolov8|yolov9|"
+                                   "yolov10|yolo11|yolo12|yolo26)(?:_(det|seg|"
+                                   "obb|pose|cls))?$"))
+                    .match(type);
+    if (yolo.hasMatch()) {
+        prefix = yolo.captured(1);
+        const QString mode = yolo.captured(2);
+        task = mode == QStringLiteral("seg")   ? QStringLiteral("segment")
+               : mode == QStringLiteral("cls") ? QStringLiteral("classify")
+               : mode.isEmpty() || mode == QStringLiteral("det")
+                       ? QStringLiteral("detect")
+                       : mode;
+    } else if (type == QStringLiteral("rfdetr") ||
+               type == QStringLiteral("rfdetr_seg")) {
+        task = type.endsWith(QStringLiteral("_seg"))
+                       ? QStringLiteral("rfdetr-segment")
+                       : QStringLiteral("rfdetr-detect");
+    } else if ((type == QStringLiteral("yolox_dwpose") ||
+                type == QStringLiteral("rtmdet_pose"))) {
+        task = QStringLiteral("dfine-pose");
+        prefix = type == QStringLiteral("rtmdet_pose")
+                         ? QStringLiteral("rtmdet_m_coco_person-")
+                         : QStringLiteral("yolox_l-");
+    } else if (type == QStringLiteral("internimage_cls")) {
+        task = QStringLiteral("dfine-classify");
+        prefix = QStringLiteral("internimage_l_22kto1k_384-");
+    } else if (type == QStringLiteral("clrnet")) {
+        task = QStringLiteral("dfine-lane");
+        prefix = QStringLiteral("clrnet_tusimple_r18-");
+    } else if (type == QStringLiteral("dfine") ||
+               type == QStringLiteral("dfine_seg")) {
+        task = type.endsWith(QStringLiteral("_seg"))
+                       ? QStringLiteral("dfine-segment")
+                       : QStringLiteral("dfine-detect");
+        prefix = QStringLiteral("dfine");
+    } else if (type == QStringLiteral("rtdetr") ||
+               type == QStringLiteral("rtdetrv2")) {
+        task = QStringLiteral("dfine-detect");
+        prefix = type == QStringLiteral("rtdetr") ? QStringLiteral("rtdetr_")
+                                                  : type;
+    } else if (type == QStringLiteral("geco")) {
+        task = QStringLiteral("sam3-count");
+        prefix = QStringLiteral("geco-sam-hq-vit-h-");
+    } else if (type == QStringLiteral("segment_anything") ||
+               type == QStringLiteral("sam_hq") ||
+               type == QStringLiteral("sam_med2d") ||
+               type == QStringLiteral("edge_sam") ||
+               type == QStringLiteral("efficientvit_sam") ||
+               type == QStringLiteral("segment_anything_2") ||
+               type == QStringLiteral("segment_anything_3")) {
+        task = QStringLiteral("sam3-pvs");
+        prefix = type == QStringLiteral("segment_anything")
+                         ? QStringLiteral("sam-vit-")
+                 : type == QStringLiteral("sam_hq") ? QStringLiteral("sam-hq-")
+                 : type == QStringLiteral("edge_sam")
+                         ? QStringLiteral("edge-sam-")
+                 : type == QStringLiteral("sam_med2d")
+                         ? QStringLiteral("sam-med2d-")
+                 : type == QStringLiteral("segment_anything_2")
+                         ? QStringLiteral("sam2")
+                         : QStringLiteral("sam3-");
+        if (type == QStringLiteral("efficientvit_sam")) {
+            const QString variant =
+                    (node(QStringLiteral("name")).scalar + QLatin1Char(' ') +
+                     QFileInfo(node(QStringLiteral("model_path")).scalar)
+                             .fileName())
+                            .toLower();
+            const bool l0 = variant.contains(QStringLiteral("l0"));
+            const bool l1 = variant.contains(QStringLiteral("l1"));
+            if (l0 == l1)
+                return reject(
+                        tr("EfficientViT-SAM recipes must identify exactly "
+                           "one L0 or L1 variant in name or model_path."));
+            prefix = l0 ? QStringLiteral("efficientvit-sam-l0-")
+                        : QStringLiteral("efficientvit-sam-l1-");
+        }
+    } else if (type == QStringLiteral("grounding_dino")) {
+        task = QStringLiteral("groundingdino");
+    } else if (type == QStringLiteral("upn")) {
+        task = QStringLiteral("upn");
+        prefix = QStringLiteral("upn-large-");
+    } else if (type == QStringLiteral("grounding_sam") ||
+               type == QStringLiteral("grounding_sam2")) {
+        task = type == QStringLiteral("grounding_sam")
+                       ? QStringLiteral("grounding-sam")
+                       : QStringLiteral("grounding-sam2");
+    } else if (type == QStringLiteral("open_vision")) {
+        task = QStringLiteral("openvision");
+    } else if (type == QStringLiteral("ppocr_v4") ||
+               type == QStringLiteral("ppocr_v5") ||
+               type == QStringLiteral("ppocr_v6")) {
+        task = QStringLiteral("ocr");
+        prefix = type == QStringLiteral("ppocr_v4")
+                         ? QString()
+                         : QStringLiteral("ppocrv") + type.right(1);
+    } else if (type == QStringLiteral("ram") ||
+               type == QStringLiteral("ram_plus")) {
+        task = QStringLiteral("ram");
+        prefix = type + QLatin1Char('_');
+    } else if (type == QStringLiteral("rmbg")) {
+        task = QStringLiteral("rmbg");
+    } else if (type == QStringLiteral("scrfd")) {
+        task = QStringLiteral("facedetect");
+        prefix = QStringLiteral("scrfd");
+    } else if (type == QStringLiteral("florence2")) {
+        task = QStringLiteral("florence2");
+    } else if (type == QStringLiteral("yolov5_sam")) {
+        task = QStringLiteral("yolov5-sam-mobile");
+    } else if (type == QStringLiteral("depth_anything_v2")) {
+        task = QStringLiteral("depth");
+        prefix = QStringLiteral("depth-anything-v2-");
+    } else {
+        return reject(tr("Unsupported model recipe type '%1': native AICore "
+                         "inference has no binding for this family.")
+                              .arg(type));
+    }
+    QString path = node((type == QStringLiteral("yolox_dwpose") ||
+                         type == QStringLiteral("rtmdet_pose"))
+                                ? QStringLiteral("det_model_path")
+                                : QStringLiteral("model_path"))
+                           .scalar.trimmed();
+    if (path.isEmpty())
+        return reject(
+                tr("The model recipe needs a local GGUF model_path; native "
+                   "AICore cannot load ONNX, engine, or PyTorch weights."));
+    if (QFileInfo(path).isRelative())
+        path = QFileInfo(yamlPath).absoluteDir().filePath(path);
+    if (QFileInfo(path).suffix().compare(QStringLiteral("gguf"),
+                                         Qt::CaseInsensitive) != 0)
+        return reject(tr("Native AICore requires GGUF weights; model_path '%1' "
+                         "is not a GGUF file (ONNX, engine, and PyTorch "
+                         "weights are unsupported).")
+                              .arg(path));
+    if (!QFileInfo(path).isReadable() ||
+        !ecvAssetIntegrity::isVerified(
+                path, {}, 64 * 1024, true,
+                ecvAssetIntegrity::OnMiss::CheapChecksOnly))
+        return reject(tr("model_path '%1' must be a readable, verified GGUF "
+                         "file of at least 64 KiB.")
+                              .arg(path));
+    if ((type == QStringLiteral("yolox_dwpose") ||
+         type == QStringLiteral("rtmdet_pose"))) {
+        const auto* pipeline = aicore_dfine_pose_pipeline_by_detector(
+                QFileInfo(path).fileName().toUtf8().constData());
+        QString posePath =
+                node(QStringLiteral("pose_model_path")).scalar.trimmed();
+        if (QFileInfo(posePath).isRelative())
+            posePath = QFileInfo(yamlPath).absoluteDir().filePath(posePath);
+        if (!pipeline || posePath.isEmpty() ||
+            !QFileInfo(posePath).isReadable() ||
+            QFileInfo(posePath).canonicalFilePath() !=
+                    QFileInfo(
+                            QFileInfo(path).absoluteDir().filePath(
+                                    QString::fromUtf8(pipeline->pose_filename)))
+                            .canonicalFilePath())
+            return reject(
+                    tr("This pose recipe requires the catalog's matching "
+                       "pose_model_path beside its detector GGUF."));
+    }
+    QString clipImagePath, clipTextPath;
+    const bool chineseClip = type == QStringLiteral("edge_sam") &&
+                             node(QStringLiteral("model_type")).scalar ==
+                                     QStringLiteral("cn_clip");
+    if (chineseClip) {
+        if (node(QStringLiteral("model_arch")).scalar !=
+            QStringLiteral("ViT-B-16"))
+            return reject(tr("Chinese-CLIP requires model_arch ViT-B-16."));
+        const auto clipPath = [&](const QString& key, int role) {
+            QString value = node(key).scalar.trimmed();
+            if (value.isEmpty()) return QString();
+            if (QFileInfo(value).isRelative())
+                value = QFileInfo(yamlPath).absoluteDir().filePath(value);
+            if (aicore_dfine_model_clip_role(
+                        QFileInfo(value).fileName().toUtf8().constData()) !=
+                        role ||
+                !QFileInfo(value).isReadable() ||
+                !ecvAssetIntegrity::isVerified(
+                        value, {}, 64 * 1024, true,
+                        ecvAssetIntegrity::OnMiss::CheapChecksOnly))
+                return QString();
+            return QFileInfo(value).canonicalFilePath();
+        };
+        clipImagePath = clipPath(QStringLiteral("img_model_path"), 1);
+        clipTextPath = clipPath(QStringLiteral("txt_model_path"), 2);
+        if (clipImagePath.isEmpty() || clipTextPath.isEmpty())
+            return reject(
+                    tr("Chinese-CLIP requires verified native image and "
+                       "text GGUF files in img_model_path and "
+                       "txt_model_path."));
+    }
+    // Project upstream adapter types onto the existing native catalog. Never
+    // fabricate a template, architecture, dependency, or downloadable binding.
+    const auto compatible = [&](const Model& model) {
+        return model.localPath.isEmpty() && model.task == task &&
+               (prefix.isEmpty() || model.filename.startsWith(prefix)) &&
+               (type != QStringLiteral("ppocr_v4") ||
+                model.filename.startsWith(QStringLiteral("ppocr-rec-")) ||
+                model.filename.startsWith(QStringLiteral("ppocrv4-"))) &&
+               (type != QStringLiteral("ram") ||
+                !model.filename.startsWith(QStringLiteral("ram_plus_"))) &&
+               (type != QStringLiteral("segment_anything_3") ||
+                model.supportsText);
+    };
+    auto base = std::find_if(
+            m_models.cbegin(), m_models.cend(), [&](const Model& model) {
+                return compatible(model) &&
+                       model.filename == QFileInfo(path).fileName();
+            });
+    const bool knownFilename = std::any_of(
+            m_models.cbegin(), m_models.cend(), [&](const Model& model) {
+                return model.localPath.isEmpty() &&
+                       model.filename == QFileInfo(path).fileName();
+            });
+    if (base == m_models.cend() && !knownFilename)
+        base = std::find_if(m_models.cbegin(), m_models.cend(), compatible);
+    if (base == m_models.cend())
+        return reject(tr("Model recipe type '%1' has no compatible native "
+                         "catalog template in this build.")
+                              .arg(type));
+    float confidence = base->confDefault;
+    float iou = base->iouDefault;
+    const auto threshold = [&](const QString& key, float& value) {
+        const auto entry = node(key);
+        if (entry.type == AnnotationYamlNode::Null) return true;
+        bool ok = false;
+        const float number = entry.scalar.toFloat(&ok);
+        if (!ok || !std::isfinite(number) || number < 0 || number > 1)
+            return false;
+        value = number;
+        return true;
+    };
+    // Frozen UPN initializes score from iou_threshold and NMS from
+    // conf_threshold; the interactive controls then use their actual names.
+    const QString confidenceKey =
+            task == QStringLiteral("upn") ? QStringLiteral("iou_threshold")
+            : node(QStringLiteral("conf_threshold")).type !=
+                            AnnotationYamlNode::Null
+                    ? QStringLiteral("conf_threshold")
+                    : QStringLiteral("score_threshold");
+    const QString iouKey = task == QStringLiteral("upn")
+                                   ? QStringLiteral("conf_threshold")
+                                   : QStringLiteral("iou_threshold");
+    if (!threshold(confidenceKey, confidence) || !threshold(iouKey, iou))
+        return reject(
+                tr("Recipe confidence and IoU thresholds must be numbers "
+                   "between 0 and 1."));
+    QStringList classes;
+    const auto classNode = node(QStringLiteral("classes"));
+    if (classNode.type != AnnotationYamlNode::Null) {
+        if (classNode.type != AnnotationYamlNode::Sequence &&
+            classNode.type != AnnotationYamlNode::Mapping)
+            return reject(
+                    tr("Recipe classes must be a list or an index-to-name "
+                       "mapping."));
+        const auto append = [&](const AnnotationYamlNode& item) {
+            if (item.type != AnnotationYamlNode::Scalar ||
+                item.scalar.isEmpty())
+                return false;
+            if (chineseClip || !classes.contains(item.scalar))
+                classes.append(item.scalar);
+            return true;
+        };
+        for (const auto& item : classNode.sequence)
+            if (!append(item))
+                return reject(
+                        tr("Recipe classes must contain non-empty names."));
+        for (const auto& item : classNode.mapping)
+            if (!append(item.second))
+                return reject(
+                        tr("Recipe classes must contain non-empty names."));
+    }
+    QString name = node(QStringLiteral("display_name")).scalar.trimmed();
+    if (name.isEmpty()) name = node(QStringLiteral("name")).scalar.trimmed();
+    if (name.isEmpty()) name = QFileInfo(yamlPath).completeBaseName();
+    const QString family = base->family;
+    const QString filename = base->filename;
+    const QString imported = addCustomModel(path, family, filename, name);
+    if (imported.isEmpty()) return reject(tr("Cannot import model"));
+    for (auto& model : m_models) {
+        if (model.family != imported) continue;
+        model.confDefault = confidence;
+        model.iouDefault = iou;
+        model.recipeClasses = classes;
+        model.clipImageModelPath = clipImagePath;
+        model.clipTextModelPath = clipTextPath;
+        break;
+    }
+    saveCustomModels();
+    m_model->setCurrentText(imported);
+    refreshQuantizations();
+    return true;
+}
+
 QString AnnotationWindow::addCustomModel(const QString& path,
                                          const QString& family,
-                                         const QString& filename) {
+                                         const QString& filename,
+                                         const QString& displayName) {
     const QFileInfo file(path);
     // Keep unavailable references visible so they can be located or removed.
     if (path.isEmpty()) return {};
@@ -8832,7 +9479,8 @@ QString AnnotationWindow::addCustomModel(const QString& path,
             file.exists() ? file.canonicalFilePath() : file.absoluteFilePath();
     for (const auto& model : m_models)
         if (model.localPath == canonical && model.templateFamily == family &&
-            model.filename == filename)
+            model.filename == filename &&
+            model.recipeDisplayName == displayName)
             return model.family;
     const auto base = std::find_if(
             m_models.cbegin(), m_models.cend(), [&](const Model& model) {
@@ -8843,7 +9491,14 @@ QString AnnotationWindow::addCustomModel(const QString& path,
     Model model = *base;
     model.localPath = canonical;
     model.templateFamily = family;
-    model.family = tr("Custom: %1 [%2 / %3]").arg(canonical, family, filename);
+    model.recipeDisplayName = displayName;
+    const QString title = displayName.isEmpty()
+                                  ? tr("Custom: %1 [%2 / %3]")
+                                            .arg(canonical, family, filename)
+                                  : displayName;
+    model.family = title;
+    for (int suffix = 2; m_model->findText(model.family) >= 0; ++suffix)
+        model.family = QStringLiteral("%1 (%2)").arg(title).arg(suffix);
     model.url.clear();
     model.digestHex.clear();
     m_models.append(model);
@@ -8859,6 +9514,15 @@ void AnnotationWindow::saveCustomModels() const {
         reference.insert(QStringLiteral("path"), model.localPath);
         reference.insert(QStringLiteral("family"), model.templateFamily);
         reference.insert(QStringLiteral("filename"), model.filename);
+        reference.insert(QStringLiteral("displayName"),
+                         model.recipeDisplayName);
+        reference.insert(QStringLiteral("confidence"), model.confDefault);
+        reference.insert(QStringLiteral("iou"), model.iouDefault);
+        reference.insert(QStringLiteral("classes"), model.recipeClasses);
+        reference.insert(QStringLiteral("clipImagePath"),
+                         model.clipImageModelPath);
+        reference.insert(QStringLiteral("clipTextPath"),
+                         model.clipTextModelPath);
         references.append(reference);
     }
     QSettings().setValue(QStringLiteral("qAnyLabeling/customModels"),
@@ -9004,14 +9668,23 @@ void AnnotationWindow::populateModels() {
     }
     for (int i = 0; i < aicore_dfine_model_count(); ++i) {
         const aicore_dfine_model_entry* entry = aicore_dfine_model_at(i);
-        if (!entry || !entry->filename) continue;
+        if (!entry || !entry->filename ||
+            aicore_dfine_model_is_pose(entry->filename) ||
+            aicore_dfine_model_clip_role(entry->filename))
+            continue;
         Model model;
         model.filename = QString::fromUtf8(entry->filename);
         model.url = QString::fromUtf8(entry->download_url ? entry->download_url
                                                           : "");
         model.quant = QStringLiteral("f32");
         model.confDefault = entry->confidence_threshold;
-        model.task = aicore_dfine_model_has_oriented_boxes(entry->filename)
+        model.task = aicore_dfine_model_is_classification(entry->filename)
+                             ? QStringLiteral("dfine-classify")
+                     : aicore_dfine_model_is_lane(entry->filename)
+                             ? QStringLiteral("dfine-lane")
+                     : aicore_dfine_pose_pipeline_by_detector(entry->filename)
+                             ? QStringLiteral("dfine-pose")
+                     : aicore_dfine_model_has_oriented_boxes(entry->filename)
                              ? QStringLiteral("dfine-obb")
                      : entry->segmentation_capable
                              ? QStringLiteral("dfine-segment")
@@ -9038,9 +9711,12 @@ void AnnotationWindow::populateModels() {
         model.url = QString::fromUtf8(entry->download_url ? entry->download_url
                                                           : "");
         model.quant = quantization(model.filename);
-        model.task = QStringLiteral("sam3-pvs");
+        const bool geco = model.filename.startsWith(QStringLiteral("geco-"));
+        model.task = geco ? QStringLiteral("sam3-count")
+                          : QStringLiteral("sam3-pvs");
         model.supportsText = entry->visual_only == 0;
-        model.family = modelFamily(model.filename);
+        model.family = geco ? QStringLiteral("GeCo SAM-HQ ViT-H")
+                            : modelFamily(model.filename);
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
@@ -9165,6 +9841,9 @@ void AnnotationWindow::populateModels() {
         model.quant = QString::fromUtf8(preset->quantization);
         model.digestHex = QByteArray(preset->sha256);
         model.task = QStringLiteral("groundingdino");
+        const bool upn = QString::fromLatin1(preset->family) ==
+                         QStringLiteral("upn-large");
+        if (upn) model.task = QStringLiteral("upn");
         const auto* pipeline = aicore_grounding_pipeline_by_id("openvision");
         if (pipeline &&
             model.filename == QString::fromUtf8(pipeline->detector_filename)) {
@@ -9174,9 +9853,9 @@ void AnnotationWindow::populateModels() {
             model.groundingOutputDefault =
                     QString::fromUtf8(pipeline->default_output_mode);
         }
-        model.supportsText = true;
+        model.supportsText = !upn;
         model.confDefault = preset->box_threshold;
-        if (model.task == QStringLiteral("groundingdino"))
+        if (model.task == QStringLiteral("groundingdino") || upn)
             model.iouDefault = 0.25f;
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
@@ -9363,9 +10042,28 @@ void AnnotationWindow::populateModels() {
                     .toList();
     for (const auto& value : references) {
         const auto reference = value.toMap();
-        addCustomModel(reference.value(QStringLiteral("path")).toString(),
-                       reference.value(QStringLiteral("family")).toString(),
-                       reference.value(QStringLiteral("filename")).toString());
+        const QString family = addCustomModel(
+                reference.value(QStringLiteral("path")).toString(),
+                reference.value(QStringLiteral("family")).toString(),
+                reference.value(QStringLiteral("filename")).toString(),
+                reference.value(QStringLiteral("displayName")).toString());
+        for (auto& model : m_models) {
+            if (model.family != family) continue;
+            model.confDefault = reference
+                                        .value(QStringLiteral("confidence"),
+                                               model.confDefault)
+                                        .toFloat();
+            model.iouDefault =
+                    reference.value(QStringLiteral("iou"), model.iouDefault)
+                            .toFloat();
+            model.recipeClasses =
+                    reference.value(QStringLiteral("classes")).toStringList();
+            model.clipImageModelPath =
+                    reference.value(QStringLiteral("clipImagePath")).toString();
+            model.clipTextModelPath =
+                    reference.value(QStringLiteral("clipTextPath")).toString();
+            break;
+        }
     }
     refreshQuantizations();
     // Runtime registry projection (single point in ecvAICoreDeviceUiHelper):
@@ -9381,6 +10079,7 @@ void AnnotationWindow::refreshQuantizations() {
     if (m_remoteClient) m_remoteClient->cancelModelFetch();
     if (m_remoteModelRequest == RemoteModelRequest::Inference) {
         m_remoteInferenceRunning = false;
+        updateActionState();
         m_status->setText(tr("Remote request discarded after input changed"));
     }
     m_remoteModelRequest = RemoteModelRequest::None;
@@ -9390,6 +10089,7 @@ void AnnotationWindow::refreshQuantizations() {
     const auto selected = std::find_if(
             m_models.cbegin(), m_models.cend(),
             [&family](const Model& model) { return model.family == family; });
+    if (selected != m_models.cend()) m_filterClasses = selected->recipeClasses;
     const bool gkd = selected != m_models.cend() &&
                      selected->task == QStringLiteral("gkd");
     const bool face = selected != m_models.cend() &&
@@ -9435,6 +10135,8 @@ void AnnotationWindow::refreshQuantizations() {
                            selected->task == QStringLiteral("rfdetr-segment");
     const bool sam = selected != m_models.cend() &&
                      selected->task == QStringLiteral("sam3-pvs");
+    const bool geco = selected != m_models.cend() &&
+                      selected->task == QStringLiteral("sam3-count");
     const bool sam2 =
             sam && selected->filename.startsWith(QStringLiteral("sam2"));
     const bool remote = selected != m_models.cend() &&
@@ -9478,6 +10180,8 @@ void AnnotationWindow::refreshQuantizations() {
             selected != m_models.cend() &&
             selected->task == QStringLiteral("grounding_dino_api");
     m_gdMode->setVisible(groundingApi);
+    m_upnMode->setVisible(selected != m_models.cend() &&
+                          selected->task == QStringLiteral("upn"));
     m_gdTokenButton->setVisible(groundingApi);
     m_gdTokenButton->setText(GroundingDinoApiClient::configuredToken().isEmpty()
                                      ? tr("Set API token...")
@@ -9520,7 +10224,7 @@ void AnnotationWindow::refreshQuantizations() {
     // The upstream RMBG adapter declares only Run; matting has no score gate.
     m_confidence->setVisible(selected != m_models.cend() &&
                              selected->task != QStringLiteral("rmbg") &&
-                             !detectClassify);
+                             !detectClassify && !geco);
     m_confidence->setToolTip(
             featureOnly ? tr("ALIKED returns its strongest keypoints")
             : ignoresConfidence
@@ -9538,8 +10242,13 @@ void AnnotationWindow::refreshQuantizations() {
     m_textModel->clear();
     int preferredText = 0;
     if (openVocabulary && selected->supportsText) {
+        const bool originalYoloe =
+                selected->filename.startsWith(QStringLiteral("yoloe-11")) ||
+                selected->filename.startsWith(QStringLiteral("yoloe-v8"));
         const QString prefix = selected->task == QStringLiteral("world")
                                        ? QStringLiteral("clip-ViT-B-32-")
+                               : originalYoloe
+                                       ? QStringLiteral("mobileclip-blt-")
                                        : QStringLiteral("mobileclip2_b-");
         for (const Model& encoder : m_textModels) {
             if (!encoder.filename.startsWith(prefix)) continue;
@@ -9565,7 +10274,7 @@ void AnnotationWindow::refreshQuantizations() {
                                    ? selected->confDefault
                                    : 0.25);
     m_iou->setVisible(selected != m_models.cend() &&
-                      selected->iouDefault >= 0.0f && !detectClassify);
+                      selected->iouDefault >= 0.0f && !detectClassify && !geco);
     if (selected != m_models.cend() && selected->iouDefault >= 0.0f)
         m_iou->setValue(selected->iouDefault);
     // Upstream update_visible_widgets: a declared widget is shown per model.
@@ -9603,7 +10312,7 @@ void AnnotationWindow::refreshQuantizations() {
     m_quant->setCurrentIndex(recommended);
     if (auto* runButton =
                 findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))) {
-        runButton->show();
+        runButton->setVisible(!geco);
         runButton->setEnabled(hasModel);
     }
     m_remoteModel->setVisible(remote);
@@ -9623,8 +10332,50 @@ void AnnotationWindow::refreshQuantizations() {
                                          pair.first)
                     ->setVisible(!pair.second->isHidden());
     }
+    if (!remote && hasModel) {
+        const bool interactive =
+                geco || selected->task == QStringLiteral("sam3-pvs") ||
+                selected->task == QStringLiteral("grounding-sam") ||
+                selected->task == QStringLiteral("grounding-sam2") ||
+                selected->task == QStringLiteral("openvision") ||
+                annotationIsYoloMobileSam(selected->task);
+        const bool sam3Text =
+                selected->task == QStringLiteral("sam3-pvs") &&
+                selected->filename.startsWith(QStringLiteral("sam3"));
+        for (auto* button : m_modelPanel->findChildren<QPushButton*>()) {
+            const QString name = button->property("remoteWidget").toString();
+            if (name.isEmpty()) continue;
+            const bool send = name == QLatin1String("button_send");
+            const bool prompt = name == QLatin1String("button_add_point") ||
+                                name == QLatin1String("button_remove_point") ||
+                                name == QLatin1String("button_add_rect") ||
+                                name == QLatin1String("button_clear") ||
+                                name == QLatin1String("button_finish_object");
+            const bool countControl =
+                    name == QLatin1String("button_add_rect") ||
+                    name == QLatin1String("button_clear") ||
+                    name == QLatin1String("button_finish_object");
+            button->setVisible((prompt && interactive && !sam3Text &&
+                                (!geco || countControl)) ||
+                               (send && (sam3Text || grounding ||
+                                         groundingSam || openvision)));
+        }
+        auto* boxLabel = m_modelPanel->findChild<QLabel*>(
+                QStringLiteral("AnnotationRemote_input_box_thres"));
+        boxLabel->setVisible(grounding);
+        m_modelPanel
+                ->findChild<QLabel*>(
+                        QStringLiteral("AnnotationRemote_input_conf"))
+                ->setVisible(!grounding && !m_confidence->isHidden());
+    }
+    updatePromptButtonStyles();
     m_confidence->setSingleStep(remote ? 0.01 : 0.05);
     m_iou->setSingleStep(remote ? 0.01 : 0.05);
+    m_canvas->setAutoDecode(false);
+    findChild<QPushButton*>(QStringLiteral("AnnotationAutoDecode"))
+            ->setVisible(hasModel &&
+                         selected->task == QStringLiteral("sam3-pvs") &&
+                         selected->filename.startsWith(QStringLiteral("sam2")));
     m_skipRemotePrediction = false;
     if (remote) {
         // Re-entering the service loads its defaults again, while a metadata
@@ -10618,12 +11369,13 @@ void AnnotationWindow::runBatch() {
     const bool sam = found->task == QStringLiteral("sam3-pvs");
     const bool gkd = found->task == QStringLiteral("gkd");
     const bool requiresText = found->task == QStringLiteral("yoloe");
-    if (found->task == QStringLiteral("relate")) {
+    if (found->task == QStringLiteral("relate") ||
+        found->task == QStringLiteral("sam3-count")) {
         // Edges refer to rectangles selected on one image; there is nothing
         // to carry across a range, so refuse before showing the dialog.
         m_status->setText(
-                tr("RelateAnything needs selected rectangles and "
-                   "is not available in Auto Run"));
+                tr("This model needs image-specific rectangles and is not "
+                   "available in Auto Run"));
         return;
     }
     if (sam && !found->supportsText) {
@@ -10639,6 +11391,10 @@ void AnnotationWindow::runBatch() {
         return;
     }
 
+    // Native SAM2 propagation uses its dedicated video dialog rather than
+    // this image range. Remote video tasks share this range but never skip.
+    const bool allowSkip = !(found->task == QStringLiteral("remote-server") &&
+                             m_remoteBatchMode == QStringLiteral("video"));
     QDialog range(this);
     range.setObjectName(QStringLiteral("AnnotationBatchRangeDialog"));
     range.setWindowTitle(tr("Auto Run"));
@@ -10682,7 +11438,8 @@ void AnnotationWindow::runBatch() {
     const QStringList skipTexts = {tr("Pending"), tr("Passed"), tr("Failed")};
     for (int i = 0; i < skipKeys.size(); ++i) {
         auto* box = new QCheckBox(skipTexts[i], &range);
-        box->setChecked(savedSkip.contains(skipKeys[i]));
+        box->setChecked(allowSkip && savedSkip.contains(skipKeys[i]));
+        box->setEnabled(allowSkip);
         skipBoxes.append(box);
         skipRow->addWidget(box);
     }
@@ -10690,10 +11447,11 @@ void AnnotationWindow::runBatch() {
     auto* summary = new QLabel(&range);
     // Review states come from the file list, which mirrors each sidecar's
     // "checked" field.
-    const auto selectedSkipStatuses = [skipBoxes, skipValues] {
+    const auto selectedSkipStatuses = [skipBoxes, skipValues, allowSkip] {
         QVector<QJsonValue> selected;
-        for (int i = 0; i < skipBoxes.size(); ++i)
-            if (skipBoxes[i]->isChecked()) selected.append(skipValues[i]);
+        if (allowSkip)
+            for (int i = 0; i < skipBoxes.size(); ++i)
+                if (skipBoxes[i]->isChecked()) selected.append(skipValues[i]);
         return selected;
     };
     const auto updateSummary = [this, from, to, summary, selectedSkipStatuses] {
@@ -10737,7 +11495,8 @@ void AnnotationWindow::runBatch() {
     const QVector<QJsonValue> skip = selectedSkipStatuses();
     for (int i = 0; i < skipBoxes.size(); ++i)
         if (skipBoxes[i]->isChecked()) savedKeys.append(skipKeys[i]);
-    settings.setValue(QStringLiteral("batch/skip_statuses"), savedKeys);
+    if (allowSkip)
+        settings.setValue(QStringLiteral("batch/skip_statuses"), savedKeys);
 
     m_batchFiles.clear();
     for (int row = from->value() - 1; row < to->value(); ++row) {
@@ -14322,6 +15081,7 @@ void AnnotationWindow::startGroundingDinoInference() {
         connect(m_groundingDinoClient, &GroundingDinoApiClient::finished, this,
                 [this](const QJsonArray& shapes, const QString& error) {
                     m_remoteInferenceRunning = false;
+                    updateActionState();
                     if (!error.isEmpty()) {
                         qany_log::log(
                                 QStringLiteral("[Error] GroundingDINO API: %1")
@@ -14351,11 +15111,12 @@ void AnnotationWindow::startGroundingDinoInference() {
     // Validation failures are reported synchronously, so the busy flag and
     // the generation stamps are set before the request starts.
     m_remoteInferenceRunning = true;
+    updateActionState();
     m_remoteGeneration = m_generation;
     m_remotePromptRevision = m_promptRevision;
     m_status->setText(tr("Running GroundingDINO API inference..."));
     m_groundingDinoClient->predict(
-            m_image, m_samText->text().trimmed(), float(m_confidence->value()),
+            m_image, m_samText->text(), float(m_confidence->value()),
             float(m_iou->value()), m_gdMode->currentData().toString());
 }
 
@@ -14365,6 +15126,7 @@ void AnnotationWindow::ensureRemoteClient() {
         connect(m_remoteClient, &RemoteServerClient::predictResult, this,
                 [this](const QJsonObject& data, const QString& error) {
                     m_remoteInferenceRunning = false;
+                    updateActionState();
                     // Stale results (image or prompt changed mid-flight) are
                     // discarded without touching the canvas.
                     const bool stale =
@@ -14447,10 +15209,12 @@ void AnnotationWindow::fetchRemoteModels(bool predict) {
     ensureRemoteClient();
     if (m_remoteModelRequest == RemoteModelRequest::Inference)
         m_remoteInferenceRunning = false;
+    updateActionState();
     m_remoteModelRequest = predict ? RemoteModelRequest::Inference
                                    : RemoteModelRequest::Controls;
     if (predict) {
         m_remoteInferenceRunning = true;
+        updateActionState();
         m_remoteGeneration = m_generation;
         m_remotePromptRevision = m_promptRevision;
     }
@@ -14468,6 +15232,7 @@ void AnnotationWindow::onRemoteModelsFetched(const QJsonObject& data,
     const bool predict = m_remoteModelRequest == RemoteModelRequest::Inference;
     m_remoteModelRequest = RemoteModelRequest::None;
     if (predict) m_remoteInferenceRunning = false;
+    updateActionState();
     if (predict && (m_generation != m_remoteGeneration ||
                     m_promptRevision != m_remotePromptRevision)) {
         m_status->setText(tr("Remote request discarded after input changed"));
@@ -14628,13 +15393,14 @@ void AnnotationWindow::updateRemoteControls() {
 
 void AnnotationWindow::runRemotePredict() {
     m_remoteInferenceRunning = true;
+    updateActionState();
     m_remoteGeneration = m_generation;
     m_remotePromptRevision = m_promptRevision;
     QVariantMap params;
     params.insert(QStringLiteral("conf_threshold"), m_confidence->value());
     params.insert(QStringLiteral("iou_threshold"), m_iou->value());
     params.insert(QStringLiteral("epsilon_factor"), maskEpsilon());
-    const QString textPrompt = m_samText->text().trimmed();
+    const QString textPrompt = m_samText->text();
     if (!textPrompt.isEmpty())
         params.insert(QStringLiteral("text_prompt"), textPrompt);
     QVariantList marks;
@@ -14667,8 +15433,10 @@ void AnnotationWindow::connectRemoteVideoSignals() {
             [this](const QString& sessionId, const QString& error) {
                 Q_UNUSED(sessionId);
                 m_remoteInferenceRunning = false;
+                updateActionState();
                 if (!error.isEmpty()) {
                     m_remoteVideoRunning = false;
+                    updateActionState();
                     qany_log::log(
                             QStringLiteral("[Error] Remote video init: %1")
                                     .arg(error));
@@ -14676,13 +15444,14 @@ void AnnotationWindow::connectRemoteVideoSignals() {
                     return;
                 }
                 m_remoteInferenceRunning = true;
+                updateActionState();
                 m_remoteGeneration = m_generation;
                 m_remotePromptRevision = m_promptRevision;
                 QVariantMap params;
                 params.insert(QStringLiteral("conf_threshold"),
                               m_confidence->value());
                 params.insert(QStringLiteral("epsilon_factor"), maskEpsilon());
-                const QString textPrompt = m_samText->text().trimmed();
+                const QString textPrompt = m_samText->text();
                 if (!textPrompt.isEmpty()) {
                     m_status->setText(tr("Prompting frame %1 with text...")
                                               .arg(m_remotePromptFrame));
@@ -14714,6 +15483,7 @@ void AnnotationWindow::connectRemoteVideoSignals() {
                     return;
                 }
                 m_remoteVideoRunning = false;
+                updateActionState();
                 m_status->setText(
                         tr("Add a text or point prompt for the remote video "
                            "model"));
@@ -14725,7 +15495,9 @@ void AnnotationWindow::connectRemoteVideoSignals() {
             [this](const QJsonArray& masks, const QString& error) {
                 if (!error.isEmpty()) {
                     m_remoteVideoRunning = false;
+                    updateActionState();
                     m_remoteInferenceRunning = false;
+                    updateActionState();
                     qany_log::log(
                             QStringLiteral("[Error] Remote video prompt: %1")
                                     .arg(error));
@@ -14735,12 +15507,15 @@ void AnnotationWindow::connectRemoteVideoSignals() {
                 if (m_generation != m_remoteGeneration ||
                     m_promptRevision != m_remotePromptRevision) {
                     m_remoteVideoRunning = false;
+                    updateActionState();
                     m_remoteInferenceRunning = false;
+                    updateActionState();
                     m_status->setText(
                             tr("Inference inputs changed; run again"));
                     return;
                 }
                 m_remoteInferenceRunning = false;
+                updateActionState();
                 AnnotationInference result;
                 result.generation = m_generation;
                 result.promptRevision = m_promptRevision;
@@ -14770,7 +15545,9 @@ void AnnotationWindow::connectRemoteVideoSignals() {
     connect(m_remoteClient, &RemoteServerClient::videoPropagateFinished, this,
             [this](const QJsonObject& results, const QString& error) {
                 m_remoteVideoRunning = false;
+                updateActionState();
                 m_remoteInferenceRunning = false;
+                updateActionState();
                 if (!error.isEmpty()) {
                     qany_log::log(
                             QStringLiteral("[Error] Remote propagation: %1")
@@ -14821,6 +15598,7 @@ void AnnotationWindow::startRemoteVideoFlow() {
     // exhaust the process on very large folders.
     if (frames.size() > 2000) {
         m_remoteVideoRunning = false;
+        updateActionState();
         m_status->setText(tr("Remote video sessions support at most 2000 "
                              "frames (got %1)")
                                   .arg(frames.size()));
@@ -14829,6 +15607,7 @@ void AnnotationWindow::startRemoteVideoFlow() {
     m_remotePromptFrame = frames.indexOf(m_imagePath);
     m_remoteFramePaths = frames;
     m_remoteVideoRunning = true;
+    updateActionState();
     m_status->setText(tr("Uploading %1 frames to the remote session...")
                               .arg(frames.size()));
     const QStringList uris = m_remoteClient->frameDataUris(frames);
@@ -14958,6 +15737,7 @@ void AnnotationWindow::runPromptPreview() {
     if (!isVisible() || m_image.isNull() || m_batchRunning ||
         m_automaticMasksRequested || model == m_models.cend() ||
         (model->task != QStringLiteral("sam3-pvs") &&
+         model->task != QStringLiteral("sam3-count") &&
          !annotationIsYoloMobileSam(model->task) &&
          model->task != QStringLiteral("grounding-sam") &&
          model->task != QStringLiteral("grounding-sam2") &&
@@ -14972,6 +15752,18 @@ void AnnotationWindow::runPromptPreview() {
     if (m_inferenceRunning || m_downloader->isBusy()) return;
     m_pendingPromptGeneration = 0;
     runDetection();
+}
+
+void AnnotationWindow::updateDownloadProgress(qint64 received, qint64 total) {
+    m_downloadRow->show();
+    m_downloadProgress->setRange(0, total > 0 ? 100 : 0);
+    if (total > 0)
+        m_downloadProgress->setValue(
+                qBound(0, int(100.0 * received / total), 100));
+    m_downloadLabel->setText(
+            ecvModelDownloader::formatDownloadProgress(received, total));
+    m_status->setText(m_downloadLabel->text());
+    updateActionState();
 }
 
 void AnnotationWindow::runDetection() {
@@ -14991,6 +15783,18 @@ void AnnotationWindow::runDetection() {
         // No local weights: the configured service is the backend, so skip
         // the catalog download path and dispatch straight to the HTTP client.
         startInference(found->filename);
+        return;
+    }
+    const auto download = [this](const ecvModelDownloader::Request& request) {
+        // Cache hits may finish synchronously; show before dispatch, then
+        // freeze controls against the downloader's actual ownership state.
+        updateDownloadProgress(0, 0);
+        m_downloader->download(request);
+        updateActionState();
+    };
+    if (found->task == QStringLiteral("sam3-count") &&
+        m_canvas->prompt().exemplarBoxes.isEmpty()) {
+        m_status->setText(tr("Add an exemplar rectangle"));
         return;
     }
     const bool sam = found->task == QStringLiteral("sam3-pvs");
@@ -15122,7 +15926,7 @@ void AnnotationWindow::runDetection() {
             m_downloadFilename = filename;
             m_status->setText(
                     tr("Downloading %1").arg(QString::fromLatin1(metricName)));
-            m_downloader->download(request);
+            download(request);
             return;
         }
     }
@@ -15153,7 +15957,7 @@ void AnnotationWindow::runDetection() {
             m_downloadImagePath = m_imagePath;
             m_downloadFilename = filename;
             m_status->setText(tr("Downloading %1").arg(landmarkFilename));
-            m_downloader->download(request);
+            download(request);
             return;
         }
     }
@@ -15197,7 +16001,7 @@ void AnnotationWindow::runDetection() {
                 m_downloadImagePath = m_imagePath;
                 m_downloadFilename = filename;
                 m_status->setText(tr("Downloading %1").arg(dependency));
-                m_downloader->download(request);
+                download(request);
                 return;
             }
         }
@@ -15234,7 +16038,7 @@ void AnnotationWindow::runDetection() {
             m_downloadImagePath = m_imagePath;
             m_downloadFilename = filename;
             m_status->setText(tr("Downloading %1").arg(textFilename));
-            m_downloader->download(request);
+            download(request);
             return;
         }
     }
@@ -15275,7 +16079,7 @@ void AnnotationWindow::runDetection() {
             m_downloadImagePath = m_imagePath;
             m_downloadFilename = filename;
             m_status->setText(tr("Downloading %1").arg(tagFile));
-            m_downloader->download(request);
+            download(request);
             return;
         }
     }
@@ -15317,7 +16121,7 @@ void AnnotationWindow::runDetection() {
                 m_status->setText((request.url.isEmpty() ? tr("Verifying %1")
                                                          : tr("Downloading %1"))
                                           .arg(found->classifierFilename));
-                m_downloader->download(request);
+                download(request);
                 return;
             }
         }
@@ -15355,7 +16159,7 @@ void AnnotationWindow::runDetection() {
                 m_downloadImagePath = m_imagePath;
                 m_downloadFilename = filename;
                 m_status->setText(tr("Downloading %1").arg(partnerName));
-                m_downloader->download(request);
+                download(request);
                 return;
             }
         }
@@ -15382,7 +16186,7 @@ void AnnotationWindow::runDetection() {
                 m_downloadImagePath = m_imagePath;
                 m_downloadFilename = filename;
                 m_status->setText(tr("Downloading %1").arg(asset.filename));
-                m_downloader->download(request);
+                download(request);
                 return;
             }
         }
@@ -15420,7 +16224,7 @@ void AnnotationWindow::runDetection() {
                 m_downloadImagePath = m_imagePath;
                 m_downloadFilename = filename;
                 m_status->setText(tr("Downloading %1").arg(partnerName));
-                m_downloader->download(request);
+                download(request);
                 return;
             }
         }
@@ -15456,7 +16260,7 @@ void AnnotationWindow::runDetection() {
     m_status->setText(found->url.isEmpty()
                               ? tr("Preparing...")
                               : tr("Downloading %1").arg(filename));
-    m_downloader->download(request);
+    download(request);
 }
 
 void AnnotationWindow::startInference(const QString& modelPath) {
@@ -15475,6 +16279,11 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     }
     if (model->task == QStringLiteral("grounding_dino_api")) {
         startGroundingDinoInference();
+        return;
+    }
+    if (model->task == QStringLiteral("sam3-count") &&
+        m_canvas->prompt().exemplarBoxes.isEmpty()) {
+        m_status->setText(tr("Add an exemplar rectangle"));
         return;
     }
     const bool textPrompt = model->task == QStringLiteral("sam3-pvs") &&
@@ -15549,6 +16358,10 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             prompt.label = QStringLiteral("AUTOLABEL_OBJECT");
     }
     prompt.catalogModelFilename = filename;
+    prompt.clipImageModelPath = model->clipImageModelPath;
+    prompt.clipTextModelPath = model->clipTextModelPath;
+    if (!model->clipImageModelPath.isEmpty())
+        prompt.clipClasses = model->recipeClasses;
     if (!m_classesFilterButton->isHidden())
         prompt.filterClasses = m_filterClasses;
     prompt.maskEpsilon = maskEpsilon();
@@ -15556,21 +16369,34 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     prompt.ramTagMode = m_ramTagMode;
     prompt.ramDeleteTags = m_ramDeleteTags;
     prompt.ramFilterTags = m_ramFilterTags;
-    if (m_ocrSkipRequested && model->task != QStringLiteral("ocr")) {
-        m_ocrSkipRequested = false;
-        m_status->setText(tr("Skip detection applies to the OCR family"));
-        return;
+    bool supportsOcrSkipDetection = false;
+    if (model->task == QStringLiteral("ocr")) {
+        const QByteArray recFilename = model->filename.toUtf8();
+        const auto* preset =
+                aicore_ocr_preset_by_rec_filename(recFilename.constData());
+        const QString presetId = preset && preset->id
+                                         ? QString::fromUtf8(preset->id)
+                                         : QString();
+        supportsOcrSkipDetection =
+                presetId.startsWith(QStringLiteral("ppocr-v4-")) ||
+                presetId.startsWith(QStringLiteral("ppocr-v5-")) ||
+                presetId.startsWith(QStringLiteral("ppocr-v6-"));
     }
-    if (m_ocrSkipRequested) {
-        QVector<int> selected = m_canvas->selectedIndices().values().toVector();
-        std::sort(selected.begin(), selected.end());
-        for (int index : selected) {
-            if (index < 0 || index >= m_canvas->shapes().size()) continue;
+    if (supportsOcrSkipDetection && m_ocrSkipButton->isChecked() &&
+        !m_canvas->shapes().isEmpty()) {
+        for (int index = 0; index < m_canvas->shapes().size(); ++index) {
             const AnnotationShape& shape = m_canvas->shapes().at(index);
-            if (!shape.visible || shape.locked ||
-                (shape.points.size() < 3 &&
-                 !(shape.type == QStringLiteral("rectangle") &&
-                   shape.points.size() == 2)))
+            if (shape.type != QStringLiteral("rectangle") &&
+                shape.type != QStringLiteral("rotation") &&
+                shape.type != QStringLiteral("polygon")) {
+                m_status->setText(
+                        tr("Existing unsupported shape type. Only rectangle, "
+                           "rotation and polygon shapes are supported for "
+                           "detection boxes."));
+                return;
+            }
+            if (!m_canvas->selectedIndices().contains(index) ||
+                !shape.visible || shape.locked)
                 continue;
             const QRectF bounds = QPolygonF(shape.points).boundingRect();
             if (bounds.width() < 1.0 || bounds.height() < 1.0) continue;
@@ -15585,7 +16411,6 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                                                bounds.bottomLeft()});
         }
         if (prompt.rois.isEmpty()) {
-            m_ocrSkipRequested = false;
             m_status->setText(tr("Select at least one visible text region"));
             return;
         }
@@ -15748,6 +16573,9 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         prompt.sliceMergeThreshold = m_sliceMergeThreshold->value();
     }
     const bool openvision = model->task == QStringLiteral("openvision");
+    if (model->task == QStringLiteral("upn"))
+        prompt.fineGrainedProposals = m_upnMode->currentData() ==
+                                      QStringLiteral("fine_grained_prompt");
     if (model->task == QStringLiteral("dfine-segment") ||
         model->task.startsWith(QStringLiteral("yolov8-sam2-")) ||
         annotationIsYoloMobileSam(model->task))
@@ -15907,7 +16735,6 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             prompt.ocrLayoutModelPath =
                     QDir(directory).filePath(layoutFilename);
     }
-    m_ocrSkipRequested = false;
     prompt.iouThreshold = m_iou->value();
     const QString device = m_backend->currentData().toString();
     m_inferenceRunning = true;
@@ -15965,6 +16792,7 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
     if ((result.task.startsWith(QStringLiteral("sam3-")) ||
          result.task == QStringLiteral("gkd") ||
          result.task == QStringLiteral("groundingdino") ||
+         result.task == QStringLiteral("upn") ||
          (result.task == QStringLiteral("grounding-sam2") ||
           result.task == QStringLiteral("grounding-sam")) ||
          result.task == QStringLiteral("openvision") ||
@@ -16013,6 +16841,7 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
             m_status->setText(result.error);
         return;
     }
+    setProperty("samEncodeMilliseconds", result.samEncodeMs);
     // Skip-detection OCR: update the selected text shapes in place instead
     // of appending new ones (upstream replace=true semantics on the same
     // roi source indices).
@@ -16095,6 +16924,8 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         if (result.hasFlags) {
             const QJsonObject current =
                     m_document.value(QStringLiteral("flags")).toObject();
+            if (result.task == QStringLiteral("dfine-classify"))
+                changes |= current != result.flags;
             for (auto it = result.flags.constBegin();
                  it != result.flags.constEnd(); ++it)
                 changes |= current.value(it.key()) != it.value();
@@ -16207,7 +17038,9 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
     }
     if (result.hasFlags) {
         QJsonObject flags =
-                m_document.value(QStringLiteral("flags")).toObject();
+                result.task == QStringLiteral("dfine-classify")
+                        ? QJsonObject{}
+                        : m_document.value(QStringLiteral("flags")).toObject();
         for (auto it = result.flags.constBegin(); it != result.flags.constEnd();
              ++it)
             flags.insert(it.key(), it.value());
@@ -16317,6 +17150,7 @@ void AnnotationWindow::hideEvent(QHideEvent* event) {
     if (m_remoteClient) m_remoteClient->cancelModelFetch();
     if (m_remoteModelRequest == RemoteModelRequest::Inference) {
         m_remoteInferenceRunning = false;
+        updateActionState();
         m_status->setText(tr("Remote request discarded after input changed"));
     }
     m_remoteModelRequest = RemoteModelRequest::None;

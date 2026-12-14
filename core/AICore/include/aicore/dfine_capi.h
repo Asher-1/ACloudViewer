@@ -214,8 +214,171 @@ AICORE_CAPI const aicore_dfine_model_entry* aicore_dfine_model_by_filename(
         const char* filename);
 /** Whether the catalog model returns oriented boxes (0 for unknown names). */
 AICORE_CAPI int aicore_dfine_model_has_oriented_boxes(const char* filename);
+/** Local two-stage recipes. Filenames resolve beside the detector GGUF;
+ * unpublished stages retain NULL catalog URLs. Strings have static lifetime. */
+typedef struct aicore_dfine_pose_pipeline_entry {
+    const char* id;
+    const char* detector_filename;
+    const char* pose_filename;
+} aicore_dfine_pose_pipeline_entry;
+AICORE_CAPI const aicore_dfine_pose_pipeline_entry*
+aicore_dfine_pose_pipeline_by_detector(const char* filename);
+/** Whether this is a standalone pose stage (hidden from detector pickers). */
+AICORE_CAPI int aicore_dfine_model_is_pose(const char* filename);
+/** Load the recipe and its sibling pose GGUF. Failure returns a non-ready
+ * context with last_error, as load_opts does. Never substitutes a model. */
+AICORE_CAPI aicore_dfine_ctx* aicore_dfine_load_pose_pipeline_opts(
+        const char* detector_path, const aicore_dfine_options* opts);
+AICORE_CAPI int aicore_dfine_context_has_pose(const aicore_dfine_ctx* ctx);
+/** Physical compute backend name (e.g. CUDA0). stage=0 selects the primary
+ * model; stage=1 selects the second pose model of a pipeline. Returns an
+ * empty string for an unavailable stage. Storage is backend-owned. */
+AICORE_CAPI const char* aicore_dfine_context_stage_backend(
+        const aicore_dfine_ctx* ctx, int stage);
+typedef struct aicore_dfine_keypoint {
+    float x, y, score;
+} aicore_dfine_keypoint;
+/** Standalone pose on an explicit xyxy person box. Produces one detection
+ * with 134 reordered points; detect_image runs both stages for a pipeline. */
+AICORE_CAPI int aicore_dfine_pose_image(aicore_dfine_ctx* ctx,
+                                        const aicore_image_view* image,
+                                        const float* person_xyxy);
+/** Result storage lasts until the next inference. Labels are numeric strings
+ * 0..133; detection index is the person's group id. Invalid indices fail. */
+AICORE_CAPI int aicore_dfine_detection_keypoint_count(
+        const aicore_dfine_ctx* ctx, int detection);
+AICORE_CAPI const char* aicore_dfine_detection_keypoint_name(
+        const aicore_dfine_ctx* ctx, int detection, int point);
+AICORE_CAPI int aicore_dfine_detection_keypoint_at(const aicore_dfine_ctx* ctx,
+                                                   int detection,
+                                                   int point,
+                                                   aicore_dfine_keypoint* out);
+/** Copy raw SimCC logits in [133, axis bins] order. axis=0 is x, 1 is y.
+ * NULL/0 returns the required float count; undersized/invalid arguments fail.
+ */
+AICORE_CAPI int aicore_dfine_detection_simcc(const aicore_dfine_ctx* ctx,
+                                             int detection,
+                                             int axis,
+                                             float* out,
+                                             int capacity);
+
 /** Returns the base URL of the published model release. */
 AICORE_CAPI const char* aicore_dfine_model_download_base(void);
+
+/* Copy an embedded pose model's original ONNX output (0=dets, 1=keypoints).
+ * Returns required float count for out=NULL, capacity=0; -1 on invalid input.
+ * DWPose has no embedded pose outputs and returns an empty array. */
+AICORE_CAPI int aicore_dfine_detection_pose_raw(const aicore_dfine_ctx* ctx,
+                                                int detection,
+                                                int output,
+                                                float* out,
+                                                int capacity);
+
+/** Typed lane results; no lane is exposed as a bounding-box detection.
+ * Storage lasts until the next inference. Points are the frozen recipe's
+ * integer-restored samples in original image coordinates; spline points are
+ * pre-rounding samples in the canonical 1280x720 image. Invalid indices fail.
+ */
+typedef struct aicore_dfine_lane_point {
+    float x, y;
+} aicore_dfine_lane_point;
+AICORE_CAPI int aicore_dfine_model_is_lane(const char* filename);
+AICORE_CAPI int aicore_dfine_context_has_lanes(const aicore_dfine_ctx* ctx);
+AICORE_CAPI int aicore_dfine_detect_lanes_image(aicore_dfine_ctx* ctx,
+                                                const aicore_image_view* image);
+AICORE_CAPI int aicore_dfine_lane_count(const aicore_dfine_ctx* ctx);
+/** Invalid lane score is -1. */
+AICORE_CAPI float aicore_dfine_lane_score(const aicore_dfine_ctx* ctx,
+                                          int lane);
+AICORE_CAPI int aicore_dfine_lane_point_count(const aicore_dfine_ctx* ctx,
+                                              int lane);
+AICORE_CAPI int aicore_dfine_lane_point_at(const aicore_dfine_ctx* ctx,
+                                           int lane,
+                                           int point,
+                                           aicore_dfine_lane_point* out);
+AICORE_CAPI int aicore_dfine_lane_spline_point_count(
+        const aicore_dfine_ctx* ctx, int lane);
+AICORE_CAPI int aicore_dfine_lane_spline_point_at(const aicore_dfine_ctx* ctx,
+                                                  int lane,
+                                                  int point,
+                                                  aicore_dfine_lane_point* out);
+/** Copy original [1,192,78] ONNX output. NULL/0 queries required float count;
+ * undersized/invalid arguments return -1. */
+AICORE_CAPI int aicore_dfine_lane_raw(const aicore_dfine_ctx* ctx,
+                                      float* out,
+                                      int capacity);
+
+/** Image classification is separate from box, pose and lane results.
+ * Results are in class-id order. Names remain valid until context release;
+ * probabilities/logits remain valid until the next inference. */
+typedef struct aicore_dfine_classification {
+    uint32_t class_id;
+    const char* class_name;
+    float probability;
+    float logit;
+} aicore_dfine_classification;
+AICORE_CAPI int aicore_dfine_model_is_classification(const char* filename);
+AICORE_CAPI int aicore_dfine_context_has_classification(
+        const aicore_dfine_ctx* ctx);
+/** Run classification (0 success, -1 error). Every call clears previous
+ * classification, box, pose, lane and timing results before validation. */
+AICORE_CAPI int aicore_dfine_classify_image(aicore_dfine_ctx* ctx,
+                                            const aicore_image_view* image);
+/** Number of current classes; 0 before inference/after error, -1 for an
+ * invalid or non-classification context. */
+AICORE_CAPI int aicore_dfine_classification_count(const aicore_dfine_ctx* ctx);
+/** Copy a class by ID (0 success, -1 invalid context/index/output). */
+AICORE_CAPI int aicore_dfine_classification_at(
+        const aicore_dfine_ctx* ctx,
+        int index,
+        aicore_dfine_classification* out);
+/** Copy logits in class-id order. NULL/0 queries the required float count;
+ * invalid arguments or insufficient capacity return -1. */
+AICORE_CAPI int aicore_dfine_classification_logits(const aicore_dfine_ctx* ctx,
+                                                   float* out,
+                                                   int capacity);
+
+/** Chinese-CLIP ViT-B/16 is a paired contrastive pipeline, independent of
+ * detection/classification results. Both towers use the same options and
+ * remain owned by the returned context. Load failure follows load_opts. */
+AICORE_CAPI aicore_dfine_ctx* aicore_dfine_load_clip_opts(
+        const char* image_gguf,
+        const char* text_gguf,
+        const aicore_dfine_options* opts);
+/** Role: 0 unrelated, 1 image tower, 2 text tower. */
+AICORE_CAPI int aicore_dfine_model_clip_role(const char* filename);
+AICORE_CAPI int aicore_dfine_context_has_clip(const aicore_dfine_ctx* ctx);
+/** Encode one UTF-8 string, including frozen 52-token WordPiece processing.
+ * NULL is invalid; an empty string is a valid CLS/SEP input. */
+AICORE_CAPI int aicore_dfine_clip_encode_text(aicore_dfine_ctx* ctx,
+                                              const char* text);
+/** Copies the last text input tokens. Requires capacity >= 52; NULL/0
+ * queries the required capacity. Returns 52 on success, -1 on error. */
+AICORE_CAPI int aicore_dfine_clip_tokens(const aicore_dfine_ctx* ctx,
+                                         int32_t* out,
+                                         int capacity);
+/** Encode an RGB/BGR/RGBA/GRAY view using source max-pixel normalization.
+ * An all-zero resized image returns an error (the source yields NaNs). */
+AICORE_CAPI int aicore_dfine_clip_encode_image(aicore_dfine_ctx* ctx,
+                                               const aicore_image_view* image);
+/** Borrowed raw or L2-normalized 512-vector (text=0 image, text=1 text).
+ * Valid until that tower is called again or the context is freed. NULL
+ * and count=0 before inference or after error. */
+AICORE_CAPI const float* aicore_dfine_clip_embedding(
+        const aicore_dfine_ctx* ctx, int text, int normalized, size_t* count);
+/** Copy and encode labels in order, replacing the previous label cache.
+ * count=0 clears it. Failure clears labels/probabilities; no stale result. */
+AICORE_CAPI int aicore_dfine_clip_set_classes(aicore_dfine_ctx* ctx,
+                                              const char* const* labels,
+                                              size_t count);
+/** Run image encoding and 100*cosine softmax against the cached labels.
+ * Returns 0 success, -1 error; every call clears previous probabilities. */
+AICORE_CAPI int aicore_dfine_clip_classify_image(
+        aicore_dfine_ctx* ctx, const aicore_image_view* image);
+/** Borrowed probabilities in set_classes order, valid until the next clip
+ * operation. NULL/count=0 before classification or after an error. */
+AICORE_CAPI const float* aicore_dfine_clip_probabilities(
+        const aicore_dfine_ctx* ctx, size_t* count);
 
 #ifdef __cplusplus
 }

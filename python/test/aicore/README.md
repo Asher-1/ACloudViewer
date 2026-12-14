@@ -440,3 +440,39 @@ The fast CLI tests still check help without package/model imports, task-scoped
 selection and option/error handling. Passing direct examples is functional
 integration evidence; it does not qualify the native numerical matrix, optional
 TTO, or all argument combinations. Use the separate numerical gate above.
+
+## D-FINE typed modes and two-tower recipes
+
+`test_dfine.py` now covers the explicit DWPose/RTMO pipelines and standalone
+pose, CLRNet lane points, InternImage classification and Chinese-CLIP image/text
+embeddings. The typed-mode tests check physical GPU stage names, owned results
+after reuse and close, invalid pose boxes, class-cache replacement and clearing,
+52-token text sequences, normalized embeddings and truthful text timings.
+Recipe signatures and the runner also cover preparation of both pose model
+roles and rejection of split model directories before session creation.
+
+Run these cases only with a newly installed wheel built from the changed
+source and an explicitly selected supported GPU backend. For example, from
+inside the host's serialized heavy-task wrapper:
+
+```bash
+python -m pytest python/test/aicore/test_dfine.py -q \
+  --aicore-run-models --aicore-require-assets --aicore-tasks=dfine \
+  --aicore-models='dfine-pose-*/*,dfine-lane/*,dfine-classify/*,dfine-clip*/*' \
+  --aicore-device=vulkan --aicore-threads=4 \
+  --aicore-report=dfine-typed-vulkan.json --junitxml=dfine-typed-vulkan.xml
+```
+
+Repeat with `--aicore-device=cuda` and separate report names for CUDA coverage.
+Do not substitute CPU execution when a selected GPU backend is unavailable.
+The new model entries are local-only: preparation verifies their pinned local
+files and must fail clearly if they are absent. Functional typed-result tests
+do not replace the independent upstream numerical gate.
+
+The source metadata audit verified eight templates, nine expanded recipes,
+eight native model dependencies and four input identities. The 36 model-free
+runner checks and 13 overlay checks passed using the existing installed wheel
+where required. The new C++ facade, pybind methods, compiled recipe expansion,
+real GPU model cases and plugin/wheel comparison remain unverified until the
+new build and installation run. See `/tmp/opencode/wheel-dfine-73/report.json`
+for the exact provenance and evidence scope.

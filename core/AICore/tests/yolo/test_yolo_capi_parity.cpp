@@ -15,7 +15,7 @@
 //    the gates here, independent of which ops the scheduler keeps on CPU.
 //  * The scheduler's CPU fallback for ops without a GPU implementation is
 //    numerically transparent by construction (same kernels); a fallback
-//    shows up as a PERF regression (see test_yolo_capi_performance), not as
+//    shows up as a PERF regression (see bench_yolo_capi_performance), not as
 //    a parity failure. This test therefore validates shader correctness,
 //    not op coverage.
 //
@@ -31,7 +31,7 @@
 // pairs are tolerated up to a small count delta (NMS tie-order flips).
 //
 // Assets (location-only env vars; unset => skip with 77, same contract as
-// test_yolo_capi_performance — no hardcoded paths):
+// bench_yolo_capi_performance — no hardcoded paths):
 //   AICORE_TEST_YOLO_MODELS_DIR / AICORE_TEST_YOLO_GGUF
 //   AICORE_TEST_YOLO_IMAGE
 //   AICORE_TEST_YOLO_CLASSES      (world/yoloe class list)

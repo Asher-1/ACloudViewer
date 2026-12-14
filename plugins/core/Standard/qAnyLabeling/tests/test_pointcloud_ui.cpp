@@ -7915,6 +7915,34 @@ protected:
 // Upstream test_task_panel_layout_and_counts: the detection page shows the
 // counted headings, four header tool buttons in the upstream order, the draw
 // action and the point-color mode, with the segmentation tools disabled.
+TEST_F(PointCloudDetectionPanelTest, CreationStartsAtCurrentPointer) {
+    workspace->resize(1200, 900);
+    workspace->show();
+    QApplication::processEvents();
+    QCursor::setPos(view->mapToGlobal(view->rect().center()));
+    QApplication::processEvents();
+    ASSERT_TRUE(triggerAction(workspace.get(), "CuboidDraw"));
+    ASSERT_NE(view->creationPreview(), nullptr);
+    EXPECT_EQ(workspace->frame().cuboids.size(), 3);
+    ASSERT_TRUE(triggerAction(workspace.get(), "CuboidDraw"));
+    EXPECT_EQ(view->creationPreview(), nullptr);
+    EXPECT_EQ(workspace->frame().cuboids.size(), 3);
+}
+
+TEST_F(PointCloudDetectionPanelTest, DeleteUnselectedKeepsSelectionAndCount) {
+    objects->setCurrentRow(objectRow(3));
+    QApplication::processEvents();
+    clickControl(objects, rowControls(objects, objectRow(1), true).remove);
+    ASSERT_EQ(objects->count(), 2);
+    ASSERT_TRUE(workspace->selectedCuboid());
+    EXPECT_EQ(workspace->selectedCuboid()->id, 3);
+    undo();
+    ASSERT_EQ(objects->count(), 3);
+    clickControl(objects, rowControls(objects, objectRow(3), true).remove);
+    EXPECT_EQ(objects->count(), 2);
+    EXPECT_FALSE(workspace->selectedCuboid());
+}
+
 TEST_F(PointCloudDetectionPanelTest, TaskPanelLayoutAndCounts) {
     auto& window = *workspace;
     ASSERT_EQ(tabs->count(), 2);

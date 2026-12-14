@@ -27,6 +27,7 @@ target_sources( ${PROJECT_NAME}
 		${CMAKE_CURRENT_LIST_DIR}/FileSystem.cpp
 		${CMAKE_CURRENT_LIST_DIR}/GeometricalAnalysisTools.cpp
 		${CMAKE_CURRENT_LIST_DIR}/Helper.cpp
+		${CMAKE_CURRENT_LIST_DIR}/HtmlEntities.inc
 		${CMAKE_CURRENT_LIST_DIR}/IJsonConvertible.cpp
 		${CMAKE_CURRENT_LIST_DIR}/IntersectionTest.cpp
 		${CMAKE_CURRENT_LIST_DIR}/LocalModel.cpp

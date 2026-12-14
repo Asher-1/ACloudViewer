@@ -1,0 +1,73 @@
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -2626,6 +2626,7 @@
+         case GGML_OP_SIN:
+         case GGML_OP_COS:
+         case GGML_OP_LOG:
++        case GGML_OP_SQRT:
+             return ggml_get_op_params_i32(op, 0) == GGML_HINT_STRICT_F32;
+         case GGML_OP_UNARY:
+             return (ggml_get_unary_op(op) == GGML_UNARY_OP_SILU || ggml_get_unary_op(op) == GGML_UNARY_OP_TANH ||
+@@ -2643,6 +2644,7 @@
+         case GGML_OP_SIN: fn = GGML_CUDA_STRICT_SIN; break;
+         case GGML_OP_COS: fn = GGML_CUDA_STRICT_COS; break;
+         case GGML_OP_LOG: fn = GGML_CUDA_STRICT_LOG; break;
++        case GGML_OP_SQRT: fn = GGML_CUDA_STRICT_SQRT; break;
+         default:
+             fn = ggml_get_unary_op(dst) == GGML_UNARY_OP_SILU ? GGML_CUDA_STRICT_SILU :
+                  ggml_get_unary_op(dst) == GGML_UNARY_OP_EXP  ? GGML_CUDA_STRICT_EXP  : GGML_CUDA_STRICT_TANH;
+@@ -2949,6 +2951,10 @@
+             ggml_cuda_op_sqr(ctx, dst);
+             break;
+         case GGML_OP_SQRT:
++            if (ggml_cuda_strict_elementwise_hint(dst)) {
++                ggml_cuda_strict_elementwise_op(ctx, dst);
++                break;
++            }
+             ggml_cuda_op_sqrt(ctx, dst);
+             break;
+         case GGML_OP_SIN:
+@@ -6918,6 +6924,7 @@
+         case GGML_OP_SIN:
+         case GGML_OP_COS:
+         case GGML_OP_LOG:
++        case GGML_OP_SQRT:
+             return !ggml_cuda_strict_elementwise_hint(op) || ggml_cuda_strict_elementwise_domain(op);
+         case GGML_OP_POW:
+             return ggml_cuda_pow_domain(op);
+@@ -6931,7 +6938,6 @@
+         case GGML_OP_ADD_ID:
+         case GGML_OP_ADD1:
+         case GGML_OP_SQR:
+-        case GGML_OP_SQRT:
+             return true;
+         case GGML_OP_SCALE:
+             return (op->src[0]->type == GGML_TYPE_F32 || op->src[0]->type == GGML_TYPE_BF16 || op->src[0]->type == GGML_TYPE_F16) && op->type == op->src[0]->type;
+--- a/src/ggml-cuda/strict-arithmetic.cuh
++++ b/src/ggml-cuda/strict-arithmetic.cuh
+@@ -43,6 +43,7 @@
+ enum ggml_cuda_strict_fn {
+     GGML_CUDA_STRICT_SIN, GGML_CUDA_STRICT_COS, GGML_CUDA_STRICT_LOG,
+     GGML_CUDA_STRICT_EXP, GGML_CUDA_STRICT_TANH, GGML_CUDA_STRICT_SILU,
++    GGML_CUDA_STRICT_SQRT,
+ };
+ void ggml_cuda_strict_unary(ggml_cuda_strict_fn fn, const float * x, float * y, int64_t n, cudaStream_t stream);
+ 
+--- a/src/ggml-cuda/strict-arithmetic.cu
++++ b/src/ggml-cuda/strict-arithmetic.cu
+@@ -363,6 +363,7 @@
+         case GGML_CUDA_STRICT_EXP:  y[i] = expf(v); break;
+         case GGML_CUDA_STRICT_TANH: y[i] = tanhf(v); break;
+         case GGML_CUDA_STRICT_SILU: y[i] = v / (1.0f + expf(-v)); break;
++        case GGML_CUDA_STRICT_SQRT: y[i] = __fsqrt_rn(v); break;
+     }
+ }
+ 
+@@ -376,6 +377,7 @@
+         case GGML_CUDA_STRICT_EXP:  strict_unary<GGML_CUDA_STRICT_EXP> <<<blocks, 256, 0, stream>>>(x, y, n); break;
+         case GGML_CUDA_STRICT_TANH: strict_unary<GGML_CUDA_STRICT_TANH><<<blocks, 256, 0, stream>>>(x, y, n); break;
+         case GGML_CUDA_STRICT_SILU: strict_unary<GGML_CUDA_STRICT_SILU><<<blocks, 256, 0, stream>>>(x, y, n); break;
++        case GGML_CUDA_STRICT_SQRT: strict_unary<GGML_CUDA_STRICT_SQRT><<<blocks, 256, 0, stream>>>(x, y, n); break;
+     }
+ }
+ 

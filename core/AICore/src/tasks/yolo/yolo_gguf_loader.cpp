@@ -454,7 +454,17 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
                     "savpe.cv2_" + lv + ".w",   "savpe.cv2_" + lv + ".b",
             };
             for (const std::string& name : required) {
-                if (!model->tensors.count(name)) {
+                bool present = model->tensors.count(name) != 0;
+                if (!present && name.compare(name.size() - 2, 2, ".b") == 0) {
+                    // Original YOLOE keeps bias-free Conv + BatchNorm.
+                    const std::string base = name.substr(0, name.size() - 1);
+                    present = true;
+                    for (const char* suffix :
+                         {"bn_eps", "bn_w", "bn_b", "bn_mean", "bn_var"})
+                        present =
+                                present && model->tensors.count(base + suffix);
+                }
+                if (!present) {
                     YOLO_LOG_ERROR("yolo.savpe set but tensor %s is missing",
                                    name.c_str());
                     gguf_free(g);

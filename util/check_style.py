@@ -15,6 +15,7 @@ from functools import partial
 import time
 
 PYTHON_FORMAT_DIRS = [
+    "benchmarks",
     "examples",
     "python",
     "util",
@@ -26,6 +27,7 @@ JUPYTER_FORMAT_DIRS = [
 
 # Note: also modify CPP_FORMAT_DIRS in check_cpp_style.cmake.
 CPP_FORMAT_DIRS = [
+    "benchmarks",
     "tests",
     "core",
     "libs",
@@ -280,6 +282,8 @@ class PythonFormatter:
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
                 content = f.read()
+                if content.startswith('#!'):
+                    content = content.partition('\n')[2]
                 is_valid_header = (len(content) == 0 or content.startswith(
                     PythonFormatter.standard_header))
         except Exception as exp:

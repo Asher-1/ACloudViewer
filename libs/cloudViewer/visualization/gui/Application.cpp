@@ -598,8 +598,12 @@ Application::RunStatus Application::ProcessQueuedEvents(EnvUnlocker &unlocker) {
     // Handle tick messages.
     double now = Now();
     if (now - impl_->last_time_ >= 0.95 * RUNLOOP_DELAY_SEC) {
-        for (auto w : impl_->windows_) {
-            w->OnTickEvent(TickEvent());
+        // A tick callback may add or remove windows, invalidating iterators.
+        const auto windows = impl_->windows_;
+        for (const auto &w : windows) {
+            if (impl_->windows_.count(w)) {
+                w->OnTickEvent(TickEvent());
+            }
         }
         impl_->last_time_ = now;
     }

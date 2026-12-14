@@ -83,6 +83,22 @@ def test_invalid_input_size(ai, size):
         ai.YoloSession("absent.gguf", input_size=size)
 
 
+@pytest.mark.parametrize("boxes, classes", [
+    ([[0, 0, 10, 10], [10, 10, 20, 20]], [0]),
+    ([[0, 0, 10, 10], [10, 10, 20, 20]], [0, 2]),
+    ([[0, 0, 10, 10]], [-1]),
+    ([[0, 0, 0, 0], [10, 10, 20, 20]], [0, 0]),
+])
+def test_invalid_visual_prompt_classes(ai, tmp_path, request, boxes, classes):
+    model = tmp_path / "unloaded.gguf"
+    model.write_bytes(b"GGUF")
+    with pytest.raises(ValueError, match="visual_prompt_classes"):
+        ai.YoloSession(str(model),
+                       device=request.config.getoption("--aicore-device"),
+                       visual_prompts=boxes,
+                       visual_prompt_classes=classes)
+
+
 @pytest.mark.aicore_model
 def test_canvas_and_top_k(ai, data_root, model_execution, request):
     import cloudViewer as cv

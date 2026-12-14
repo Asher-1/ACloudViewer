@@ -47,7 +47,7 @@ qRMBG::qRMBG(QObject* parent)
     qRegisterMetaType<RMBGRunResult>("RMBGRunResult");
     qRegisterMetaType<RMBGDialog::Settings>("RMBGDialog::Settings");
     m_action = new QAction(tr("RMBG Remove Background"), this);
-    m_action->setToolTip(tr("RMBG-2.0 background removal (GGML)"));
+    m_action->setToolTip(tr("AI background removal (GGML)"));
     m_action->setIcon(QIcon(":/CC/plugin/qRMBG/images/qRMBG.svg"));
     connect(m_action, &QAction::triggered, this, &qRMBG::showDialog);
 

@@ -36,6 +36,103 @@ void pybind_aicore_trellis_Trellis(pybind11::module& ai) {
             "numerical precision. No assets are downloaded.",
             py::call_guard<py::gil_scoped_release>());
 
+    trellis.def_property_readonly("device",
+                                  [](const aicore::TrellisSession& s) {
+                                      py::gil_scoped_release release;
+                                      return s.GetDevice();
+                                  });
+    trellis.def_property_readonly("capabilities",
+                                  [](const aicore::TrellisSession& s) {
+                                      py::gil_scoped_release release;
+                                      return s.GetCapabilities();
+                                  });
+    trellis.def_property_readonly("backend_note",
+                                  [](const aicore::TrellisSession& s) {
+                                      py::gil_scoped_release release;
+                                      return s.GetBackendNote();
+                                  });
+    trellis.def_property_readonly("backend",
+                                  [](const aicore::TrellisSession& s) {
+                                      py::gil_scoped_release release;
+                                      return s.GetDevice();
+                                  });
+    trellis.def(
+            "texture_mesh",
+            [](aicore::TrellisSession& session, const aicore::MeshResult& mesh,
+               py::bytes image_bytes, int pipeline, int background,
+               uint64_t seed, int texture_steps) {
+                std::string encoded = image_bytes;
+                py::gil_scoped_release release;
+                return session.TextureMesh(mesh, encoded, pipeline, background,
+                                           seed, texture_steps);
+            },
+            "mesh"_a, "image_bytes"_a, "pipeline"_a = 0, "background"_a = 0,
+            "seed"_a = 42, "texture_steps"_a = 12,
+            "Texture a mesh using encoded PNG/JPEG bytes. Auto selects 512 or "
+            "the mesh's 1024 grid.");
+    trellis.def_static("print_remesh_available",
+                       &aicore::TrellisSession::PrintRemeshAvailable,
+                       "Return whether print remeshing support is available.",
+                       py::call_guard<py::gil_scoped_release>());
+    trellis.def_static(
+            "prepare_mesh",
+            [](py::object vertices, py::object triangles, py::object pbr,
+               int filter) {
+                auto mesh = meshInput(vertices, triangles, pbr);
+                py::gil_scoped_release release;
+                return aicore::TrellisSession::PrepareMesh(mesh, filter);
+            },
+            "vertices"_a, "triangles"_a, "pbr"_a = py::none(),
+            "component_filter"_a = 0,
+            "Prepare mesh arrays and filter connected components.");
+    trellis.def_static(
+            "prepare_print_mesh",
+            [](py::object vertices, py::object triangles, py::object pbr,
+               int filter, float alpha, float offset) {
+                auto mesh = meshInput(vertices, triangles, pbr);
+                py::gil_scoped_release release;
+                return aicore::TrellisSession::PreparePrintMesh(mesh, filter,
+                                                                alpha, offset);
+            },
+            "vertices"_a, "triangles"_a, "pbr"_a = py::none(),
+            "component_filter"_a = 0, "alpha_ratio"_a = 0.01f,
+            "offset_ratio"_a = 0.01f / 30.0f,
+            "Prepare a mesh for printing with optional remeshing.");
+    trellis.def_static(
+            "bake_glb",
+            [](py::object vertices, py::object triangles, py::object pbr,
+               int texture_size, int filter) {
+                auto mesh = meshInput(vertices, triangles, pbr);
+                std::vector<uint8_t> result;
+                {
+                    py::gil_scoped_release release;
+                    result = aicore::TrellisSession::BakeGlb(mesh, texture_size,
+                                                             filter);
+                }
+                return meshBytes(result);
+            },
+            "vertices"_a, "triangles"_a, "pbr"_a = py::none(),
+            "texture_size"_a = 2048, "component_filter"_a = 0,
+            "Bake mesh geometry and PBR data into GLB bytes.");
+    trellis.def_static(
+            "bake_projected_glb",
+            [](py::object tv, py::object tt, py::object sv, py::object st,
+               py::object pbr, int size, int filter) {
+                auto target = meshInput(tv, tt, py::none());
+                auto source = meshInput(sv, st, pbr);
+                std::vector<uint8_t> bytes;
+                {
+                    py::gil_scoped_release release;
+                    bytes = aicore::TrellisSession::BakeProjectedGlb(
+                            target, source, size, filter);
+                }
+                return meshBytes(bytes);
+            },
+            "target_vertices"_a, "target_triangles"_a, "source_vertices"_a,
+            "source_triangles"_a, "source_pbr"_a = py::none(),
+            "texture_size"_a = 2048, "source_component_filter"_a = 0,
+            "Bake a projected target mesh using source mesh appearance.");
+
     bindSessionLifetime(trellis);
 
     trellis.def(

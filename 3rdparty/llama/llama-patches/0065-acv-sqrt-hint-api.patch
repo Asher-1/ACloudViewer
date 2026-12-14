@@ -1,0 +1,22 @@
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -1093,7 +1093,7 @@
+             struct ggml_context * ctx,
+             struct ggml_tensor  * a);
+ 
+-    // Select arithmetic policy explicitly for SIN, COS, LOG, DIV and the SILU/TANH
++    // Select arithmetic policy explicitly for SIN, COS, LOG, DIV, SQRT and SILU/TANH
+     // unary ops. STRICT_F32 makes CUDA evaluate contiguous F32 data with the
+     // precise libdevice functions and IEEE division PyTorch's kernels use
+     // (sinf, cosf, logf, tanhf, x / (1 + expf(-x))), unfused; other
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -2531,7 +2531,7 @@
+ 
+ void ggml_elementwise_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
+     GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
+-    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG || a->op == GGML_OP_DIV) {
++    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG || a->op == GGML_OP_DIV || a->op == GGML_OP_SQRT) {
+         ggml_set_op_params_i32(a, 0, (int32_t) hint);
+         return;
+     }

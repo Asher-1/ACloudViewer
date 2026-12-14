@@ -1,0 +1,1 @@
+target_sources(benchmarks_aicore PRIVATE RuntimeMicroBench.cpp)

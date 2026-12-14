@@ -126,7 +126,6 @@ void Annotation::initial() {
     mapper->SetInputConnection(source->GetOutputPort());
     actor = vtkSmartPointer<vtkActor>::New();
     actor->SetMapper(mapper);
-    transform = vtkSmartPointer<vtkTransform>::New();
     colorAnnotation();
 }
 
@@ -151,19 +150,20 @@ void Annotation::colorAnnotation(int color_index) {
 
     vtkSmartPointer<vtkFloatArray> cellData =
             vtkSmartPointer<vtkFloatArray>::New();
+    cellData->SetNumberOfValues(18);
 
     // line color
     for (int i = 0; i < 12; i++) {
-        cellData->InsertNextValue(1);
+        cellData->SetValue(i, 1);
     }
 
     // face color
     for (int i = 0; i < 6; i++) {
-        cellData->InsertNextValue(0);
+        cellData->SetValue(12 + i, 0);
     }
 
     // plusX face
-    cellData->InsertValue(12, 1);
+    cellData->SetValue(12, 1);
 
     source->Update();
     source->GetOutput()->GetCellData()->SetScalars(cellData);

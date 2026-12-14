@@ -1,0 +1,195 @@
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -10949,7 +10949,10 @@
+         (uint32_t)src1->ne[0], (uint32_t)src1->ne[1], (uint32_t)src1->ne[2],(uint32_t)src1->ne[3], (uint32_t)src1->nb[0] / src1_type_size, (uint32_t)src1->nb[1] / src1_type_size, (uint32_t)src1->nb[2] / src1_type_size, (uint32_t)src1->nb[3] / src1_type_size,
+         (uint32_t) dst->ne[0], (uint32_t) dst->ne[1], (uint32_t) dst->ne[2],(uint32_t) dst->ne[3], (uint32_t) dst->nb[0] /  dst_type_size, (uint32_t) dst->nb[1] /  dst_type_size, (uint32_t) dst->nb[2] /  dst_type_size, (uint32_t) dst->nb[3] /  dst_type_size,
+         0,
+-        0.0f, 0.0f, 0,
++        0.0f, 0.0f,
++        (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 &&
++         dst->type == GGML_TYPE_F32 &&
++         ggml_get_op_params_i32(dst, 0) == GGML_HINT_STRICT_F32) ? 1 : 0,
+     });
+ }
+ 
+@@ -11427,7 +11430,12 @@
+ }
+ 
+ void ggml_vk_sqrt(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+-    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_SQRT, vk_op_unary_push_constants_init(src0, dst));
++    vk_op_unary_push_constants p = vk_op_unary_push_constants_init(src0, dst);
++    if (src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
++        ggml_get_op_params_i32(dst, 0) == GGML_HINT_STRICT_F32) {
++        p.param1 = 1.0f;
++    }
++    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_SQRT, std::move(p));
+ }
+ 
+ void ggml_vk_add1(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+--- a/src/ggml-vulkan/vulkan-shaders/div.comp
++++ b/src/ggml-vulkan/vulkan-shaders/div.comp
+@@ -2,6 +2,7 @@
+ 
+ #include "types.glsl"
+ #include "generic_binary_head.glsl"
++#include "strict-f32.glsl"
+ 
+ const uint num_threads = 256;
+ 
+@@ -20,7 +21,10 @@
+         uint i00, i01, i02, i03;
+         get_indices(idx, i00, i01, i02, i03);
+ 
+-        data_d[get_doffset() + dst_idx(i00, i01, i02, i03)] = D_TYPE(FLOAT_TYPE(data_a[get_aoffset() + src0_idx(i00, i01, i02, i03)]) / FLOAT_TYPE(data_b[get_boffset() + src1_idx(i00, i01, i02, i03)]));
++        const float a = FLOAT_TYPE(data_a[get_aoffset() + src0_idx(i00, i01, i02, i03)]);
++        const float b = FLOAT_TYPE(data_b[get_boffset() + src1_idx(i00, i01, i02, i03)]);
++        data_d[get_doffset() + dst_idx(i00, i01, i02, i03)] = D_TYPE(
++            p.param3 != 0 ? acv_strict_f32_div(a, b) : a / b);
+ 
+         idx += num_threads;
+     }
+--- a/src/ggml-vulkan/vulkan-shaders/unary.comp
++++ b/src/ggml-vulkan/vulkan-shaders/unary.comp
+@@ -1,6 +1,7 @@
+ #version 450
+ 
+ #include "types.glsl"
++#include "strict-f32.glsl"
+ #if defined(UNARY_MUL_FUSION)
+ #include "generic_binary_head.glsl"
+ #else
+@@ -36,7 +37,7 @@
+ }
+ 
+ float op_sqrt(float x) {
+-    return sqrt(x);
++    return p.param1 != 0.0f ? acv_strict_f32_sqrt(x) : sqrt(x);
+ }
+ 
+ float op_sin(float x) {
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/strict-f32.glsl
+@@ -0,0 +1,123 @@
++#ifndef ACV_STRICT_F32_GLSL
++#define ACV_STRICT_F32_GLSL
++
++// IEEE binary32 round-to-nearest-even without optional shader float64/int64.
++// Integer significands keep the explicit STRICT_F32 policy independent of the
++// device's approximate floating-point square root and division instructions.
++uint acv_strict_f32_significand(uint bits, out int exponent) {
++    uint mantissa = bits & 0x7fffffu;
++    exponent = int((bits >> 23) & 255u);
++    if (exponent == 0) {
++        int shift = 23 - findMSB(mantissa);
++        exponent = 1 - shift;
++        return mantissa << uint(shift);
++    }
++    return mantissa | 0x800000u;
++}
++
++float acv_strict_f32_div(float a, float b) {
++    uint ab = floatBitsToUint(a), bb = floatBitsToUint(b);
++    uint av = ab & 0x7fffffffu, bv = bb & 0x7fffffffu;
++    uint sign = (ab ^ bb) & 0x80000000u;
++    if (av > 0x7f800000u || bv > 0x7f800000u ||
++        (av == 0u && bv == 0u) ||
++        (av == 0x7f800000u && bv == 0x7f800000u)) {
++        return uintBitsToFloat(0x7fc00000u);
++    }
++    if (av == 0x7f800000u || bv == 0u) {
++        return uintBitsToFloat(sign | 0x7f800000u);
++    }
++    if (av == 0u || bv == 0x7f800000u) {
++        return uintBitsToFloat(sign);
++    }
++    int ae, be;
++    uint am = acv_strict_f32_significand(av, ae);
++    uint bm = acv_strict_f32_significand(bv, be);
++    int exponent = ae - be + 127;
++    if (am < bm) {
++        am <<= 1;
++        --exponent;
++    }
++    uint quotient = 0x800000u;
++    uint remainder = am - bm;
++    for (int bit = 22; bit >= 0; --bit) {
++        remainder <<= 1;
++        if (remainder >= bm) {
++            remainder -= bm;
++            quotient |= 1u << uint(bit);
++        }
++    }
++    if (exponent <= 0) {
++        int shift = 1 - exponent;
++        if (shift > 24) {
++            return uintBitsToFloat(sign);
++        }
++        uint tail = quotient & ((1u << uint(shift)) - 1u);
++        uint halfway = 1u << uint(shift - 1);
++        quotient >>= uint(shift);
++        if (tail > halfway || (tail == halfway &&
++            (remainder != 0u || (quotient & 1u) != 0u))) {
++            ++quotient;
++        }
++        return uintBitsToFloat(sign | quotient);
++    }
++    uint twice_remainder = remainder << 1;
++    if (twice_remainder > bm ||
++        (twice_remainder == bm && (quotient & 1u) != 0u)) {
++        ++quotient;
++        if (quotient == 0x1000000u) {
++            quotient >>= 1;
++            ++exponent;
++        }
++    }
++    if (exponent >= 255) {
++        return uintBitsToFloat(sign | 0x7f800000u);
++    }
++    return uintBitsToFloat(sign | (uint(exponent) << 23) |
++                           (quotient & 0x7fffffu));
++}
++
++float acv_strict_f32_sqrt(float x) {
++    uint bits = floatBitsToUint(x), value = bits & 0x7fffffffu;
++    if (value == 0u || bits == 0x7f800000u) {
++        return x;
++    }
++    if (bits > 0x7f800000u) {
++        return uintBitsToFloat(0x7fc00000u);
++    }
++    int exponent;
++    uint mantissa = acv_strict_f32_significand(value, exponent);
++    exponent -= 127;
++    if ((exponent & 1) != 0) {
++        mantissa <<= 1;
++        --exponent;
++    }
++    // Consume the 48-bit radicand in base four. The remainder and trial
++    // divisor fit in uint32 at every step, so no wide arithmetic is needed.
++    uint hi = mantissa >> 9, lo = mantissa << 23;
++    uint root = 0u, remainder = 0u;
++    for (int bit = 23; bit >= 0; --bit) {
++        uint shift = uint(bit * 2);
++        uint pair = shift >= 32u ? (hi >> (shift - 32u)) : (lo >> shift);
++        remainder = (remainder << 2) | (pair & 3u);
++        root <<= 1;
++        uint trial = (root << 1) | 1u;
++        if (remainder >= trial) {
++            remainder -= trial;
++            ++root;
++        }
++    }
++    // A square of an integer plus one half has fractional part one quarter;
++    // an integer radicand cannot tie between two representable roots.
++    if (remainder > root) {
++        ++root;
++        if (root == 0x1000000u) {
++            root >>= 1;
++            exponent += 2;
++        }
++    }
++    return uintBitsToFloat((uint(exponent / 2 + 127) << 23) |
++                           (root & 0x7fffffu));
++}
++
++#endif

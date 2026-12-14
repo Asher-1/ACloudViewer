@@ -78,6 +78,6 @@ machine-readable surface for headless consumers.
 
 The default f32-accuracy profile reproduces the upstream torch chain:
 cpp-vs-GT render PSNR 26.85 dB (f32) / 26.84 (f16) / 26.89 (q8_0) on the
-official reference scenes — see `core/AICore/scripts/validation_manifest.json`
+official reference scenes — see `benchmarks/aicore/gates/validation_manifest.json`
 for the regression matrix and `core/AICore/README.md` for the task
 contract.

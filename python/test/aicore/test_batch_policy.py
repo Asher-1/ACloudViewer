@@ -90,6 +90,134 @@ def test_import_and_install_do_not_prepare_assets():
     assert models == samples == []
 
 
+def test_dfine_pose_bundle_prepares_both_roles_before_loading(monkeypatch):
+    module = load_orchestrator()
+    events = []
+
+    class Session:
+
+        def __init__(self, **options):
+            assert events == ['detector', 'pose']
+            assert options == dict(model_path='/verified/detector',
+                                   device='cuda',
+                                   threads=4,
+                                   pose_pipeline=True)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            events.append('closed')
+
+        def detect_pose(self, image):
+            assert image.shape == (2, 3, 3)
+            return 'pose result'
+
+    recipe = dict(session='DfineSession',
+                  method='detect_pose',
+                  models={'bundle': {
+                      'detector': 'detector',
+                      'pose': 'pose'
+                  }},
+                  inputs=[],
+                  options=dict(pose_pipeline=True, threads=4))
+    ai = SimpleNamespace(DfineSession=Session,
+                         prepare_model=lambda identity, root: events.append(
+                             identity) or '/verified/' + identity)
+    paths, _ = module._prepare_recipe(ai, recipe, None, {}, {})
+    monkeypatch.setattr(module, '_read_image', lambda *args, **kwargs: np.zeros(
+        (2, 3, 3), np.uint8))
+    assert module._execute(ai, recipe, paths, ['input.png'], 'cuda',
+                           {}) == 'pose result'
+    assert events == ['detector', 'pose', 'closed']
+    paths['bundle']['pose'] = '/elsewhere/pose'
+    with pytest.raises(RuntimeError, match='share their native directory'):
+        module._execute(ai, recipe, paths, ['input.png'], 'cuda', {})
+
+
+def test_dfine_clip_class_cache_and_text_dispatch(monkeypatch):
+    module = load_orchestrator()
+    events = []
+
+    class Session:
+
+        def __init__(self, **options):
+            assert options == dict(model_path='image',
+                                   text_model_path='text',
+                                   device='vulkan',
+                                   threads=4)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            events.append('closed')
+
+        def set_classes(self, labels):
+            events.append(labels)
+
+        def classify(self, image):
+            assert events == [['cat', 'dog']]
+            return 'classes'
+
+        def encode_text(self, text, normalized):
+            assert text == '' and not normalized
+            return 'embedding'
+
+    ai = SimpleNamespace(DfineSession=Session)
+    paths = dict(model_path='image', text_model_path='text')
+    recipe = dict(session='DfineSession',
+                  method='classify',
+                  options=dict(threads=4),
+                  call=dict(labels=['cat', 'dog']))
+    monkeypatch.setattr(module, '_read_image', lambda *args, **kwargs: np.ones(
+        (2, 3, 3), np.uint8))
+    assert module._execute(ai, recipe, paths, ['input.png'], 'vulkan',
+                           {}) == 'classes'
+    assert events == [['cat', 'dog'], 'closed']
+    recipe = dict(recipe,
+                  method='encode_text',
+                  call=dict(text='', normalized=False))
+    assert module._execute(ai, recipe, paths, [], 'vulkan', {}) == 'embedding'
+    assert events[-1] == 'closed'
+
+
+@pytest.mark.parametrize("input_paths", [None, []])
+def test_dfine_text_recipe_accepts_no_input_files(tmp_path, monkeypatch,
+                                                  input_paths):
+    module = load_orchestrator()
+    ai, models, samples, closed = make_api()
+    recipe = ai.example_catalog()[0]
+    recipe.update(session='DfineSession',
+                  method='encode_text',
+                  inputs=[],
+                  call=dict(text='', normalized=False))
+
+    class Session(ai.DepthSession):
+
+        def encode_text(self, text, normalized):
+            assert text == '' and not normalized
+            return SimpleNamespace(embeddings=np.ones((1, 512), np.float32))
+
+    ai.DfineSession = Session
+    ai.is_device_available = lambda device: device == 'vulkan'
+    module._install(ai)
+    monkeypatch.setattr(
+        module, '_read_image', lambda *args, **kwargs: pytest.fail(
+            'A text-only recipe must not read an image'))
+    row = ai.run_recipe('depth/one',
+                        input_paths=input_paths,
+                        device='vulkan',
+                        output_dir=tmp_path)
+    assert row['status'] == 'ok' and row['input_paths'] == []
+    assert models == ['one', 'shared'] and samples == []
+    assert closed == ['/verified/one']
+    metadata = json.loads(Path(row['outputs'][0]).read_text())
+    with np.load(Path(row['outputs'][0]).parent / 'arrays.npz') as arrays:
+        np.testing.assert_array_equal(arrays[metadata['embeddings']['npz_key']],
+                                      np.ones((1, 512)))
+
+
 @pytest.mark.parametrize("channels", [None, 1, 3, 4])
 def test_recipe_image_adapter_normalizes_rgb(monkeypatch, channels):
     shape = (2, 3) if channels is None else (2, 3, channels)
@@ -326,15 +454,19 @@ def test_custom_recipe_missing_inputs_fail_before_preparation(tmp_path, inputs):
     assert models == samples == [] and not list(tmp_path.iterdir())
 
 
-def test_fixed_input_recipe_rejects_extra_files_before_preparation(tmp_path):
+@pytest.mark.parametrize("expected", [0, 1])
+def test_fixed_input_recipe_rejects_extra_files_before_preparation(
+        tmp_path, expected):
     module = load_orchestrator()
     ai, models, samples, _ = make_api()
+    recipe = ai.example_catalog()[0]
+    recipe['inputs'] = recipe['inputs'][:expected]
     module._install(ai)
     image = tmp_path / "input.png"
     image.touch()
-    with pytest.raises(ValueError, match="requires 1 local input"):
+    with pytest.raises(ValueError, match=f"requires {expected} local input"):
         ai.run_recipe("depth/one",
-                      input_paths=[image, image],
+                      input_paths=[image] * (expected + 1),
                       output_dir=tmp_path / "outputs")
     assert models == samples == []
     assert not (tmp_path / "outputs").exists()

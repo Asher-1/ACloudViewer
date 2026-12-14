@@ -549,6 +549,8 @@ TEST_F(MultiViewReconDialogPi4Test,
     ASSERT_NE(examples, nullptr);
     EXPECT_EQ(examples->count(),
               static_cast<int>(multiViewReconPi4Examples().size()));
+    EXPECT_EQ(examples->currentData().toString(),
+              QStringLiteral("figure_skating.mp4"));
     EXPECT_TRUE(videoEdit(dialog)->text().isEmpty())
             << "Nothing is loaded before an example is chosen";
     const auto& catalog = multiViewReconPi4Examples();

@@ -35,7 +35,8 @@ public:
                 int mask_policy = 0,
                 const std::string& attention_accumulation = "upstream",
                 uint32_t top_k = 0,
-                const std::array<int, 2>& input_size = {0, 0});
+                const std::array<int, 2>& input_size = {0, 0},
+                const std::vector<int32_t>& visual_prompt_classes = {});
     ~YoloSession();
     std::string GetAttentionAccumulation() const;
     YoloResult Detect(const aicore_image_view& image);

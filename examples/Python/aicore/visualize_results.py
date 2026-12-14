@@ -24,11 +24,11 @@ import numpy as np
 from PIL import Image
 
 if __package__ in (None, ""):
-    from geometry_visualization import result_geometries, mesh_material, multi_view_data, multi_view_geometries, mulberry32
-    from image_visualization import color_image, field, image_panels, label_font, overlay_image, result_summary, scalar_legend
+    from geometry_visualization import result_geometries, mesh_material, multi_view_data, multi_view_geometries, mulberry32, export_pi4_scene_zip, load_pi4_scene_zip
+    from image_visualization import color_image, field, image_panels, label_font, overlay_image, result_summary, scalar_legend, load_sam3_archive
 else:
-    from .geometry_visualization import result_geometries, mesh_material, multi_view_data, multi_view_geometries, mulberry32
-    from .image_visualization import color_image, field, image_panels, label_font, overlay_image, result_summary, scalar_legend
+    from .geometry_visualization import result_geometries, mesh_material, multi_view_data, multi_view_geometries, mulberry32, export_pi4_scene_zip, load_pi4_scene_zip
+    from .image_visualization import color_image, field, image_panels, label_font, overlay_image, result_summary, scalar_legend, load_sam3_archive
 
 
 def show_recipe(recipe, result, input_paths, **options):
@@ -47,7 +47,10 @@ def show_recipe(recipe, result, input_paths, **options):
                       timings=field(result, "timings"),
                       class_names=recipe.get("class_names", {}),
                       points=points[:, :3],
-                      intensity=points[:, 3])
+                      intensity=points[:, 3],
+                      lidar_to_image=field(result, 'lidar_to_image'),
+                      image_augmentation=field(result, 'image_augmentation'),
+                      lidar_augmentation=field(result, 'lidar_augmentation'))
         if recipe['method'] == 'detect_scene':
             scene = Path(input_paths[1])
             metadata = json.loads(scene.read_text(encoding='utf-8'))
@@ -109,7 +112,8 @@ class ResultWindow:
                  multi_view=None,
                  mesh_materials=None,
                  source_result=None,
-                 sequence=None):
+                 sequence=None,
+                 interactive_prompt=None):
         if not cv._build_config['BUILD_GUI']:
             raise RuntimeError('Interactive display requires a BUILD_GUI=ON '
                                'wheel. Use --no-visualize or --output-dir '
@@ -117,6 +121,7 @@ class ResultWindow:
         # Headless wheels can infer and export without importing GUI bindings.
         from cloudViewer.visualization import gui, rendering
         self.gui = gui
+        self.interactive_prompt = interactive_prompt
         self.source_result = source_result
         self.sequence = sequence
         self.multi_view = multi_view
@@ -241,6 +246,8 @@ class ResultWindow:
         self.footer.add_stretch()
         mouse_section.add_child(self.mouse_hint)
         mouse_section.add_child(gui.Label('Wheel: zoom'))
+        if interactive_prompt is not None:
+            self.setup_interactive_prompt()
         self.panel_legend = gui.WidgetProxy()
         if multi_view is None:
             self.dataset_section.add_child(self.panel_legend)
@@ -474,13 +481,19 @@ class ResultWindow:
         editor.settings.show_skybox = True
         editor.settings.show_axes = True
         editor._apply_settings()
-        editor.setup_menu(file_items=[
+        file_items = [
             ('Export result...', editor.MENU_EXPORT_RESULT,
              self.export_reconstruction),
             ('Export Current Image...', editor.MENU_EXPORT,
              self.export_screenshot),
-            ('Close', editor.MENU_QUIT, self.window.close)
-        ],
+        ]
+        if self.multi_view is not None and self.multi_view.get(
+                'cam2world') is not None and self.multi_view.get(
+                    'points') is not None:
+            file_items.append(
+                ('Export Pi4 Scene ZIP...', 1902, self.export_pi4_scene))
+        file_items.append(('Close', editor.MENU_QUIT, self.window.close))
+        editor.setup_menu(file_items=file_items,
                           on_settings=self.toggle_settings,
                           on_help=self.show_help)
         editor._settings_panel.visible = bool(self.geometries)
@@ -624,6 +637,9 @@ class ResultWindow:
         gui = self.gui
         if event.type != gui.KeyEvent.Type.DOWN or event.is_repeat:
             return gui.Widget.EventCallbackResult.IGNORED
+        if event.key == gui.KeyName.H:
+            self.toggle_chrome()
+            return gui.Widget.EventCallbackResult.HANDLED
         # Widget-local handlers leave text edits, sliders and dialogs in charge
         # of their own keys, unlike a global window shortcut interceptor.
         callbacks = dict(Fit=self.reset_view,
@@ -645,6 +661,12 @@ class ResultWindow:
 
     def toggle_settings(self):
         self.select_sidebar(1 - self.sidebar_stack.selected_index)
+
+    def toggle_chrome(self):
+        self.chrome_visible = not getattr(self, 'chrome_visible', True)
+        self.sidebar_frame.visible = self.chrome_visible
+        self.footer.visible = self.chrome_visible
+        self.window.set_needs_layout()
 
     def select_sidebar(self, index):
         self.sidebar_stack.selected_index = index
@@ -800,6 +822,12 @@ class ResultWindow:
         self.camera_focus_button = gui.Button('Look through camera')
         self.camera_focus_button.set_on_clicked(self.focus_camera)
         self.replay_controls.add_child(self.camera_focus_button)
+        self.first_camera_button = gui.Button('First camera')
+        self.first_camera_button.set_on_clicked(self.first_camera)
+        self.replay_controls.add_child(self.first_camera_button)
+        self.fit_all_button = gui.Button('Fit all')
+        self.fit_all_button.set_on_clicked(self.reset_view)
+        self.replay_controls.add_child(self.fit_all_button)
         self.all_frames = self.checkbox(self.geometry_controls, 'All views',
                                         True, self.refresh)
         self.progressive = self.checkbox(self.geometry_controls,
@@ -882,8 +910,8 @@ class ResultWindow:
                                                    self.follow_camera.enabled,
                                                    self.refresh)
         for control in (self.camera_stride, self.camera_visibility,
-                        self.camera_focus_button, self.axes_visibility,
-                        self.trajectory_visibility):
+                        self.camera_focus_button, self.first_camera_button,
+                        self.axes_visibility, self.trajectory_visibility):
             control.enabled = self.follow_camera.enabled
         camera.add_child(gui.Label('Selected camera'))
         self.camera_info = gui.Label('')
@@ -938,7 +966,8 @@ class ResultWindow:
                                          self.refresh)
         self.full_tracks.enabled = has_tracks
         if has_tracks:
-            n, h, w, _ = tracks.shape
+            n = len(tracks)
+            archived = self.multi_view.get('pi4_tracks')
             xy = np.asarray(self.multi_view['tracks'])
             visibility = np.asarray(self.multi_view['visibility'])
             valid = np.isfinite(tracks).all(axis=-1) & np.isfinite(xy).all(
@@ -946,7 +975,12 @@ class ResultWindow:
             valid &= np.isfinite(visibility) & (visibility >= .5)
             q = min(n - 1, max(0, int(self.multi_view.get('query_frame', 0))))
             eligible = np.isfinite(tracks[q]).all(axis=-1)
-            if motion.size:
+            if archived is not None:
+                # ZIP queries are sparse; the packed display points are not
+                # an image-space mask. Preserve the archive's validity bits.
+                valid &= np.asarray(archived['valid'], dtype=bool)
+            elif motion.size:
+                _, h, w, _ = tracks.shape
                 from PIL import ImageFilter
                 eroded = []
                 for plane in motion:
@@ -973,8 +1007,12 @@ class ResultWindow:
                                    len(indices) - 1),
                             min(1024, len(indices)))).astype(int)
             self.track_indices = indices[chosen]
-            uv = np.column_stack(
-                (self.track_indices % w, self.track_indices // w))
+            if archived is not None:
+                uv = np.asarray(archived['query_uv'])[self.track_indices]
+            else:
+                w = tracks.shape[2]
+                uv = np.column_stack(
+                    (self.track_indices % w, self.track_indices // w))
             normalized = np.divide(uv - uv.min(axis=0),
                                    np.ptp(uv, axis=0),
                                    out=np.full(uv.shape, .5),
@@ -1109,7 +1147,7 @@ class ResultWindow:
         self.next_frame_time = time.monotonic() + self.frame_interval()
 
     def set_replay_fps(self, value):
-        self.replay_fps = float(value)
+        self.replay_fps = max(1e-3, float(value))
         self.next_frame_time = time.monotonic() + self.frame_interval()
         self.update_frame_details()
 
@@ -1262,6 +1300,18 @@ class ResultWindow:
         dialog.set_on_cancel(self.window.close_dialog)
         dialog.set_on_done(self.save_reconstruction)
         self.window.show_dialog(dialog)
+
+    def export_pi4_scene(self):
+        dialog = self.gui.FileDialog(self.gui.FileDialog.SAVE,
+                                     'Export Pi4 Scene ZIP', self.window.theme)
+        dialog.add_filter('.zip', 'Pi4 Scene ZIP')
+        dialog.set_on_cancel(self.window.close_dialog)
+        dialog.set_on_done(self.save_pi4_scene)
+        self.window.show_dialog(dialog)
+
+    def save_pi4_scene(self, filename):
+        self.window.close_dialog()
+        export_pi4_scene_zip(self.multi_view, filename)
 
     def save_reconstruction(self, filename):
         from cloudViewer._aicore_examples import _save_result
@@ -1528,6 +1578,14 @@ class ResultWindow:
 
     def update_frame_details(self):
         i = self.multi_frame
+        if getattr(self, 'sequence', None) is not None:
+            timestamps = self.sequence.get('timestamps', ())
+            stamp = float(
+                timestamps[i]) if len(timestamps) else i / self.replay_fps
+            self.frame_time.text = (
+                f'Frame {i + 1} / {self.replay_count()} | {stamp:.2f} s')
+            self.window.set_needs_layout()
+            return
         pixels = next(
             (p for name, p in self.panels if name == f'Input {i + 1}'), None)
         # Keep the sidebar thumbnail compact at both desktop and laptop sizes.
@@ -1682,9 +1740,11 @@ class ResultWindow:
             float(fov),
             self.scene.frame.width / max(1, self.scene.frame.height), .001,
             10000, self.scene.scene.camera.FovType.Vertical)
-        goal = camera.copy()
+        goal = camera.astype(np.float64)
         goal[:3, 1:3] *= -1
         self.follow_goal = goal
+        self.follow_current = np.asarray(
+            self.scene.scene.camera.get_model_matrix(), dtype=np.float64)
         self.follow_time = time.monotonic()
         self.follow_camera.checked = True
         self.refresh()
@@ -1692,8 +1752,9 @@ class ResultWindow:
     def follow_tick(self):
         if self.follow_goal is None or not self.follow_camera.checked:
             return False
-        camera = self.scene.scene.camera
-        current = np.asarray(camera.get_model_matrix()).copy()
+        # Keep the smoother in double precision, as the native studio does;
+        # the renderer's float matrix loses small remaining rotations.
+        current = self.follow_current
         dt = min(.1, max(.001, time.monotonic() - self.follow_time))
         self.follow_time = time.monotonic()
         goal = self.follow_goal
@@ -1702,13 +1763,14 @@ class ResultWindow:
         # Fractional relative rotation follows the same 11/s exponential
         # angular decay as the C++ studio, including rotations near pi.
         rotation = goal[:3, :3] @ current[:3, :3].T
-        angle = np.arccos(np.clip((np.trace(rotation) - 1) / 2, -1, 1))
+        axis = np.array([
+            rotation[2, 1] - rotation[1, 2], rotation[0, 2] - rotation[2, 0],
+            rotation[1, 0] - rotation[0, 1]
+        ])
+        angle = np.arctan2(
+            np.linalg.norm(axis) / 2, (np.trace(rotation) - 1) / 2)
         if angle > 1e-7:
-            axis = np.array([
-                rotation[2, 1] - rotation[1, 2],
-                rotation[0, 2] - rotation[2, 0], rotation[1, 0] - rotation[0, 1]
-            ])
-            if np.linalg.norm(axis) < 1e-6:
+            if np.linalg.norm(axis) < 1e-6 and angle > np.pi / 2:
                 _, vectors = np.linalg.eigh((rotation + rotation.T) / 2)
                 axis = vectors[:, -1]
             axis /= np.linalg.norm(axis)
@@ -1719,6 +1781,7 @@ class ResultWindow:
         if np.linalg.norm(eye - goal[:3, 3]) < 1e-6 and angle < 1e-6:
             current = goal
             self.follow_goal = None
+        self.follow_current = current
         self.scene.look_at(current[:3, 3] - current[:3, 2], current[:3, 3],
                            current[:3, 1])
         self.scene.force_redraw()
@@ -1773,7 +1836,9 @@ class ResultWindow:
         em = self.window.theme.font_size
         width = min(23 * em, max(17 * em, int(rect.width * 0.36)),
                     max(0, rect.width - 10 * em))
-        bottom = 2 * em
+        visible_chrome = getattr(self, 'chrome_visible', True)
+        width = width if visible_chrome else 0
+        bottom = 2 * em if visible_chrome else 0
         self.footer.frame = gui.Rect(rect.x,
                                      rect.get_bottom() - bottom, rect.width,
                                      bottom)
@@ -1863,7 +1928,7 @@ class ResultWindow:
                                       show_boxes=self.image_boxes.checked,
                                       show_labels=self.image_labels.checked,
                                       show_masks=self.image_masks.checked)
-                self.panels[index] = (name, panel)
+                self.panels[index] = (name, self.mark_prompt_overlay(panel))
         if self.image_records:
             self.visible_image_records = [
                 r for r in self.image_records
@@ -1900,8 +1965,221 @@ class ResultWindow:
                            1)
         self.update_image()
 
+    def first_camera(self):
+        self.select_frame('', 0)
+        self.focus_camera()
+
+    def setup_interactive_prompt(self):
+        gui = self.gui
+        controller = self.interactive_prompt
+        self.prompt_positive = list(controller.get('positive_points', []))
+        self.prompt_negative = list(controller.get('negative_points', []))
+        self.prompt_boxes = list(controller.get('boxes', []))
+        self.prompt_negative_boxes = list(controller.get('negative_boxes', []))
+        self.panels = [
+            (name,
+             self.mark_prompt_overlay(panel) if name == 'overlay' else panel)
+            for name, panel in self.panels
+        ]
+        self.prompt_mode = True
+        section = gui.CollapsableVert('Interactive Prompt', 6)
+        mode = gui.Combobox()
+        modes = ('Points / Box', 'Text', 'Exemplar',
+                 'Pan & Zoom') if 'configure' in controller else ('Prompt',
+                                                                  'Pan & Zoom')
+        for name in modes:
+            mode.add_item(name)
+        self.prompt_kind = 'Text' if controller.get('text') else modes[0]
+        self.prompt_mode_control = mode
+        mode.selected_index = modes.index(self.prompt_kind)
+        mode.set_on_selection_changed(self.change_prompt_mode)
+        section.add_child(gui.Label('Mode'))
+        section.add_child(mode)
+        if 'configure' in controller:
+            self.prompt_text = gui.TextEdit()
+            self.prompt_text.text_value = controller.get('text', '')
+            section.add_child(gui.Label('Text / exemplar concept'))
+            section.add_child(self.prompt_text)
+            apply = gui.Button('Apply prompt')
+            apply.set_on_clicked(self.run_prompt)
+            section.add_child(apply)
+            section.add_child(gui.Label('NMS threshold'))
+            self.prompt_nms = gui.Slider(gui.Slider.DOUBLE)
+            self.prompt_nms.set_limits(0, 1)
+            self.prompt_nms.double_value = controller.get('nms_threshold', .7)
+            self.prompt_nms.set_on_value_changed(
+                lambda value: self.run_prompt())
+            section.add_child(self.prompt_nms)
+        self.prompt_multimask = gui.Checkbox('Multimask')
+        self.prompt_multimask.checked = controller.get('multimask', False)
+        self.prompt_multimask.set_on_checked(lambda value: self.run_prompt())
+        section.add_child(self.prompt_multimask)
+        section.add_child(gui.Label('Score threshold'))
+        self.prompt_score = gui.Slider(gui.Slider.DOUBLE)
+        self.prompt_score.set_limits(0, 1)
+        self.prompt_score.double_value = controller.get('score_threshold', .5)
+        self.prompt_score.set_on_value_changed(lambda value: self.run_prompt())
+        section.add_child(self.prompt_score)
+        for title, callback in (('Run AMG', self.run_amg),
+                                ('Clear prompts', self.clear_prompts)):
+            button = gui.Button(title)
+            button.set_on_clicked(callback)
+            section.add_child(button)
+        self.prompt_summary = gui.Label('')
+        section.add_child(self.prompt_summary)
+        self.update_prompt_summary()
+        self.sidebar.add_child(section)
+
+    def update_prompt_summary(self):
+        self.prompt_summary.text = (
+            f'+pts {len(self.prompt_positive)} / '
+            f'-pts {len(self.prompt_negative)} / '
+            f'boxes +{len(self.prompt_boxes)} / -{len(self.prompt_negative_boxes)}'
+        )
+
+    def mark_prompt_overlay(self, pixels):
+        """Keep prompt feedback in panel pixels, including saved previews."""
+        if getattr(self, 'interactive_prompt', None) is None:
+            return pixels
+        from PIL import Image, ImageDraw
+        marked = Image.fromarray(pixels.copy())
+        draw = ImageDraw.Draw(marked)
+        for points, color in ((self.prompt_positive, '#00ff00'),
+                              (self.prompt_negative, '#ff0000')):
+            for x, y in points:
+                draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=color)
+        for boxes, color in ((self.prompt_boxes, '#00ffff'),
+                             (self.prompt_negative_boxes, '#ff0000')):
+            for box in boxes:
+                draw.rectangle(box, outline=color, width=2)
+        return np.asarray(marked)
+
+    def prompt_pixel(self, x, y):
+        """Invert the centered ASPECT image and the current integer crop."""
+        pixels = self.panels[self.active_panel][1]
+        height, width = pixels.shape[:2]
+        cw, ch = max(1,
+                     round(width / self.zoom)), max(1,
+                                                    round(height / self.zoom))
+        frame = self.picture.frame
+        if frame.width <= 0 or frame.height <= 0:
+            return None
+        scale = min(frame.width / cw, frame.height / ch)
+        left = frame.x + (frame.width - cw * scale) / 2
+        top = frame.y + (frame.height - ch * scale) / 2
+        if not (left <= x < left + cw * scale and top <= y < top + ch * scale):
+            return None
+        return [
+            float((x - left) / scale + round((width - cw) * self.pan[0])),
+            float((y - top) / scale + round((height - ch) * self.pan[1]))
+        ]
+
+    def refresh_prompt_result(self, result):
+        pixels = self.interactive_prompt['image']
+        selected = self.panels[self.active_panel][0]
+        self.source_result = result
+        self.image_source = (result, pixels)
+        self.panels = [(name, panel)
+                       for name, panel in self.panels
+                       if name != 'overlay' and not name.startswith('mask-')]
+        self.panels.extend((name, panel)
+                           for name, panel in image_panels(result, [pixels])
+                           if name != 'overlay' and name.startswith('mask-'))
+        self.panels.append(
+            ('overlay', self.mark_prompt_overlay(overlay_image(result,
+                                                               pixels))))
+        self.views.clear_items()
+        for name, _ in self.panels:
+            self.views.add_item(name)
+        if self.view_list is not None:
+            self.view_list.set_items([name for name, _ in self.panels])
+        self.active_panel = next(
+            (i for i, (name, _) in enumerate(self.panels) if name == selected),
+            len(self.panels) - 1)
+        self.views.selected_index = self.active_panel
+        if self.view_list is not None:
+            self.view_list.selected_index = self.active_panel
+        self.update_image()
+
+    def change_prompt_mode(self, text, index):
+        self.prompt_kind = text
+        self.prompt_mode = text != 'Pan & Zoom'
+        if text in ('Text', 'Exemplar'):
+            self.prompt_positive.clear()
+            self.prompt_negative.clear()
+        if text != 'Exemplar':
+            self.prompt_negative_boxes.clear()
+        if text == 'Text':
+            self.prompt_boxes.clear()
+        if self.prompt_mode:
+            self.run_prompt()
+
+    def run_prompt(self):
+        configure = self.interactive_prompt.get('configure')
+        if configure is not None:
+            configure(self.prompt_kind, self.prompt_text.text_value,
+                      self.prompt_nms.double_value, self.prompt_negative_boxes)
+        self.update_prompt_summary()
+        result = self.interactive_prompt['segment'](
+            self.prompt_positive, self.prompt_negative, self.prompt_boxes,
+            self.prompt_multimask.checked, self.prompt_score.double_value)
+        self.refresh_prompt_result(result)
+
+    def clear_prompts(self):
+        self.prompt_positive.clear()
+        self.prompt_negative.clear()
+        self.prompt_boxes.clear()
+        self.prompt_negative_boxes.clear()
+        self.run_prompt()
+
+    def run_amg(self):
+        self.refresh_prompt_result(self.interactive_prompt['amg']())
+
     def image_mouse(self, event):
         gui = self.gui
+        if getattr(self, 'interactive_prompt',
+                   None) is not None and self.active_panel >= 0:
+            kind = gui.MouseEvent.Type
+            if event.type == kind.BUTTON_DOWN and (
+                    self.prompt_mode or
+                    event.is_modifier_down(gui.KeyModifier.SHIFT)) and (
+                        event.is_button_down(gui.MouseButton.LEFT) or
+                        event.is_button_down(gui.MouseButton.RIGHT)):
+                pixel = self.prompt_pixel(event.x, event.y)
+                if pixel is not None:
+                    self.prompt_drag = (event.x, event.y, pixel,
+                                        event.is_button_down(
+                                            gui.MouseButton.RIGHT))
+                return gui.Widget.EventCallbackResult.HANDLED
+            if hasattr(self, 'prompt_drag'):
+                if event.type == kind.BUTTON_UP:
+                    x, y, start, negative = self.prompt_drag
+                    del self.prompt_drag
+                    end = self.prompt_pixel(event.x, event.y)
+                    if end is not None:
+                        if getattr(self, 'prompt_kind', '') == 'Text':
+                            self.change_prompt_mode('Points / Box', 0)
+                            self.prompt_mode_control.selected_index = 0
+                        exemplar = getattr(self, 'prompt_kind',
+                                           '') == 'Exemplar'
+                        if (not negative or exemplar) and np.hypot(
+                                event.x - x, event.y - y) >= 4:
+                            if not exemplar and 'configure' in self.interactive_prompt:
+                                self.prompt_boxes.clear()
+                            target = self.prompt_negative_boxes if negative else self.prompt_boxes
+                            target.append([
+                                min(start[0], end[0]),
+                                min(start[1], end[1]),
+                                max(start[0], end[0]),
+                                max(start[1], end[1])
+                            ])
+                        elif not exemplar:
+                            (self.prompt_negative if negative else
+                             self.prompt_positive).append(start)
+                        self.run_prompt()
+                    return gui.Widget.EventCallbackResult.HANDLED
+                if event.type == kind.DRAG:
+                    return gui.Widget.EventCallbackResult.HANDLED
         if event.type == gui.MouseEvent.Type.WHEEL:
             self.zoom = float(np.clip(self.zoom * (1.2**event.wheel_dy), 1, 8))
             self.zoom_control.double_value = self.zoom
@@ -2087,7 +2365,14 @@ class ResultWindow:
                     for layer in self.multi_view['layers']
                     if self.show_points.checked and
                     self.multi_layer_visible(layer))
-                self.status.text = f'{count:,} displayed points | {self.multi_view["architecture"]}'
+                frames = len(self.multi_view.get('cam2world', ()))
+            timestamps = np.asarray(self.multi_view.get('timestamps', ()))
+            stamp = (float(timestamps[min(self.multi_frame,
+                                          len(timestamps) - 1)])
+                     if timestamps.size else float('nan'))
+            self.status.text = (
+                f'{count:,} visible points | {frames} frames loaded | '
+                f'{stamp:.3f} s | {self.multi_view["architecture"]}')
         self.scene.force_redraw()
 
     def select_detection(self, text, double_click):
@@ -2416,6 +2701,8 @@ def main(argv=None):
                         type=int,
                         default=200000,
                         help="Point display limit; saved results are unchanged")
+    parser.add_argument('--source-video',
+                        help='Local source for a relocated SAM archive')
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -2426,7 +2713,32 @@ def main(argv=None):
     with contextlib.ExitStack() as stack:
         for index, path in enumerate(args.reports):
             path = Path(path)
+            manifest = path / 'manifest.json' if path.is_dir() else path
+            if manifest.name == 'manifest.json' and manifest.is_file():
+                data = load_sam3_archive(manifest, args.source_video)
+                show_result(data,
+                            data['input_images'],
+                            path.stem,
+                            max_points=args.max_points,
+                            output_dir=args.output_dir /
+                            str(index) if args.output_dir is not None else None)
+                continue
             if path.suffix.lower() == '.zip':
+                with zipfile.ZipFile(path) as archive:
+                    try:
+                        pi4_scene = json.loads(archive.read('scene.json'))
+                    except (KeyError, json.JSONDecodeError):
+                        pi4_scene = None
+                if pi4_scene and pi4_scene.get('format') == 'pi4_scene_v1':
+                    data = load_pi4_scene_zip(path)
+                    show_result(
+                        data,
+                        data['input_images'],
+                        path.stem,
+                        max_points=args.max_points,
+                        output_dir=args.output_dir /
+                        str(index) if args.output_dir is not None else None)
+                    continue
                 directory = Path(
                     stack.enter_context(
                         tempfile.TemporaryDirectory(prefix='aicore-view-')))

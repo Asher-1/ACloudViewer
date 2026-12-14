@@ -1112,11 +1112,6 @@ The task checks model compatibility when loading.</source>
             <translation>アプリケーションフォント</translation>
         </message>
         <message>
-            <location filename="../src/AnnotationWindow.cpp" line="2514" />
-            <source>Unimplemented upstream fields (contract-owned): model hub is owned by the AICore catalog, the adapter has no logging subsystem for logger level, and the Qt image allocation limit needs Qt 6. See qAnyLabeling/TODO.md.</source>
-            <translation>未実装の上流フィールド（契約管理）：モデルハブは AICore カタログが管理し、アダプタにはロガーレベル設定用のロギングサブシステムがなく、Qt の画像割り当て上限には Qt 6 が必要です。詳細は qAnyLabeling/TODO.md を参照</translation>
-        </message>
-        <message>
             <location filename="../src/AnnotationWindow.cpp" line="2534" />
             <location filename="../src/AnnotationWindow.cpp" line="4653" />
             <source>Paint</source>
@@ -2233,11 +2228,6 @@ AICore GGML タスクで動作。</translation>
             <location filename="../src/AnnotationWindow.cpp" line="4408" />
             <source>Finish auto labeling object</source>
             <translation>自動ラベリング対象を確定</translation>
-        </message>
-        <message>
-            <location filename="../src/AnnotationWindow.cpp" line="4426" />
-            <source>TODO: reserved for a future AICore contract; see qAnyLabeling/TODO.md.</source>
-            <translation>TODO：将来の AICore 契約のために予約；qAnyLabeling/TODO.md を参照。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4442" />
@@ -3534,10 +3524,6 @@ AICore GGML タスクで動作。</translation>
             <translation>オブジェクトタグモデルを利用できません</translation>
         </message>
         <message>
-            <source>Image Classifier</source>
-            <translation>画像分類器</translation>
-        </message>
-        <message>
             <source>MultiClass</source>
             <translation>マルチクラス</translation>
         </message>
@@ -4194,14 +4180,20 @@ AICore GGML タスクで動作。</translation>
             <translation>すべての形状を表示/非表示</translation>
         </message>
         <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/AnnotationWindow.cpp" line="1724" />
-            <source>Skip Detection</source>
-            <translation>検出をスキップ</translation>
+            <source>Skip Det (On)</source>
+            <translation>検出スキップ（オン）</translation>
         </message>
         <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/AnnotationWindow.cpp" line="11414" />
-            <source>Skip detection applies to the OCR family</source>
-            <translation>検出のスキップは OCR ファミリーに適用されます</translation>
+            <source>Skip Det (Off)</source>
+            <translation>検出スキップ（オフ）</translation>
+        </message>
+        <message>
+            <source>Skip detection model and use existing annotations as detection boxes</source>
+            <translation>検出モデルをスキップし、既存のアノテーションを検出ボックスとして使用します</translation>
+        </message>
+        <message>
+            <source>Existing unsupported shape type. Only rectangle, rotation and polygon shapes are supported for detection boxes.</source>
+            <translation>既存の図形タイプはサポートされていません。検出ボックスとして使用できるのは矩形、回転、ポリゴンのみです。</translation>
         </message>
         <message>
             <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/AnnotationShapeManager.cpp" line="89" />
@@ -4522,7 +4514,176 @@ Failed: %3</source>
             <source>Visualization Options</source>
             <translation>可視化オプション</translation>
         </message>
-    </context>
+        <message>
+        <source>Box threshold</source>
+        <translation>ボックスしきい値</translation>
+    </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9056" />
+            <source>CSV files (*.csv)</source>
+            <translation>CSV ファイル (*.csv)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1612" />
+            <source>Completion Rate</source>
+            <translation>完了率</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1620" />
+            <source>Count</source>
+            <translation>件数</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1581" />
+            <source>Dataset Statistics</source>
+            <translation>データセット統計</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1619" />
+            <source>Distribution</source>
+            <translation>分布</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8925" />
+            <source>End</source>
+            <translation>終了</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8928" />
+            <location filename="../src/AnnotationWindow.cpp" line="9055" />
+            <location filename="../src/AnnotationWindow.cpp" line="9060" />
+            <source>Export CSV</source>
+            <translation>CSV をエクスポート</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1608" />
+            <source>Labeled Images</source>
+            <translation>ラベル付き画像</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2351" />
+            <source>Model files (*.gguf *.yaml *.yml)</source>
+            <translation>モデルファイル (*.gguf *.yaml *.yml)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9253" />
+            <source>Model recipe type '%1' has no compatible native catalog template in this build.</source>
+            <translation>このビルドにはモデル設定タイプ「%1」に対応するネイティブカタログテンプレートがありません。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9224" />
+            <source>Native AICore requires GGUF weights; model_path '%1' is not a GGUF file (ONNX, engine, and PyTorch weights are unsupported).</source>
+            <translation>ネイティブ AICore には GGUF の重みが必要です。model_path「%1」は GGUF ファイルではありません（ONNX、engine、PyTorch の重みは非対応です）。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9080" />
+            <source>Overview data is unavailable or incomplete.</source>
+            <translation>概要データが利用できないか、不完全です。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1620" />
+            <source>Percentage</source>
+            <translation>割合</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9283" />
+            <source>Recipe classes must be a list or an index-to-name mapping.</source>
+            <translation>設定の classes はリストまたはインデックスと名前のマッピングにしてください。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9295" />
+            <location filename="../src/AnnotationWindow.cpp" line="9299" />
+            <source>Recipe classes must contain non-empty names.</source>
+            <translation>設定の classes に空の名前は指定できません。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9275" />
+            <source>Recipe confidence and IoU thresholds must be numbers between 0 and 1.</source>
+            <translation>設定の信頼度と IoU のしきい値は 0 から 1 の数値にしてください。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8923" />
+            <source>Start</source>
+            <translation>開始</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9128" />
+            <source>The model recipe must be a YAML mapping.</source>
+            <translation>モデル設定は YAML マッピングにしてください。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9218" />
+            <source>The model recipe needs a local GGUF model_path; native AICore cannot load ONNX, engine, or PyTorch weights.</source>
+            <translation>モデル設定にはローカル GGUF を指す model_path が必要です。ネイティブ AICore は ONNX、engine、PyTorch の重みを読み込めません。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9017" />
+            <location filename="../src/AnnotationWindow.cpp" line="9040" />
+            <source>Total</source>
+            <translation>合計</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1606" />
+            <source>Total Images</source>
+            <translation>画像の総数</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9004" />
+            <source>Total Images: %1 | Labeled Images: %2 | Unlabeled Images: %3</source>
+            <translation>画像の総数: %1 | ラベル付き画像: %2 | 未ラベル画像: %3</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9105" />
+            <source>Unable to export CSV: %1</source>
+            <translation>CSV をエクスポートできません: %1</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8971" />
+            <source>Unable to read annotation: %1</source>
+            <translation>アノテーションを読み込めません: %1</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9124" />
+            <source>Unable to read model recipe: %1</source>
+            <translation>モデル設定を読み込めません: %1</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationClassifier.cpp" line="1610" />
+            <source>Unlabeled Images</source>
+            <translation>未ラベル画像</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9211" />
+            <source>Unsupported model recipe type '%1': native AICore inference has no binding for this family.</source>
+            <translation>モデル設定タイプ「%1」は非対応です。ネイティブ AICore 推論にこのモデル系列のバインディングがありません。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9120" />
+            <source>Wait for prediction to finish before importing a model.</source>
+            <translation>予測の完了後にモデルをインポートしてください。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="9232" />
+            <source>model_path '%1' must be a readable, verified GGUF file of at least 64 KiB.</source>
+            <translation>model_path「%1」には、読み取り可能で検証済みの 64 KiB 以上の GGUF ファイルを指定してください。</translation>
+        </message>
+    <message>
+        <source>Chinese-CLIP requires model_arch ViT-B-16.</source>
+        <translation>Chinese-CLIP の model_arch には ViT-B-16 が必要です。</translation>
+    </message>
+    <message>
+        <source>Chinese-CLIP requires verified native image and text GGUF files in img_model_path and txt_model_path.</source>
+        <translation>Chinese-CLIP では img_model_path と txt_model_path に検証済みのネイティブ画像・テキスト GGUF ファイルが必要です。</translation>
+    </message>
+        <message>
+            <source>Coarse-grained objects</source>
+            <translation>粗粒度のオブジェクト</translation>
+        </message>
+        <message>
+            <source>Fine-grained objects</source>
+            <translation>細粒度のオブジェクト</translation>
+        </message>
+</context>
     <context>
         <name>AnnotationWorker</name>
         <message>
@@ -5028,7 +5189,19 @@ Failed: %3</source>
             <source>YOLO/MobileSAM requires an original SAM model</source>
             <translation>YOLO/MobileSAM には元の SAM モデルが必要です</translation>
         </message>
-    </context>
+        <message>
+        <source>Cannot load Chinese-CLIP</source>
+        <translation>Chinese-CLIP を読み込めません</translation>
+    </message>
+    <message>
+        <source>Empty Chinese-CLIP crop</source>
+        <translation>Chinese-CLIP の切り抜き領域が空です</translation>
+    </message>
+    <message>
+        <source>Invalid Chinese-CLIP classification result</source>
+        <translation>Chinese-CLIP の分類結果が無効です</translation>
+    </message>
+</context>
     <context>
         <name>LomaBridgeDialog</name>
         <message>

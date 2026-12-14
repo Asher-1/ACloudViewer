@@ -1390,6 +1390,8 @@ void Accumulator::add_view(const float *pts,
 }
 
 ChainLink Accumulator::add_pair(const float *g, int gc, double focal) {
+    const bool is_2dgs = (gc == 22);
+    const int rot_start = is_2dgs ? 18 : 19;
     const int P = H_ * W_;
     // de-interleave the two views: points (ch 0:3), opacity (ch 15, already
     // sigmoid-activated), rgb = clip(SH_DC * C0 + 0.5, 0, 1) (ch 3:6).
@@ -1409,14 +1411,14 @@ ChainLink Accumulator::add_pair(const float *g, int gc, double focal) {
             rgb0[3 * i + c] = clamp01((float)(a0[3 + c] * SH_C0 + 0.5));
             rgb1[3 * i + c] = clamp01((float)(a1[3 + c] * SH_C0 + 0.5));
         }
-        // gaussian shape: scale ch16:19, rotation quaternion (w,x,y,z) ch19:23
+        // 2DGS stores two scales; both layouts store a (w,x,y,z) quaternion.
         for (int c = 0; c < 3; c++) {
-            scl0[3 * i + c] = a0[16 + c];
-            scl1[3 * i + c] = a1[16 + c];
+            scl0[3 * i + c] = is_2dgs && c == 2 ? 1e-4f : a0[16 + c];
+            scl1[3 * i + c] = is_2dgs && c == 2 ? 1e-4f : a1[16 + c];
         }
         for (int c = 0; c < 4; c++) {
-            rot0[4 * i + c] = a0[19 + c];
-            rot1[4 * i + c] = a1[19 + c];
+            rot0[4 * i + c] = a0[rot_start + c];
+            rot1[4 * i + c] = a1[rot_start + c];
         }
     }
 
@@ -1518,7 +1520,7 @@ std::vector<Mat4> Accumulator::camera_path() const {
 
 // One gaussian (gc-channel engine layout) -> AccumPoint at identity (leaf
 // frame).
-static AccumPoint tree_leaf_point(const float *a, int frame) {
+static AccumPoint tree_leaf_point(const float *a, int frame, int gc) {
     AccumPoint p;
     p.x = a[0];
     p.y = a[1];
@@ -1529,8 +1531,11 @@ static AccumPoint tree_leaf_point(const float *a, int frame) {
     p.opacity = a[15];
     p.sx = a[16];
     p.sy = a[17];
-    p.sz = a[18];
-    std::array<double, 4> q = quat_normalize({a[19], a[20], a[21], a[22]});
+    const bool is_2dgs = (gc == 22);
+    const int r = is_2dgs ? 18 : 19;
+    p.sz = is_2dgs ? 1e-4f : a[18];
+    std::array<double, 4> q =
+            quat_normalize({a[r], a[r + 1], a[r + 2], a[r + 3]});
     p.qw = (float)q[0];
     p.qx = (float)q[1];
     p.qy = (float)q[2];
@@ -1641,8 +1646,8 @@ static ONode opair(const float *g, int a, int P, int gc, double thr) {
         }
         nd.fmsk[0][i] = (a0[15] > thr) ? 1 : 0;
         nd.fmsk[1][i] = (a1[15] > thr) ? 1 : 0;
-        if (a0[15] > thr) nd.cloud.push_back(tree_leaf_point(a0, a));
-        if (a1[15] > thr) nd.cloud.push_back(tree_leaf_point(a1, a + 1));
+        if (a0[15] > thr) nd.cloud.push_back(tree_leaf_point(a0, a, gc));
+        if (a1[15] > thr) nd.cloud.push_back(tree_leaf_point(a1, a + 1, gc));
     }
     return nd;
 }

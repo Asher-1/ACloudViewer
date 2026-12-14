@@ -721,6 +721,25 @@ foreach(_qal_original_sam IN ITEMS vit-b vit-b-q8 vit-l vit-l-q8 vit-h-q8
     set_tests_properties(test_qanylabeling_sam_${_qal_original_sam}_run_path
         PROPERTIES TIMEOUT 2400 LABELS "model;e2e;graphics")
 endforeach()
+foreach(_qal_source_mode IN ITEMS sam-med2d edge-sam efficientvit-sam-l0
+        efficientvit-sam-l1 dwpose rtmdet-pose clrnet internimage edge-sam-clip geco upn)
+    set(_qal_source_args --${_qal_source_mode})
+    if(_qal_source_mode MATCHES "^efficientvit-sam-(l[01])$")
+        set(_qal_source_args --efficientvit-sam ${CMAKE_MATCH_1})
+    endif()
+    cloudviewer_add_test(NAME test_qanylabeling_${_qal_source_mode}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            ${_qal_source_args}
+            ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${_qal_source_mode}.json)
+    cloudviewer_set_plugin_test_env(test_qanylabeling_${_qal_source_mode}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_${_qal_source_mode}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_${_qal_source_mode}_run_path
+        PROPERTIES TIMEOUT 2400 LABELS "model;e2e;graphics")
+endforeach()
 foreach(_qal_yolo_sam2_quant IN ITEMS f16 q8)
     cloudviewer_add_test(NAME test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path
         COMMAND ${_qal_workspace_test_prefix}

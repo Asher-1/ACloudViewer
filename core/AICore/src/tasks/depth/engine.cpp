@@ -117,6 +117,7 @@ bool Engine::backbone_features(const std::vector<float>& input_chw,
                                int H,
                                int W,
                                std::vector<std::vector<float>>& feats_out) {
+    if (!ensure_anyview_gpu()) return false;
     DinoBackbone bb(ml_, be_);
     std::vector<std::vector<float>> cams;
     return bb.forward(input_chw, H, W, feats_out, cams);
@@ -164,6 +165,7 @@ bool Engine::depth_mono(const Image& img,
                         std::vector<float>& sky_out,
                         int& H,
                         int& W) {
+    if (!ensure_anyview_gpu()) return false;
     Preprocessed p;
     if (!preprocess_real(img, ml_.config(), p)) {
         DA_ERR("depth_mono: preprocess_real failed");
@@ -196,6 +198,7 @@ bool Engine::depth_relative(const Image& img,
                             std::vector<float>& depth_out,
                             int& H,
                             int& W) {
+    if (!ensure_anyview_gpu()) return false;
     Preprocessed p;
     if (!preprocess_real(img, ml_.config(), p)) {
         DA_ERR("depth_relative: preprocess_real failed");
@@ -241,6 +244,7 @@ bool Engine::depth_native_image(const Image& img,
                                 std::vector<float>& conf_out,
                                 int& H,
                                 int& W) {
+    if (!ensure_anyview_gpu()) return false;
     // Fused backbone+head graph by default (feats stay device-resident).
     // options_.use_fused_graph=false forces the original two-graph path;
     // cat_token=false models always use unfused.
@@ -355,6 +359,7 @@ bool Engine::depth_pose_native(const Image& img,
                                std::array<float, 9>& intr,
                                int& H,
                                int& W) {
+    if (!ensure_anyview_gpu()) return false;
     Preprocessed p;
     if (!preprocess_real(img, ml_.config(), p)) {
         DA_ERR("depth_pose_native: preprocess_real failed");
@@ -409,6 +414,7 @@ bool Engine::depth_pose_rays_native(const Image& img,
                                     std::array<float, 9>& intr,
                                     int& H,
                                     int& W) {
+    if (!ensure_anyview_gpu()) return false;
     if (!has_aux()) {
         DA_WARN("depth_pose_rays: this GGUF has no auxiliary ray head (rebuild "
                 "with --with-aux for --ray-pose)");
@@ -542,6 +548,7 @@ bool Engine::depth_pose_multi_joint(const std::vector<Image>& imgs,
     }
     const int S = (int)views_chw.size();
     // One backbone pass over all views (cross-view global attention).
+    if (!ensure_anyview_gpu()) return false;
     DinoBackbone bb(ml_, be_);
     std::vector<std::vector<std::vector<float>>> feats,
             cam_tokens;  // [L=4][S][...]
@@ -621,6 +628,7 @@ bool Engine::reconstruct(const Image& img, Gaussians& g, int& H, int& W) {
     W = p.W;
     // One backbone pass: feats[4] feed depth + gs_head; cam_tokens[3] feeds
     // pose.
+    if (!ensure_anyview_gpu()) return false;
     DinoBackbone bb(ml_, be_);
     std::vector<std::vector<float>> feats, cam_tokens;
     if (!bb.forward(p.chw, H, W, feats, cam_tokens)) {

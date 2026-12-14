@@ -5,8 +5,29 @@
 > the **single authoritative process** for the upgrade action: both
 > `AGENTS.md` and `.agents/rules/acloudviewer-ggml-aicore.mdc` reference it.
 >
-> Companion tool: [`scripts/ggml_upgrade_verify.py`](../../scripts/ggml_upgrade_verify.py)
+> Companion tool: [`benchmarks/aicore/gates/ggml_upgrade_verify.py`](../../benchmarks/aicore/gates/ggml_upgrade_verify.py)
 > (one-click baseline/candidate performance A/B + numerical parity + coverage report).
+
+## Root benchmark integration
+
+Configure baseline and candidate with `-DBUILD_BENCHMARKS=ON` and
+`-DAICore_BUILD_TESTS=ON`. Root `benchmarks/aicore/gates/` owns upgrade and
+numerical acceptance; `benchmarks/aicore/tasks/` owns performance tools. No
+benchmark, acceptance or A/B infrastructure belongs in production AICore.
+
+```sh
+python3 benchmarks/core/runner.py --suite aicore --mode upgrade \
+  --build /path/to/after --baseline-build /path/to/before --backend vulkan \
+  --profile release --jobs 1 --threads 4 --output /tmp/upgrade.json
+python3 benchmarks/contracts/check_benchmark_boundaries.py --root .
+```
+
+The unified upgrade mode selects the full manifest matrix and preserves native
+interleaved A/B and accuracy results. The focused diagnostic script below is
+additional selected-scope evidence, not a substitute for full release coverage.
+Migrated performance executables are emitted under `bin/benchmarks/` (with a
+configuration directory on MSVC), including `bench_yolo_capi_performance` and
+`bench_rmbg_capi_performance`.
 
 ---
 
@@ -114,7 +135,7 @@ Key parity gates (test-embedded thresholds are authoritative):
 ## Stage 5: Performance A/B (one-click)
 
 ```bash
-python3 scripts/ggml_upgrade_verify.py \
+python3 benchmarks/aicore/gates/ggml_upgrade_verify.py \
     --baseline <0.18.1 build tree> \
     --candidate <new version build tree> \
     --report /tmp/ggml_upgrade_report.md \
@@ -145,7 +166,7 @@ Probe list (`PROBES`):
 
 | Probe | Binary | Output family |
 |---|---|---|
-| yolo_vulkan / yolo_cpu | `test_yolo_capi_performance` | JSON lines (per model/task) |
+| yolo_vulkan / yolo_cpu | `bench_yolo_capi_performance` | JSON lines (per model/task) |
 | rfdetr_vulkan | `bench_rfdetr_perf` | text (median table) |
 | depth_parity | `test_depth_capi_backend_parity` | stderr rel MAE |
 | aliked_parity(_q8) / lightglue_e2e / aliked_smoke | ctest binaries of the same names | exit code |
@@ -176,7 +197,7 @@ Item-by-item explanation of uncovered entries in the script report:
 # SAM3 end-to-end (N runs each on CPU+Vulkan)
 bench_sam3_backend_acceptance <sam3-visual-f16.gguf> <image> [runs=10] [backend=all|cpu|vulkan]
 # RMBG GPU performance (currently blocked by the pre-existing conv2d assert, see below)
-test_rmbg_capi_performance            # requires AICORE_TEST_RMBG_GGUF
+bench_rmbg_capi_performance            # requires AICORE_TEST_RMBG_GGUF
 ```
 
 ### Stability gate

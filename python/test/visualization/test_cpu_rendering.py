@@ -294,11 +294,13 @@ assert not errors, errors
 @pytest.mark.skipif(platform.system() != "Linux" or not os.getenv("DISPLAY") or
                     os.getenv("CLOUDVIEWER_TEST_RUN_HEAVY") != "1",
                     reason="GUI lifecycle needs an opted-in Linux display")
-def test_gui_repeated_run_and_multiwindow_exit():
+@pytest.mark.parametrize("close_mode", ["direct", "posted"])
+def test_gui_repeated_run_and_multiwindow_exit(close_mode):
     # Keep callbacks and Python widget owners alive through interpreter exit,
     # as interactive scripts do. Closing one window must leave the other usable;
     # closing the last must return from run() and allow another run().
     script = r"""
+import sys
 import time
 import cloudViewer as cv
 from cloudViewer.visualization import gui, rendering
@@ -328,7 +330,10 @@ for iteration in range(3):
                     time.monotonic() - last_close[0] > .3):
                 closed.append(index)
                 last_close[0] = time.monotonic()
-                app.post_to_main_thread(window, window.close)
+                if sys.argv[1] == 'direct':
+                    window.close()
+                else:
+                    app.post_to_main_thread(window, window.close)
             return True
         window.set_on_tick_event(tick)
         retained.append((window, scene))
@@ -336,7 +341,7 @@ for iteration in range(3):
     assert closed == [0, 1], closed
 print('Repeated GUI runs and last-window shutdown completed', flush=True)
 """
-    result = subprocess.run([sys.executable, "-c", script],
+    result = subprocess.run([sys.executable, "-c", script, close_mode],
                             capture_output=True,
                             text=True,
                             timeout=30)

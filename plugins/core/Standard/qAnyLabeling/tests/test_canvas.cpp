@@ -1623,6 +1623,86 @@ TEST(AnnotationCanvas, NavigatorZoomControlsClampAndEmit) {
             << "A wheel notch outside the thumbnail zooms around the center";
 }
 
+TEST(AnnotationCanvas, EscapeDeselectsOnlyOrdinaryEditing) {
+    AnnotationCanvas canvas;
+    canvas.resize(300, 300);
+    QImage image(100, 100, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    canvas.setImage(image);
+    AnnotationShape shape;
+    shape.type = QStringLiteral("rectangle");
+    shape.points = {QPointF(10, 10), QPointF(40, 40)};
+    canvas.setShapes({shape});
+    canvas.selectShape(0);
+    int selections = 0;
+    QObject::connect(&canvas, &AnnotationCanvas::shapeSelected,
+                     [&selections](int) { ++selections; });
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(&canvas, &escape);
+    EXPECT_TRUE(canvas.selectedIndices().isEmpty());
+    EXPECT_EQ(selections, 1);
+    canvas.selectShape(0);
+    canvas.setTool(QStringLiteral("sam_point"));
+    QCoreApplication::sendEvent(&canvas, &escape);
+    EXPECT_TRUE(canvas.selectedIndices().contains(0));
+    EXPECT_EQ(canvas.tool(), QStringLiteral("sam_point"));
+    EXPECT_TRUE(canvas.promptMarks().isEmpty());
+    canvas.setTool(QStringLiteral("magic_wand"));
+    mouse(canvas, QEvent::MouseButtonPress, QPointF(150, 150));
+    mouse(canvas, QEvent::MouseButtonRelease, QPointF(150, 150));
+    QCoreApplication::sendEvent(&canvas, &escape);
+    EXPECT_TRUE(canvas.selectedIndices().contains(0));
+}
+
+TEST(AnnotationCanvas, AutoDecodeCoalescesMovesAndStopsOnEscapeAndImageChange) {
+    AnnotationCanvas canvas;
+    canvas.resize(300, 300);
+    canvas.setImage(QImage(100, 100, QImage::Format_RGB32));
+    canvas.setTool(QStringLiteral("sam_point"));
+    mouse(canvas, QEvent::MouseButtonPress, QPointF(150, 150));
+    mouse(canvas, QEvent::MouseButtonRelease, QPointF(150, 150));
+    ASSERT_FALSE(canvas.promptMarks().isEmpty());
+    int changes = 0;
+    QObject::connect(&canvas, &AnnotationCanvas::promptChanged,
+                     [&changes] { ++changes; });
+    canvas.setAutoDecode(true);
+    for (int i = 0; i < 20; ++i)
+        mouse(canvas, QEvent::MouseMove, QPointF(150 + i, 150), Qt::NoButton);
+    EXPECT_EQ(changes, 0);
+    QEventLoop loop;
+    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(changes, 1);
+    mouse(canvas, QEvent::MouseMove, QPointF(170, 150), Qt::NoButton);
+    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(changes, 1);  // Upstream five-pixel movement threshold.
+    canvas.setPromptInferenceRunning(true);
+    mouse(canvas, QEvent::MouseMove, QPointF(180, 150), Qt::NoButton);
+    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(changes, 1);
+    mouse(canvas, QEvent::MouseMove, QPointF(190, 150), Qt::NoButton);
+    canvas.setPromptInferenceRunning(false);
+    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(changes, 2);  // One latest update after the in-flight result.
+    canvas.setAutoDecode(false);
+    mouse(canvas, QEvent::MouseMove, QPointF(160, 150), Qt::NoButton);
+    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_EQ(changes, 2);
+    canvas.setAutoDecode(true);
+    mouse(canvas, QEvent::MouseMove, QPointF(170, 150), Qt::NoButton);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(&canvas, &escape);
+    EXPECT_FALSE(canvas.autoDecode());
+    EXPECT_TRUE(canvas.promptMarks().isEmpty());
+    canvas.setAutoDecode(true);
+    canvas.setImage(QImage(100, 100, QImage::Format_RGB32));
+    EXPECT_FALSE(canvas.autoDecode());
+}
+
 int main(int argc, char** argv) {
     QTemporaryDir settingsDir;
     if (!settingsDir.isValid()) return 1;

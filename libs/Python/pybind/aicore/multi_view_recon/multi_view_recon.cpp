@@ -37,6 +37,11 @@ void pybind_aicore_multi_view_recon_MultiViewRecon(pybind11::module& ai) {
                    "frame whose dense pixels are tracked across all views.",
                    py::call_guard<py::gil_scoped_release>());
 
+    mvrsession.def_property_readonly(
+            "device", [](const aicore::MultiViewReconSession& s) {
+                py::gil_scoped_release release;
+                return s.GetDevice();
+            });
     bindSessionLifetime(mvrsession);
 
     mvrsession.def(

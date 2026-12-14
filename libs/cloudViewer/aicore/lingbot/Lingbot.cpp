@@ -26,6 +26,16 @@ struct LingbotSession::Impl {
 
 LingbotSession::~LingbotSession() = default;
 
+std::string LingbotSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("LingbotSession is closed");
+    return aicore_lingbot_context_device(impl_->context.get());
+}
+
+uint64_t LingbotSession::DeviceTotalMemory(const std::string& device) {
+    return aicore_lingbot_device_total_memory(device.c_str());
+}
+
 void LingbotSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();
@@ -92,7 +102,8 @@ std::vector<MultiViewResult> LingbotSession::Infer(
         const std::vector<aicore_image_view>& images,
         const std::vector<uint8_t>& sky_masks,
         int mask_width,
-        int mask_height) {
+        int mask_height,
+        const std::function<void(const MultiViewResult&)>& frame_callback) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context) throw std::runtime_error("LingbotSession is closed");
     if (images.empty() || images.size() > INT32_MAX)
@@ -118,13 +129,14 @@ std::vector<MultiViewResult> LingbotSession::Infer(
         height = h;
     }
     if (!sky_masks.empty()) {
-        if (mask_width != width || mask_height != height ||
-            sky_masks.size() != multiViewElements(images.size(), height, width))
+        if (mask_width <= 0 || mask_height <= 0 ||
+            sky_masks.size() !=
+                    multiViewElements(images.size(), mask_height, mask_width))
             throw std::invalid_argument(
-                    "sky masks must match processed frame dimensions");
+                    "sky masks must match the frame count and mask dimensions");
         if (aicore_lingbot_set_external_sky_masks(
                     impl_->context.get(), sky_masks.data(),
-                    static_cast<int>(images.size()), width, height))
+                    static_cast<int>(images.size()), mask_width, mask_height))
             throw std::runtime_error(nativeError(
                     aicore_lingbot_last_error(impl_->context.get())));
     }
@@ -132,8 +144,10 @@ std::vector<MultiViewResult> LingbotSession::Infer(
         std::vector<MultiViewResult> results;
         std::exception_ptr error;
         aicore_lingbot_ctx* context = nullptr;
+        const std::function<void(const MultiViewResult&)>* callback = nullptr;
     } state;
     state.context = impl_->context.get();
+    state.callback = &frame_callback;
     auto callback = [](void* user, const aicore_lingbot_result* raw) -> int {
         auto& state = *static_cast<CallbackState*>(user);
         try {
@@ -171,6 +185,7 @@ std::vector<MultiViewResult> LingbotSession::Infer(
                     throw std::runtime_error("invalid sky mask");
                 r.mask.assign(mask.begin(), mask.end());
             }
+            if (*state.callback) (*state.callback)(r);
             state.results.push_back(std::move(r));
             return 0;
         } catch (...) {

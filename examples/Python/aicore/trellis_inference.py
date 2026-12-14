@@ -40,6 +40,9 @@ def main(argv=None):
         "--sdpa-flash",
         action="store_true",
         help="Opt into flash attention; may change numerical precision")
+    parser.add_argument('--bake-glb', help='Explicit baked GLB output path')
+    parser.add_argument('--component-filter', type=int, default=0)
+    parser.add_argument('--prepare-print', action='store_true')
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "trellis")
     if recipe is None:
@@ -70,6 +73,26 @@ def main(argv=None):
                                       steps=args.steps,
                                       guidance=args.guidance,
                                       texture_steps=args.texture_steps)
+            if args.prepare_print:
+                result = session.prepare_print_mesh(
+                    result.vertices,
+                    result.triangles,
+                    pbr=result.pbr if result.pbr.size else None,
+                    component_filter=args.component_filter)
+            elif args.component_filter:
+                result = session.prepare_mesh(
+                    result.vertices,
+                    result.triangles,
+                    pbr=result.pbr if result.pbr.size else None,
+                    component_filter=args.component_filter)
+            if args.bake_glb:
+                from pathlib import Path
+                Path(args.bake_glb).write_bytes(
+                    session.bake_glb(
+                        result.vertices,
+                        result.triangles,
+                        pbr=result.pbr if result.pbr.size else None,
+                        component_filter=args.component_filter))
             show_result(args, recipe, result, [path], [image])
     return 0
 

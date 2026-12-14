@@ -287,5 +287,5 @@ f32/f16/q8_0 and cuda/vulkan/cpu (9/9 PASS, reports in
 vulkan ~2.7 ms. The yolo validate-all gate (9/9 PASS) covers the
 feature-export-off bit-stability invariant. The ReID C API itself is gated
 by `test_reid_capi_contract` (no assets) and `test_reid_capi_load` (the
-`reid-embed` row in `core/AICore/scripts/validation_manifest.json`,
+`reid-embed` row in `benchmarks/aicore/gates/validation_manifest.json`,
 consuming the shared `yolo26n-cls-q8_0.gguf` classify asset).

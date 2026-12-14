@@ -23,6 +23,47 @@ struct Sam3DSession::Impl {
 
 Sam3DSession::~Sam3DSession() = default;
 
+Sam3DSceneResult Sam3DSession::AssembleScene(
+        const std::vector<MeshResult>& objects, bool normalize) {
+    if (objects.size() > INT32_MAX)
+        throw std::invalid_argument("too many scene objects");
+    std::vector<aicore_sam3d_scene_object> native;
+    for (const auto& o : objects) {
+        const size_t n = o.centers.size() / 3;
+        if (o.centers.size() != n * 3 || o.sh0.size() != n * 3 ||
+            o.opacity_logit.size() != n || o.log_scale.size() != n * 3 ||
+            o.rotation.size() != n * 4 || o.pose.size() != 10)
+            throw std::invalid_argument("invalid scene object arrays or pose");
+        native.push_back({static_cast<int64_t>(n), o.centers.data(),
+                          o.sh0.data(), o.opacity_logit.data(),
+                          o.log_scale.data(), o.rotation.data(),
+                          o.pose.data()});
+    }
+    char error[1024]{};
+    NativeOwner<aicore_sam3d_scene_result, aicore_sam3d_scene_result_free>
+            output(aicore_sam3d_scene_assemble(native.data(),
+                                               static_cast<int>(native.size()),
+                                               normalize, error, sizeof(error)),
+                   aicore_sam3d_scene_result_free);
+    if (!output) throw std::runtime_error(nativeError(error));
+    Sam3DSceneResult r;
+    r.splat_count = aicore_sam3d_scene_result_splat_count(output.get());
+    if (r.splat_count < 0 ||
+        static_cast<uint64_t>(r.splat_count) > SIZE_MAX / 4)
+        throw std::runtime_error("invalid scene splat count");
+    r.positions = copyTensor(aicore_sam3d_scene_result_positions(output.get()),
+                             static_cast<size_t>(r.splat_count) * 3);
+    r.sh0 = copyTensor(aicore_sam3d_scene_result_sh0(output.get()),
+                       static_cast<size_t>(r.splat_count) * 3);
+    r.opacities = copyTensor(aicore_sam3d_scene_result_opacities(output.get()),
+                             static_cast<size_t>(r.splat_count) * 1);
+    r.scales = copyTensor(aicore_sam3d_scene_result_scales(output.get()),
+                          static_cast<size_t>(r.splat_count) * 3);
+    r.rotations = copyTensor(aicore_sam3d_scene_result_rotations(output.get()),
+                             static_cast<size_t>(r.splat_count) * 4);
+    return r;
+}
+
 void Sam3DSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();

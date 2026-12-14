@@ -38,12 +38,14 @@ private slots:
     void showDialog();
     void executeTask(const MultiViewReconDialog::Settings& settings);
     void cancelTask();
+    void importSceneZip();
     void onResultReady(const MultiViewReconResult& result);
     void onTaskFinished(bool success);
     void onWorkerProgress(int current, int total);
 
 private:
     void addResultToDb(const MultiViewReconResult& result);
+    void ensureSceneStudio();
     /** Turns db:// entries of the shared input list into staged PNG files
      *  (one export per DB image) and returns the resolved run paths. */
     bool resolveInputPaths(MultiViewReconDialog::Settings& settings);

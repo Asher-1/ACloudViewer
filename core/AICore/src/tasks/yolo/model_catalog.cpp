@@ -385,6 +385,42 @@ static std::vector<ModelRow> buildModels() {
     rows.insert(
             rows.end(),
             {
+                    {"yoloe-11s-seg-source-f32.gguf", "",
+                     "YOLOE 11s (Seg) - source F32",
+                     "F32 - local source conversion; publication pending",
+                     "AGPL-3.0 (original YOLOE / Ultralytics)", "segment", 0, 0,
+                     1, 55043136,
+                     "49cbecc35ff3bf1040b147013f9f69fd11fbd80c8170114fa602eb2aa"
+                     "a17d1f4"},
+                    {"yoloe-11s-seg-pf-source-f32.gguf", "",
+                     "YOLOE 11s (Seg, Prompt-Free) - source F32",
+                     "F32 - local source conversion; publication pending",
+                     "AGPL-3.0 (original YOLOE / Ultralytics)", "segment", 0, 0,
+                     1, 47628352,
+                     "d44bb934b01144544c64afede344b60a12e434606c77239c22f59b7d0"
+                     "8afedae"},
+                    {"yoloe-v8l-seg-source-f32.gguf", "",
+                     "YOLOE v8l (Seg) - source F32",
+                     "F32 - local source conversion; publication pending",
+                     "AGPL-3.0 (original YOLOE / Ultralytics)", "segment", 0, 0,
+                     1, 214178496,
+                     "7731722f2e27f5f7c6a1885fdc393cbe8bb7c48afc61c229f93b6bd65"
+                     "dcca74d"},
+                    {"yoloe-v8l-seg-pf-source-f32.gguf", "",
+                     "YOLOE v8l (Seg, Prompt-Free) - source F32",
+                     "F32 - local source conversion; publication pending",
+                     "AGPL-3.0 (original YOLOE / Ultralytics)", "segment", 0, 0,
+                     1, 191911104,
+                     "89a217f39029ff9327a4b8d7c90646bc40cb0df2638c867bd5b89efb7"
+                     "cea75ed"},
+                    {"mobileclip-blt-source-f32.gguf", "",
+                     "MobileCLIP-BLT (Text, original YOLOE) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "Apple ML MobileCLIP license; original weights apply",
+                     "text", 0, 0, 1, 255413760,
+                     "9240b2e54f8681ece782091ad9cb10853d018e86309d63b734b8c5524"
+                     "0"
+                     "d0c97b"},
                     {"yolov5m-obb-csl-dotav15-source-f32.gguf", "",
                      "YOLOv5m CSL DOTA 1.5 (X-AnyLabeling source) - F32",
                      "F32 - local conversion; publication pending",
@@ -1913,27 +1949,6 @@ AICORE_CAPI int aicore_yolo_verify_model(const char* path,
     if (!entry) return -1;  // out->filename_ok stays 0
     if (out) out->filename_ok = 1;
 
-    // Filename is "<variant>-<quant>.gguf"; split at the LAST '-' of the
-    // stem ("yolo26n-depth-f16.gguf" -> variant "yolo26n-depth", quant
-    // "f16"). The prompt-free YOLOE variants ("-seg-pf") split the same way
-    // (variant "yoloe-26n-seg-pf", quant "f16").
-    const std::string file(base);
-    const size_t dot = file.rfind(".gguf");
-    const std::string stem =
-            (dot != std::string::npos) ? file.substr(0, dot) : file;
-    const size_t dash = stem.rfind('-');
-    std::string variant_name = stem;
-    std::string quant;
-    if (dash != std::string::npos) {
-        variant_name = stem.substr(0, dash);
-        quant = stem.substr(dash + 1);
-    }
-    const VariantDigest* dig = findDigest(variant_name.c_str());
-    const bool has_digest = dig != nullptr;
-    int qi = 0;  // f32
-    if (quant == "f16") qi = 1;
-    if (quant == "q8_0") qi = 2;
-
     std::ifstream in = cloudViewer::utility::filesystem::OpenInputStream(
             path, std::ios::binary);
     if (!in) return -1;
@@ -1942,13 +1957,15 @@ AICORE_CAPI int aicore_yolo_verify_model(const char* path,
     in.seekg(0, std::ios::beg);
 
     // 2. Exact byte count (skipped without a published baseline).
-    if (has_digest && file_size != dig->bytes[qi]) {
+    if (entry->size_bytes > 0 &&
+        (file_size < 0 ||
+         static_cast<uint64_t>(file_size) != entry->size_bytes)) {
         return -1;  // out->size_ok stays 0
     }
     if (out) out->size_ok = 1;
 
     // 3. SHA-256 (streamed; skipped without a published baseline).
-    if (has_digest) {
+    if (entry->sha256 && entry->sha256[0]) {
         QCryptographicHash hash(QCryptographicHash::Sha256);
         char buf[1 << 16];
         while (in) {
@@ -1957,7 +1974,7 @@ AICORE_CAPI int aicore_yolo_verify_model(const char* path,
             if (n > 0) hash.addData(buf, static_cast<int>(n));
         }
         const QByteArray hex = hash.result().toHex();
-        if (std::strcmp(hex.constData(), dig->sha256[qi]) != 0) {
+        if (std::strcmp(hex.constData(), entry->sha256) != 0) {
             return -1;  // out->hash_ok stays 0
         }
     }

@@ -22,7 +22,56 @@ void pybind_aicore_relation_Relation(pybind11::module& ai) {
             .def_readonly("predicate", &aicore_relation_edge::predicate)
             .def_readonly("score", &aicore_relation_edge::score);
 
+    ai.def(
+            "select_relation_objects",
+            [](const std::vector<std::array<float, 4>>& boxes,
+               const ScalarList<float>& scores, int width, int height,
+               int max_boxes, float max_fraction, float dedupe_iou) {
+                if (boxes.size() != scores.size())
+                    throw std::invalid_argument(
+                            "boxes and scores must have equal length");
+                std::vector<uint32_t> indices(boxes.size());
+                size_t count = 0;
+                if (aicore_relation_select_objects(
+                            boxes.empty() ? nullptr : boxes[0].data(),
+                            scores.data(), boxes.size(), max_boxes, width,
+                            height, max_fraction, dedupe_iou, indices.data(),
+                            indices.size(), &count))
+                    throw std::invalid_argument("Invalid detector objects");
+                indices.resize(count);
+                return ScalarList<uint32_t>(indices);
+            },
+            "boxes"_a, "scores"_a, "width"_a, "height"_a, "max_boxes"_a = 24,
+            "max_fraction"_a = .85f, "dedupe_iou"_a = .7f,
+            "Shared class-agnostic detector selection for relation front ends.",
+            py::call_guard<py::gil_scoped_release>());
+
     py::class_<aicore::RelationResult>(ai, "RelationResult")
+            .def(
+                    "select_edges",
+                    [](const aicore::RelationResult& result,
+                       const ScalarList<float>& scores, float threshold,
+                       float spatial_threshold, bool weight, int topk,
+                       int limit, int spatial_limit) {
+                        auto options = aicore_relation_default_decode_options();
+                        options.relation_threshold = threshold;
+                        options.spatial_threshold = spatial_threshold;
+                        options.box_score_weight = weight;
+                        options.birth_topk = topk;
+                        options.max_relations = limit;
+                        options.max_spatial = spatial_limit;
+                        std::vector<std::pair<aicore_relation_edge, bool>>
+                                picked;
+                        for (const auto& p :
+                             result.SelectEdges(options, scores))
+                            picked.emplace_back(p.edge, bool(p.spatial));
+                        return picked;
+                    },
+                    "scores"_a = ScalarList<float>{}, "threshold"_a = .45f,
+                    "spatial_threshold"_a = .42f, "box_score_weight"_a = true,
+                    "birth_topk"_a = 24, "max_relations"_a = 8,
+                    "max_spatial"_a = 3,
+                    py::call_guard<py::gil_scoped_release>())
             .def_readonly("relations", &aicore::RelationResult::relations)
             .def_readonly("spatial", &aicore::RelationResult::spatial)
             .def_readonly("semantic", &aicore::RelationResult::semantic)
@@ -81,6 +130,8 @@ void pybind_aicore_relation_Relation(pybind11::module& ai) {
             "the native decomposed relation path.",
             py::call_guard<py::gil_scoped_release>());
 
+    relation.def_property_readonly("device",
+                                   &aicore::RelationSession::GetDevice);
     bindSessionLifetime(relation);
 
     relation.def("encode_text", &aicore::RelationSession::EncodeText, "texts"_a,

@@ -17,6 +17,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QImage>
@@ -39,6 +40,7 @@ bool cleanupSeen = false;
 bool predictResetTracker = false;
 bool promptCarriedObjId = false;
 QByteArray lastPredictBody;
+QByteArray lastPromptBody;
 QJsonObject predictReply;
 QJsonObject modelsReply;
 QByteArray pngBytes(const QImage& image) {
@@ -132,6 +134,7 @@ void handleConnection(QTcpSocket* socket) {
                       QByteArrayLiteral(
                               "{\"data\":{\"session_id\":\"sess-1\"}}"));
         } else if (line.contains("/v1/video/prompt")) {
+            lastPromptBody = request;
             promptCarriedObjId = request.contains("\"obj_id\":10000");
             writeJson(socket,
                       QByteArrayLiteral(
@@ -155,8 +158,7 @@ void handleConnection(QTcpSocket* socket) {
                     "{\"0\":{\"masks\":[{\"label\":\"car\","
                     "\"shape_type\":\"rectangle\","
                     "\"points\":[[1,2],[30,40]]}]},"
-                    "\"1\":{\"masks\":[]}}}"
-                    "\n\n");
+                    "\"1\":{\"masks\":[]}}}");
             socket->flush();
             socket->disconnectFromHost();
             socket->setProperty("processed", processed);
@@ -177,6 +179,7 @@ protected:
     void SetUp() override {
         cleanupSeen = predictResetTracker = promptCarriedObjId = false;
         lastPredictBody.clear();
+        lastPromptBody.clear();
         predictReply = QJsonObject();
         modelsReply = QJsonObject();
         ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
@@ -375,6 +378,28 @@ TEST_F(RemoteServerTest, UnsavedImageUsesRgbPngDataUri) {
     EXPECT_EQ(pixel.green(), 34);
     EXPECT_EQ(pixel.blue(), 56);
     EXPECT_EQ(pixel.alpha(), 255);
+
+    QTemporaryDir folder;
+    ASSERT_TRUE(folder.isValid());
+    const QString path = folder.filePath(QStringLiteral("image.longextension"));
+    const QByteArray original = pngBytes(image);
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(file.write(original), original.size());
+    file.close();
+    finished = false;
+    client.predict(image, path, QStringLiteral("demo-det"), {});
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    ASSERT_TRUE(finished);
+    const int secondBody = lastPredictBody.indexOf("\r\n\r\n");
+    ASSERT_GE(secondBody, 0);
+    EXPECT_EQ(QJsonDocument::fromJson(lastPredictBody.mid(secondBody + 4))
+                      .object()
+                      .value(QStringLiteral("image"))
+                      .toString(),
+              QStringLiteral("data:image/jpeg;base64,") +
+                      QString::fromLatin1(original.toBase64()));
 }
 
 TEST_F(RemoteServerTest, InvalidPredictionSettlesBothResultConsumersOnce) {
@@ -447,6 +472,17 @@ TEST_F(RemoteServerTest, VideoSessionPromptsSseAndCleanupRoundTrip) {
     EXPECT_TRUE((promptError.isEmpty())) << "video text prompt must succeed"
                                          << ": " << promptError.toStdString();
     EXPECT_TRUE((masks.size() == 1)) << "video prompt must return one mask";
+    client.videoPromptText(QStringLiteral("  a person..."), 0,
+                           QStringLiteral("wevisone_vl"), {});
+    QTimer::singleShot(5000, &promptLoop, &QEventLoop::quit);
+    promptLoop.exec();
+    const int promptBodyStart = lastPromptBody.indexOf("\r\n\r\n");
+    ASSERT_GE(promptBodyStart, 0);
+    EXPECT_EQ(QJsonDocument::fromJson(lastPromptBody.mid(promptBodyStart + 4))
+                      .object()
+                      .value(QStringLiteral("text_prompt"))
+                      .toString(),
+              QStringLiteral("  a person"));
 
     // Point prompt carries the upstream obj_id sentinel.
     QEventLoop pointLoop;
@@ -773,6 +809,11 @@ TEST_F(RemoteServerTest, InvalidArtifactsDoNotCreateOutput) {
     for (const auto& artifact : invalid)
         EXPECT_TRUE((RemoteServerClient::saveArtifacts({artifact}, source)
                              .isEmpty()));
+    EXPECT_TRUE(RemoteServerClient::saveArtifacts(
+                        cutoutArtifacts({QImage(2, 2, QImage::Format_ARGB32),
+                                         QImage(3, 2, QImage::Format_ARGB32)}),
+                        source)
+                        .isEmpty());
     EXPECT_TRUE((QDir(folder.path())
                          .entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
                          .isEmpty()))

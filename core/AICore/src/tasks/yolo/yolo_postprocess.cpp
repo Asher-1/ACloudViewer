@@ -411,7 +411,7 @@ namespace {
 // v = mc . proto is linear in the proto channels, so it is evaluated once on
 // the proto-grid sub-rectangle covering the window (plus the 1-cell bilinear
 // margin) and interpolated to canvas pixel centres afterwards: O(box area).
-template <bool Probabilities>
+template <bool Probabilities, bool CropLogits = false>
 void compose_mask_bilinear(SegMask& m,
                            const Detection& d,
                            const float* mc,
@@ -468,13 +468,21 @@ void compose_mask_bilinear(SegMask& m,
             Value v = 0;
             for (int c = 0; c < nm; c++)
                 v += Value(mc[c]) * pc[(size_t)c * plane];
-            if constexpr (Probabilities) {
+            if constexpr (Probabilities || CropLogits) {
                 const int x = gx0 + gx, y = gy0 + gy;
-                v = x >= d.x1 * proto_w / canvas_w &&
-                                    x < d.x2 * proto_w / canvas_w &&
-                                    y >= d.y1 * proto_h / canvas_h &&
-                                    y < d.y2 * proto_h / canvas_h
-                            ? 1.0 / (1.0 + std::exp(-v))
+                const float sx = float(proto_w) / canvas_w;
+                const float sy = float(proto_h) / canvas_h;
+                v = x >= (CropLogits ? d.x1 * sx : d.x1 * proto_w / canvas_w) &&
+                                    x < (CropLogits
+                                                 ? d.x2 * sx
+                                                 : d.x2 * proto_w / canvas_w) &&
+                                    y >= (CropLogits ? d.y1 * sy
+                                                     : d.y1 * proto_h /
+                                                               canvas_h) &&
+                                    y < (CropLogits ? d.y2 * sy
+                                                    : d.y2 * proto_h / canvas_h)
+                            ? (Probabilities ? Value(1) / (1 + std::exp(-v))
+                                             : v)
                             : 0.0;
             }
             grid[(size_t)gy * gw + gx] = v;
@@ -484,22 +492,28 @@ void compose_mask_bilinear(SegMask& m,
     // Box crop on canvas pixel indices (crop_mask: x1 <= x < x2).
     for (int j = 0; j < m.h; j++) {
         const int y = m.y + j;
-        if (!Probabilities && ((float)y < d.y1 || (float)y >= d.y2)) continue;
+        if (!Probabilities && !CropLogits &&
+            ((float)y < d.y1 || (float)y >= d.y2))
+            continue;
         const Tap& a = ty[j];
         const Value* r0 = &grid[(size_t)(a.i0 - gy0) * gw];
         const Value* r1 = &grid[(size_t)(a.i1 - gy0) * gw];
         for (int i = 0; i < m.w; i++) {
             const int x = m.x + i;
-            if (!Probabilities && ((float)x < d.x1 || (float)x >= d.x2))
+            if (!Probabilities && !CropLogits &&
+                ((float)x < d.x1 || (float)x >= d.x2))
                 continue;
             const Tap& b = tx[i];
             const int c0 = b.i0 - gx0, c1 = b.i1 - gx0;
-            const Value top = Probabilities ? r0[c0] * (1 - b.f) + r0[c1] * b.f
-                                            : r0[c0] + (r0[c1] - r0[c0]) * b.f;
-            const Value bot = Probabilities ? r1[c0] * (1 - b.f) + r1[c1] * b.f
-                                            : r1[c0] + (r1[c1] - r1[c0]) * b.f;
-            const Value v = Probabilities ? top * (1 - a.f) + bot * a.f
-                                          : top + (bot - top) * a.f;
+            const Value top = (Probabilities || CropLogits)
+                                      ? r0[c0] * (1 - b.f) + r0[c1] * b.f
+                                      : r0[c0] + (r0[c1] - r0[c0]) * b.f;
+            const Value bot = (Probabilities || CropLogits)
+                                      ? r1[c0] * (1 - b.f) + r1[c1] * b.f
+                                      : r1[c0] + (r1[c1] - r1[c0]) * b.f;
+            const Value v = (Probabilities || CropLogits)
+                                    ? top * (1 - a.f) + bot * a.f
+                                    : top + (bot - top) * a.f;
             if (v > (Probabilities ? 0.5 : 0.0))
                 m.bits[(size_t)j * m.w + i] = 1;
         }
@@ -532,30 +546,52 @@ std::vector<SegMask> compose_masks(const std::vector<Detection>& dets,
 
         const bool probabilities =
                 policy == AICORE_YOLO_MASK_BILINEAR_PROBABILITIES;
-        const int mx =
-                probabilities ? (int)std::ceil((float)canvas_w / proto_w) : 0;
-        const int my =
-                probabilities ? (int)std::ceil((float)canvas_h / proto_h) : 0;
-        const int x1 = std::clamp((int)std::floor(d.x1) - mx, 0, canvas_w - 1);
-        const int y1 = std::clamp((int)std::floor(d.y1) - my, 0, canvas_h - 1);
-        const int x2 = std::clamp((int)std::ceil(d.x2) + mx, x1 + 1, canvas_w);
-        const int y2 = std::clamp((int)std::ceil(d.y2) + my, y1 + 1, canvas_h);
+        const bool ultralytics = policy == AICORE_YOLO_MASK_ULTRALYTICS;
+        const float sx = float(proto_w) / canvas_w;
+        const float sy = float(proto_h) / canvas_h;
         const int px1 = std::clamp(
-                (int)std::ceil(d.x1 * proto_w / (float)canvas_w), 0, proto_w);
+                (int)std::ceil(ultralytics ? d.x1 * sx
+                                           : d.x1 * proto_w / canvas_w),
+                0, proto_w);
         const int px2 = std::clamp(
-                (int)std::ceil(d.x2 * proto_w / (float)canvas_w), 0, proto_w);
+                (int)std::ceil(ultralytics ? d.x2 * sx
+                                           : d.x2 * proto_w / canvas_w),
+                0, proto_w);
         const int py1 = std::clamp(
-                (int)std::ceil(d.y1 * proto_h / (float)canvas_h), 0, proto_h);
+                (int)std::ceil(ultralytics ? d.y1 * sy
+                                           : d.y1 * proto_h / canvas_h),
+                0, proto_h);
         const int py2 = std::clamp(
-                (int)std::ceil(d.y2 * proto_h / (float)canvas_h), 0, proto_h);
-
+                (int)std::ceil(ultralytics ? d.y2 * sy
+                                           : d.y2 * proto_h / canvas_h),
+                0, proto_h);
+        // Cropping precedes bilinear upsampling for these policies. The
+        // window must cover the retained proto cells and their half-cell
+        // interpolation support, including pixels outside the source box.
+        const bool crop_proto = probabilities || ultralytics;
+        const int x1 = std::clamp(
+                (int)std::floor(crop_proto ? (px1 - .5) * canvas_w / proto_w
+                                           : d.x1),
+                0, canvas_w - 1);
+        const int y1 = std::clamp(
+                (int)std::floor(crop_proto ? (py1 - .5) * canvas_h / proto_h
+                                           : d.y1),
+                0, canvas_h - 1);
+        const int x2 = std::clamp(
+                (int)std::ceil(crop_proto ? (px2 + .5) * canvas_w / proto_w
+                                          : d.x2),
+                x1 + 1, canvas_w);
+        const int y2 = std::clamp(
+                (int)std::ceil(crop_proto ? (py2 + .5) * canvas_h / proto_h
+                                          : d.y2),
+                y1 + 1, canvas_h);
         SegMask& m = masks[k];
         m.x = x1;
         m.y = y1;
         m.w = x2 - x1;
         m.h = y2 - y1;
         m.bits.assign((size_t)m.w * m.h, 0);
-        if (policy != AICORE_YOLO_MASK_BILINEAR_LOGITS &&
+        if (policy != AICORE_YOLO_MASK_BILINEAR_LOGITS && !ultralytics &&
             (px2 <= px1 || py2 <= py1))
             continue;
 
@@ -576,6 +612,11 @@ std::vector<SegMask> compose_masks(const std::vector<Detection>& dets,
         if (probabilities) {
             compose_mask_bilinear<true>(m, d, mc, nm, proto, proto_w, proto_h,
                                         canvas_w, canvas_h);
+            continue;
+        }
+        if (ultralytics) {
+            compose_mask_bilinear<false, true>(m, d, mc, nm, proto, proto_w,
+                                               proto_h, canvas_w, canvas_h);
             continue;
         }
         if (policy == AICORE_YOLO_MASK_BILINEAR_LOGITS) {

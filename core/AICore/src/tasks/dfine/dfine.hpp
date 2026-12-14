@@ -22,11 +22,14 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "aicore/image_view.h"
+#include "aicore/pipeline_timing.h"
 #include "ggml.h"
 #include "gguf.h"
 #include "json/json.h"
@@ -100,6 +103,15 @@ struct Model {
     // Graph-declared hyperparameters (converter contract).
     std::string variant;
     int image_size = 640;
+    int input_height = 640, input_width = 640;
+    bool pose = false;
+    bool lane = false;
+    bool classification = false;
+    bool clip_image = false, clip_text = false;
+    std::map<std::string, int32_t> clip_vocabulary;
+    bool embedded_nms = false;
+    std::array<double, 3> pose_mean{}, pose_std{};
+    float simcc_split_ratio = 2.f, pose_padding = 1.25f;
     int num_classes = 80;
     float conf_threshold = 0.40f;
     bool segmentation = false;
@@ -148,9 +160,39 @@ std::string gguf_name(const std::string& onnx_name);
  * boundaries; their data-dependent host descendants are left for the session.
  * Returns false with *error on the first node it cannot infer. */
 bool infer_shapes(Model& m, std::string* error);
+/* Runtime shape specialization at data-dependent ONNX selector boundaries. */
+bool infer_node_shapes(const Model& m,
+                       const Node& node,
+                       std::vector<std::vector<int64_t>>* outputs);
+bool evaluate_host_constant(const Model& m, const Node& node, HostConst* out);
 
 /* Derive the three device segments and boundary node indices from the
  * classified topology. */
 bool plan_segments(Model& m, std::string* error);
+
+struct Session;
+struct LaneResult {
+    struct Lane {
+        float score = 0;
+        int canonical_first_x = 0;
+        std::vector<std::array<float, 2>> points, spline;
+    };
+    std::vector<Lane> lanes;
+    std::vector<float> raw;
+};
+Status infer_lanes(Session& session,
+                   const aicore_image_view& image,
+                   LaneResult& result);
+struct PoseResult {
+    std::vector<std::array<float, 3>> keypoints;
+    std::vector<float> simcc_x, simcc_y;
+    std::vector<float> raw_dets, raw_keypoints;
+    aicore_pipeline_timings timings{};
+};
+/* Standalone pose inference on an original-image person box. */
+Status infer_pose(Session& session,
+                  const aicore_image_view& image,
+                  const std::array<float, 4>& box,
+                  PoseResult& result);
 
 }  // namespace dfine

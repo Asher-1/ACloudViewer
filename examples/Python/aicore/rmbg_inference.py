@@ -11,10 +11,11 @@ import numpy as np
 
 if __package__ in (None, ""):
     from _common import (add_rmbg_options, parser_for, rmbg_options_from_args,
-                         select_recipe, input_paths, read_image, show_result)
+                         select_recipe, input_paths, read_inputs, show_sequence)
 else:
     from ._common import (add_rmbg_options, parser_for, rmbg_options_from_args,
-                          select_recipe, input_paths, read_image, show_result)
+                          select_recipe, input_paths, read_inputs,
+                          show_sequence)
 
 
 def main(argv=None):
@@ -27,20 +28,23 @@ def main(argv=None):
                                          args.data_root)
     paths = input_paths(args, recipe)
 
+    images, metadata = read_inputs(args, paths)
+    results = []
     with cv.aicore.RmbgSession(model_path,
                                device=args.device,
                                threads=args.threads,
                                **rmbg_options_from_args(args)) as session:
-        for path in paths:
-            image = read_image(path)
-            result = session.infer(image)
-            directory = show_result(args, recipe, result, [path], [image])
-            if directory is not None:
-                alpha = result.alpha  # Owned uint8 (H,W), already in [0,255].
-                rgba = np.dstack((image, alpha))
-                if not cv.io.write_image(str(directory / "foreground.png"),
-                                         cv.geometry.Image(rgba)):
-                    raise RuntimeError("Cannot write RGBA foreground")
+        for image in images:
+            results.append(session.infer(image))
+    directory = show_sequence(args, recipe, results, paths, images, metadata)
+    if directory is not None:
+        for i, (image, result) in enumerate(zip(images, results)):
+            name = 'foreground.png' if len(
+                results) == 1 else f'foreground-{i:06}.png'
+            rgba = np.dstack((image, result.alpha))
+            if not cv.io.write_image(str(directory / name),
+                                     cv.geometry.Image(rgba)):
+                raise RuntimeError("Cannot write RGBA foreground")
     return 0
 
 

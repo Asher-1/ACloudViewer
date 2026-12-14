@@ -22,8 +22,10 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QIcon>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -40,6 +42,7 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPolygonF>
+#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QRadioButton>
@@ -52,6 +55,7 @@
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -1558,18 +1562,94 @@ void AnnotationWindow::openImageClassifier() {
     });
     connect(stats, &QPushButton::clicked, &dialog, [&]() {
         QMap<QString, int> counts;
+        for (const QString& label : labels) counts.insert(label, 0);
+        int labeled = 0;
         for (int i = 0; i < m_files->count(); ++i) {
             const QJsonObject flags =
                     readFlags(m_files->item(i)->data(Qt::UserRole).toString());
-            for (const QString& label : labels)
-                if (flags.value(label).toBool()) ++counts[label];
+            bool selected = false;
+            for (auto flag = flags.begin(); flag != flags.end(); ++flag) {
+                if (!flag.value().toBool()) continue;
+                ++counts[flag.key()];
+                selected = true;
+            }
+            if (selected) ++labeled;
         }
-        QStringList lines;
-        for (const QString& label : labels)
-            lines.append(QStringLiteral("%1: %2").arg(label).arg(
-                    counts.value(label)));
-        QMessageBox::information(&dialog, tr("View Statistics"),
-                                 lines.join(QLatin1Char('\n')));
+        const int total = m_files->count();
+        QDialog statistics(&dialog);
+        statistics.setObjectName(QStringLiteral("ClassifierStatisticsDialog"));
+        statistics.setWindowTitle(tr("Dataset Statistics"));
+        statistics.resize(680, 480);
+        auto* layout = new QVBoxLayout(&statistics);
+        auto* cards = new QHBoxLayout;
+        layout->addLayout(cards);
+        const auto card = [&](const QString& title, const QString& value,
+                              const QString& name) {
+            auto* panel = new QFrame(&statistics);
+            panel->setFrameShape(QFrame::StyledPanel);
+            panel->setAutoFillBackground(true);
+            panel->setBackgroundRole(QPalette::AlternateBase);
+            auto* box = new QVBoxLayout(panel);
+            auto* metric = new QLabel(value, panel);
+            metric->setObjectName(name);
+            QFont font = metric->font();
+            font.setBold(true);
+            font.setPointSize(font.pointSize() + 3);
+            metric->setFont(font);
+            metric->setAlignment(Qt::AlignCenter);
+            box->addWidget(metric);
+            auto* caption = new QLabel(title, panel);
+            caption->setAlignment(Qt::AlignCenter);
+            box->addWidget(caption);
+            cards->addWidget(panel);
+        };
+        card(tr("Total Images"), QString::number(total),
+             QStringLiteral("ClassifierStatisticsTotal"));
+        card(tr("Labeled Images"), QString::number(labeled),
+             QStringLiteral("ClassifierStatisticsLabeled"));
+        card(tr("Unlabeled Images"), QString::number(total - labeled),
+             QStringLiteral("ClassifierStatisticsUnlabeled"));
+        card(tr("Completion Rate"),
+             QStringLiteral("%1%").arg(total ? 100.0 * labeled / total : 0, 0,
+                                       'f', 1),
+             QStringLiteral("ClassifierStatisticsCompletion"));
+        auto* table = new QTableWidget(counts.size(), 4, &statistics);
+        table->setObjectName(
+                QStringLiteral("ClassifierStatisticsDistribution"));
+        table->setHorizontalHeaderLabels({tr("Label"), tr("Distribution"),
+                                          tr("Count"), tr("Percentage")});
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(
+                QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setSectionResizeMode(1,
+                                                        QHeaderView::Stretch);
+        QStringList names = counts.keys();
+        std::stable_sort(names.begin(), names.end(),
+                         [&](const QString& a, const QString& b) {
+                             return counts.value(a) > counts.value(b);
+                         });
+        const int maximum =
+                names.isEmpty() ? 1 : std::max(1, counts.value(names.first()));
+        for (int row = 0; row < names.size(); ++row) {
+            const QString& name = names.at(row);
+            const int count = counts.value(name);
+            table->setItem(row, 0, new QTableWidgetItem(name));
+            auto* bar = new QProgressBar(table);
+            bar->setObjectName(QStringLiteral("ClassifierStatisticsBar"));
+            bar->setRange(0, maximum);
+            bar->setValue(count);
+            bar->setTextVisible(false);
+            table->setCellWidget(row, 1, bar);
+            table->setItem(row, 2,
+                           new QTableWidgetItem(QString::number(count)));
+            table->setItem(
+                    row, 3,
+                    new QTableWidgetItem(QStringLiteral("%1%").arg(
+                            labeled ? 100.0 * count / labeled : 0, 0, 'f', 1)));
+        }
+        layout->addWidget(table);
+        statistics.exec();
     });
     connect(exportButton, &QPushButton::clicked, &dialog, [&]() {
         if (!singleLabel) {

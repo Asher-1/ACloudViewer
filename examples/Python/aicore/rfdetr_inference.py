@@ -9,9 +9,9 @@
 import cloudViewer as cv
 
 if __package__ in (None, ""):
-    from _common import parser_for, select_recipe, input_paths, read_image, show_result
+    from _common import parser_for, select_recipe, input_paths, read_inputs, show_sequence
 else:
-    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
+    from ._common import parser_for, select_recipe, input_paths, read_inputs, show_sequence
 
 
 def main(argv=None):
@@ -33,16 +33,18 @@ def main(argv=None):
                                          args.data_root)
     paths = input_paths(args, recipe)
 
+    images, metadata = read_inputs(args, paths)
+    results = []
     with cv.aicore.RfdetrSession(model_path,
                                  device=args.device,
                                  threads=args.threads,
                                  class_ids=args.class_id) as session:
-        for path in paths:
-            image = read_image(path)
+        for image in images:
             result = session.detect(image,
                                     threshold=args.threshold,
                                     top_k=args.top_k)
-            show_result(args, recipe, result, [path], [image])
+            results.append(result)
+    show_sequence(args, recipe, results, paths, images, metadata)
     return 0
 
 

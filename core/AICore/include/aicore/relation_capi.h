@@ -81,6 +81,50 @@ typedef struct aicore_relation_result {
      * decompose. Appended after private_owner: older readers ignore it. */
     const uint8_t *predicate_spatial;
 } aicore_relation_result;
+/** Select detector object indices by score, class-agnostic NMS and area.
+ * boxes_xyxy is [object_count,4], scores is [object_count]. All arrays are
+ * borrowed. Query capacity with output=NULL, capacity=0. Returns 0 on success
+ * or -1 for invalid input/allocation failure/insufficient capacity. */
+AICORE_CAPI int aicore_relation_select_objects(const float *boxes_xyxy,
+                                               const float *scores,
+                                               size_t object_count,
+                                               int32_t max_boxes,
+                                               int32_t width,
+                                               int32_t height,
+                                               float max_fraction,
+                                               float dedupe_iou,
+                                               uint32_t *output,
+                                               size_t capacity,
+                                               size_t *count);
+/** Shared image-front-end selection policy. All input arrays are borrowed.
+ * Thresholds apply before optional detector-confidence ranking. */
+typedef struct aicore_relation_decode_options {
+    uint32_t struct_size, abi_version;
+    float relation_threshold, spatial_threshold;
+    int32_t box_score_weight, birth_topk, max_relations, max_spatial;
+} aicore_relation_decode_options;
+typedef struct aicore_relation_picked_edge {
+    aicore_relation_edge edge;
+    int32_t spatial;
+    float rank;
+} aicore_relation_picked_edge;
+AICORE_CAPI aicore_relation_decode_options
+aicore_relation_default_decode_options(void);
+/** Calibrate decomposed streams, rank, deduplicate and cap visible edges.
+ * Query required capacity with output=NULL, capacity=0. On success writes the
+ * count; insufficient capacity returns -1 without writing output. No context
+ * or inference is needed. Invalid input/allocation failure returns -1. */
+AICORE_CAPI int aicore_relation_pick_edges(
+        const aicore_relation_result *result,
+        const aicore_relation_decode_options *options,
+        int32_t decomposed,
+        float calibration_a,
+        float calibration_b,
+        const float *confidences,
+        size_t confidence_count,
+        aicore_relation_picked_edge *output,
+        size_t capacity,
+        size_t *count);
 /** Independently owned normalized row-major [count,512] native student output.
  */
 typedef struct aicore_relation_embeddings {

@@ -189,6 +189,7 @@ struct Session::Impl {
     bool onnx_source = false;
     bool quantized = false;
     bool swin_t = false;
+    bool upn = false;
     int source_threads = 1;
     std::string family;
     Json::Value parameters;
@@ -226,16 +227,18 @@ struct Session::Impl {
         const std::string name = gguf_get_val_str(container, family);
         require(name == "groundingdino-swint" ||
                         name == "groundingdino-swinb" ||
-                        name == "groundingdino-fused" || name == "openvision",
+                        name == "groundingdino-fused" || name == "openvision" ||
+                        name == "upn-large",
                 "unsupported grounding family");
         this->family = name;
-        onnx_source = name != "openvision";
+        upn = name == "upn-large";
+        onnx_source = name != "openvision" && !upn;
         quantized =
                 name == "groundingdino-swint" || name == "groundingdino-swinb";
         swin_t = name == "groundingdino-swint";
         parameters = metadata(container, "grounding.parameters");
         const auto tokenizer = metadata(container, "grounding.tokenizer");
-        words.resize(30522);
+        words.resize(upn ? 0 : 30522);
         for (const auto& word : tokenizer["model"]["vocab"].getMemberNames()) {
             const int id = tokenizer["model"]["vocab"][word].asInt();
             require(id >= 0 && id < int(words.size()),
@@ -280,6 +283,7 @@ struct Session::Impl {
                     "cannot read grounding tensor data");
             ggml_backend_tensor_set(tensor, bytes.data(), 0, bytes.size());
         }
+        if (upn) return;
         auto vocab_options = llama_model_default_params();
         vocab_options.vocab_only = true;
         llama_model_kv_override overrides[2]{};
@@ -411,8 +415,13 @@ struct Session::Impl {
                                 ? reinterpret_cast<void*>(3)
                         : sequential ? nullptr
                                      : reinterpret_cast<void*>(1));
-            } else
+            } else {
                 normalized = ggml_norm(ctx, f32(x), epsilon);
+                // UPN proposal ranks depend on PyTorch's F32 LayerNorm
+                // reduction and affine rounding, including near-tied scores.
+                if (model.upn)
+                    ggml_norm_set_hint(normalized, GGML_HINT_STRICT_F32);
+            }
             Tensor* result = ggml_add(
                     ctx,
                     ggml_mul(ctx, normalized, f32(weight(base + ".weight"))),
@@ -651,7 +660,18 @@ struct Session::Impl {
                                     nullptr);
         }
         Tensor* source_soft_max(Tensor* x) {
-            if (!model.onnx_source) return ggml_soft_max(ctx, x);
+            if (!model.onnx_source) {
+                // Softmax reduces each contiguous row independently. Keep the
+                // row count on the first launch axis, including dense Swin
+                // feature maps with more than 65,535 query positions.
+                Tensor* rows = ggml_reshape_2d(ctx, ggml_cont(ctx, x), x->ne[0],
+                                               ggml_nrows(x));
+                Tensor* normalized = ggml_soft_max(ctx, rows);
+                if (model.upn)
+                    ggml_soft_max_set_hint(normalized, GGML_HINT_STRICT_F32);
+                return ggml_reshape_4d(ctx, normalized, x->ne[0], x->ne[1],
+                                       x->ne[2], x->ne[3]);
+            }
             return ggml_map_custom1(ctx, ggml_cont(ctx, x),
                                     ggml_common::source_softmax,
                                     GGML_N_TASKS_MAX, nullptr);
@@ -747,17 +767,22 @@ struct Session::Impl {
                     const std::string name =
                             base + ".blocks." + std::to_string(block);
                     x = swin_block(x, width, height, window,
-                                   (model.swin_t ? 3 : 4) << stage,
+                                   (model.upn      ? 6
+                                    : model.swin_t ? 3
+                                                   : 4)
+                                           << stage,
                                    block % 2 ? window / 2 : 0, name,
                                    block_index);
                     observe("swin.stage" + std::to_string(stage) + ".block" +
                                     std::to_string(block),
                             x, trace);
                 }
-                if (stage) {
+                if (stage || model.upn) {
                     Tensor* result =
                             norm(x, "backbone.0.norm" + std::to_string(stage),
                                  1e-5f);
+                    observe("swin.output" + std::to_string(stage), result,
+                            trace);
                     outputs.push_back(tokens_to_image(result, width, height));
                 }
                 if (stage != 3) {
@@ -951,8 +976,10 @@ struct Session::Impl {
                     odd(features);
             for (int i = 0; i < features; ++i) {
                 if (!model.onnx_source)
-                    frequency[i] = std::pow(temperature,
-                                            float(2 * (i / 2)) / features);
+                    frequency[i] =
+                            model.upn ? float(2 * (i / 2)) / features
+                                      : std::pow(temperature,
+                                                 float(2 * (i / 2)) / features);
                 even[i] = i % 2 == 0;
                 odd[i] = i % 2 != 0;
             }
@@ -966,6 +993,14 @@ struct Session::Impl {
                                                        : "transformer.position."
                                                          "query_frequency")
                             : floats(std::move(frequency), features);
+            // UPN constructs these frequencies on the selected device. Host
+            // libm and CUDA powf differ at several F32 values.
+            if (model.upn)
+                divisor = ggml_pow(
+                        ctx,
+                        floats(std::vector<float>(features, temperature),
+                               features),
+                        divisor);
             Tensor* em = floats(std::move(even), features);
             Tensor* om = floats(std::move(odd), features);
             Tensor* result = nullptr;
@@ -977,23 +1012,25 @@ struct Session::Impl {
                                  ggml_repeat_4d(ctx, value, features,
                                                 positions->ne[1], 1, 1),
                                  divisor);
-                value = ggml_add(
-                        ctx,
-                        ggml_mul(ctx,
-                                 (model.onnx_source
-                                          ? ggml_map_custom1(
-                                                    ctx, value, source_trig_map,
-                                                    GGML_N_TASKS_MAX, nullptr)
-                                          : ggml_sin(ctx, value)),
-                                 em),
-                        ggml_mul(ctx,
-                                 (model.onnx_source
-                                          ? ggml_map_custom1(
-                                                    ctx, value, source_trig_map,
-                                                    GGML_N_TASKS_MAX,
-                                                    reinterpret_cast<void*>(1))
-                                          : ggml_cos(ctx, value)),
-                                 om));
+                if (model.upn)
+                    ggml_elementwise_set_hint(value, GGML_HINT_STRICT_F32);
+                Tensor* sin =
+                        model.onnx_source
+                                ? ggml_map_custom1(ctx, value, source_trig_map,
+                                                   GGML_N_TASKS_MAX, nullptr)
+                                : ggml_sin(ctx, value);
+                Tensor* cos =
+                        model.onnx_source
+                                ? ggml_map_custom1(ctx, value, source_trig_map,
+                                                   GGML_N_TASKS_MAX,
+                                                   reinterpret_cast<void*>(1))
+                                : ggml_cos(ctx, value);
+                if (model.upn) {
+                    ggml_elementwise_set_hint(sin, GGML_HINT_STRICT_F32);
+                    ggml_elementwise_set_hint(cos, GGML_HINT_STRICT_F32);
+                }
+                value = ggml_add(ctx, ggml_mul(ctx, sin, em),
+                                 ggml_mul(ctx, cos, om));
                 result = result ? ggml_concat(ctx, result, value, 0) : value;
             }
             return result;
@@ -1022,8 +1059,14 @@ struct Session::Impl {
                 Tensor* pixels,
                 std::vector<int32_t>& tokens,
                 bool trace,
-                const std::vector<std::array<float, 4>>& exemplars) {
-            Tensor* language = text(tokens, trace);
+                const std::vector<std::array<float, 4>>& exemplars,
+                bool fine_proposals) {
+            Tensor* language =
+                    model.upn ? weight(fine_proposals ? "transformer.fine_"
+                                                        "grained_prompt.weight"
+                                                      : "transformer.coarse_"
+                                                        "grained_prompt.weight")
+                              : text(tokens, trace);
             trace_linear = false;
             auto features = vision(pixels, trace);
             if (!exemplars.empty()) {
@@ -1117,23 +1160,28 @@ struct Session::Impl {
             Tensor* memory = nullptr;
             Tensor* image_position = nullptr;
             std::vector<float> centers, proposals, valid;
-            for (int level = 0; level < 4; ++level) {
+            const int levels = model.upn ? 5 : 4;
+            for (int level = 0; level < levels; ++level) {
+                const bool extra = level == levels - 1;
                 Tensor* image =
-                        convolve(features[level < 3 ? level : 2],
+                        convolve(features[extra ? level - 1 : level],
                                  "input_proj." + std::to_string(level) + ".0",
-                                 level == 3 ? 2 : 1, level == 3 ? 1 : 0);
+                                 extra ? 2 : 1, extra ? 1 : 0);
+                observe("input_proj." + std::to_string(level) + ".convolution",
+                        image_to_tokens(image), trace);
                 const std::string gn =
                         "input_proj." + std::to_string(level) + ".1";
+                Tensor* normalized =
+                        model.onnx_source
+                                ? ggml_map_custom1(ctx, ggml_cont(ctx, image),
+                                                   source_group_norm,
+                                                   GGML_N_TASKS_MAX, nullptr)
+                                : ggml_group_norm(ctx, image, 32, 1e-5f);
+                if (model.upn)
+                    ggml_group_norm_set_hint(normalized, GGML_HINT_STRICT_F32);
                 image = ggml_add(
                         ctx,
-                        ggml_mul(ctx,
-                                 (model.onnx_source
-                                          ? ggml_map_custom1(
-                                                    ctx, ggml_cont(ctx, image),
-                                                    source_group_norm,
-                                                    GGML_N_TASKS_MAX, nullptr)
-                                          : ggml_group_norm(ctx, image, 32,
-                                                            1e-5f)),
+                        ggml_mul(ctx, normalized,
                                  ggml_reshape_3d(ctx,
                                                  f32(weight(gn + ".weight")), 1,
                                                  1, 256)),
@@ -1203,26 +1251,32 @@ struct Session::Impl {
                     previous = i;
                 }
             }
-            Tensor* text_position =
-                    sine(floats(std::move(text_positions), 1, length), 256, {0},
-                         10000.f);
-            Tensor* phrase_mask = floats(std::move(text_mask), length, length);
+            Tensor* text_position = nullptr;
+            Tensor* phrase_mask = nullptr;
+            if (!model.upn) {
+                text_position =
+                        sine(floats(std::move(text_positions), 1, length), 256,
+                             {0}, 10000.f);
+                phrase_mask = floats(std::move(text_mask), length, length);
+            }
             Tensor* reference = floats(std::move(centers), 2, spatial);
             for (int layer = 0; layer < 6; ++layer) {
                 const std::string index = std::to_string(layer);
-                fuse(memory, language,
-                     "transformer.encoder.fusion_layers." + index);
-                observe("encoder.fusion_image." + index, memory, trace);
-                observe("encoder.fusion_text." + index, language, trace);
-                const std::string text_base =
-                        "transformer.encoder.text_layers." + index;
-                Tensor* qk = ggml_add(ctx, language, text_position);
-                language = norm(
-                        ggml_add(ctx, language,
-                                 mha(qk, qk, language, text_base + ".self_attn",
-                                     4, phrase_mask)),
-                        text_base + ".norm1", 1e-5f);
-                language = feed_forward(language, text_base, "norm2");
+                if (!model.upn) {
+                    fuse(memory, language,
+                         "transformer.encoder.fusion_layers." + index);
+                    observe("encoder.fusion_image." + index, memory, trace);
+                    observe("encoder.fusion_text." + index, language, trace);
+                    const std::string text_base =
+                            "transformer.encoder.text_layers." + index;
+                    Tensor* qk = ggml_add(ctx, language, text_position);
+                    language = norm(ggml_add(ctx, language,
+                                             mha(qk, qk, language,
+                                                 text_base + ".self_attn", 4,
+                                                 phrase_mask)),
+                                    text_base + ".norm1", 1e-5f);
+                    language = feed_forward(language, text_base, "norm2");
+                }
                 const std::string image_base =
                         "transformer.encoder.layers." + index;
                 memory = norm(ggml_add(ctx, memory,
@@ -1237,15 +1291,22 @@ struct Session::Impl {
             }
             Tensor* proposal_memory =
                     ggml_mul(ctx, memory, floats(std::move(valid), 1, spatial));
+            observe("proposal.input", proposal_memory, trace);
+            proposal_memory = linear(proposal_memory, "transformer.enc_output");
+            observe("proposal.projected", proposal_memory, trace);
             proposal_memory =
-                    norm(linear(proposal_memory, "transformer.enc_output"),
-                         "transformer.enc_output_norm", 1e-5f);
+                    norm(proposal_memory, "transformer.enc_output_norm", 1e-5f);
+            observe("proposal.memory", proposal_memory, trace);
             Tensor* classes = source_matmul(language, proposal_memory);
             observe("proposal.classes", classes, trace);
-            Tensor* scores = ggml_map_custom2(
-                    ctx, floats(std::vector<float>(spatial), spatial),
-                    ggml_cont(ctx, classes), maximum, GGML_N_TASKS_MAX,
-                    nullptr);
+            Tensor* scores =
+                    model.upn ? ggml_reshape_1d(ctx, classes, spatial)
+                              : ggml_map_custom2(
+                                        ctx,
+                                        floats(std::vector<float>(spatial),
+                                               spatial),
+                                        ggml_cont(ctx, classes), maximum,
+                                        GGML_N_TASKS_MAX, nullptr);
             // Query embeddings are indexed by proposal rank. ggml_top_k
             // deliberately returns an unordered set; use descending argsort.
             Tensor* top = ggml_argsort_top_k(ctx, scores, 900);
@@ -1281,11 +1342,12 @@ struct Session::Impl {
                         ggml_add(ctx, output,
                                  mha(qk, qk, output, base + ".self_attn", 8)),
                         base + ".norm2", 1e-5f);
-                output = norm(
-                        ggml_add(ctx, output,
-                                 mha(ggml_add(ctx, output, query_pos), language,
-                                     language, base + ".ca_text", 8)),
-                        base + ".catext_norm", 1e-5f);
+                if (!model.upn)
+                    output = norm(ggml_add(ctx, output,
+                                           mha(ggml_add(ctx, output, query_pos),
+                                               language, language,
+                                               base + ".ca_text", 8)),
+                                  base + ".catext_norm", 1e-5f);
                 output = norm(
                         ggml_add(ctx, output,
                                  deformable(ggml_add(ctx, output, query_pos),
@@ -1297,7 +1359,8 @@ struct Session::Impl {
                     hidden = norm(output, "transformer.decoder.norm", 1e-5f);
                 const std::string bbox =
                         "transformer.decoder.bbox_embed." +
-                        std::to_string(model.onnx_source ? 0 : layer);
+                        std::to_string(model.onnx_source || model.upn ? 0
+                                                                      : layer);
                 Tensor* before = inverse_sigmoid(reference);
                 if (layer == 5)
                     final_boxes = source_sigmoid(ggml_add(
@@ -1339,8 +1402,38 @@ struct Session::Impl {
                         ggml_backend_sched_set_tensor_backend(
                                 scheduler, node, model.cpu.handle());
                 }
+            if (model.upn && !model.backend.is_cpu()) {
+                for (const auto& item : index_inputs)
+                    ggml_backend_sched_set_tensor_backend(
+                            scheduler, item.first, model.backend.handle());
+                for (const auto& item : float_inputs)
+                    ggml_backend_sched_set_tensor_backend(
+                            scheduler, item.first, model.backend.handle());
+                for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                    Tensor* node = ggml_graph_node(graph, i);
+                    require(ggml_backend_supports_op(model.backend.handle(),
+                                                     node),
+                            std::string("UPN backend does not support ") +
+                                    ggml_op_name(node->op));
+                    ggml_backend_sched_set_tensor_backend(
+                            scheduler, node, model.backend.handle());
+                }
+            }
             require(ggml_backend_sched_alloc_graph(scheduler, graph),
                     "cannot allocate grounding graph");
+            if (model.upn && !model.backend.is_cpu())
+                for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                    Tensor* node = ggml_graph_node(graph, i);
+                    if (node->op == GGML_OP_NONE || node->op == GGML_OP_VIEW ||
+                        node->op == GGML_OP_RESHAPE ||
+                        node->op == GGML_OP_PERMUTE ||
+                        node->op == GGML_OP_TRANSPOSE)
+                        continue;
+                    require(ggml_backend_sched_get_tensor_backend(
+                                    scheduler, node) == model.backend.handle(),
+                            std::string("UPN requires CPU fallback: ") +
+                                    ggml_op_name(node->op));
+                }
             for (const auto& item : index_inputs)
                 ggml_backend_tensor_set(item.first, item.second.data(), 0,
                                         item.second.size() * sizeof(int32_t));
@@ -1374,7 +1467,7 @@ Session::Session(const std::string& path,
 }
 Session::~Session() = default;
 const std::string& Session::device() const { return impl_->backend.device(); }
-bool Session::openvision() const { return !impl_->onnx_source; }
+bool Session::openvision() const { return impl_->family == "openvision"; }
 const std::string& Session::family() const { return impl_->family; }
 
 std::string Session::decode(const std::vector<int32_t>& tokens) const {
@@ -1504,7 +1597,8 @@ Prediction Session::detect(const std::vector<float>& pixels,
                            int height,
                            const std::vector<int32_t>& tokens,
                            Observations* observations,
-                           const std::vector<std::array<float, 4>>& exemplars) {
+                           const std::vector<std::array<float, 4>>& exemplars,
+                           bool fine_proposals) {
     require(width > 0 && height > 0 &&
                     pixels.size() == size_t(width) * height * 3,
             "invalid grounding image tensor");
@@ -1514,14 +1608,15 @@ Prediction Session::detect(const std::vector<float>& pixels,
             graph.ctx, graph.floats(pixels, int64_t(width) * height * 3), width,
             height, 3);
     auto conditioned_tokens = tokens;
-    const auto output = graph.detect(input, conditioned_tokens,
-                                     observations != nullptr, exemplars);
+    const auto output =
+            graph.detect(input, conditioned_tokens, observations != nullptr,
+                         exemplars, fine_proposals);
     graph.observations["pred_boxes"] = output.first;
     graph.observations["pred_logits"] = output.second;
     Observations trace;
     graph.compute(output.second, &trace);
     Prediction result{trace.at("pred_boxes"), trace.at("pred_logits"),
-                      int(conditioned_tokens.size()),
+                      impl_->upn ? 1 : int(conditioned_tokens.size()),
                       std::move(conditioned_tokens)};
     if (observations) *observations = std::move(trace);
     return result;

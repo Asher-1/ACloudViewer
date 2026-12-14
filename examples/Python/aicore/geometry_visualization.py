@@ -127,7 +127,24 @@ def result_geometries(result,
                 face_points.append(dense.reshape(-1, 3))
         if face_points:
             points = np.concatenate(face_points)
-    colors = np.asarray(field(result, "rgb", ()))
+    if not points.size:
+        points = np.asarray(
+            field(result, "means", field(result, "positions", ())))
+    colors = np.asarray(field(result, "rgb", field(result, "colors", ())))
+    if points.size:
+        harmonics = np.asarray(field(result, 'harmonics', ()))
+        sh0 = np.asarray(field(result, 'sh0', ()))
+        if harmonics.size:
+            colors = np.clip(.5 + .28209479177387814 * harmonics[..., 0], 0, 1)
+        elif sh0.size == points.size:
+            colors = np.clip(.5 + .28209479177387814 * sh0, 0, 1)
+        opacities = np.asarray(field(result, 'opacities', ()))
+        if opacities.size:
+            if opacities.size != points.size // 3:
+                raise ValueError('Expected one opacity per Gaussian')
+            points = np.where(
+                opacities.reshape(points.shape[:-1] + (1,)) > opacity_threshold,
+                points, np.nan)
     gaussians = np.asarray(
         field(result, "gaussians", field(result, "values", ())))
     if not points.size and gaussians.size and gaussians.shape[-1] >= 3:
@@ -398,9 +415,12 @@ def multi_view_geometries(data, max_points=200000, percentile=20, color='RGB'):
         rgb = colors[i].reshape(-1, 3)[indices]
         if color == 'View':
             rgb = np.tile(class_color(i), (len(indices), 1))
-        dynamic = np.asarray(data.get('dynamic_mask', ()))
-        motion = np.zeros((len(visible), visible.shape[-1]), dtype=np.uint8)
-        if dynamic.size:
+        if 'motion_flags' in data:
+            motion = np.asarray(data['motion_flags'][i], dtype=np.uint8)
+        else:
+            dynamic = np.asarray(data.get('dynamic_mask', ()))
+            motion = np.zeros((len(visible), visible.shape[-1]), dtype=np.uint8)
+        if 'motion_flags' not in data and dynamic.size:
             native = np.isfinite(dynamic[i]) & (dynamic[i] >= .5)
             # C++ Scene: native bit 0; 11x11 zero-padded dilation bit 1.
             from PIL import ImageFilter
@@ -503,3 +523,353 @@ def export_multi_view(data, directory):
     (directory / 'cameras.json').write_text(json.dumps(cameras, indent=2) +
                                             '\n',
                                             encoding='utf-8')
+
+
+def export_sibr_cameras(path, cameras, intrinsics, width, height, names=()):
+    """Write calibrated SIBR camera records, using the plugin's c2w convention."""
+    import json
+    from pathlib import Path
+    cameras, intrinsics = np.asarray(cameras), np.asarray(intrinsics)
+    if cameras.ndim != 3 or cameras.shape[1:] != (4, 4) or intrinsics.shape != (
+            len(cameras), 4):
+        raise ValueError(
+            'SIBR export requires one c2w matrix and fx,fy,cx,cy per view')
+    if not np.isfinite(cameras).all() or not np.isfinite(intrinsics).all() or (
+            intrinsics[:, :2] <= 0).any():
+        raise ValueError('Invalid calibrated SIBR cameras')
+    rows = [
+        dict(id=i,
+             img_name=Path(names[i]).name if names else f'view{i}.jpg',
+             width=int(width),
+             height=int(height),
+             fx=float(k[0]),
+             fy=float(k[1]),
+             position=camera[:3, 3].tolist(),
+             rotation=camera[:3, :3].tolist())
+        for i, (camera, k) in enumerate(zip(cameras, intrinsics))
+    ]
+    Path(path).write_text(json.dumps(rows, indent=2) + '\n', encoding='utf-8')
+
+
+def export_pi4_scene_zip(data, path):
+    """Write the plugin's pi4_scene_v1 bundle with owned little-endian arrays.
+
+    Point chunks are a confidence-filterable preview, not dense image grids.
+    Intrinsics are deliberately absent: Pi4 does not predict them.
+    """
+    import io
+    import json
+    import zipfile
+    cameras = np.asarray(data.get('cam2world', ()), dtype='<f4')
+    points = np.asarray(data['world_points'], dtype='<f4')
+    if cameras.shape != (len(points), 4, 4) or not np.isfinite(cameras).all():
+        raise ValueError('Pi4 ZIP export requires finite camera-to-world poses')
+    n, h, w = points.shape[:3]
+    if n == 0:
+        raise ValueError('Cannot export an empty scene')
+    rgb = np.asarray(data['rgb'], dtype=np.uint8)
+    confidence = np.asarray(data.get('display_confidence',
+                                     data.get('confidence', np.ones(
+                                         (n, h, w)))),
+                            dtype='<f4')
+    motion = np.asarray(data.get('motion_flags', np.zeros((n, h, w))),
+                        dtype=np.uint8)
+    if 'motion_flags' not in data and np.asarray(data.get('dynamic_mask',
+                                                          ())).size:
+        from PIL import ImageFilter
+        for i, mask in enumerate(data['dynamic_mask']):
+            native = np.asarray(mask) >= .5
+            dilated = np.asarray(
+                Image.fromarray(native.astype('uint8') * 255).filter(
+                    ImageFilter.MaxFilter(11))) > 0
+            motion[i] = native.astype('uint8') | (dilated.astype('uint8') << 1)
+    limit = max(1, min(h * w, (40000000 - 4 * ((n + 7) // 8)) // (n * 20)))
+    rng = np.random.default_rng(20261114)
+    frames, chunks, preview_xyz, preview_rgb = [], [], [], []
+    finite_counts, eligible_counts = [], []
+
+    def pack(arrays):
+        payload, descriptions = bytearray(), {}
+        for key, value in arrays.items():
+            array = np.ascontiguousarray(value)
+            payload.extend(b'\0' * (-len(payload) % 4))
+            descriptions[key] = dict(dtype=array.dtype.str,
+                                     shape=list(array.shape),
+                                     offset=len(payload),
+                                     bytes=array.nbytes)
+            payload.extend(array.tobytes())
+        return bytes(payload), descriptions
+
+    edge = dict(relative_depth_threshold=.03,
+                normal_threshold_degrees=5,
+                kernel_size=3)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for first in range(0, n, 8):
+            arrays = {
+                key: [] for key in ('position', 'color', 'motion', 'confidence')
+            }
+            start = 0
+            for i in range(first, min(n, first + 8)):
+                xyz, colors = points[i].reshape(-1, 3), rgb[i].reshape(-1, 3)
+                conf = confidence[i].reshape(-1)
+                finite = np.flatnonzero(np.isfinite(xyz).all(axis=1))
+                eligible = finite[np.isfinite(conf[finite]) &
+                                  (conf[finite] >= .05)]
+                finite_counts.append(len(finite))
+                eligible_counts.append(len(eligible))
+                preview_xyz.append(xyz[eligible])
+                preview_rgb.append(colors[eligible])
+                selected = np.sort(
+                    rng.choice(finite, min(limit, len(finite)), replace=False))
+                image_name = f'frames/{i:06d}.jpg'
+                frames.append(
+                    dict(camera_to_world=cameras[i].tolist(),
+                         chunk=first // 8,
+                         start=start,
+                         count=len(selected),
+                         finite_points=len(finite),
+                         image=image_name))
+                start += len(selected)
+                for key, value in zip(
+                        arrays,
+                    (xyz[selected], colors[selected],
+                     motion[i].reshape(-1)[selected], conf[selected])):
+                    arrays[key].append(value)
+                image = data.get('input_images', rgb)[i]
+                buffer = io.BytesIO()
+                Image.fromarray(color_image(image)).save(buffer,
+                                                         'JPEG',
+                                                         quality=85)
+                archive.writestr(image_name, buffer.getvalue())
+            payload, desc = pack({
+                key: np.concatenate(value) for key, value in arrays.items()
+            })
+            name = f'points/{first:06d}.bin'
+            archive.writestr(name, payload)
+            chunks.append(dict(file=name, bytes=len(payload), arrays=desc))
+        xyz, colors = np.concatenate(preview_xyz), np.concatenate(preview_rgb)
+        header = (
+            'ply\nformat binary_little_endian 1.0\nelement vertex {}\n'
+            'property float x\nproperty float y\nproperty float z\n'
+            'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n'
+        )
+        budget = max(0,
+                     (10000000 - len(header.format(len(xyz)).encode())) // 15)
+        if len(xyz) > budget:
+            selected = np.sort(
+                np.random.default_rng(20261114).choice(len(xyz),
+                                                       budget,
+                                                       replace=False))
+            xyz, colors = xyz[selected], colors[selected]
+        records = np.empty(len(xyz),
+                           dtype=[('xyz', '<f4', (3,)), ('rgb', 'u1', (3,))])
+        records['xyz'], records['rgb'] = xyz, colors
+        ply = header.format(len(xyz)).encode() + records.tobytes()
+        archive.writestr('pc_preview.ply', ply)
+        tracks = None
+        track_arrays = data.get('pi4_tracks')
+        if track_arrays is not None:
+            payload, desc = pack(track_arrays)
+            archive.writestr('tracks.bin', payload)
+            tracks = dict(file='tracks.bin',
+                          bytes=len(payload),
+                          arrays=desc,
+                          query_frame=int(data.get('query_frame', 0)),
+                          query_count=len(track_arrays['query_uv']),
+                          visibility_threshold=.5,
+                          motion_mask_filter=None)
+        elif np.asarray(data.get('tracks_3d', ())).size:
+            world = np.asarray(data['tracks_3d'], dtype='<f4').reshape(n, -1, 3)
+            xy = np.asarray(data['tracks'], dtype='<f4').reshape(n, -1, 2)
+            q = int(data.get('query_frame', 0))
+            query_uv = xy[q]
+            ij = np.rint(query_uv).astype(int)
+            ij[:, 0] = np.clip(ij[:, 0], 0, w - 1)
+            ij[:, 1] = np.clip(ij[:, 1], 0, h - 1)
+            visibility = np.asarray(data['visibility'],
+                                    dtype='<f4').reshape(n, -1)
+            conf = np.asarray(data['track_confidence'],
+                              dtype='<f4').reshape(n, -1)
+            payload, desc = pack(
+                dict(query_uv=query_uv,
+                     query_rgb=rgb[q, ij[:, 1], ij[:, 0]],
+                     world_xyz=world,
+                     pixel_xy=xy,
+                     visibility=visibility,
+                     confidence=conf,
+                     valid=(np.isfinite(world).all(axis=-1) &
+                            (visibility >= .5)).astype('u1')))
+            archive.writestr('tracks.bin', payload)
+            tracks = dict(file='tracks.bin',
+                          bytes=len(payload),
+                          arrays=desc,
+                          query_frame=q,
+                          query_count=len(query_uv),
+                          visibility_threshold=.5,
+                          motion_mask_filter=None)
+        scale = np.asarray(data.get('scale', 1), dtype=np.float64).reshape(-1)
+        metric_scale = float(scale[0]) if scale.size else 1.0
+        scene = dict(
+            format='pi4_scene_v1',
+            coordinates='metric_world',
+            camera_convention='camera_to_world',
+            image_size=[w, h],
+            metric_scale=metric_scale,
+            source=dict(
+                source=data.get('source', 'uploaded images'),
+                source_fps=float(data.get('source_fps', 0)),
+                source_timestamps_s=np.asarray(
+                    data.get('timestamps',
+                             np.arange(n) / 10)).tolist(),
+                source_frame_indices=np.asarray(
+                    data.get('source_frame_indices', np.arange(n))).tolist(),
+                source_files=list(data.get('source_files', [])),
+                image_size=[w, h],
+                resize='shared first-image aspect ratio; patch-aligned resize'),
+            tracks=tracks,
+            frames=frames,
+            preview=dict(file='pc_preview.ply',
+                         points=len(xyz),
+                         bytes=len(ply),
+                         confidence_threshold=.05,
+                         sampling='random_without_replacement_after_filtering',
+                         sampling_seed=20261114,
+                         max_bytes=10000000,
+                         depth_normal_edge=edge,
+                         finite_points_per_frame=finite_counts,
+                         eligible_points_per_frame=eligible_counts),
+            viewer=dict(chunks=chunks,
+                        max_points_per_frame=limit,
+                        max_bytes=40000000,
+                        bytes=sum(c['bytes'] for c in chunks),
+                        bytes_per_point=20,
+                        points=sum(f['count'] for f in frames),
+                        sampling='random_without_replacement',
+                        sampling_seed=20261114,
+                        chunk_frames=8,
+                        pointcloud_mode='confidence_filterable_preview',
+                        confidence=dict(source='geometry_confidence',
+                                        default_threshold=.05,
+                                        depth_normal_edge=dict(
+                                            edge, confidence_value=0)),
+                        has_motion_mask=bool(motion.any()),
+                        motion_mask_threshold=.5 if motion.any() else None,
+                        motion_mask_dilation_pixels=5 if motion.any() else None,
+                        motion_mask_encoding='native_bit_0_dilated_bit_1'
+                        if motion.any() else None))
+        archive.writestr('scene.json',
+                         json.dumps(scene, indent=2, allow_nan=False) + '\n')
+
+
+def load_pi4_scene_zip(path):
+    """Read plugin or official Pi4 ZIPs without extracting files to disk.
+
+    Points are packed into display rows, not reconstructed as dense pixel maps.
+    Array offsets and sizes are checked before making independent owned copies.
+    """
+    import io
+    import json
+    import zipfile
+    with zipfile.ZipFile(path) as archive:
+        scene = json.loads(archive.read('scene.json'))
+        if scene.get('format') != 'pi4_scene_v1':
+            raise ValueError('Expected a pi4_scene_v1 archive')
+
+        def unpack(record):
+            payload = archive.read(record['file'])
+            if len(payload) != record['bytes']:
+                raise ValueError('Pi4 payload byte count mismatch')
+            result = {}
+            for key, desc in record['arrays'].items():
+                dtype = np.dtype(desc['dtype'])
+                shape = tuple(desc['shape'])
+                offset, size = int(desc['offset']), int(desc['bytes'])
+                if dtype.str not in ('<f4', '|u1') or any(
+                        int(d) < 0 for d in shape):
+                    raise ValueError('Unsupported Pi4 array layout')
+                expected = dtype.itemsize
+                for dimension in shape:
+                    expected *= int(dimension)
+                if offset < 0 or offset % 4 or size != expected or offset + size > len(
+                        payload):
+                    raise ValueError('Invalid Pi4 array bounds or alignment')
+                result[key] = np.frombuffer(
+                    payload,
+                    dtype=dtype,
+                    count=size // dtype.itemsize,
+                    offset=offset).reshape(shape).copy()
+            return result
+
+        chunks = [unpack(c) for c in scene['viewer']['chunks']]
+        frames = scene['frames']
+        n = len(frames)
+        w, h = map(int, scene['image_size'])
+        if n == 0 or min(w, h) <= 0:
+            raise ValueError('Invalid Pi4 scene dimensions')
+        # Preserve the advertised grid when possible, padding only unused slots.
+        if any(f['count'] > w * h for f in frames):
+            raise ValueError('Pi4 point count exceeds image grid')
+        points = np.full((n, h, w, 3), np.nan, np.float32)
+        colors = np.zeros((n, h, w, 3), np.uint8)
+        confidence = np.zeros((n, h, w), np.float32)
+        motion = np.zeros((n, h, w), np.uint8)
+        images, cameras = [], []
+        for i, frame in enumerate(frames):
+            arrays = chunks[frame['chunk']]
+            start, count = int(frame['start']), int(frame['count'])
+            if start < 0 or count < 0 or start + count > len(
+                    arrays['position']):
+                raise ValueError('Invalid Pi4 frame slice')
+            for key, target in [('position', points), ('color', colors),
+                                ('confidence', confidence), ('motion', motion)]:
+                flat = target[i].reshape((-1, 3) if key in ('position',
+                                                            'color') else (-1,))
+                flat[:count] = arrays[key][start:start + count]
+            cameras.append(frame['camera_to_world'])
+            with Image.open(io.BytesIO(archive.read(frame['image']))) as image:
+                images.append(np.array(image.convert('RGB')))
+        cameras = np.asarray(cameras, dtype=np.float32)
+        if cameras.shape != (n, 4, 4) or not np.isfinite(cameras).all():
+            raise ValueError('Invalid Pi4 camera poses')
+        local = np.einsum('nij,nhwj->nhwi',
+                          np.linalg.inv(cameras)[:, :3, :3],
+                          points - cameras[:, None, None, :3, 3])
+        source = scene.get('source', {})
+        data = dict(
+            architecture='pi4',
+            views=n,
+            height=h,
+            width=w,
+            world_points=points,
+            points=points.copy(),
+            rgb=colors,
+            input_images=images,
+            display_valid=np.isfinite(points).all(axis=-1),
+            confidence=confidence,
+            display_confidence=confidence.copy(),
+            motion_flags=motion,
+            dynamic_mask=(motion & 1).astype(np.float32),
+            depth=local[..., 2].copy(),
+            cam2world=cameras,
+            w2c=np.linalg.inv(cameras).copy(),
+            intrinsics=np.empty((0, 4)),
+            scale=scene.get('metric_scale', 1),
+            depth_kind='Camera Z (sampled points)',
+            coordinate_system='OpenCV: X right, Y down, Z forward; metric world',
+            timestamps=np.asarray(
+                source.get('source_timestamps_s',
+                           np.arange(n) / 10)),
+            source_frame_indices=np.asarray(
+                source.get('source_frame_indices', np.arange(n))),
+            source_fps=source.get('source_fps', 0),
+            source=source.get('source', 'Pi4 ZIP'),
+            pi4_scene=scene)
+        if scene.get('tracks'):
+            tracks = unpack(scene['tracks'])
+            data.update(pi4_tracks=tracks,
+                        query_frame=scene['tracks']['query_frame'],
+                        tracks=tracks['pixel_xy'],
+                        tracks_3d=tracks['world_xyz'],
+                        visibility=tracks['visibility'],
+                        track_confidence=tracks['confidence'])
+        return data

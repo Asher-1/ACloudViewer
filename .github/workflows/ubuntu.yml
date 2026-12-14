@@ -545,6 +545,11 @@ jobs:
       - name: Run unified headless test gate
         if: steps.gate.outputs.run == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -P tests/Run.cmake
+      - name: Run benchmark registration and boundary contracts
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          cmake -DSOURCE_DIR="$PWD/benchmarks/contracts" -DOUTPUT_DIR="$PWD/build-aicore/benchmark-contracts" -P benchmarks/contracts/verify.cmake
+          python3 -m pytest benchmarks/contracts/test_benchmark_system.py -q
       - name: Run unified model profile (workflow_dispatch; skips without assets)
         if: steps.gate.outputs.run == 'true' && github.event.inputs.aicore_model_tests == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -DPROFILE=model -P tests/Run.cmake

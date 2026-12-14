@@ -6,6 +6,8 @@
 # ----------------------------------------------------------------------------
 """Image panels for public AICore results; no inference or asset preparation."""
 
+import hashlib
+import json
 import math
 from pathlib import Path
 
@@ -17,6 +19,181 @@ from PIL import Image, ImageDraw, ImageFont
 def field(result, name, default=None):
     return result.get(name, default) if isinstance(result, dict) else getattr(
         result, name, default)
+
+
+def video_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def export_sam3_archive(directory, results, source, metadata, model, device,
+                        source_sha256):
+    """Write the qSAM3 / qAnyLabeling tracking directory, including partial runs."""
+    import cv2
+    indices = [int(index) for index in metadata['source_frame_indices']]
+    if not indices or len(indices) != len(results) or indices != list(
+            range(indices[0], indices[0] + len(indices))):
+        raise ValueError(
+            'SAM archives require consecutive source frames (stride 1)')
+    if video_sha256(source) != source_sha256:
+        raise ValueError('Source video changed during tracking')
+    capture = cv2.VideoCapture(str(source))
+    try:
+        if not capture.isOpened():
+            raise ValueError('Cannot open source video')
+        total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    finally:
+        capture.release()
+    if min(total, width, height) <= 0 or indices[0] < 0 or indices[-1] >= total:
+        raise ValueError('Invalid source video dimensions or frame range')
+    fps = float(metadata['source_fps'])
+    if not np.isfinite(fps) or fps <= 0:
+        raise ValueError('Tracking FPS must be finite and positive')
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    frames = []
+    for index, result in zip(indices, results):
+        masks = list(field(result, 'masks', []))
+        if not len(masks) and field(result, 'alpha') is not None:
+            masks = np.asarray([field(result, 'alpha')])
+            ids = [field(result, 'instance_id')]
+        else:
+            ids = field(result, 'instance_ids', [])
+        scores = field(result, 'scores', [])
+        boxes = field(result, 'boxes', [])
+        if len(masks) != len(ids) or len(scores) not in (
+                0, len(ids)) or len(boxes) not in (0, len(ids)):
+            raise ValueError('Tracking masks, IDs and scores must match')
+        instances = []
+        for detection, (mask, identity) in enumerate(zip(masks, ids)):
+            mask = np.asarray(field(mask, 'alpha', mask))
+            score = scores[detection] if len(scores) else None
+            if int(identity) != identity or identity < 0 or (
+                    score is not None and not np.isfinite(score)):
+                raise ValueError('Invalid tracking ID or score')
+            if mask.shape != (height, width):
+                raise ValueError(
+                    'Tracking mask must match the source dimensions')
+            name = f'frame_{index:08d}_instance_{int(identity)}_det_{detection:04d}.png'
+            Image.fromarray(np.asarray(mask != 0, dtype=np.uint8) * 255).save(
+                directory / name)
+            instance = dict(id=int(identity), mask=name)
+            if score is not None:
+                instance['score'] = float(score)
+            if len(boxes):
+                box = np.asarray(boxes[detection])
+                if box.shape != (4,) or not np.isfinite(box).all():
+                    raise ValueError(
+                        'Tracking box must contain four finite coordinates')
+                instance['bbox'] = box.tolist()
+            instances.append(instance)
+        frames.append(dict(frame=index, instances=instances))
+    complete = indices[-1] == total - 1
+    manifest = dict(format='acloudviewer_sam3_tracking_v1',
+                    source=str(Path(source).resolve()),
+                    source_sha256=source_sha256,
+                    model=Path(model).name,
+                    device=device,
+                    fps=fps,
+                    width=width,
+                    height=height,
+                    total_frames=total,
+                    start_frame=indices[0],
+                    complete=complete,
+                    full_video=complete and indices[0] == 0,
+                    frames=frames)
+    (directory / 'manifest.json').write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) +
+        '\n',
+        encoding='utf-8')
+
+
+def load_sam3_archive(path, source=None):
+    """Read a native tracking archive and verify masks against its source video."""
+    import cv2
+    path = Path(path)
+    manifest_path = path / 'manifest.json' if path.is_dir() else path
+    root = manifest_path.parent.resolve()
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    if manifest.get('format') != 'acloudviewer_sam3_tracking_v1':
+        raise ValueError('Unsupported SAM tracking archive')
+    width, height, total, start = [
+        manifest[key]
+        for key in ('width', 'height', 'total_frames', 'start_frame')
+    ]
+    frames = manifest['frames']
+    fps = manifest['fps']
+    if not isinstance(fps, (float, int)) or not np.isfinite(fps) or fps <= 0:
+        raise ValueError('Tracking FPS must be finite and positive')
+    if any(type(value) is not int
+           for value in (width, height, total,
+                         start)) or (min(width, height, total) <= 0 or
+                                     not 0 <= start < total or not frames or
+                                     len(frames) > total - start):
+        raise ValueError('Invalid tracking archive frame range')
+    source = Path(source or manifest['source'])
+    if manifest.get('source_sha256') and video_sha256(
+            source) != manifest['source_sha256']:
+        raise ValueError('Tracking archive source hash mismatch')
+    capture = cv2.VideoCapture(str(source))
+    results, images = [], []
+    try:
+        if not capture.isOpened() or int(capture.get(
+                cv2.CAP_PROP_FRAME_COUNT)) != total:
+            raise ValueError('Tracking archive source frame count mismatch')
+        for index in range(start + len(frames)):
+            ok, image = capture.read()
+            if not ok or image.shape[:2] != (height, width):
+                raise ValueError(
+                    'Tracking archive source dimensions or decoding mismatch')
+            if index < start:
+                continue
+            entry = frames[index - start]
+            if entry['frame'] != index:
+                raise ValueError('Tracking archive frames must be consecutive')
+            masks, ids, scores, boxes = [], [], [], []
+            for instance in entry['instances']:
+                mask_path = (root / instance['mask']).resolve()
+                if Path(instance['mask']).is_absolute(
+                ) or not mask_path.is_relative_to(root):
+                    raise ValueError('Tracking mask path escapes the archive')
+                identity, score = instance['id'], instance.get('score')
+                if type(identity) is not int or identity < 0 or (
+                        score is not None and not np.isfinite(score)):
+                    raise ValueError('Invalid tracking ID or score')
+                with Image.open(mask_path) as png:
+                    mask = np.asarray(png.convert('L'))
+                if mask.shape != (height, width):
+                    raise ValueError('Tracking mask dimensions mismatch')
+                masks.append(mask)
+                ids.append(identity)
+                scores.append(score)
+                box = instance.get('bbox', [0, 0, width, height])
+                if np.asarray(box).shape != (4,) or not np.isfinite(box).all():
+                    raise ValueError(
+                        'Tracking box must contain four finite coordinates')
+                boxes.append(box)
+            results.append(
+                dict(masks=np.asarray(masks, dtype=np.uint8).reshape(
+                    -1, height, width),
+                     instance_ids=ids,
+                     scores=scores if all(
+                         score is not None for score in scores) else [],
+                     boxes=boxes))
+            images.append(np.ascontiguousarray(image[:, :, ::-1]))
+    finally:
+        capture.release()
+    indices = np.arange(start, start + len(frames))
+    return dict(sequence_results=results,
+                input_images=images,
+                source_frame_indices=indices,
+                source_fps=fps,
+                timestamps=indices / fps)
 
 
 def class_color(label):
@@ -99,6 +276,8 @@ def overlay_image(result,
         if (score is not None and score < threshold) or label in hidden_labels:
             return
         labels = field(node, "labels", ())
+        if not len(labels):
+            labels = field(field(node, 'detections', {}), 'labels', ())
         detections = field(node, "detections", ())
         if field(detections, "detections") is not None:
             detections = field(detections, "detections")
@@ -112,7 +291,7 @@ def overlay_image(result,
         if classes is not None:
             masks.append(classes)
         for index, mask in enumerate(masks):
-            scores = field(node, "scores", ())
+            scores = field(node, "mask_scores", field(node, "scores", ()))
             mask_score = (field(detections[index], "score")
                           if index < len(detections) else None)
             if not show_masks or (index < len(scores) and scores[index]
@@ -191,7 +370,14 @@ def overlay_image(result,
             color = tuple((class_color(label) *
                            255).astype(int)) if label != "Detection" else "lime"
             outline = color if show_boxes else None
-            if points.size == 2:
+            if field(node, 'line', False):
+                endpoints = points.reshape(2, 2)
+                if show_boxes:
+                    draw.line([tuple(p) for p in endpoints],
+                              fill=color,
+                              width=2)
+                anchor = tuple(endpoints[0])
+            elif points.size == 2:
                 x, y = points.ravel()
                 if show_boxes:
                     draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill="yellow")
@@ -260,6 +446,14 @@ def overlay_image(result,
                     visit(dict(keypoints=point))
         for line in field(node, "segments", ()) if show_boxes else ():
             draw.line(tuple(np.asarray(line).ravel()[:4]), fill="cyan", width=2)
+        for index, lane in enumerate(field(node, "lanes", ())):
+            points = field(lane, "points", ())
+            if len(points) >= 2:
+                visit(
+                    dict(box=[points[0], points[-1]],
+                         line=True,
+                         label=f"lane{index + 1}",
+                         score=field(lane, "score")))
         for name in ("detections", "boxes", "faces", "regions", "items",
                      "tables", "cells"):
             if suppress_detection_boxes and name in ('detections', 'boxes'):
@@ -269,7 +463,7 @@ def overlay_image(result,
                 visit(children)
                 continue
             # Result labels follow instance order, not numeric class IDs.
-            scores = field(node, "scores", ())
+            scores = field(node, "mask_scores", field(node, "scores", ()))
             ids = field(node, "instance_ids", ())
             for index, child in enumerate(children):
                 label = labels[index] if index < len(labels) else (
@@ -351,6 +545,40 @@ def overlay_image(result,
 
 def image_panels(result, images=()):
     """Yield visual predictions one panel at a time, including multiview maps."""
+    if len(images) >= 2 and field(result, 'verified') is not None:
+        left, right = [Image.fromarray(color_image(im)) for im in images[:2]]
+        canvas = Image.new(
+            'RGB',
+            (left.width + right.width, max(left.height, right.height) + 40))
+        canvas.paste(left, (0, 40))
+        canvas.paste(right, (left.width, 40))
+        text = (
+            f"{'Verified' if field(result, 'verified') else 'Not verified'} | "
+            f"distance={field(result, 'distance'):.4f} | "
+            f"threshold={field(result, 'threshold'):.4f} | "
+            f"anti-spoof={field(result, 'anti_spoof_passed')}")
+        ImageDraw.Draw(canvas).text((8, 8), text, fill='white')
+        yield 'verify', np.asarray(canvas)
+    matrices = field(result, 'lidar_to_image')
+    if matrices is not None:
+        for i, (im, matrix) in enumerate(zip(images, matrices)):
+            canvas = Image.fromarray(color_image(im))
+            draw = ImageDraw.Draw(canvas)
+            for index, box in enumerate(field(result, 'boxes', ())):
+                edges = project_box_edges(
+                    box, matrix,
+                    field(result, 'image_augmentation')[i],
+                    field(result, 'lidar_augmentation'), canvas.size)
+                labels = field(result, 'labels', ())
+                cid = int(labels[index]) if index < len(labels) else -1
+                names = field(result, 'class_names', {})
+                label = str(names.get(str(cid), names.get(cid, cid)))
+                color = tuple((class_color(label) * 255).astype(int))
+                for a, b in edges:
+                    draw.line((*a, *b), fill=color, width=2)
+                if edges:
+                    draw.text(tuple(edges[0][0]), label, fill=color)
+            yield f'camera-{i}-boxes', np.asarray(canvas)
     if images:
         overlay = overlay_image(result, images[0])
         if not np.array_equal(overlay, color_image(images[0])):
@@ -372,7 +600,7 @@ def image_panels(result, images=()):
     for name in ("depth", "confidence", "display_confidence", "display_valid",
                  "visibility", "track_confidence", "dynamic_mask", "sky",
                  "mask", "alpha", "matte", "classes", "distance", "angle",
-                 "texture", "rays", "tangent"):
+                 "texture", "rmbg_rgba", "views_rgb", "rays", "tangent"):
         value = field(result, name)
         if value is None or (name == 'matte' and masks):
             continue
@@ -391,8 +619,12 @@ def image_panels(result, images=()):
                 continue
         if array.ndim == 1:
             continue
+        if name == "rmbg_rgba" and array.ndim == 3 and array.shape[-1] == 4:
+            yield name, np.ascontiguousarray(array, dtype=np.uint8)
+            continue
         if array.ndim == 2 or (array.ndim == 3 and array.shape[-1] in (3, 4) and
-                               name in ("texture", "rays", "tangent")):
+                               name in ("texture", "rmbg_rgba", "views_rgb",
+                                        "rays", "tangent")):
             yield name, color_image(array, name == "classes")
         elif array.ndim == 3:
             for index, plane in enumerate(array):
@@ -526,3 +758,79 @@ def scalar_legend(values, name):
         draw.rectangle((20, 57, 27, 64), fill="black")
         draw.text((34, 54), "Non-finite", fill="white")
     return np.asarray(panel)
+
+
+def project_box_edges(box, lidar_to_image, image_augmentation,
+                      lidar_augmentation, image_size):
+    """Project LiDAR box edges, clipping at camera Z=1e-3 and image bounds."""
+    box = np.asarray(box, dtype=float)
+    if box.shape not in ((7,), (8,)) or not np.isfinite(box).all():
+        return []
+    if (box[3:6] <= 0).any():
+        return []
+    corners = np.array([[(1 if i & (1 << k) else -1)
+                         for k in range(3)]
+                        for i in range(8)]) * box[3:6] / 2
+    c, s = np.cos(box[6]), np.sin(box[6])
+    corners = corners @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) + box[:3]
+    la = np.asarray(lidar_augmentation, dtype=float).reshape(4, 4)
+    try:
+        corners = np.linalg.solve(la[:3, :3], (corners - la[:3, 3]).T).T
+    except np.linalg.LinAlgError:
+        return []
+    matrix = np.asarray(lidar_to_image, dtype=float).reshape(4, 4)
+    q = corners @ matrix[:3, :3].T + matrix[:3, 3]
+    ia = np.asarray(image_augmentation, dtype=float)
+    if ia.size == 8:
+        ia = ia.reshape(2, 4)
+    elif ia.size == 9:
+        ia = ia.reshape(3, 3)
+    elif ia.size == 12:
+        ia = ia.reshape(3, 4)
+    elif ia.size == 16:
+        ia = ia.reshape(4, 4)
+    else:
+        return []
+    width, height = image_size
+    result = []
+    for i in range(8):
+        for bit in (1, 2, 4):
+            j = i ^ bit
+            if i >= j:
+                continue
+            a, b = q[i].copy(), q[j].copy()
+            near = 1e-3
+            if not np.isfinite([a, b]).all() or max(a[2], b[2]) <= near:
+                continue
+            if min(a[2], b[2]) < near:
+                hit = a + (b - a) * ((near - a[2]) / (b[2] - a[2]))
+                if a[2] < near:
+                    a = hit
+                else:
+                    b = hit
+            pixels = np.array([a[:2] / a[2], b[:2] / b[2]])
+            if ia.shape == (2, 4):
+                pixels = pixels @ ia[:, :2].T + ia[:, 2] + ia[:, 3]
+            elif ia.shape == (3, 3):
+                pixels = pixels @ ia[:2, :2].T + ia[:2, 2]
+            elif ia.shape == (3, 4):
+                pixels = pixels @ ia[:2, :2].T + ia[:2, 2] + ia[:2, 3]
+            else:
+                pixels = pixels @ ia[:2, :2].T + ia[:2, 2] + ia[:2, 3]
+            # Liang-Barsky clipping avoids unbounded PIL coordinates near Z=0.
+            start, delta = pixels[0], pixels[1] - pixels[0]
+            low, high = 0., 1.
+            for p, v in zip((-delta[0], delta[0], -delta[1], delta[1]),
+                            (start[0], width - 1 - start[0], start[1],
+                             height - 1 - start[1])):
+                if p == 0:
+                    if v < 0:
+                        high = -1
+                        break
+                elif p < 0:
+                    low = max(low, v / p)
+                else:
+                    high = min(high, v / p)
+            if low <= high:
+                result.append((start + low * delta, start + high * delta))
+    return result

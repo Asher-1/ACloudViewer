@@ -1083,39 +1083,50 @@ bool LingbotMapWorker::injectCachedMasks(aicore_lingbot_ctx* ctx,
                                          int procW,
                                          int procH) {
     if (!ctx || frameCount <= 0) return false;
-    const size_t maskPlane = static_cast<size_t>(procW) * procH;
-    std::vector<unsigned char> masks(maskPlane *
-                                     static_cast<size_t>(frameCount));
+    std::vector<QImage> images(static_cast<size_t>(frameCount));
+    QSize maskSize(procW, procH);
+    bool haveMaskSize = false;
     int missing = 0;
     for (int f = 0; f < frameCount; ++f) {
         const int global = start + f;
-        if (global < 0 || global >= files.size()) {
-            ++missing;
-            continue;
+        if (global >= 0 && global < files.size()) {
+            const QString stem = QFileInfo(files[static_cast<size_t>(global)])
+                                         .completeBaseName();
+            images[static_cast<size_t>(f)] =
+                    QImage(QDir(m_settings.skyMaskDir).filePath(stem + ".png"))
+                            .convertToFormat(QImage::Format_Grayscale8);
         }
-        unsigned char* dst = masks.data() + static_cast<size_t>(f) * maskPlane;
-        std::fill(dst, dst + maskPlane, 255);  // keep by default
-        const QString stem = QFileInfo(files[static_cast<size_t>(global)])
-                                     .completeBaseName();
-        QImage mask(QDir(m_settings.skyMaskDir).filePath(stem + ".png"));
+        const auto& mask = images[static_cast<size_t>(f)];
         if (mask.isNull()) {
             ++missing;
-            continue;
+        } else if (!haveMaskSize) {
+            maskSize = mask.size();
+            haveMaskSize = true;
         }
-        if (mask.size() != QSize(procW, procH)) {
-            mask = mask.scaled(procW, procH, Qt::IgnoreAspectRatio,
-                               Qt::SmoothTransformation);
+    }
+    const size_t maskPlane =
+            static_cast<size_t>(maskSize.width()) * maskSize.height();
+    std::vector<unsigned char> masks(
+            maskPlane * static_cast<size_t>(frameCount), 255);
+    for (int f = 0; f < frameCount; ++f) {
+        QImage mask = images[static_cast<size_t>(f)];
+        if (mask.isNull()) continue;
+        // Only mixed-size batches need caller-side dimension alignment.
+        if (mask.size() != maskSize) {
+            mask = mask.scaled(maskSize, Qt::IgnoreAspectRatio,
+                               Qt::SmoothTransformation)
+                           .convertToFormat(QImage::Format_Grayscale8);
         }
-        const QImage gray = mask.convertToFormat(QImage::Format_Grayscale8);
-        for (int y = 0; y < procH; ++y) {
-            const uchar* row = gray.constScanLine(y);
-            for (int x = 0; x < procW; ++x) {
-                dst[static_cast<size_t>(y) * procW + x] = row[x] != 0 ? 255 : 0;
-            }
+        unsigned char* dst = masks.data() + static_cast<size_t>(f) * maskPlane;
+        for (int y = 0; y < maskSize.height(); ++y) {
+            const uchar* row = mask.constScanLine(y);
+            std::copy(row, row + maskSize.width(),
+                      dst + static_cast<size_t>(y) * maskSize.width());
         }
     }
     if (aicore_lingbot_set_external_sky_masks(ctx, masks.data(), frameCount,
-                                              procW, procH) != 0) {
+                                              maskSize.width(),
+                                              maskSize.height()) != 0) {
         return false;
     }
     if (missing > 0) {

@@ -53,6 +53,8 @@ public:
     std::vector<float> Render(int view);
     QuerySplatTtoResult RunTTO(int steps = 0);
     void ExportPly(const std::string& path);
+    std::string ExportCamerasJson();
+    void ExportCamerasNpz(const std::string& path);
     void Close();
 
 private:

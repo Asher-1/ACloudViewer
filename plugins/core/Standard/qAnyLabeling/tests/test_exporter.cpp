@@ -622,6 +622,17 @@ TEST_F(AnnotationExporterTest,
                       .value(QStringLiteral("label"))
                       .toString(),
               QStringLiteral("cat"));
+    for (QImage::Format format :
+         {QImage::Format_RGB32, QImage::Format_ARGB32,
+          QImage::Format_ARGB32_Premultiplied, QImage::Format_RGBA8888,
+          QImage::Format_RGB888, QImage::Format_Indexed8}) {
+        const AnnotationImport converted =
+                importMask(rgbMask.image.convertToFormat(format), rgbMap,
+                           QStringLiteral("mask.png"), QSize(16, 16));
+        ASSERT_EQ(converted.error, importedRgbMask.error);
+        ASSERT_EQ(converted.count, importedRgbMask.count);
+        ASSERT_EQ(converted.document, importedRgbMask.document);
+    }
 }
 
 #if defined(QANYLABELING_HAS_OPENCV_MASK)

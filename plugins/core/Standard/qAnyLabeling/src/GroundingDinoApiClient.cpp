@@ -162,8 +162,11 @@ void GroundingDinoApiClient::predict(const QImage& image,
     QByteArray png;
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
-    // Upstream encodes the RGB image as PNG; alpha is dropped.
-    if (!image.convertToFormat(QImage::Format_RGB888).save(&buffer, "PNG")) {
+    // Frozen upstream passes RGB bytes to cv2.imencode(), whose BGR input
+    // convention exchanges red and blue in the transmitted PNG.
+    if (!image.convertToFormat(QImage::Format_RGB888)
+                 .rgbSwapped()
+                 .save(&buffer, "PNG")) {
         fail(tr("Failed to encode image."));
         return;
     }
@@ -204,7 +207,10 @@ void GroundingDinoApiClient::predict(const QImage& image,
                  }
                  const QString statusUrl =
                          root + kStatusPathPrefix + uuid.toString();
-                 pollStatus(statusUrl, uuid.toString(), 1);
+                 QTimer::singleShot(
+                         pollIntervalMs, this, [this, statusUrl, uuid]() {
+                             pollStatus(statusUrl, uuid.toString(), 1);
+                         });
              });
 }
 
@@ -230,6 +236,10 @@ void GroundingDinoApiClient::pollStatus(const QString& statusUrl,
                          data.value(QStringLiteral("status")).toString();
                  if (status == QStringLiteral("waiting") ||
                      status == QStringLiteral("running")) {
+                     if (attempt == maxPollAttempts) {
+                         fail(tr("Task timed out."));
+                         return;
+                     }
                      QTimer::singleShot(pollIntervalMs, this,
                                         [this, statusUrl, taskUuid, attempt]() {
                                             pollStatus(statusUrl, taskUuid,

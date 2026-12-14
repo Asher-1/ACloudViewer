@@ -60,6 +60,7 @@ void pybind_aicore_tagging_Tagging(pybind11::module& ai) {
             "native per-label thresholds; opencv_resize selects the existing "
             "OpenCV compatibility preprocessing path.");
 
+    tagging.def_property_readonly("device", &aicore::TaggingSession::GetDevice);
     bindSessionLifetime(tagging);
 }
 

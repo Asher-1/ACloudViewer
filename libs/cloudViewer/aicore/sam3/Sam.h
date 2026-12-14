@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +27,12 @@ struct PromptSegmentationResult {
     std::vector<float> scores, iou;
     std::vector<int32_t> instance_ids;
     std::vector<MatteResult> masks;
+    aicore_pipeline_timings timings{};
+};
+
+struct ExemplarCountingResult {
+    std::vector<std::array<float, 4>> boxes, candidate_boxes;
+    std::vector<float> scores, candidate_scores;
     aicore_pipeline_timings timings{};
 };
 
@@ -74,9 +81,38 @@ public:
             const std::vector<std::array<float, 2>>& negative_points = {});
     int GetTrackerFrameIndex() const;
     void ResetTracker();
+    std::string GetDevice() const;
+    int GetModelType() const;
+    bool GetVisualOnly() const;
+    void Encode(const aicore_image_view& image, bool pvs_only = true);
+    bool HasEncodedImage() const;
+    ExemplarCountingResult Count(
+            const aicore_image_view& image,
+            const std::vector<std::array<float, 4>>& boxes);
+    ExemplarCountingResult CountExemplars(
+            const std::vector<std::array<float, 4>>& boxes);
+    void ClearImage();
+    void SetScoreThreshold(float score_threshold);
+    PromptSegmentationResult GenerateMasks(
+            const aicore_image_view& image,
+            int points_per_side = 0,
+            float pred_iou_threshold = -1,
+            float stability_threshold = -1,
+            float stability_offset = -1,
+            float box_nms_threshold = -1,
+            float mask_threshold = std::numeric_limits<float>::quiet_NaN(),
+            int min_region_area = -1);
+    PromptSegmentationResult SegmentCrop(
+            const aicore_image_view& image,
+            const std::array<float, 4>& box,
+            const std::vector<std::array<float, 2>>& positive_points = {},
+            const std::vector<std::array<float, 2>>& negative_points = {},
+            bool multimask = false,
+            double padding_ratio = 0.2);
     void Close();
 
 private:
+    friend class GroundingSession;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

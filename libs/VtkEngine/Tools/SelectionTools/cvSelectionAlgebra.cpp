@@ -45,9 +45,8 @@ cvSelectionData cvSelectionAlgebra::unionOf(const cvSelectionData& a,
     }
 
     // Union of IDs (remove duplicates)
-    QSet<qint64> setA = qSetFromVector(a.ids());
-    QSet<qint64> setB = qSetFromVector(b.ids());
-    QSet<qint64> result = setA.unite(setB);
+    QSet<qint64> result = qSetFromVector(a.ids());
+    for (qint64 id : b.ids()) result.insert(id);
 
     QVector<qint64> resultIds = qVectorFromSet(result);
 
@@ -74,11 +73,14 @@ cvSelectionData cvSelectionAlgebra::intersectionOf(const cvSelectionData& a,
     }
 
     // Intersection of IDs
-    QSet<qint64> setA = qSetFromVector(a.ids());
-    QSet<qint64> setB = qSetFromVector(b.ids());
-    QSet<qint64> result = setA.intersect(setB);
-
-    QVector<qint64> resultIds = qVectorFromSet(result);
+    QSet<qint64> remaining = qSetFromVector(a.ids());
+    const QVector<qint64> bIds = b.ids();
+    QVector<qint64> resultIds;
+    resultIds.reserve(qMin(remaining.size(), bIds.size()));
+    for (qint64 id : bIds) {
+        // Removing the match also deduplicates repeated IDs in B.
+        if (remaining.remove(id)) resultIds.append(id);
+    }
 
     CVLog::Print(QString("[cvSelectionAlgebra] Intersection: %1 & %2 = %3")
                          .arg(a.count())
@@ -106,9 +108,8 @@ cvSelectionData cvSelectionAlgebra::differenceOf(const cvSelectionData& a,
     }
 
     // Difference: elements in A but not in B
-    QSet<qint64> setA = qSetFromVector(a.ids());
-    QSet<qint64> setB = qSetFromVector(b.ids());
-    QSet<qint64> result = setA.subtract(setB);
+    QSet<qint64> result = qSetFromVector(a.ids());
+    for (qint64 id : b.ids()) result.remove(id);
 
     QVector<qint64> resultIds = qVectorFromSet(result);
 
@@ -134,21 +135,12 @@ cvSelectionData cvSelectionAlgebra::symmetricDifferenceOf(
         return cvSelectionData();
     }
 
-    // Symmetric difference: (A - B) U (B - A)
-    // Or equivalently: (A U B) - (A & B)
-    QSet<qint64> setA = qSetFromVector(a.ids());
-    QSet<qint64> setB = qSetFromVector(b.ids());
-
-    // Elements in A but not B
-    QSet<qint64> aMinusB = setA;
-    aMinusB.subtract(setB);
-
-    // Elements in B but not A
-    QSet<qint64> bMinusA = setB;
-    bMinusA.subtract(setA);
-
-    // Union of both
-    QSet<qint64> result = aMinusB.unite(bMinusA);
+    // Toggle each distinct ID in B without copying either operand's set.
+    QSet<qint64> result = qSetFromVector(a.ids());
+    const QSet<qint64> setB = qSetFromVector(b.ids());
+    for (qint64 id : setB) {
+        if (!result.remove(id)) result.insert(id);
+    }
 
     QVector<qint64> resultIds = qVectorFromSet(result);
 

@@ -319,6 +319,7 @@ Run the narrowest relevant checks first, then the real matrix:
 cmake --build build_app --target AICore -j4
 cmake --build build_app --target aicore-contract-tests -j4
 ctest --test-dir build_app -L capi --output-on-failure -j1   # hermetic members run; model-asset members skip (77) unless CLOUDVIEWER_TEST_RUN_HEAVY=1
+python3 benchmarks/contracts/check_benchmark_boundaries.py --root .
 python3 core/AICore/tests/check_capi_coverage.py
 python3 core/AICore/tests/check_plugin_aicore_boundaries.py --root . --strict
 python3 -m pytest agent-integration/tests/test_integration.py -v \
@@ -362,13 +363,19 @@ targets, not only the main library.
 
 ## Scripts & Tools Layout
 
-`core/AICore/scripts/` and `core/AICore/tools/` are two roles, not one
-directory to merge: `scripts/` holds the validation executors (the CI entry
-points — `validate_all.py`, the probe runners, the golden/eval scripts) that
-tests, CTest and docs invoke by path; `tools/` holds the offline artifact
-producers (converters, fixture exporters, calibration/QAT experiments).
-Merging them would churn ~50 path references across CMake, ctest, docs and
-the scripts' own cross-imports without removing any role.
+The Open3D/COLMAP separation is mandatory: `core/AICore/include` and
+`src` contain production inference, public ABI and catalogs; `tests` contains
+unit, ABI, whitebox and parity correctness tests; `tools` contains offline
+converters, quantizers, fixture exporters and calibration/QAT producers.
+`core/AICore/scripts` retains shared runtime/artifact helpers and correctness
+probe adapters. Never place benchmarks, performance executables, backend
+acceptance, speed matrices, A/B harnesses or numerical gating engines in any
+`core/AICore` directory. Their single owner is `benchmarks/aicore`, enabled
+only with `BUILD_BENCHMARKS=ON`; read
+[the benchmark skill](../acloudviewer-benchmarks/SKILL.md) before changing them.
+The only matrix/threshold owner is `benchmarks/aicore/gates/validate_all.py`
+and its adjacent `validation_manifest.json`. Shared correctness probes are
+exported by `AICORE_VALIDATION_TARGETS` and consumed by that benchmark closure.
 
 Maintenance rules:
 
@@ -382,7 +389,7 @@ Maintenance rules:
   import pattern.
 - Script deletions and moves must update every consumer in the same change:
   CMake/CTest wiring, `validation_manifest.json` command templates, the
-  manifest self-tests in `scripts/test_validate_all.py` (row-count and
+  manifest self-tests in `benchmarks/aicore/gates/test_validate_all.py` (row-count and
   coverage assertions pin the retired/growing matrix), and the owning docs.
 - Removing or renaming a shared helper must also update every cross-module
   importer in the same change: grep `from <module> import` across BOTH
@@ -431,6 +438,9 @@ controlled candidate/baseline A/B. Never publish a speedup from a single wall
 clock or from different model/input/quantization rows.
 
 ## Review Checklist
+
+- [ ] `python3 benchmarks/contracts/check_benchmark_boundaries.py --root .` passes;
+      no benchmark/gate/acceptance/A-B code is added under `core/AICore`.
 
 - [ ] New or modified engineering text is English, including comments and
       temporary scripts; genuine Unicode payloads and historical evidence remain intact.

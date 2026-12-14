@@ -246,6 +246,8 @@ TEST_F(GroundingDinoApiTest, DetectionRoundTripsRequestAndShapes) {
     EXPECT_FALSE(decoded.isNull()) << "the payload is a decodable PNG";
     EXPECT_EQ(decoded.width(), 8) << "the frame keeps its size";
     EXPECT_EQ(decoded.height(), 6) << "the frame keeps its size";
+    EXPECT_EQ(decoded.pixelColor(0, 0), QColor(50, 100, 200))
+            << "frozen RGB-to-OpenCV PNG encoding exchanges red and blue";
     const QJsonObject prompt = body.value(QStringLiteral("prompt")).toObject();
     EXPECT_EQ(prompt.value(QStringLiteral("type")).toString(),
               QStringLiteral("text"));

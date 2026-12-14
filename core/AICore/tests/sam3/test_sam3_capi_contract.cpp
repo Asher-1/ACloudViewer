@@ -47,6 +47,22 @@ TEST(Sam3CApiContract, AbiAndNullReleaseQueries) {
     EXPECT_EQ(aicore_sam3_set_score_threshold(nullptr, 0.5f), -1);
 }
 
+TEST(Sam3CApiContract, GeCoNullCountingAndCacheLifecycle) {
+    aicore_sam3_count_result_free(nullptr);
+    EXPECT_EQ(aicore_sam3_clear_image(nullptr), -1);
+    EXPECT_EQ(aicore_sam3_count_exemplars(nullptr, nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_sam3_count_image_view(nullptr, nullptr, 0, nullptr),
+              nullptr);
+    EXPECT_EQ(aicore_sam3_count_result_size(nullptr), 0);
+    EXPECT_EQ(aicore_sam3_count_candidate_size(nullptr), 0);
+    aicore_sam3_box box{1.f, 2.f, 3.f, 4.f};
+    float score = .5f;
+    EXPECT_EQ(aicore_sam3_count_result_box(nullptr, 0, &box, &score), -1);
+    EXPECT_EQ(aicore_sam3_count_candidate_box(nullptr, 0, &box, &score), -1);
+    EXPECT_FLOAT_EQ(box.x0, 1.f);
+    EXPECT_FLOAT_EQ(score, .5f);
+}
+
 TEST(Sam3CApiContract, OptionsLifecycleAndNullSetters) {
     // Options lifecycle + NULL no-ops.
     aicore_sam3_options* opts = aicore_sam3_options_new();
@@ -228,6 +244,36 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
     EXPECT_EQ(small->visual_only, 1);
     EXPECT_NE(aicore_sam3_model_by_filename("sam2.1_hiera_small_f32.gguf"),
               small);
+    const auto* edge =
+            aicore_sam3_model_by_filename("edge-sam-source-f32.gguf");
+    ASSERT_NE(edge, nullptr);
+    EXPECT_EQ(AICORE_SAM3_MODEL_EDGE_SAM, 6);
+    EXPECT_STREQ(edge->model_family, "edge-sam");
+    EXPECT_EQ(edge->size_bytes, 38247808LL);
+    EXPECT_EQ(edge->download_url, nullptr);
+    EXPECT_EQ(edge->visual_only, 1);
+    EXPECT_EQ(AICORE_SAM3_MODEL_EFFICIENTVIT_SAM, 7);
+    const char* efficientNames[] = {
+            "efficientvit-sam-l0-vit-h-source-f32.gguf",
+            "efficientvit-sam-l1-vit-h-source-f32.gguf"};
+    const int64_t efficientSizes[] = {139149248LL, 190564224LL};
+    for (int variant = 0; variant < 2; ++variant) {
+        const auto* efficient =
+                aicore_sam3_model_by_filename(efficientNames[variant]);
+        ASSERT_NE(efficient, nullptr);
+        EXPECT_STREQ(efficient->model_family, "efficientvit-sam");
+        EXPECT_EQ(efficient->size_bytes, efficientSizes[variant]);
+        EXPECT_EQ(efficient->download_url, nullptr);
+        EXPECT_EQ(efficient->visual_only, 1);
+    }
+    const auto* geco =
+            aicore_sam3_model_by_filename("geco-sam-hq-vit-h-source-f32.gguf");
+    ASSERT_NE(geco, nullptr);
+    EXPECT_EQ(AICORE_SAM3_MODEL_GECO, 8);
+    EXPECT_STREQ(geco->model_family, "geco-sam-hq-vit-h-source");
+    EXPECT_EQ(geco->size_bytes, 2569442848LL);
+    EXPECT_EQ(geco->download_url, nullptr);
+    EXPECT_EQ(geco->visual_only, 1);
     const char* base = aicore_sam3_model_download_base();
     EXPECT_TRUE(base != nullptr && base[0] != '\0');
     std::vector<std::string> catalogUrls;
@@ -239,7 +285,11 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
                 std::strcmp(entry->model_family, "sam-hq") == 0 &&
                 std::strcmp(entry->filename,
                             "sam-hq-vit-l-source-q8-f32.gguf") != 0;
-        if (std::strcmp(entry->model_family, "sam") == 0 || localHQ) {
+        if (std::strcmp(entry->model_family, "sam") == 0 ||
+            std::strcmp(entry->model_family, "sam-med2d") == 0 ||
+            std::strcmp(entry->model_family, "edge-sam") == 0 ||
+            std::strcmp(entry->model_family, "efficientvit-sam") == 0 ||
+            entry == geco || localHQ) {
             EXPECT_EQ(entry->download_url, nullptr);
             EXPECT_GT(entry->size_bytes, 0);
             EXPECT_EQ(entry->visual_only, 1);

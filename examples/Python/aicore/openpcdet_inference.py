@@ -6,6 +6,7 @@
 # ----------------------------------------------------------------------------
 """LiDAR detection from float32 (N,D), or calibrated camera/LiDAR scene fusion."""
 
+import csv
 import json
 import re
 from pathlib import Path
@@ -17,6 +18,17 @@ if __package__ in (None, ""):
     from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
     from ._common import parser_for, select_recipe, input_paths, read_image, show_result
+
+
+def export_boxes(directory, boxes, labels, model):
+    """The OpenPCDet plugin exports eight box fields and an integer label."""
+    with (directory / (Path(model).stem + '_detections.csv')).open(
+            'w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream, lineterminator='\n')
+        writer.writerow(
+            ['x', 'y', 'z', 'dx', 'dy', 'dz', 'heading', 'score', 'label'])
+        for box, label in zip(boxes, labels):
+            writer.writerow([f'{value:.4f}' for value in box] + [int(label)])
 
 
 def main(argv=None):
@@ -95,6 +107,11 @@ def main(argv=None):
             # Native scene fixtures use float32 NHWC, with calibrated 4x4 matrices.
             images = read_scene("images.bin",
                                 (cameras, height, width, channels))
+            projection = dict(
+                lidar_to_image=read_scene("lidar_to_image.bin",
+                                          (cameras, 4, 4)),
+                image_augmentation=read_scene("image_aug.bin", (cameras, 4, 4)),
+                lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
             detected = session.detect_scene(
                 points,
                 images=images,
@@ -107,27 +124,36 @@ def main(argv=None):
                 image_augmentation=read_scene("image_aug.bin", (cameras, 4, 4)),
                 lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
             show_result(
-                args, recipe,
+                args,
+                recipe,
                 dict(boxes=detected.boxes,
                      points=points[:, :3],
                      intensity=points[:, 3],
                      labels=detected.labels,
-                     timings=detected.timings), paths,
+                     timings=detected.timings,
+                     class_names=recipe.get("class_names", {}),
+                     **projection),
+                paths,
                 list(
                     np.ascontiguousarray(np.clip(images * 255, 0, 255),
-                                         dtype=np.uint8)))
+                                         dtype=np.uint8)),
+                export=lambda directory: export_boxes(
+                    directory, detected.boxes, detected.labels, model_path))
         else:
             for path in paths:
                 points = np.fromfile(path, dtype="<f4").reshape(-1, dimension)
                 detected = session.detect(points)
                 # Preserve reflectance alongside XYZ for the point-cloud preview.
                 show_result(
-                    args, recipe,
+                    args,
+                    recipe,
                     dict(boxes=detected.boxes,
                          points=points[:, :3],
                          intensity=points[:, 3],
                          labels=detected.labels,
-                         timings=detected.timings), [path])
+                         timings=detected.timings), [path],
+                    export=lambda directory: export_boxes(
+                        directory, detected.boxes, detected.labels, model_path))
     return 0
 
 

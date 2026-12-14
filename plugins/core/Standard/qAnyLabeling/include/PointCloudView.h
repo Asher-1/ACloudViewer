@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QCursor>
 #include <QEvent>
 #include <QHash>
 #include <QImage>
@@ -189,6 +190,9 @@ public:
         setCursor(value ? Qt::CrossCursor : Qt::ArrowCursor);
         update();
         if (hadPreview && onCreationPreviewChanged) onCreationPreviewChanged();
+    }
+    void initializeCreationPreview() {
+        updateCreationPreview(mapFromGlobal(QCursor::pos()));
     }
     std::function<void(const QString&)> onSelectionError;
     // Emits "top"/"front"/"side" after a preset view and "" after any other

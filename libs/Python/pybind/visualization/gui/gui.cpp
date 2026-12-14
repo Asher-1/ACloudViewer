@@ -129,7 +129,7 @@ void cleanup_filament_atexit() { Application::GetInstance().OnTerminate(); }
 
 void install_cleanup_atexit() {
     if (!g_installed_atexit) {
-        atexit(cleanup_filament_atexit);
+        g_installed_atexit = atexit(cleanup_filament_atexit) == 0;
     }
 }
 
@@ -148,8 +148,7 @@ void InitializeForPython(std::string resource_path /*= ""*/,
         resource_path = module_path + "/resources";
     }
     Application::GetInstance().Initialize(resource_path.c_str());
-    // NOTE: The PyOffscreenRenderer takes care of cleaning itself up so the
-    // atext is not necessary
+    // OffscreenRenderer owns its engine cleanup.
     if (!headless) {
         install_cleanup_atexit();
     }

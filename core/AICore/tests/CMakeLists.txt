@@ -327,26 +327,43 @@ function(aicore_add_rfdetr_whitebox_test name)
         LABELS whitebox)
 endfunction()
 
-# Manual perf probe (NOT a ctest — needs a local GGUF, run by hand):
-#   bench_rfdetr_perf <model.gguf> [device] [threads] [srcW] [srcH] [iters]
-# Same whitebox linking rules as the tests above, minus aicore_add_registered_test().
-function(aicore_add_rfdetr_perf_bench)
-    if(NOT TARGET AICore_test)
-        return()
-    endif()
-    add_executable(bench_rfdetr_perf rfdetr/bench_rfdetr_perf.cpp)
-    target_link_libraries(bench_rfdetr_perf PRIVATE AICore_test)
-    target_include_directories(bench_rfdetr_perf PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/rfdetr)
-    _aicore_test_common(bench_rfdetr_perf NO_CTEST)
-endfunction()
-
 if(TARGET AICore_test)
     # White-box tests compile private AICore implementation sources.
     aicore_add_whitebox_test(test_data_root common)
     set_tests_properties(test_data_root PROPERTIES LABELS "capi")
     aicore_add_whitebox_test(test_backend_registry common)
     aicore_add_whitebox_test(test_image_view_contract common)
+
+    # Keep GPU-only operator contracts out of the hermetic white-box entry.
+    if(AICore_CUDA_ENABLED OR AICore_VULKAN_ENABLED OR AICore_METAL_ENABLED)
+        add_executable(test_grid_sample common/test_grid_sample.cpp)
+        target_link_libraries(test_grid_sample PRIVATE AICore_test gtest_main)
+        _aicore_test_common(test_grid_sample NO_CTEST)
+        set(_aicore_grid_sample_tests "")
+        if(AICore_CUDA_ENABLED)
+            aicore_add_registered_test(NAME test_grid_sample_cuda
+                COMMAND test_grid_sample
+                    --gtest_filter=PhysicalDevice/GridSampleGpu.*/Cuda
+                LABELS whitebox gpu parity)
+            list(APPEND _aicore_grid_sample_tests test_grid_sample_cuda)
+        endif()
+        if(AICore_VULKAN_ENABLED)
+            aicore_add_registered_test(NAME test_grid_sample_vulkan
+                COMMAND test_grid_sample
+                    --gtest_filter=PhysicalDevice/GridSampleGpu.*/Vulkan
+                LABELS whitebox gpu parity)
+            list(APPEND _aicore_grid_sample_tests test_grid_sample_vulkan)
+        endif()
+        if(AICore_METAL_ENABLED)
+            aicore_add_registered_test(NAME test_grid_sample_metal
+                COMMAND test_grid_sample
+                    --gtest_filter=PhysicalDevice/GridSampleGpu.*/Metal
+                LABELS whitebox gpu parity)
+            list(APPEND _aicore_grid_sample_tests test_grid_sample_metal)
+        endif()
+        set_tests_properties(${_aicore_grid_sample_tests} PROPERTIES
+            SKIP_RETURN_CODE 77 ENVIRONMENT "${AICORE_TEST_ENV_EXTRA}")
+    endif()
     aicore_add_whitebox_test(test_gguf_keys depth)
     aicore_add_whitebox_test(test_path_util depth)
     aicore_add_whitebox_test(test_compute_mode depth)
@@ -746,12 +763,10 @@ aicore_add_capi_test(test_facedetect_capi_contract facedetect LABELS capi)
 
 aicore_add_rfdetr_whitebox_test(test_rfdetr_preprocess)
 aicore_add_rfdetr_whitebox_test(test_rfdetr_two_stage_mask)
-aicore_add_rfdetr_perf_bench()
 aicore_add_capi_test(test_rfdetr_capi_contract rfdetr)
 aicore_add_capi_test(test_dfine_capi_contract dfine)
 aicore_add_capi_test(test_rmbg_capi_contract rmbg)
 aicore_add_whitebox_test(test_rmbg_preprocess rmbg)
-aicore_add_capi_test(test_rmbg_capi_performance rmbg LABELS capi;model;gpu;performance)
 aicore_add_capi_test(test_sam3_capi_contract sam3)
 
 # Cross-catalog default-row contract (see tests/catalog/ header): locks the
@@ -760,18 +775,6 @@ aicore_add_capi_test(test_sam3_capi_contract sam3)
 # Fast, no GGUF assets.
 aicore_add_capi_test(test_model_catalog_defaults catalog)
 aicore_add_capi_test(test_shared_model_catalog catalog)
-
-# Manual real-model acceptance probe for a ggml-version worktree. It is not a
-# CTest because it requires a local SAM3 GGUF, a Vulkan-capable GPU, and takes
-# several minutes on CPU. See the source header for its exact parity gates.
-aicore_add_capi_tool(bench_sam3_backend_acceptance
-    sam3/bench_sam3_backend_acceptance.cpp
-    INCLUDE_DIRS ${AICORE_TEST_INC})
-if(TARGET Qt::Core AND TARGET Qt::Gui)
-    target_link_libraries(bench_sam3_backend_acceptance PRIVATE Qt::Core Qt::Gui)
-elseif(Qt5_FOUND)
-    target_link_libraries(bench_sam3_backend_acceptance PRIVATE Qt5::Core Qt5::Gui)
-endif()
 
 # Per-stage CPU/Vulkan divergence locator for the SAM3 ViT encoder. Manual
 # diagnostic (needs a local SAM3 GGUF + Vulkan GPU), not a CTest. The internal
@@ -1081,7 +1084,7 @@ foreach(_im_component dino lrm)
         aicore_add_registered_test(NAME test_instantmesh_${_im_component}_${_im_quant}_reference COMMAND test_instantmesh_components
             "${_im_component}" "${AICORE_TEST_ASSET_ROOT}/instantmesh_models/${_im_stem}_${_im_quant}.gguf"
             "${AICORE_INSTANTMESH_GEOMETRY_REFERENCE}" "${AICORE_TEST_DEVICE}" 4
-            "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/validation_manifest.json" "${AICORE_INSTANTMESH_GEOMETRY_BASELINE}")
+            "${CMAKE_SOURCE_DIR}/benchmarks/aicore/gates/validation_manifest.json" "${AICORE_INSTANTMESH_GEOMETRY_BASELINE}")
         set_tests_properties(test_instantmesh_${_im_component}_${_im_quant}_reference PROPERTIES
             LABELS "instantmesh;numeric;reference;model" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
         if(AICORE_TEST_ENV_EXTRA)
@@ -1106,7 +1109,7 @@ foreach(_im_quant f32 f16 q8)
             COMMAND test_instantmesh_components synth
                 "${AICORE_TEST_ASSET_ROOT}/instantmesh_models/synthesizer_${_im_quant}.gguf"
                 "${AICORE_INSTANTMESH_SYNTH_REFERENCE}" "${_im_device}" 4
-                "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/validation_manifest.json" "${AICORE_INSTANTMESH_SYNTH_BASELINE}"
+                "${CMAKE_SOURCE_DIR}/benchmarks/aicore/gates/validation_manifest.json" "${AICORE_INSTANTMESH_SYNTH_BASELINE}"
                 "${AICORE_INSTANTMESH_GEOMETRY_REFERENCE}" "${AICORE_INSTANTMESH_WEIGHT_REFERENCE}")
         set_tests_properties(test_instantmesh_synth_${_im_quant}_reference_${_im_backend}
             PROPERTIES LABELS "instantmesh;numeric;reference;model" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
@@ -1171,10 +1174,6 @@ endif()
 aicore_add_capi_test(test_sam3d_capi_contract sam3d)
 aicore_add_capi_test(test_sam3d_scene_assemble sam3d LIBS gtest_main)
 
-aicore_add_capi_tool(bench_sam3d_backend_acceptance
-    sam3d/bench_sam3d_backend_acceptance.cpp
-    INCLUDE_DIRS ${AICORE_TEST_INC})
-
 # White-box stage-bisect probe: runs cmd_e2e from a fixed condition/noise
 # directory (upstream sam3d-cli --conditions-out layout) so output
 # divergence versus the upstream reference is attributable to kernel
@@ -1202,15 +1201,12 @@ if(TARGET AICore_test)
 endif()
 
 
-# YOLO C API performance benchmark (upstream ultralytics-ggml bench matrix
-# counterpart; see tests/yolo/test_yolo_capi_performance.cpp header for the
-# timing contract). Skips (77) without AICORE_TEST_YOLO_* assets.
+# YOLO C API correctness tests; model-dependent cases retain exit-77 skips.
 function(aicore_add_yolo_capi_test name)
     cmake_parse_arguments(YCT "" "" "LIBS;LABELS" ${ARGN})
     set(_aicore_yolo_args)
     if(WIN32)
         # dirent.h is POSIX-only; 3rdparty/dirent provides the MSVC shim
-        # (test_yolo_capi_performance.cpp includes <dirent/dirent.h> there).
         list(APPEND _aicore_yolo_args LIBS 3rdparty_dirent)
     endif()
     if(YCT_LIBS)
@@ -1222,8 +1218,7 @@ function(aicore_add_yolo_capi_test name)
     aicore_add_capi_test(${name} yolo ${_aicore_yolo_args})
 endfunction()
 
-aicore_add_yolo_capi_test(test_yolo_capi_performance LABELS capi;model;gpu;performance)
-aicore_add_yolo_capi_test(test_yolo_text_model_validation LABELS capi;model;validation;performance)
+aicore_add_yolo_capi_test(test_yolo_text_model_validation LABELS capi;model;validation)
 
 # TEMPORARY probe for reproducing the yoloe/seg visualization issues
 # (delete after diagnosis).
@@ -1244,26 +1239,6 @@ aicore_add_yolo_capi_test(test_yolo_capi_parity LABELS capi;model;gpu)
 # avoidance contract). Skips (77) without AICORE_TEST_YOLO_* assets.
 aicore_add_yolo_capi_test(test_yolo_with_classes LABELS capi;model)
 
-# Full same-model/same-input matrix: CPU/CUDA/Vulkan latency plus CPU-vs-GPU
-# numeric parity for every YOLO task and f32/f16/q8_0. Missing assets skip;
-# partial assets or a missing requested backend fail with an explicit report.
-if(Python3_EXECUTABLE)
-    aicore_add_registered_test(NAME test_yolo_model_matrix
-        COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/yolo/run_yolo_model_matrix.py
-            --benchmark $<TARGET_FILE:test_yolo_capi_performance>
-            --parity $<TARGET_FILE:test_yolo_capi_parity>
-            --report ${CMAKE_BINARY_DIR}/Testing/yolo_model_matrix.json)
-    set_tests_properties(test_yolo_model_matrix PROPERTIES
-        SKIP_RETURN_CODE 77
-        LABELS "matrix;performance;parity;aicore-yolo-matrix")
-    add_custom_target(aicore-yolo-model-matrix
-        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
-            -DCONFIG=$<CONFIG> -DGROUP=aicore-yolo-matrix
-            -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
-        USES_TERMINAL VERBATIM)
-endif()
-
 # Stateful tracking is a model-free public task shared by plugins and wheels.
 aicore_add_yolo_capi_test(test_tracking_capi_contract LABELS "capi;tracking")
 
@@ -1272,7 +1247,7 @@ aicore_add_yolo_capi_test(test_tracking_capi_contract LABELS "capi;tracking")
 aicore_add_yolo_capi_test(test_yolo_capi_contract LABELS capi)
 
 # ---------------------------------------------------------------------------
-# OpenPCDet (LiDAR 3D detection) — see tests/openpcdet/bench_openpcdet_perf.cpp
+# OpenPCDet (LiDAR 3D detection) correctness probes.
 # for the manual real-asset perf/accuracy probe.
 # ---------------------------------------------------------------------------
 aicore_add_capi_test(test_openpcdet_capi_contract openpcdet)
@@ -1293,10 +1268,7 @@ endif()
 
 # Manual perf/accuracy probe (needs a local GGUF + a KITTI-format .bin sweep;
 # invoked by the validation runner with pinned assets).
-add_executable(bench_openpcdet_perf openpcdet/bench_openpcdet_perf.cpp)
-target_link_libraries(bench_openpcdet_perf PRIVATE AICore)
-_aicore_capi_link(bench_openpcdet_perf)
-_aicore_test_common(bench_openpcdet_perf NO_CTEST)
+
 
 # YOLOE visual-prompt (SAVPE) model-tier test (needs a savpe-converted
 # yoloe GGUF + prompt image; skips with 77 without
@@ -1445,8 +1417,7 @@ function(aicore_configure_model_test_assets)
             test_deeplsd_capi_load
             test_facedetect_embed_capi
             test_facedetect_contexts_capi
-            test_rmbg_capi_performance
-            test_gkd_capi_load
+                test_gkd_capi_load
             test_multi_view_recon_capi_load
             test_table_capi_e2e
             test_ocr_capi_e2e
@@ -1689,8 +1660,8 @@ foreach(tier fast model)
         USES_TERMINAL VERBATIM)
 endforeach()
 
-# Complete real-model/task regression gate. The runner discovers every model,
-# executes task-specific probes serially, and rejects missing coverage.
+# Export correctness probes for the root benchmark gate. No benchmark targets
+# or acceptance orchestration are defined in the production/test subtree.
 if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
     set(_aicore_validation_targets
         test_tagging_probe
@@ -1703,26 +1674,16 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
         test_deeplsd_capi_load
         test_facedetect_embed_capi
         test_facedetect_dense_validation
-        bench_rfdetr_perf
-        test_rmbg_capi_performance
-        bench_sam3_backend_acceptance
         test_gkd_capi_load
         test_multi_view_recon_capi_load
         test_multi_view_recon_upstream_frames
-test_multi_view_recon_upstream_images
+        test_multi_view_recon_upstream_images
         test_lingbot_capi_load
         test_reid_capi_load
-        test_yolo_capi_performance
         test_yolo_text_model_validation
         test_yolo_capi_parity)
-    list(APPEND _aicore_validation_targets bench_sam3d_backend_acceptance
+    list(APPEND _aicore_validation_targets
         test_instantmesh_components test_instantmesh_scheduler)
-    # bench_rfdetr_perf is only generated when the whitebox library exists
-    # (AICore_BUILD_WHITEBOX_TESTS); drop it from the dependency list
-    # otherwise so the gate is still runnable from a plain build.
-    if(NOT TARGET AICore_test)
-        list(REMOVE_ITEM _aicore_validation_targets bench_rfdetr_perf)
-    endif()
     # The validation runner launches C API executables directly.  Propagate the
     # Qt runtime selected at configure time so it cannot accidentally resolve a
     # compatible-but-older system Qt at test time.
@@ -1744,35 +1705,10 @@ test_multi_view_recon_upstream_images
         list(APPEND _aicore_validation_runtime_env
              "AICORE_CUDA_LIBRARY_DIR=${_aicore_cuda_lib_dir}")
     endif()
-    # External truth programs for {reference:NAME} manifest rows, e.g.
-    # "multi_view_recon_ggml=/path/to/<reference checkout>". Rows whose
-    # reference is not configured are reported skipped, which fails the gate.
-    set(AICORE_VALIDATION_REFERENCES "" CACHE STRING
-        "Semicolon list of NAME=PATH upstream references for aicore-validate-all")
-    set(_aicore_validation_reference_args)
-    foreach(_aicore_reference IN LISTS AICORE_VALIDATION_REFERENCES)
-        list(APPEND _aicore_validation_reference_args --reference "${_aicore_reference}")
-    endforeach()
-    add_custom_target(aicore-validate-all
-        COMMAND ${CMAKE_COMMAND} -E env
-                "AICORE_BUILD_CONFIG=$<CONFIG>"
-                ${_aicore_validation_runtime_env}
-                ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/validate_all.py
-                --build ${CMAKE_BINARY_DIR}
-                --assets ${AICORE_TEST_ASSET_ROOT}
-                --backend ${AICORE_TEST_DEVICE}
-                --tasks ${_aicore_enabled_tasks_csv}
-                --timeout 14400
-                ${_aicore_validation_reference_args}
-                --output ${CMAKE_BINARY_DIR}/Testing/aicore_validation.json
-        DEPENDS test_catalog_dump_urls ${_aicore_validation_targets}
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMENT "Running AICore model/task regression matrix (manifest-declared "
-                "light tier; use validate_all.py --full for the complete matrix)"
-        USES_TERMINAL
-        VERBATIM)
-
+    set_property(GLOBAL PROPERTY AICORE_VALIDATION_TARGETS
+        test_catalog_dump_urls ${_aicore_validation_targets})
+    set_property(GLOBAL PROPERTY AICORE_VALIDATION_RUNTIME_ENV
+        "${_aicore_validation_runtime_env}")
     aicore_add_registered_test(NAME test_capi_coverage_audit
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/common/test_capi_coverage_audit.py)
@@ -1797,9 +1733,15 @@ test_multi_view_recon_upstream_images
                 "AICORE_LIBRARY=$<TARGET_FILE:AICore>"
                 ${_aicore_validation_runtime_env}
                 ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_validate_all.py)
+                ${CMAKE_SOURCE_DIR}/benchmarks/aicore/gates/test_validate_all.py)
     set_tests_properties(test_aicore_validation_runner PROPERTIES
         LABELS "fast;validation")
+
+    aicore_add_registered_test(NAME test_benchmark_boundaries
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/benchmarks/contracts/check_benchmark_boundaries.py"
+            --root "${CMAKE_SOURCE_DIR}"
+        LABELS fast contract benchmark-boundary)
 
     aicore_add_registered_test(NAME test_aicore_runtime_environment
         COMMAND ${Python3_EXECUTABLE}
@@ -1809,7 +1751,7 @@ test_multi_view_recon_upstream_images
 
     aicore_add_registered_test(NAME test_yolo_parity_launcher
         COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/yolo/test_run_upstream_parity.py)
+                ${CMAKE_SOURCE_DIR}/benchmarks/aicore/tasks/yolo/test_run_upstream_parity.py)
     set_tests_properties(test_yolo_parity_launcher PROPERTIES
         LABELS "fast;validation;yolo")
 

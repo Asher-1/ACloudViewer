@@ -38,6 +38,7 @@ public:
                    int threads = 0,
                    bool generate_caption = false);
     ~TaggingSession();
+    std::string GetDevice() const;
     TaggingResult Infer(const aicore_image_view& image,
                         float threshold = -1,
                         const std::string& specified_tags = "",

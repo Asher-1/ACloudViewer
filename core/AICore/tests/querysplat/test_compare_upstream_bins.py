@@ -1,6 +1,7 @@
 """Regressions for the mandatory QuerySplat numeric acceptance boundary."""
 
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -241,6 +242,48 @@ class QuerySplatComparison(unittest.TestCase):
                                 tto_steps=0,
                                 views=4))
 
+    def test_freshness_ignores_build_outputs_but_checks_submodule_sources(self):
+        root = Path(self.directory.name)
+        source = root / "source"
+        (source / ".git").mkdir(parents=True)
+        ggml = source / "cpp_ggml/third_party/map-anything-ggml/cpp_ggml/third_party/ggml"
+        ggml.mkdir(parents=True)
+        tracked = ggml / "ggml.c"
+        tracked.write_text("/* pinned source */\n")
+        build = source / "cpp_ggml/build-other"
+        (build / "bin").mkdir(parents=True)
+        binary = build / "bin/querysplat-cli"
+        binary.write_bytes(b"reference executable")
+        (build / "CMakeCache.txt").write_text(
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + str(source / "cpp_ggml") + "\n")
+        generated = build / "cmake_install.cmake"
+        generated.write_text("# generated after the reference build\n")
+        timestamp = binary.stat().st_mtime_ns
+        os.utime(tracked, ns=(timestamp - 1, timestamp - 1))
+        os.utime(generated, ns=(timestamp + 1, timestamp + 1))
+        submodules = " pinned " + str(ggml.relative_to(source)) + "\n"
+        responses = [
+            self.comparator.REFERENCE_REVISION, "", submodules, b"", "",
+            (str(tracked.relative_to(source)) + "\0").encode()
+        ]
+        args = SimpleNamespace(reference_root=str(source),
+                               reference_binary=str(binary),
+                               tto_steps=0,
+                               views=4,
+                               encoder=None)
+        for stale in (False, True):
+            if stale:
+                os.utime(tracked, ns=(timestamp + 1, timestamp + 1))
+            message = "older than source" if stale else "requires models"
+            with self.subTest(stale=stale), patch.object(
+                    self.comparator, "REFERENCE_GGML_DIFF",
+                    self.comparator.hashlib.sha256(b"").hexdigest()), patch.object(
+                        self.comparator.subprocess, "check_output",
+                        side_effect=responses) as check, self.assertRaisesRegex(
+                            ValueError, message):
+                self.comparator.run_probe(args)
+            self.assertIn("--recurse-submodules", check.call_args.args[0])
+
     def test_tto_compares_refined_outputs_with_matching_reference_inputs(self):
         root = Path(self.directory.name)
         source = root / "source"
@@ -310,7 +353,7 @@ class QuerySplatComparison(unittest.TestCase):
             responses = [self.comparator.REFERENCE_REVISION, dirty, submodules]
             if dirty:
                 responses.append(correction)
-            responses += [b"", ""]
+            responses += [b"", "", b""]
             with self.subTest(corrected=bool(dirty)), patch.object(
                     self.comparator, "REFERENCE_GGML_DIFF",
                     self.comparator.hashlib.sha256(

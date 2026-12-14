@@ -11,6 +11,11 @@ so the runtime lowers a checked representation instead of parsing ONNX.
 The lowering contract (class count, ``reg_max``, decoder geometry, the
 preprocess of the upstream ``dfine.py`` service) is derived from the graph
 and the upstream config, never typed in by hand per model.
+
+Chinese-CLIP additionally requires ``onnxruntime==1.28.0`` and
+``onnxsim==0.4.36`` to freeze the reference wrapper's optimizer semantics.
+Hardware layout and transpose fusions are disabled; the remaining graph is
+expressed as standard operators without executing inference during conversion.
 """
 
 import argparse
@@ -51,6 +56,11 @@ def gguf_tensor_name(name: str) -> str:
 def attribute_value(attribute):
     from onnx import AttributeProto
 
+    if attribute.type == AttributeProto.TENSOR:
+        from onnx import numpy_helper
+        value = numpy_helper.to_array(attribute.t)
+        return {"dtype": attribute.t.data_type, "shape": list(value.shape),
+                "values": value.reshape(-1).tolist()}
     if attribute.type == AttributeProto.INT:
         return attribute.i
     if attribute.type == AttributeProto.FLOAT:
@@ -661,6 +671,326 @@ their names, shapes and exact payloads throughout normalization.
     return normalized, hparams
 
 
+def normalized_internimage_graph(model):
+    """Freeze shape plumbing without changing any original F32 weight bytes."""
+    import onnx
+    import onnxsim
+    from onnx import numpy_helper
+
+    inputs = list(model.graph.input)
+    original = {t.name: t for t in model.graph.initializer}
+    head_weight = original.get("head.weight")
+    head_bias = original.get("head.bias")
+    gemm = next((n for n in model.graph.node if n.op_type == "Gemm" and
+                 "output" in n.output), None)
+    if (onnxsim.__version__ != "0.4.36" or len(inputs) != 1 or
+            shape(inputs[0])[1:] != [3, 384, 384] or
+            len(model.graph.output) != 1 or gemm is None or
+            not head_weight or list(head_weight.dims) != [1000, 1920] or
+            not head_bias or list(head_bias.dims) != [1000] or
+            any(n.domain not in ("", "ai.onnx") for n in model.graph.node)):
+        fail("InternImage source input/head/output/domain contract differs")
+    normalized, valid = onnxsim.simplify(
+        model, overwrite_input_shapes={inputs[0].name: [1, 3, 384, 384]},
+        check_n=0, perform_optimization=False)
+    retained = {t.name: t for t in normalized.graph.initializer}
+    for name, tensor in original.items():
+        if name not in retained:
+            normalized.graph.initializer.append(tensor)
+        elif (tensor.data_type != retained[name].data_type or
+              list(tensor.dims) != list(retained[name].dims) or
+              numpy_helper.to_array(tensor).tobytes() !=
+              numpy_helper.to_array(retained[name]).tobytes()):
+            fail("InternImage normalization changed an original initializer")
+    if not valid or sum(n.op_type == "GridSample"
+                        for n in normalized.graph.node) != 37:
+        fail("InternImage DCNv3 sampling topology differs")
+    # The frozen export leaves Gemm output dimensions symbolic even though the
+    # exact classifier head tensors pin the shape to [1, 1000].
+    output_shape = normalized.graph.output[0].type.tensor_type.shape
+    if len(output_shape.dim) != 2:
+        fail("InternImage classifier output rank differs")
+    output_shape.dim[0].dim_value = 1
+    output_shape.dim[1].dim_value = 1000
+    onnx.checker.check_model(normalized)
+    return normalized, {
+        "dfine.task": "classify",
+        "dfine.eval_spatial_size": 384,
+        "dfine.input_height": 384,
+        "dfine.input_width": 384,
+        "dfine.num_classes": 1000,
+        "dfine.preprocess.resize": "opencv_linear_rgb_imagenet",
+        "dfine.preprocess.mean": [0.485, 0.456, 0.406],
+        "dfine.preprocess.std": [0.229, 0.224, 0.225],
+        "dfine.source.normalizer": "onnxsim-0.4.36-constant-only",
+        "dfine.source.learned_payloads_retained": True,
+    }
+
+
+def normalized_chinese_clip_graph(model, text):
+    """Freeze the reference wrapper's ORT graph, then promote its payloads."""
+    import tempfile
+    import numpy as np
+    import onnx
+    import onnxsim
+    import onnxruntime as ort
+    from onnx import helper, numpy_helper
+
+    expected = [1, 52] if text else [1, 3, 224, 224]
+    if (onnxsim.__version__ != "0.4.36" or
+        [shape(v) for v in model.graph.input] != [expected] or
+        [shape(v) for v in model.graph.output] != [[1, 512]] or
+            any(n.domain not in ("", "ai.onnx") for n in model.graph.node)):
+        fail("Chinese-CLIP input/output/domain contract differs")
+    # The frozen wrapper enables ORT optimization. In 1.28.0 its F16
+    # SimplifiedLayerNorm fusion uses epsilon=1e-5, whereas the unfused
+    # export contains 1.1920929e-7. Preserve that execution contract rather
+    # than silently changing constants in the original ONNX graph. Session
+    # construction serializes the graph only; conversion runs no inference.
+    if ort.__version__ != "1.28.0":
+        fail("Chinese-CLIP reference graph requires onnxruntime 1.28.0")
+    with tempfile.TemporaryDirectory(prefix="chinese-clip-") as directory:
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 4
+        options.inter_op_num_threads = 1
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.optimized_model_filepath = str(
+            Path(directory) / "optimized.onnx")
+        session = ort.InferenceSession(
+            model.SerializeToString(),
+            options,
+            providers=["CPUExecutionProvider"],
+            disabled_optimizers=["NchwcTransformer", "MatmulTransposeFusion"])
+        model = onnx.load(options.optimized_model_filepath)
+        del session
+
+    # Express optimizer fusions with standard ops already owned by dfine.
+    nodes = []
+    for index, node in enumerate(model.graph.node):
+        attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        prefix = f"acv_clip_{index}"
+        if node.op_type == "SimplifiedLayerNormalization":
+            axis = attrs.get("axis", -1)
+            if axis != -1 or len(node.output) != 1:
+                fail("Chinese-CLIP simplified layer norm contract differs")
+            for suffix, value in (("power", 2.), ("epsilon", attrs["epsilon"])):
+                model.graph.initializer.append(
+                    numpy_helper.from_array(np.array(value, np.float32),
+                                            prefix + "_" + suffix))
+            for op, inputs, output, attributes in (("Pow", [
+                    node.input[0], prefix + "_power"
+            ], "squared", {}), ("ReduceMean", [
+                    prefix + "_squared"
+            ], "variance", {
+                    "axes": [-1],
+                    "keepdims": 1
+            }), ("Add", [prefix + "_variance", prefix + "_epsilon"], "shifted",
+                 {}), ("Sqrt", [prefix + "_shifted"], "std",
+                       {}), ("Div", [node.input[0],
+                                     prefix + "_std"], "normalized", {})):
+                nodes.append(
+                    helper.make_node(op,
+                                     inputs, [prefix + "_" + output],
+                                     name=prefix + "_" + output,
+                                     **attributes))
+            nodes.append(
+                helper.make_node("Mul", [prefix + "_normalized", node.input[1]],
+                                 list(node.output),
+                                 name=node.name))
+        elif node.op_type == "Gemm":
+            if any(
+                    attrs.get(k, default) != default
+                    for k, default in (("transA", 0), ("alpha", 1.),
+                                       ("beta", 1.))) or attrs.get(
+                                           "transB", 0) not in (0, 1) or len(
+                                               node.input) != 3:
+                fail("Chinese-CLIP optimized Gemm contract differs")
+            right = node.input[1]
+            if attrs.get("transB", 0):
+                right = prefix + "_weight_transpose"
+                nodes.append(
+                    helper.make_node("Transpose", [node.input[1]], [right],
+                                     name=right,
+                                     perm=[1, 0]))
+            nodes.append(
+                helper.make_node("MatMul", [node.input[0], right],
+                                 [prefix + "_matmul"],
+                                 name=prefix + "_matmul"))
+            nodes.append(
+                helper.make_node("Add", [prefix + "_matmul", node.input[2]],
+                                 list(node.output),
+                                 name=node.name))
+        else:
+            nodes.append(node)
+    del model.graph.node[:]
+    model.graph.node.extend(nodes)
+    if any(n.domain not in ("", "ai.onnx") for n in nodes):
+        fail("Chinese-CLIP optimized graph contains a private operator")
+    for tensor in list(model.graph.initializer) + [
+            a.t
+            for n in model.graph.node
+            for a in n.attribute
+            if a.type == onnx.AttributeProto.TENSOR
+    ]:
+        if tensor.data_type == onnx.TensorProto.FLOAT16:
+            tensor.CopyFrom(
+                numpy_helper.from_array(
+                    numpy_helper.to_array(tensor).astype(np.float32),
+                    tensor.name))
+    del model.graph.value_info[:]
+    for value in list(model.graph.output):
+        if value.type.tensor_type.elem_type == onnx.TensorProto.FLOAT16:
+            value.type.tensor_type.elem_type = onnx.TensorProto.FLOAT
+    nodes = []
+    for index, node in enumerate(model.graph.node):
+        if node.op_type == "Cast":
+            for attr in node.attribute:
+                if attr.name == "to" and attr.i == onnx.TensorProto.FLOAT16:
+                    output = node.output[0]
+                    node.output[0] = f"acv_clip_round_{index}"
+                    nodes.append(node)
+                    nodes.append(
+                        helper.make_node("Cast", [node.output[0]], [output],
+                                         name=f"acv_clip_promote_{index}",
+                                         to=1))
+                    break
+            else:
+                nodes.append(node)
+        else:
+            nodes.append(node)
+    del model.graph.node[:]
+    model.graph.node.extend(nodes)
+    normalized, valid = onnxsim.simplify(model,
+                                         check_n=0,
+                                         perform_optimization=False)
+    if not valid:
+        fail("Chinese-CLIP constant normalization failed")
+    onnx.checker.check_model(normalized)
+    return normalized, {
+        "dfine.task":
+            "clip_text" if text else "clip_image",
+        "dfine.eval_spatial_size":
+            224,
+        "dfine.num_classes":
+            1,
+        "dfine.clip.embedding_size":
+            512,
+        "dfine.clip.context_length":
+            52,
+        "dfine.source.normalizer":
+            "ort-1.28.0-all-portable-onnxsim-0.4.36-constant-only",
+        "dfine.source.weight_promotion":
+            "lossless-f16-to-f32",
+        "dfine.source.activation_precision":
+            "f32-with-ort-f16-cast-boundaries",
+    }
+
+
+def normalized_rtmdet_pose_graph(model, pose):
+    """Freeze only batch/constant plumbing; retain embedded NMS and RTMO DCC."""
+    import onnx
+    import onnxsim
+    from onnx import numpy_helper
+
+    inputs = [v for v in model.graph.input]
+    expected = ["dets", "keypoints" if pose else "labels"]
+    if onnxsim.__version__ != "0.4.36" or len(inputs) != 1 or \
+            shape(inputs[0])[1:] != [3, 640, 640] or \
+            [v.name for v in model.graph.output] != expected:
+        fail("RTMDet/RTMO source input/output contract differs")
+    original = {t.name: t for t in model.graph.initializer}
+    normalized, valid = onnxsim.simplify(
+        model, overwrite_input_shapes={inputs[0].name: [1, 3, 640, 640]},
+        check_n=0, perform_optimization=False)
+    retained = {t.name: t for t in normalized.graph.initializer}
+    for name, tensor in original.items():
+        if name not in retained:
+            normalized.graph.initializer.append(tensor)
+        elif tensor.data_type == onnx.TensorProto.FLOAT and (
+                list(tensor.dims) != list(retained[name].dims) or
+                numpy_helper.to_array(tensor).tobytes() !=
+                numpy_helper.to_array(retained[name]).tobytes()):
+            fail("RTMDet/RTMO normalization changed an F32 initializer")
+    if not valid or sum(n.op_type == "NonMaxSuppression"
+                        for n in normalized.graph.node) != 1:
+        fail("RTMDet/RTMO embedded NMS contract differs")
+    onnx.checker.check_model(normalized)
+    return normalized, {
+        "dfine.task": "pose" if pose else "detect",
+        "dfine.eval_spatial_size": 640,
+        "dfine.input_height": 640,
+        "dfine.input_width": 640,
+        "dfine.num_classes": 17 if pose else 1,
+        "dfine.preprocess.resize": "opencv_linear_rgb_top_left_pad_114",
+        "dfine.preprocess.mean": [0., 0., 0.] if pose else
+                                 [103.53, 116.28, 123.675],
+        "dfine.preprocess.std": [1., 1., 1.] if pose else
+                                [57.375, 57.12, 58.395],
+        "dfine.postprocess.box_format": "xyxy",
+        "dfine.postprocess.nms": "embedded_onnx",
+        "dfine.postprocess.score_comparison": "greater",
+        "dfine.source.normalizer": "onnxsim-0.4.36-constant-only",
+        "dfine.source.learned_payloads_retained": True,
+    }
+
+
+def normalized_pose_graph(model):
+    """Freeze the audited DWPose batch axis without changing F32 payloads."""
+    import onnx
+    import onnxsim
+    from onnx import numpy_helper
+
+    if onnxsim.__version__ != "0.4.36" or \
+            [v.name for v in model.graph.input] != ["input"] or \
+            shape(model.graph.input[0])[1:] != [3, 384, 288] or \
+            [v.name for v in model.graph.output] != ["simcc_x", "simcc_y"]:
+        fail("DWPose source input/output contract differs")
+    original = {t.name: (tuple(t.dims), numpy_helper.to_array(t).tobytes())
+                for t in model.graph.initializer
+                if t.data_type == onnx.TensorProto.FLOAT}
+    normalized, valid = onnxsim.simplify(
+        model, overwrite_input_shapes={"input": [1, 3, 384, 288]},
+        check_n=0, perform_optimization=False)
+    retained = {t.name: (tuple(t.dims), numpy_helper.to_array(t).tobytes())
+                for t in normalized.graph.initializer}
+    if not valid or any(retained.get(k) != v for k, v in original.items()):
+        fail("DWPose normalization changed F32 payloads")
+    # This export retains symbolic output annotations after onnxsim. Audit
+    # actual source execution before freezing those annotations for batch 1.
+    import numpy as np
+    import onnxruntime as ort
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 4
+    options.inter_op_num_threads = 1
+    reference = ort.InferenceSession(model.SerializeToString(), options,
+                                     providers=["CPUExecutionProvider"])
+    outputs = reference.run(None, {"input": np.zeros((1, 3, 384, 288), np.float32)})
+    expected = [[1, 133, 576], [1, 133, 768]]
+    if [list(v.shape) for v in outputs] != expected:
+        fail("DWPose source SimCC dimensions differ")
+    for value, dimensions in zip([normalized.graph.input[0]] +
+                                 list(normalized.graph.output),
+                                 [[1, 3, 384, 288]] + expected):
+        for dim, extent in zip(value.type.tensor_type.shape.dim, dimensions):
+            dim.ClearField("dim_param")
+            dim.dim_value = extent
+    onnx.checker.check_model(normalized)
+    return normalized, {
+        "dfine.task": "pose",
+        "dfine.eval_spatial_size": 384,
+        "dfine.input_height": 384,
+        "dfine.input_width": 288,
+        "dfine.num_classes": 133,
+        "dfine.preprocess.resize": "opencv_affine_bgr_1.25",
+        "dfine.preprocess.mean": [123.675, 116.28, 103.53],
+        "dfine.preprocess.std": [58.395, 57.12, 57.375],
+        "dfine.pose.simcc_split_ratio": 2.0,
+        "dfine.pose.padding": 1.25,
+        "dfine.source.normalizer": "onnxsim-0.4.36",
+        "dfine.source.learned_payloads_retained": True,
+    }
+
+
 def normalized_detection_graph(model, config):
     """Normalize static shape plumbing offline, retaining all learned payloads."""
     import onnx
@@ -932,19 +1262,83 @@ def main() -> int:
             "conversion needs development-only packages onnx, numpy, PyYAML "
             f"and gguf: {exc}") from exc
 
-    model = onnx.load(str(args.model), load_external_data=False)
+    for external in source.get("external_files", []) if source else []:
+        path = args.model.parent / external["file"]
+        if path.name != external["file"] or sha256(path) != external["sha256"]:
+            fail("external ONNX payload SHA-256 mismatch")
+    model = onnx.load(str(args.model), load_external_data=True)
     config = args.upstream / (source.get("config_file", sources["classes_yaml"])
                               if source else sources["classes_yaml"])
     if (source and source.get("config_sha256") and
             sha256(config) != source["config_sha256"]):
         raise SystemExit("upstream config SHA-256 mismatch")
-    classes, threshold = load_classes(config)
-    if source and source.get("adapter") in ("rtdetrv2", "deimv2", "damo_yolo",
+    import yaml
+    recipe = yaml.safe_load(config.read_text())
+    clip = source and source.get("task") in ("clip_text", "clip_image")
+    classification = source and source.get("task") == "classify"
+    lane = source and source.get("task") == "lane"
+    pose = source and source.get("task") == "pose"
+    dwpose_detector = source and source.get("recipe_type") == "yolox_dwpose"
+    rtmdet_pose = source and source.get("recipe_type") == "rtmdet_pose"
+    if clip:
+        classes, threshold = ["embedding"], 0.0
+        if recipe["model_type"] != "cn_clip" or recipe["model_arch"] != "ViT-B-16":
+            fail("Chinese-CLIP recipe differs")
+    elif classification:
+        classes, threshold = recipe["classes"], 0.0
+        if isinstance(classes, dict):
+            if list(classes) != list(range(1000)):
+                fail("InternImage class IDs must be contiguous and ordered")
+            classes = list(classes.values())
+        if recipe["type"] != "internimage_cls" or len(classes) != 1000:
+            fail("InternImage class catalog differs")
+    elif lane:
+        classes, threshold = ["lane"], recipe["conf_threshold"]
+    elif rtmdet_pose:
+        classes = recipe["keypoints"] if pose else ["person"]
+        threshold = recipe["kpt_threshold"] if pose else recipe["score_threshold"]
+    elif pose:
+        classes, threshold = [str(i) for i in range(133)], 0.3
+    elif dwpose_detector:
+        classes, threshold = recipe["det_classes"], 0.3
+        recipe = dict(recipe, type="yolox", classes=classes, p6=False,
+                      iou_threshold=recipe["nms_threshold"])
+    else:
+        classes, threshold = load_classes(config)
+    if clip:
+        model, hparams = normalized_chinese_clip_graph(
+            model, source["task"] == "clip_text")
+    elif classification:
+        model, hparams = normalized_internimage_graph(model)
+    elif lane:
+        if (recipe["type"] != "clrnet" or
+                [shape(v) for v in model.graph.input] != [[1, 3, 320, 800]] or
+                [shape(v) for v in model.graph.output] != [[1, 192, 78]]):
+            fail("CLRNet input/output contract differs")
+        hparams = {
+            "dfine.task": "lane", "dfine.eval_spatial_size": 800,
+            "dfine.num_classes": 1, "dfine.input_height": 320,
+            "dfine.input_width": 800,
+            "dfine.preprocess.resize": "opencv_linear_clrnet_crop_bgr",
+            "dfine.lane.cut_height": recipe["cut_height"],
+            "dfine.lane.image_width": recipe["image_width"],
+            "dfine.lane.image_height": recipe["image_height"],
+            "dfine.lane.n_offsets": recipe["n_offsets"],
+            "dfine.lane.n_strips": recipe["n_offsets"] - 1,
+            "dfine.lane.sample_y": list(range(710, 150, -10)),
+            "dfine.lane.max_lanes": recipe["max_lanes"],
+            "dfine.lane.nms_threshold": float(recipe["nms_threshold"]),
+        }
+    elif rtmdet_pose:
+        model, hparams = normalized_rtmdet_pose_graph(model, pose)
+    elif pose:
+        model, hparams = normalized_pose_graph(model)
+    elif source and source.get("adapter") in ("rtdetrv2", "deimv2", "damo_yolo",
                                             "u_rtdetr", "rtdetr", "yolox",
                                             "yolo_nas", "rio_detr"):
         import yaml
         model, hparams = normalized_detection_graph(
-            model, yaml.safe_load(config.read_text()))
+            model, recipe)
     elif source and source.get("task") == "segment":
         import yaml
         hparams = segmentation_hparams(model,
@@ -984,6 +1378,19 @@ def main() -> int:
             writer.add_string("dfine.source.config_sha256",
                               source["config_sha256"])
     writer.add_string("dfine.variant", args.variant)
+    if clip:
+        for i, external in enumerate(source["external_files"]):
+            writer.add_string(f"dfine.source.external.{i}.sha256", external["sha256"])
+        if source["task"] == "clip_text":
+            vocab = args.upstream / source["vocab_file"]
+            if sha256(vocab) != source["vocab_sha256"]:
+                fail("Chinese-CLIP vocabulary SHA-256 mismatch")
+            with vocab.open(encoding="utf-8") as stream:
+                tokens = [line.strip() for line in stream]
+            if len(tokens) != 21128:
+                fail("Chinese-CLIP vocabulary must contain 21128 lines")
+            writer.add_array("tokenizer.ggml.tokens", tokens)
+            writer.add_string("dfine.source.vocab_sha256", source["vocab_sha256"])
     writer.add_uint32("dfine.onnx.ir_version", model.ir_version)
     writer.add_array("dfine.onnx.opsets", [
         f"{item.domain or 'ai.onnx'}:{item.version}"
@@ -992,7 +1399,8 @@ def main() -> int:
     writer.add_array("dfine.graph.inputs", [
         json.dumps({
             "name": value.name,
-            "shape": shape(value)
+            "shape": shape(value),
+            "dtype": value.type.tensor_type.elem_type
         },
                    separators=(",", ":")) for value in graph_inputs
     ])
@@ -1032,6 +1440,8 @@ def main() -> int:
             writer.add_float32(key, value)
         elif isinstance(value, str):
             writer.add_string(key, value)
+        elif isinstance(value, list):
+            writer.add_array(key, value)
         else:
             raise SystemExit(f"unsupported hyperparameter {key}={value!r}")
 
@@ -1039,24 +1449,30 @@ def main() -> int:
     # [Cout, Cin, kh, kw] becomes ne [kw, kh, Cin, Cout] (the ggml im2col
     # layout) and a MatMul weight [in, out] becomes ne [out, in] (mul_mat).
     # The arrays are therefore written exactly as exported.
+    payload_hashes = {}
     for item in model.graph.initializer:
         array = numpy_helper_to_array(item)
-        # GGML folds the unit batch of rank-five constants. The logical
-        # shape above and every payload byte remain identical to the export.
-        if array.ndim == 5 and array.shape[0] == 1:
-            array = array.reshape(array.shape[1:])
+        # Preserve row-major bytes while packing leading logical axes into
+        # the outermost GGML dimension. initializer_shapes retains every axis.
         if array.ndim > 4:
-            fail(f"initializer rank is not representable: {item.name}")
+            array = array.reshape((-1,) + array.shape[-3:])
         if array.dtype == np.float64:
             array = array.astype(np.float32)
         elif array.dtype not in (np.float32, np.int64, np.int32):
             array = array.astype(np.float32)
+        payload_hashes[gguf_tensor_name(item.name)] = hashlib.sha256(
+            array.tobytes()).hexdigest()
         writer.add_tensor(gguf_tensor_name(item.name), array)
 
     writer.write_header_to_file()
     writer.write_kv_data_to_file()
     writer.write_tensors_to_file()
     writer.close()
+    reader = gguf.GGUFReader(str(args.output))
+    roundtrip = {t.name: hashlib.sha256(t.data.tobytes()).hexdigest()
+                 for t in reader.tensors}
+    if roundtrip != payload_hashes:
+        fail("GGUF tensor payload round-trip SHA-256 mismatch")
     print(f"{args.output}: {len(model.graph.node)} nodes, "
           f"{len(model.graph.initializer)} tensors, "
           f"{hparams['dfine.num_classes']} classes, "

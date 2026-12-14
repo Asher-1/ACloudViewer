@@ -487,10 +487,15 @@ def run_probe(args):
                 "QuerySplat reference submodule has unpinned changes")
     if not ggml_diff:
         raise ValueError("QuerySplat reference ggml submodule is uninitialized")
-    # Cover all compiled source/headers and the pinned CMake patch inputs.
-    # Build outputs live outside the source checkout; checking is O(files).
+    # Cover tracked source/headers and pinned CMake inputs in all submodules.
+    # An ignored in-tree build may contain newer generated CMake/source files.
+    source_files = subprocess.check_output([
+        "git", "-C",
+        str(source), "ls-files", "--recurse-submodules", "-z", "--", "cpp_ggml"
+    ]).decode().split("\0")
     built = binary.stat().st_mtime_ns
-    for path in (source / "cpp_ggml").rglob("*"):
+    for name in filter(None, source_files):
+        path = source / name
         if path.is_file() and (
                 path.suffix
                 in (".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".hxx", ".inl",

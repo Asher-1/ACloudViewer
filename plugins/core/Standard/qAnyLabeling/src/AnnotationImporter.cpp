@@ -703,7 +703,7 @@ CocoImport importCoco(const QByteArray& json, CocoFormat format) {
                                        .toVariant()
                                        .toString()
                                        .toInt() != 0;
-        QJsonArray imageShapes = shapes.value(imageId);
+        QJsonArray& imageShapes = shapes[imageId];
         auto appendShape = [&](const QString& shapeType,
                                const QJsonArray& points,
                                const QJsonValue& group,
@@ -755,7 +755,6 @@ CocoImport importCoco(const QByteArray& json, CocoFormat format) {
             };
             if (segmentationValue.isObject()) {
                 if (!appendRle(segmentationValue.toObject())) return result;
-                shapes.insert(imageId, imageShapes);
                 continue;
             }
             const QJsonArray segmentations = segmentationValue.toArray();
@@ -874,7 +873,6 @@ CocoImport importCoco(const QByteArray& json, CocoFormat format) {
                 }
             }
         }
-        shapes.insert(imageId, imageShapes);
     }
     for (auto it = imageNames.cbegin(); it != imageNames.cend(); ++it) {
         QJsonObject document = result.documents.value(it.value());
@@ -949,9 +947,15 @@ AnnotationImport importMask(const QImage& mask,
         return result;
     }
     QVector<QVector<int>> positions(labels.size());
+    const bool directPixels = mask.format() == QImage::Format_RGB32 ||
+                              mask.format() == QImage::Format_ARGB32;
     for (int y = 0; y < height; ++y) {
+        const QRgb* row =
+                directPixels
+                        ? reinterpret_cast<const QRgb*>(mask.constScanLine(y))
+                        : nullptr;
         for (int x = 0; x < width; ++x) {
-            const QRgb source = mask.pixel(x, y);
+            const QRgb source = row ? row[x] : mask.pixel(x, y);
             const int intensity = qGray(source);
             const QRgb color =
                     gray ? qRgb(intensity, intensity, intensity)

@@ -96,6 +96,7 @@ public:
     ModelLoader() = default;
     ~ModelLoader();
     bool load(const std::string& path);
+    bool has_recognizer() const;
     const FaceConfig& config() const { return cfg_; }
     void set_detection_thresholds(float confidence, float iou) {
         cfg_.det_score_thresh = confidence;
