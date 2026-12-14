@@ -1117,8 +1117,21 @@ void AnnotationWorker::infer(const QString& modelPath,
                 m_clipClasses = prompt.clipClasses;
             }
         }
+        QStringList texts;
+        if (textPrompt) {
+            // Upstream prefers commas to periods and preserves the first
+            // occurrence of each nonempty, trimmed text prompt.
+            const QChar separator = prompt.text.contains(QLatin1Char(','))
+                                            ? QLatin1Char(',')
+                                            : QLatin1Char('.');
+            for (const QString& part : prompt.text.split(separator)) {
+                const QString text = part.trimmed();
+                if (!text.isEmpty() && !texts.contains(text))
+                    texts.append(text);
+            }
+        }
         if (!prompt.automaticMasks &&
-            (textPrompt ? prompt.text.isEmpty()
+            (textPrompt ? texts.isEmpty()
                         : (prompt.positive.isEmpty() &&
                            prompt.negative.isEmpty() && !prompt.useBox &&
                            prompt.rois.isEmpty()))) {
@@ -1132,10 +1145,11 @@ void AnnotationWorker::infer(const QString& modelPath,
                 positive.push_back({float(point.x()), float(point.y())});
             for (const QPointF& point : prompt.negative)
                 negative.push_back({float(point.x()), float(point.y())});
-            const int promptCount =
-                    prompt.automaticMasks || prompt.rois.isEmpty()
-                            ? 1
-                            : prompt.rois.size();
+            const int promptCount = prompt.automaticMasks ? 1
+                                    : textPrompt          ? texts.size()
+                                    : prompt.rois.isEmpty()
+                                            ? 1
+                                            : prompt.rois.size();
             for (int roi = 0; roi < promptCount; ++roi) {
                 aicore_sam3_seg_result* segment = nullptr;
                 if (prompt.automaticMasks) {
@@ -1147,10 +1161,20 @@ void AnnotationWorker::infer(const QString& modelPath,
                     segment = aicore_sam3_generate_masks_image_view(
                             context, &options, &view);
                 } else if (textPrompt) {
-                    const QByteArray text = prompt.text.toUtf8();
+                    const QByteArray text = texts.at(roi).toUtf8();
                     aicore_sam3_pcs_prompt request{};
                     request.text = text.constData();
+                    aicore_sam3_box exemplar{};
+                    if (!prompt.exemplarBoxes.isEmpty()) {
+                        const QRectF box = prompt.exemplarBoxes.first();
+                        exemplar = {float(box.left()), float(box.top()),
+                                    float(box.right()), float(box.bottom())};
+                        request.pos_exemplars = &exemplar;
+                        request.n_pos_exemplars = 1;
+                    }
                     request.score_threshold = float(confidence);
+                    // The original SAM3 wrapper filters scores without NMS.
+                    request.nms_threshold = 1.0f;
                     segment = aicore_sam3_segment_pcs_rgb(
                             context, &request, rgb.constBits(), rgb.width(),
                             rgb.height(), size_t(rgb.bytesPerLine()));
@@ -1280,7 +1304,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                                 prompt.automaticMasks
                                         ? QStringLiteral("object%1")
                                                   .arg(result.shapes.size() + 1)
-                                : textPrompt ? prompt.text
+                                : textPrompt ? texts.at(roi)
                                 : !prompt.rois.isEmpty() &&
                                                 roi < prompt.roiLabels.size() &&
                                                 !prompt.roiLabels.at(roi)

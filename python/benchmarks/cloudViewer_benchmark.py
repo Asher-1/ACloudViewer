@@ -40,8 +40,8 @@ def list_float_dtypes():
 
 def to_numpy_dtype(dtype: o3c.Dtype):
     conversions = {
-        o3c.bool8: np.bool8,  # np.bool deprecated
-        o3c.bool: np.bool8,  # o3c.bool is an alias for o3c.bool8
+        o3c.bool8: np.bool_,
+        o3c.bool: np.bool_,  # o3c.bool is an alias for o3c.bool8
         o3c.int8: np.int8,
         o3c.uint8: np.uint8,
         o3c.int16: np.int16,

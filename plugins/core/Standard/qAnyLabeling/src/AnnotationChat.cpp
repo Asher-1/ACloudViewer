@@ -3027,6 +3027,7 @@ public:
         m_preview = new QLabel(imageContainer);
         m_preview->setObjectName("VQAImagePreview");
         m_preview->setAlignment(Qt::AlignCenter);
+        m_preview->installEventFilter(this);
         imageLayout->addWidget(m_preview, 1);
         leftLayout->addWidget(imageContainer, 1);
         auto* navigation = new QHBoxLayout;
@@ -3304,6 +3305,8 @@ protected:
         }
     }
     bool eventFilter(QObject* object, QEvent* event) override {
+        if (object == m_preview && event->type() == QEvent::Resize)
+            updatePreview();
         if (object == m_page && event->type() == QEvent::KeyPress) {
             const auto* key = static_cast<QKeyEvent*>(event);
             if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
@@ -3320,10 +3323,6 @@ protected:
             }
         }
         return QDialog::eventFilter(object, event);
-    }
-    void resizeEvent(QResizeEvent* event) override {
-        QDialog::resizeEvent(event);
-        if (m_preview) updatePreview();
     }
     void closeEvent(QCloseEvent* event) override {
         cancelRequest();
@@ -3579,10 +3578,14 @@ private:
         loadValues();
     }
     void updatePreview() {
-        m_preview->setPixmap(QPixmap::fromImage(m_current.image)
-                                     .scaled(m_preview->size(),
-                                             Qt::KeepAspectRatio,
-                                             Qt::SmoothTransformation));
+        const auto available = m_preview->size() - QSize(10, 10);
+        if (m_current.image.isNull()) {
+            m_preview->clear();
+        } else if (available.width() > 0 && available.height() > 0) {
+            m_preview->setPixmap(QPixmap::fromImage(m_current.image)
+                                         .scaled(available, Qt::KeepAspectRatio,
+                                                 Qt::SmoothTransformation));
+        }
     }
     void updateNavigation() {
         const auto files = m_files();

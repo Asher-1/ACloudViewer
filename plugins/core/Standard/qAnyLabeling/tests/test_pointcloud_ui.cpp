@@ -2523,7 +2523,7 @@ TEST_F(PointCloudWorkspaceTest,
         const QDir fixture(fixturePath);
         window.openFile(fixture.filePath("velodyne/000008.bin"));
         ASSERT_TRUE(window.loadClassDefinitions(
-                fixture.filePath("../../pointcloud_classes.json"), &error));
+                fixture.filePath("../pointcloud_classes.json"), &error));
         objects->setCurrentRow(0);
         ASSERT_TRUE(trigger("CuboidFocus"));
         PointCloudCameraSource fixtureCamera;

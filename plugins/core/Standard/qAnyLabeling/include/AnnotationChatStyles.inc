@@ -6196,6 +6196,124 @@ static const char* const style_text_271[] = {
 };
 // anylabeling/views/labeling/widgets/classes_filter_dialog.py SHA-256 f0ed3afb0f84ac4ca9d91b8c23d0d212339d976fab99ab2482b04a6ef55d913d
 // anylabeling/views/labeling/widgets/searchable_model_dropdown.py SHA-256 79227b16f7dfdf6476e80028e79eb25673577ee8437f4110accdefd302346325
+static const char* const style_text_272[] = {
+    R"chatstyle(
+        QScrollArea {
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar:horizontal {
+            background-color: transparent;
+            height: 6px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #c1c1c1;
+            border-radius: 3px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:horizontal,
+        QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page:horizontal,
+        QScrollBar::sub-page:horizontal {
+            background-color: transparent;
+        }
+        QScrollBar:vertical {
+            background-color: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #c1c1c1;
+            border-radius: 3px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {
+            height: 0;
+            width: 0;
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar::up-arrow:vertical,
+        QScrollBar::down-arrow:vertical {
+            width: 0;
+            height: 0;
+            image: none;
+        }
+        QScrollBar::add-page:vertical,
+        QScrollBar::sub-page:vertical {
+            background-color: transparent;
+        }
+)chatstyle",
+};
+static const char* const style_text_273[] = {
+    R"chatstyle(
+        QScrollArea {
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar:horizontal {
+            background-color: transparent;
+            height: 6px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #48484a;
+            border-radius: 3px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:horizontal,
+        QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page:horizontal,
+        QScrollBar::sub-page:horizontal {
+            background-color: transparent;
+        }
+        QScrollBar:vertical {
+            background-color: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #48484a;
+            border-radius: 3px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {
+            height: 0;
+            width: 0;
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar::up-arrow:vertical,
+        QScrollBar::down-arrow:vertical {
+            width: 0;
+            height: 0;
+            image: none;
+        }
+        QScrollBar::add-page:vertical,
+        QScrollBar::sub-page:vertical {
+            background-color: transparent;
+        }
+)chatstyle",
+};
 static const Style styles[] = {
 {"dialog", {style_text_0, 1}, {style_text_1, 1}},
 {"menu", {style_text_2, 1}, {style_text_3, 1}},
@@ -6333,4 +6451,5 @@ static const Style styles[] = {
 {"pointcloud_theme_selection_text", {style_text_266, 1}, {style_text_267, 1}},
 {"classes_filter_list", {style_text_268, 1}, {style_text_269, 1}},
 {"classes_filter_search", {style_text_270, 1}, {style_text_271, 1}},
+{"workspace_toolbar_scroll_area", {style_text_272, 1}, {style_text_273, 1}},
 };

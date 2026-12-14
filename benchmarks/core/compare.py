@@ -50,7 +50,8 @@ def compare(baseline, candidate, threshold=5, noise_floor=0.1):
                 "verdict") == "INCOMPLETE" else "failures"
             result[key].append(name + " verdict: " +
                                str(receipt.get("verdict")))
-    for key in ("host", "platform", "build_type", "cpu_affinity", "gpu_info"):
+    for key in ("host", "platform", "build_type", "compiler", "cpu_model",
+                "cpu_affinity", "gpu_info"):
         if key == "gpu_info" and candidate.get("protocol",
                                                {}).get("backend") == "cpu":
             continue

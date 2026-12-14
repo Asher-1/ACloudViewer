@@ -21,13 +21,11 @@ namespace t {
 namespace pipelines {
 namespace registration {
 
-data::BunnyMesh pointcloud_ply;
-static const std::string path = pointcloud_ply.GetPath();
-
 void LegacyComputeFPFHFeature(benchmark::State& state,
                               utility::optional<int> max_nn,
                               utility::optional<double> radius,
                               utility::optional<double> ratio_indices) {
+    const std::string path = data::BunnyMesh().GetPath();
     auto pcd =
             cloudViewer::io::CreatePointCloudFromFile(path)->UniformDownSample(
                     3);
@@ -73,6 +71,7 @@ void ComputeFPFHFeature(benchmark::State& state,
                         utility::optional<int> max_nn,
                         utility::optional<double> radius,
                         utility::optional<double> ratio_indices) {
+    const std::string path = data::BunnyMesh().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd);
     pcd = pcd.To(device).UniformDownSample(3);

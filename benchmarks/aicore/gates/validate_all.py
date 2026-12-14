@@ -20,8 +20,8 @@ import fnmatch
 import hashlib
 import json
 import math
-import multiprocessing
 import os
+import pickle
 import platform
 import re
 import shutil
@@ -29,10 +29,11 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -1754,23 +1755,22 @@ def expand_specs(
                 bundle_model_filter_active = True
         light_globs = raw.get("light_globs") or []
         light_active = not full and task in tiered and light_globs
+        model_patterns = light_globs if light_active else (
+            [raw["model_glob"]] if isinstance(raw.get("model_glob"), str) else
+            list(raw.get("model_glob") or []))
         scenario_owned: set[Path] = set()
         if not model_filter:
             # "Every catalog model has a consumer" is a full-matrix contract;
             # an explicit --models selection narrows the audit to the user's
             # list, exactly like the tier narrows it.
             owned_patterns = light_globs if light_active else raw.get(
-                "owned_globs",
-                raw.get("covered_globs", [raw.get("model_glob", "")]))
+                "owned_globs", raw.get("covered_globs", model_patterns))
             for pattern in filter(None, owned_patterns):
                 scenario_owned.update(
                     path for path in existing_files(args.assets, pattern)
                     if not scenario_glob_excluded(path, raw))
         owned[task].update(scenario_owned)
 
-        model_patterns = light_globs if light_active else (
-            [raw["model_glob"]] if isinstance(raw.get("model_glob"), str) else
-            list(raw.get("model_glob") or []))
         models: list[Path] = []
         for pattern in model_patterns:
             models.extend(existing_files(args.assets, pattern))
@@ -3427,6 +3427,36 @@ def prepare_validation_assets(args: argparse.Namespace, manifest: dict[str,
             specs, diagnostics, input_summary, input_failures)
 
 
+def prepare_validation_assets_isolated(args, manifest, selected, catalog):
+    # One waited interpreter owns native asset runtimes. A multiprocessing spawn
+    # pool also creates a resource tracker that can outlive its foreground owner.
+    with tempfile.TemporaryDirectory(prefix="aicore-assets-") as temporary:
+        request = Path(temporary) / "request.pickle"
+        result = Path(temporary) / "result.pickle"
+        # These private temporary files contain only data written by this owner.
+        with request.open("wb") as stream:
+            pickle.dump(
+                (args, manifest, selected, [vars(asset) for asset in catalog]),
+                stream)
+        process = subprocess.run([
+            sys.executable,
+            str(Path(__file__).resolve()), "--prepare-assets-worker",
+            str(request),
+            str(result)
+        ],
+                                 check=False)
+        if process.returncode:
+            raise RuntimeError(
+                f"asset preparation worker exited {process.returncode}")
+        if not result.is_file():
+            raise RuntimeError("asset preparation worker produced no result")
+        with result.open("rb") as stream:
+            prepared = pickle.load(stream)
+        prepared[0] = [ModelAsset(**asset) for asset in prepared[0]]
+        prepared[4] = [RunSpec(**spec) for spec in prepared[4]]
+        return prepared
+
+
 def main() -> int:
     args = parse_args()
     manifest_identity: dict[str, Any] = {}
@@ -3518,11 +3548,8 @@ def main() -> int:
                 for failure in contract_failures:
                     print(f"- {failure}", file=sys.stderr)
                 return preflight_failed("accuracy_contract", contract_failures)
-        with ProcessPoolExecutor(
-                max_workers=1,
-                mp_context=multiprocessing.get_context("spawn")) as pool:
-            prepared = pool.submit(prepare_validation_assets, args, manifest,
-                                   selected, catalog).result()
+        prepared = prepare_validation_assets_isolated(args, manifest, selected,
+                                                      catalog)
         (catalog, candidate_assets_identity, cache_summary, cache_failures,
          specs, diagnostics, input_summary, input_failures) = prepared
     except (OSError, RuntimeError, ValueError) as error:
@@ -3950,4 +3977,16 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if len(sys.argv) == 4 and sys.argv[1] == "--prepare-assets-worker":
+        with Path(sys.argv[2]).open("rb") as stream:
+            args, manifest, selected, catalog = pickle.load(stream)
+        prepared = list(
+            prepare_validation_assets(
+                args, manifest, selected,
+                [ModelAsset(**asset) for asset in catalog]))
+        prepared[0] = [vars(asset) for asset in prepared[0]]
+        prepared[4] = [vars(spec) for spec in prepared[4]]
+        with Path(sys.argv[3]).open("wb") as stream:
+            pickle.dump(prepared, stream)
+    else:
+        raise SystemExit(main())

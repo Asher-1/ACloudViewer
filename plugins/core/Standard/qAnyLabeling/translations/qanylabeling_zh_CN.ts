@@ -53,6 +53,30 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Fill Opacity</source>
+            <translation>填充透明度</translation>
+        </message>
+        <message>
+            <source>Keep this value when switching images</source>
+            <translation>切换图像时保持此值</translation>
+        </message>
+        <message>
+            <source>Status</source>
+            <translation>状态</translation>
+        </message>
+        <message>
+            <source>Pending</source>
+            <translation>待审核</translation>
+        </message>
+        <message>
+            <source>Passed</source>
+            <translation>已通过</translation>
+        </message>
+        <message>
+            <source>Failed</source>
+            <translation>未通过</translation>
+        </message>
+        <message>
             <source>Custom file</source>
             <translation>自定义文件</translation>
         </message>
@@ -5390,6 +5414,42 @@ Failed: %3</source>
             <location filename="../src/AnnotationWorker.cpp" line="1774" />
             <source>object</source>
             <translation>对象</translation>
+        </message>
+        <message>
+            <source>Image grid</source>
+            <translation>图像网格</translation>
+        </message>
+        <message>
+            <source>Adjust image grid opacity.</source>
+            <translation>调整图像网格不透明度。</translation>
+        </message>
+        <message>
+            <source>Grid settings</source>
+            <translation>网格设置</translation>
+        </message>
+        <message>
+            <source>Show grid labels</source>
+            <translation>显示网格标签</translation>
+        </message>
+        <message>
+            <source>Size:</source>
+            <translation>大小：</translation>
+        </message>
+        <message>
+            <source>Color:</source>
+            <translation>颜色：</translation>
+        </message>
+        <message>
+            <source>Red</source>
+            <translation>红色</translation>
+        </message>
+        <message>
+            <source>Green</source>
+            <translation>绿色</translation>
+        </message>
+        <message>
+            <source>Blue</source>
+            <translation>蓝色</translation>
         </message>
     </context>
     <context>

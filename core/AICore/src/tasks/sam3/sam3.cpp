@@ -4511,6 +4511,10 @@ static struct ggml_tensor* sam3_attn_ext(
     // Original ONNX exports round the scale before the softmax reduction.
     if (onnx_f32) {
         scores = ggml_scale(ctx, scores, scale);
+        if (mask) {
+            scores = ggml_add(ctx, scores, ggml_cast(ctx, mask, GGML_TYPE_F32));
+            mask = nullptr;
+        }
         scale = 1.0f;
     }
     scores = ggml_soft_max_ext(ctx, scores, mask, scale, 0.0f);
@@ -5092,12 +5096,15 @@ static struct ggml_tensor* sam3_text_block_forward(
     const int NH = hp.text_heads;  // 16
     const int HD = E / NH;         // 64
     const int64_t L = x->ne[1];    // sequence length
+    const bool onnx_f32 =
+            sam3_backend_is_cuda() && blk.attn_in_proj_w->type == GGML_TYPE_F32;
 
     auto* shortcut = x;
-    x = sam3_layer_norm(ctx, x, blk.ln1_w, blk.ln1_b);
+    x = sam3_layer_norm(ctx, x, blk.ln1_w, blk.ln1_b, onnx_f32);
     sam3_name_tensorf(x, "text_block_%02d_after_ln1", block_idx);
 
     auto* qkv = ggml_mul_mat(ctx, blk.attn_in_proj_w, x);
+    if (onnx_f32) ggml_mul_mat_set_hint(qkv, GGML_HINT_ONNX_F32);
     qkv = ggml_add(ctx, qkv, blk.attn_in_proj_b);
     sam3_name_tensorf(qkv, "text_block_%02d_qkv", block_idx);
 
@@ -5124,11 +5131,16 @@ static struct ggml_tensor* sam3_text_block_forward(
                      3);  // non-contiguous; flash_attn uses strides
 
     float scale = 1.0f / sqrtf((float)HD);
-    auto* attn_out =
-            sam3_attn_ext(ctx, Q, K, V, causal_mask, scale, 0.0f, 0.0f, true);
+    if (onnx_f32) {
+        const float factor = sqrtf(scale);
+        scale = factor * factor;
+    }
+    auto* attn_out = sam3_attn_ext(ctx, Q, K, V, causal_mask, scale, 0.0f, 0.0f,
+                                   true, onnx_f32);
     x = ggml_reshape_2d(ctx, attn_out, E, L);
 
     x = ggml_mul_mat(ctx, blk.attn_out_proj_w, x);
+    if (onnx_f32) ggml_mul_mat_set_hint(x, GGML_HINT_ONNX_F32);
     x = ggml_add(ctx, x, blk.attn_out_proj_b);
 
     if (blk.ls1) {
@@ -5140,15 +5152,18 @@ static struct ggml_tensor* sam3_text_block_forward(
     sam3_name_tensorf(x, "text_block_%02d_after_attn_residual", block_idx);
 
     shortcut = x;
-    x = sam3_layer_norm(ctx, x, blk.ln2_w, blk.ln2_b);
+    x = sam3_layer_norm(ctx, x, blk.ln2_w, blk.ln2_b, onnx_f32);
     sam3_name_tensorf(x, "text_block_%02d_after_ln2", block_idx);
 
     x = ggml_mul_mat(ctx, blk.mlp_fc1_w, x);
+    if (onnx_f32) ggml_mul_mat_set_hint(x, GGML_HINT_ONNX_F32);
     x = ggml_add(ctx, x, blk.mlp_fc1_b);
     sam3_name_tensorf(x, "text_block_%02d_mlp_fc1", block_idx);
     x = ggml_gelu_erf(ctx, x);
+    if (onnx_f32) ggml_elementwise_set_hint(x, GGML_HINT_ONNX_F32);
     sam3_name_tensorf(x, "text_block_%02d_mlp_gelu", block_idx);
     x = ggml_mul_mat(ctx, blk.mlp_fc2_w, x);
+    if (onnx_f32) ggml_mul_mat_set_hint(x, GGML_HINT_ONNX_F32);
     x = ggml_add(ctx, x, blk.mlp_fc2_b);
 
     if (blk.ls2) {
@@ -5187,11 +5202,16 @@ static struct ggml_tensor* sam3_build_text_encoder_graph(
         x = sam3_text_block_forward(ctx, x, enc.blocks[i], hp, causal_mask, i);
     }
 
-    x = sam3_layer_norm(ctx, x, enc.ln_final_w, enc.ln_final_b);
+    const bool onnx_f32 =
+            sam3_backend_is_cuda() && enc.ln_final_w->type == GGML_TYPE_F32;
+    x = sam3_layer_norm(ctx, x, enc.ln_final_w, enc.ln_final_b, onnx_f32);
     ggml_set_name(x, "text_final_ln");
 
     // Resizer: project 1024 → 256
     x = ggml_mul_mat(ctx, enc.resizer_w, x);
+    if (sam3_backend_is_cuda() && enc.resizer_w->type == GGML_TYPE_F32) {
+        ggml_mul_mat_set_hint(x, GGML_HINT_ONNX_F32);
+    }
     x = ggml_add(ctx, x, enc.resizer_b);
     ggml_set_name(x, "text_features_2d");
 
@@ -8640,6 +8660,8 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
                                           int img_h,
                                           sam3_geom_inputs& inputs) {
     const auto& ge = model.geom_enc;
+    const bool onnx_f32 =
+            sam3_backend_is_cuda() && model.weight_type == GGML_TYPE_F32;
     const int D = model.hparams.neck_dim;
     const int H = static_cast<int>(std::sqrt(img_feats->ne[1]));
     GGML_ASSERT(H * H == img_feats->ne[1] && img_w > 0 && img_h > 0);
@@ -8659,7 +8681,7 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
     ggml_tensor* boxes = nullptr;
     if (n_boxes) {
         auto* normed = sam3_layer_norm(ctx, img_feats, ge.img_pre_norm_w,
-                                       ge.img_pre_norm_b);
+                                       ge.img_pre_norm_b, onnx_f32);
         normed = ggml_reshape_2d(ctx, normed, D, H * H);
         ggml_set_name(normed, "geom_img_pre_norm");
         std::vector<float> divisors(64);
@@ -8783,7 +8805,8 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
     auto* tokens =
             boxes ? ggml_concat(ctx, boxes, ge.cls_token, 1) : ge.cls_token;
     auto* projected = linear(tokens, ge.post_proj_w, ge.post_proj_b);
-    auto* result = sam3_layer_norm(ctx, projected, ge.norm_w, ge.norm_b);
+    auto* result =
+            sam3_layer_norm(ctx, projected, ge.norm_w, ge.norm_b, onnx_f32);
     ggml_set_name(result, "geom_post_final_proj");
     return result;
 }
@@ -8803,6 +8826,8 @@ static sam3_geom_result sam3_build_geom_enc_graph(
         int img_h,
         sam3_geom_inputs& inputs) {
     const auto& ge = model.geom_enc;
+    const bool onnx_f32 =
+            sam3_backend_is_cuda() && model.weight_type == GGML_TYPE_F32;
     const int D = model.hparams.neck_dim;  // 256
     const int n_heads = 8;
     const int n_boxes =
@@ -8819,7 +8844,8 @@ static sam3_geom_result sam3_build_geom_enc_graph(
         // 1. Self-attention (pre-norm, pos_enc_at_attn=False)
         {
             auto* shortcut = x;
-            auto* xn = sam3_layer_norm(ctx, x, ly.norm1_w, ly.norm1_b);
+            auto* xn =
+                    sam3_layer_norm(ctx, x, ly.norm1_w, ly.norm1_b, onnx_f32);
 
             // Q = K = V = norm(x) — no positional encoding at self-attention
             auto* Q = ggml_add(
@@ -8871,7 +8897,8 @@ static sam3_geom_result sam3_build_geom_enc_graph(
         // 2. Cross-attention (pre-norm, Q from x, K from img+PE, V from img)
         {
             auto* shortcut = x;
-            auto* xn = sam3_layer_norm(ctx, x, ly.norm2_w, ly.norm2_b);
+            auto* xn =
+                    sam3_layer_norm(ctx, x, ly.norm2_w, ly.norm2_b, onnx_f32);
 
             // Q from normalized geometry tokens (no pos)
             // K from image features + PE
@@ -8917,7 +8944,8 @@ static sam3_geom_result sam3_build_geom_enc_graph(
         // 3. FFN (pre-norm, ReLU)
         {
             auto* shortcut = x;
-            auto* xn = sam3_layer_norm(ctx, x, ly.norm3_w, ly.norm3_b);
+            auto* xn =
+                    sam3_layer_norm(ctx, x, ly.norm3_w, ly.norm3_b, onnx_f32);
             auto* ffn = ggml_mul_mat(ctx, ly.ffn_fc1_w, xn);
             ffn = ggml_add(ctx, ffn, ly.ffn_fc1_b);
             ffn = ggml_relu(ctx, ffn);
@@ -8929,7 +8957,7 @@ static sam3_geom_result sam3_build_geom_enc_graph(
     }
 
     // Final encode norm
-    x = sam3_layer_norm(ctx, x, ge.encode_norm_w, ge.encode_norm_b);
+    x = sam3_layer_norm(ctx, x, ge.encode_norm_w, ge.encode_norm_b, onnx_f32);
     ggml_set_name(x, "geom_output");
     ggml_set_output(x);
 
@@ -10953,11 +10981,6 @@ static sam3_box sam3_cxcywh_to_xyxy(
     box.y0 = (cy - h * 0.5f) * img_h;
     box.x1 = (cx + w * 0.5f) * img_w;
     box.y1 = (cy + h * 0.5f) * img_h;
-    // Clamp to image bounds
-    box.x0 = std::max(0.0f, std::min(box.x0, (float)img_w));
-    box.y0 = std::max(0.0f, std::min(box.y0, (float)img_h));
-    box.x1 = std::max(0.0f, std::min(box.x1, (float)img_w));
-    box.y1 = std::max(0.0f, std::min(box.y1, (float)img_h));
     return box;
 }
 
@@ -11156,6 +11179,23 @@ sam3_result sam3_segment_pcs(sam3_state& state,
 
         auto* graph = ggml_new_graph_custom(ctx, 4096, false);
         ggml_build_forward_expand(graph, gr.geo_feats);
+        if (sam3_backend_is_cuda() && model.weight_type == GGML_TYPE_F32) {
+            // ONNX GEMM uses NN cuBLAS reduction; batched attention retains
+            // its separate layout and arithmetic contract.
+            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                auto* node = ggml_graph_node(graph, i);
+                if (node->op != GGML_OP_MUL_MAT) continue;
+                const auto* a = node->src[0];
+                const auto* b = node->src[1];
+                if (a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 &&
+                    ggml_is_contiguous(a) && ggml_is_contiguous(b) &&
+                    a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 &&
+                    b->ne[3] == 1) {
+                    ggml_prec_set_acc(node, GGML_PREC_F32);
+                    ggml_mul_mat_set_hint(node, GGML_HINT_ONNX_F32);
+                }
+            }
+        }
 
         auto* alloc = ggml_gallocr_new(
                 ggml_backend_get_default_buffer_type(model.backend));
@@ -11541,6 +11581,8 @@ sam3_result sam3_segment_pcs(sam3_state& state,
     }
 
     auto keep = sam3_nms(dets, params.nms_threshold);
+    // Filtering retains decoder query order, as in the source PCS output.
+    std::sort(keep.begin(), keep.end());
     for (int i = 0; i < (int)keep.size(); ++i) {
         dets[keep[i]].instance_id = i + 1;
         result.detections.push_back(std::move(dets[keep[i]]));

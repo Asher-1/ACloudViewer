@@ -629,13 +629,13 @@ void AnnotationWindow::openImageClassifier() {
     // Upstream canvas_adjustment.status_buttons[status].toggled mirrors the
     // canvas-panel check controls onto these buttons.
     if (m_checkStatePass)
-        connect(m_checkStatePass, &QToolButton::toggled, &dialog,
+        connect(m_checkStatePass, &QRadioButton::toggled, &dialog,
                 [statusPassed](bool on) { statusPassed->setChecked(on); });
     if (m_checkStateFail)
-        connect(m_checkStateFail, &QToolButton::toggled, &dialog,
+        connect(m_checkStateFail, &QRadioButton::toggled, &dialog,
                 [statusFailed](bool on) { statusFailed->setChecked(on); });
     if (m_checkStatePending)
-        connect(m_checkStatePending, &QToolButton::toggled, &dialog,
+        connect(m_checkStatePending, &QRadioButton::toggled, &dialog,
                 [statusPending](bool on) { statusPending->setChecked(on); });
     auto* right = new QWidget(splitter);
     auto* layout = new QVBoxLayout(right);

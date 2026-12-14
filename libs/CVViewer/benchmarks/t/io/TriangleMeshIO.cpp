@@ -17,10 +17,8 @@ namespace cloudViewer {
 namespace t {
 namespace geometry {
 
-data::KnotMesh knot_data;
-
-void IOReadLegacyTriangleMesh(benchmark::State& state,
-                              const std::string& input_file_path) {
+void IOReadLegacyTriangleMesh(benchmark::State& state) {
+    const std::string input_file_path = data::KnotMesh().GetPath();
     ccMesh mesh;
     cloudViewer::io::ReadTriangleMesh(input_file_path, mesh);
 
@@ -29,8 +27,8 @@ void IOReadLegacyTriangleMesh(benchmark::State& state,
     }
 }
 
-void IOReadTensorTriangleMesh(benchmark::State& state,
-                              const std::string& input_file_path) {
+void IOReadTensorTriangleMesh(benchmark::State& state) {
+    const std::string input_file_path = data::KnotMesh().GetPath();
     t::geometry::TriangleMesh mesh;
     t::io::ReadTriangleMesh(input_file_path, mesh);
 
@@ -39,10 +37,12 @@ void IOReadTensorTriangleMesh(benchmark::State& state,
     }
 }
 
-BENCHMARK_CAPTURE(IOReadLegacyTriangleMesh, CPU, knot_data.GetPath())
+BENCHMARK(IOReadLegacyTriangleMesh)
+        ->Name("IOReadLegacyTriangleMesh/CPU")
         ->Unit(benchmark::kMillisecond);
 
-BENCHMARK_CAPTURE(IOReadTensorTriangleMesh, CPU, knot_data.GetPath())
+BENCHMARK(IOReadTensorTriangleMesh)
+        ->Name("IOReadTensorTriangleMesh/CPU")
         ->Unit(benchmark::kMillisecond);
 
 }  // namespace geometry

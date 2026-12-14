@@ -346,3 +346,44 @@ print('Repeated GUI runs and last-window shutdown completed', flush=True)
                             text=True,
                             timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or not os.getenv("DISPLAY") or
+                    os.getenv("CLOUDVIEWER_TEST_RUN_HEAVY") != "1",
+                    reason="GUI lifecycle needs an opted-in Linux display")
+@pytest.mark.parametrize("exit_stage",
+                         ["before_run", "during_run", "after_run"])
+def test_gui_exception_exit(exit_stage):
+    # An uncaught Python exception must not turn into a native shutdown crash.
+    script = r"""
+import sys
+import time
+from cloudViewer.visualization import gui, rendering
+
+stage = sys.argv[1]
+app = gui.Application.instance
+app.initialize()
+window = app.create_window('Exception exit', 320, 240)
+scene = gui.SceneWidget()
+scene.scene = rendering.CloudViewerScene(window.renderer)
+window.add_child(scene)
+window.set_on_layout(lambda context: setattr(scene, 'frame', window.content_rect))
+started = time.monotonic()
+def tick():
+    if time.monotonic() - started > .3:
+        if stage == 'during_run':
+            raise RuntimeError('expected GUI exception: ' + stage)
+        window.close()
+    return True
+window.set_on_tick_event(tick)
+if stage == 'before_run':
+    raise RuntimeError('expected GUI exception: ' + stage)
+app.run()
+raise RuntimeError('expected GUI exception: ' + stage)
+"""
+    result = subprocess.run([sys.executable, "-c", script, exit_stage],
+                            capture_output=True,
+                            text=True,
+                            timeout=30)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "RuntimeError: expected GUI exception: " + exit_stage in result.stderr

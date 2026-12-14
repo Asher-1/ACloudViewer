@@ -55,6 +55,12 @@ class DfineOriginalFixtureTests(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             cls.probes[row['id']] = module
+        path = (REPO_ROOT / 'benchmarks/aicore/tasks/dfine/'
+                'probe_chinese_clip_parity.py')
+        spec = importlib.util.spec_from_file_location('chinese_clip', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        cls.probes['chinese_clip'] = module
 
     def test_registered_reports_fail_on_missing_nonfinite_and_failed_metrics(
             self):
@@ -147,6 +153,43 @@ class DfineOriginalFixtureTests(unittest.TestCase):
                         self.assertEqual(failure.exception.code, 2)
                         self.assertIn(message, errors.getvalue())
                         library.assert_not_called()
+
+    def test_chinese_clip_rejects_empty_and_wrong_identity_before_loading(self):
+        probe = self.probes['chinese_clip']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            for role in ('image', 'text'):
+                (root / ('chinese_clip_vit_b16_' + role + '-source-f32.gguf')
+                ).write_bytes(role.encode())
+            base = [
+                'probe', '--lib',
+                str(root / 'absent.so'), '--cache',
+                str(root), '--manifest',
+                str(manifest), '--backend', 'cuda', '--report',
+                str(root / 'report.json')
+            ]
+            valid = dict(fixture_classes=['fixture'],
+                         cases=[dict(name='image')])
+            cases = [({}, [], 'at least one'),
+                     (dict(valid, cases=[]), [], 'at least one'),
+                     (dict(valid, fixture_classes=[]), [], 'at least one'),
+                     (valid, ['--manifest-sha256',
+                              '0' * 64], 'manifest SHA-256 mismatch'),
+                     (valid, ['--model-sha256',
+                              '0' * 64], 'model SHA-256 mismatch'),
+                     (valid, ['--threads', '0'], 'must be positive')]
+            for fixtures, extra, message in cases:
+                manifest.write_text(json.dumps(fixtures))
+                with self.subTest(message=message), \
+                        mock.patch.object(sys, 'argv', base + extra), \
+                        mock.patch.object(probe.C, 'CDLL') as library, \
+                        mock.patch('sys.stderr', new_callable=io.StringIO) as errors:
+                    with self.assertRaises(SystemExit) as failure:
+                        probe.main()
+                    self.assertEqual(failure.exception.code, 2)
+                    self.assertIn(message, errors.getvalue())
+                    library.assert_not_called()
 
 
 class SamFamilyCapabilityTests(unittest.TestCase):
@@ -1101,15 +1144,15 @@ class ValidateAllTests(unittest.TestCase):
                         str(output), "--backend", "cpu", "--full", "--offline",
                         "--repeats", "1"
                     ]
-                    # Keep the mocked asset service in this process; spawn
-                    # reloads the module without these fixture mocks.
+                    # Keep the mocked asset service in this process; the
+                    # isolated worker reloads without these fixture mocks.
                     with mock.patch.dict(os.environ), \
                          mock.patch.object(sys, "argv", argv), \
                          mock.patch.object(VALIDATE_ALL, "REPO_ROOT", root), \
                          mock.patch.object(VALIDATE_ALL, "read_catalog_stdout", return_value=""), \
                          mock.patch.object(VALIDATE_ALL, "NativeAssets"), \
                          mock.patch.object(VALIDATE_ALL, "_ASSET_SERVICE"), \
-                         mock.patch.object(VALIDATE_ALL, "ProcessPoolExecutor", side_effect=lambda **_: VALIDATE_ALL.ThreadPoolExecutor(max_workers=1)), \
+                         mock.patch.object(VALIDATE_ALL, "prepare_validation_assets_isolated", side_effect=VALIDATE_ALL.prepare_validation_assets), \
                          mock.patch("sys.stdout", new_callable=io.StringIO):
                         result = VALIDATE_ALL.main()
                     report = json.loads(output.read_text())
@@ -3536,6 +3579,63 @@ class ValidateAllTests(unittest.TestCase):
                                trellis_steps=1,
                                gpu_idle_timeout=60.0,
                                full=full)
+
+    def test_asset_preparation_isolated_worker_leaves_parent_runtime_unloaded(
+            self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            args = self.tier_args(root / "assets", root, full=True)
+            args.candidate_assets = None
+            args.output = root / "report.json"
+            args.offline = True
+            args.download_timeout = 1
+            args.download_retries = 0
+            args.download_jobs = 1
+            with mock.patch.object(VALIDATE_ALL, "_ASSET_SERVICE", None), \
+                    mock.patch.dict(os.environ, {"AICORE_LIBRARY": "parent-value"}):
+                prepared = VALIDATE_ALL.prepare_validation_assets_isolated(
+                    args, {
+                        "tasks": [],
+                        "scenarios": []
+                    }, set(), [])
+                self.assertIsNone(VALIDATE_ALL._ASSET_SERVICE)
+                self.assertEqual(os.environ["AICORE_LIBRARY"], "parent-value")
+            self.assertEqual(len(prepared), 8)
+            self.assertEqual(prepared[0], [])
+            self.assertEqual(prepared[4], [])
+
+    def test_asset_preparation_worker_failure_or_missing_result_fails_closed(
+            self):
+        for code, message in ((7, "exited 7"), (0, "produced no result")):
+            with self.subTest(code=code), mock.patch.object(
+                    VALIDATE_ALL.subprocess,
+                    "run",
+                    return_value=SimpleNamespace(returncode=code)):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    VALIDATE_ALL.prepare_validation_assets_isolated(
+                        SimpleNamespace(), {}, set(), [])
+
+    def test_list_model_globs_expand_owned_assets_without_nested_patterns(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assets = root / "assets"
+            (assets / "demo_models").mkdir(parents=True)
+            for name in ("tiny_q8.gguf", "heavy_f16.gguf"):
+                (assets / "demo_models" / name).write_bytes(b"GGUF")
+            manifest = self.tier_manifest()
+            manifest["scenarios"] = manifest["scenarios"][:1]
+            manifest["scenarios"][0]["model_glob"] = [
+                "demo_models/tiny_q8.gguf", "demo_models/heavy_f16.gguf"
+            ]
+            args = self.tier_args(assets, root, full=True)
+            args.tasks = "demo"
+            specs, diagnostics = VALIDATE_ALL.expand_specs(
+                manifest, args, root / "reports")
+            self.assertEqual(
+                {spec.key for spec in specs},
+                {"demo/demo/tiny_q8.gguf", "demo/demo/heavy_f16.gguf"})
+            self.assertEqual(diagnostics["missing_assets"], [])
+            self.assertEqual(diagnostics["uncovered_assets"], [])
 
     def test_light_tier_runs_only_declared_light_subset(self):
         with tempfile.TemporaryDirectory() as temp:

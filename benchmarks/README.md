@@ -6,6 +6,11 @@ Opt in with `-DBUILD_BENCHMARKS=ON`. Google Benchmark remains owned by the
 existing `3rdparty/benchmark` integration; CVViewer's executable stays in its
 existing directory. AICore's micro executable uses only public C headers.
 
+The root adds the existing `libs/CVViewer/benchmarks` source directory after
+the production targets are available. CVViewer no longer starts a second
+benchmark subtree from its production CMake owner. Its C++ and existing
+`python/benchmarks/core` entries share the root catalog, runner and reports.
+
 ## Registration and build
 
 Include `Benchmarks.cmake` before component directories. Owners register a
@@ -40,8 +45,9 @@ establish execution, not controlled speedup.
 
 The default suite is hermetic: device/catalog queries, options, cancellation,
 and device scheduling. Assets are never implicitly downloaded by the C++ suite.
-Explicit model paths enable seven vision APIs: YOLO detection, RMBG alpha
-matting, ALIKED features, depth, RF-DETR, D-FINE and face detection.
+Explicit model paths enable vision APIs including YOLO detection, RMBG alpha
+matting, ALIKED features, depth, RF-DETR, D-FINE and face detection; see
+Phase 1 coverage below for the additional SAM3, table and OCR hot paths.
 Use `--aicore-{yolo,rmbg,aliked,depth,rfdetr,dfine,facedetect}-model=<path>`
 (one flag per task). Paths relative to `--aicore-data-root` are supported. Model execution
 uses two warmups, borrowed RGB views, typed results and common timing validity
@@ -60,12 +66,13 @@ build/bin/benchmarks/benchmarks_aicore --aicore-device=vulkan \
 ## Python installed wheel
 
 The isolated Python entry checks an installed AICore-enabled `cloudViewer`.
-It never loads an in-tree extension via PYTHONPATH. `micro` enumerates the five
-public device/catalog APIs; `models` selects native recipes through the
-installed `_selection` owner, prepares them through `prepare_examples`, and
-calls `run_recipe`. Each recipe call includes construction; these are recipe
-measurements, not persistent-session throughput. Receipts preserve native
-load/inference/total timings and report wrapper overhead, p50/p95/mean, FPS
+It never loads an in-tree extension via PYTHONPATH. `micro` measures the
+available public runtime/device/catalog operations; `models` selects native
+recipes through the installed `_selection` owner, prepares them through
+`prepare_examples` when online, and calls `run_recipe`. Each recipe call includes
+construction; these are recipe measurements, not persistent-session throughput.
+Receipts preserve native load/inference/total timings and report wrapper overhead,
+p50/p95/mean, FPS
 and process-lifetime peak RSS where available.
 
 ```sh
@@ -78,7 +85,7 @@ python3 benchmarks/core/runner.py --suite aicore --mode both \
 
 `RunPython.cmake MODE=both` means Python micro plus models; root runner
 `--mode both` means paired C++/Python micro. Use `--lanes` to override explicitly:
-`cpp_micro,cpp_gate,python_micro,python_models,cvviewer_micro,cvviewer_python`.
+`cpp_micro,cpp_gate,python_micro,python_session,python_models,cvviewer_micro,cvviewer_python`.
 `--verify-runtime-identity` compares installed AICore and ggml SHA-256 values
 with `--build`; on Linux it replays the packager's `patchelf --set-rpath
 $ORIGIN` on disposable copies only. Originals are never modified.
@@ -89,8 +96,9 @@ its C++ micro-suite. An installed wheel cannot be switched by
 `--baseline-build` for Python-only lanes: capture the old wheel with
 `--baseline <before.json>` instead.
 
-`--offline` on Python models returns INCOMPLETE before preparing assets. It
-never silently downloads. Use native gate offline validation for cached assets.
+`--offline` on Python models verifies the complete selected local model/sample
+asset closure and bypasses download preparation. Missing assets produce
+INCOMPLETE before execution; complete cached recipes run without downloading.
 
 ## Numerical matrix and A/B
 
@@ -313,10 +321,11 @@ The runner records AICore/ggml hashes in runtime search-path order, including
 external library directories, and fails if those files change during execution.
 Use private runtime copies for a capture pair when another build can replace
 shared libraries; retain the before/after hashes with both captures.
-Comparisons reject conflicting known build types and conflicting known GPU
-identity on non-CPU backends. Every Python row and repeated C++ row records
-population CV and interpolated IQR; CV above 10% produces an informational
-noisy-metrics warning. Noise never suppresses regression failures. Resource
+Comparisons reject conflicting known build types, compiler identities, CPU
+models, and conflicting known GPU identity on non-CPU backends. Every Python
+row and repeated C++ row records population CV and interpolated IQR; CV above
+10% produces an informational noisy-metrics warning. Noise never suppresses
+regression failures. Resource
 limited desktop runs verify execution and reporting only; they are not
 controlled performance comparisons or model-accuracy acceptance.
 
@@ -362,8 +371,8 @@ controlled performance claims require a separate controlled A/B run.
 
 ## Multi-view and qAnyLabeling annotation suites
 
-The root catalog covers `aicore`, `cvviewer`, `vtkengine`, `multiview`, and
-`annotation` when their production dependencies are enabled. `multiview`
+The root catalog covers `aicore`, `cvviewer`, `vtkengine`, `multiview`,
+`annotation`, and `reconstruction` when their production dependencies are enabled. `multiview`
 requires `BUILD_GUI`, the VTK backend, and the production layout sources. Its
 OpenGL micro executable measures split/close lifecycle, shared-scene rendering,
 linked cameras with synchronization checks, qualified cross-view selection,
@@ -406,3 +415,79 @@ fail on real timing variation and do not establish a controlled speedup.
 The ownership guard also scans VtkEngine, app, and qAnyLabeling sources for
 accidental Google Benchmark dependencies or benchmark executable declarations.
 Existing correctness probes stay in their owning test trees.
+
+## Native CI smoke coverage
+
+The existing Ubuntu CPU app matrix (focal, jammy, noble, resolute), macOS
+conda app lane, and Windows CPU/CUDA Release app cells opt in with
+`CI_BUILD_BENCHMARKS=ON`. App helpers default to ON for native CPU/CUDA builds;
+wheel helpers retain OFF. The Ubuntu headless correctness lane also
+explicitly configures `BUILD_BENCHMARKS=ON`.
+
+These lanes build all enabled native micro suites through
+`benchmarks/Run.cmake` and execute `--preset smoke --backend cpu` without model
+assets, excluding graphics entries. Docker runners with an exposed NVIDIA GPU
+also execute a separate CVViewer CUDA smoke receipt. Reports, raw Google
+Benchmark JSON, process logs, and generated catalogs
+are retained as CI artifacts, including on failure. This is native API/runtime
+execution coverage. The separate CUDA receipt covers CVViewer Tensor execution;
+neither smoke receipt establishes model accuracy or controlled performance A/B.
+CI wiring alone does not establish
+that any platform has passed; inspect fresh same-revision job receipts.
+
+### Backend coverage and Open3D alignment
+
+Open3D's native CI helper enables `BUILD_BENCHMARKS`; its wheel helpers disable
+it. Its benchmark target follows the compiled CPU/CUDA/SYCL configuration.
+The reference workflows compile that target but do not run a multi-backend
+benchmark timing gate. ACloudViewer follows the native/wheel switch policy
+and additionally runs native smoke measurements. The CMake option itself
+still defaults to OFF outside the CI helpers.
+
+CVViewer Tensor benchmarks support CPU and CUDA; they have no Vulkan or Metal
+Tensor implementation. `--suite cvviewer --backend cuda` discovers the native
+names, intersects the requested filter with CUDA captures, and fails if none
+match. Python selects CUDA device parameters and synchronizes completion inside
+each timed sample. A request for an unsupported backend fails rather than
+recording CPU work under a GPU label. The smoke preset selects small,
+download-free Tensor operations.
+
+Dataset-backed CVViewer cases prepare their inputs when the selected benchmark
+starts, outside its timed loop. Listing the binary and running the smoke preset
+do not construct datasets during static initialization. Native I/O output stays
+in the suite's build directory. Read cases prepare their own files, so filtering
+to a read case does not require a preceding write case. Tensor voxel-downsample
+names include CPU/CUDA to keep backend selection and report identities unique.
+
+AICore model benchmarks and numerical gates support the production
+CUDA/Vulkan/Metal backends independently of CVViewer Tensor. For example:
+
+```sh
+python3 benchmarks/core/runner.py --suite cvviewer --mode micro \
+  --build /path/to/cuda-build --backend cuda --preset smoke \
+  --output /tmp/cvviewer-cuda.json
+python3 benchmarks/core/runner.py --suite aicore --mode gate \
+  --build /path/to/vulkan-build --backend vulkan --tasks yolo,rmbg \
+  --jobs 1 --threads 4 --output /tmp/aicore-vulkan.json
+```
+
+The Ubuntu CUDA workflow's manual `gpu_benchmarks` input enables a serialized
+CUDA/Vulkan gate matrix on a `[self-hosted, linux, x64, gpu]` runner with the
+native dependencies, SDKs, drivers and model-cache space installed. It runs
+the selected YOLO/RMBG catalog scope, retaining failures and numeric/timing
+receipts. Hosted CUDA build jobs have no GPU; compiling there is not GPU
+execution evidence. Metal remains available through the same runner on a
+provisioned macOS GPU host; the ordinary macOS CI job only runs native smoke.
+
+### Module coverage boundaries
+
+`--suite all --mode micro` discovers this build's registered native modules:
+CVViewer (core, geometry, I/O, pipelines and Tensor geometry/I/O/pipelines),
+AICore, VtkEngine, multiview, annotation, and Reconstruction when their
+production owners are enabled. Reconstruction adds production COLMAP two-view
+and multi-view triangulation with geometry checks outside the timed loop.
+`--list-catalog` is the build-specific inventory, not a promise that every
+module or plugin has a benchmark. Reconstruction currently covers
+triangulation, not complete SfM/MVS; plugin coverage currently focuses on
+qAnyLabeling and the shared AICore runtime. Other plugin workflows and
+interactive GUI performance still require dedicated fixtures and acceptance.

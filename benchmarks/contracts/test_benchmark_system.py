@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import pytest
@@ -1069,6 +1070,9 @@ def test_runner_executes_real_lane_protocol(tmp_path, monkeypatch, lane):
 
     def execute(command, log, env=None, cwd=None, timeout=None):
         calls.append((command, env, cwd))
+        if "--benchmark_list_tests=true" in command:
+            Path(log).write_text("native/CPU\nnative/CUDA\n")
+            return 0
         if "--benchmark_out_format=json" in command:
             path = next(
                 token.split("=", 1)[1]
@@ -1884,6 +1888,85 @@ def test_cvviewer_pytest_filter(tmp_path, monkeypatch):
         shared.run_core_pytest(output, "[")
 
 
+@pytest.mark.parametrize("backend", ["cpu", "cuda"])
+def test_cvviewer_native_device_selection(tmp_path, monkeypatch, backend):
+    import runner
+    names = [
+        "BinaryEW/Add__CPU_Float32__100", "BinaryEW/Add__CUDA_Float32__100",
+        "HashMap/Slab/100", "HashMap/StdGPU/100", "ParallelForScalar/CPU100"
+    ]
+    calls = []
+
+    def execute(command, log, *args, **kwargs):
+        Path(log).write_text("\n".join(names))
+        if "--benchmark_list_tests=true" in command:
+            return 0
+        pattern = next(
+            token.split("=", 1)[1]
+            for token in command
+            if token.startswith("--benchmark_filter="))
+        chosen = [name for name in names if re.fullmatch(pattern, name)]
+        calls.extend(chosen)
+        output = next(
+            token.split("=", 1)[1]
+            for token in command
+            if token.startswith("--benchmark_out="))
+        Path(output).write_text(
+            json.dumps(
+                dict(context={},
+                     benchmarks=[dict(name=name) for name in chosen])))
+        return 0
+
+    monkeypatch.setattr(runner, "execute", execute)
+    raw, log = tmp_path / "raw.json", tmp_path / "native.log"
+    runner._run_cvviewer_micro(
+        ["native", "--benchmark_filter", ".*", "--benchmark_out=unused"], raw,
+        log, {}, tmp_path, 10, backend)
+    assert calls == ([names[0], names[4]] if backend == "cpu" else names[1:4])
+    assert json.loads(raw.read_text())["context"]["device"] == backend
+    with pytest.raises(ValueError, match="support cpu/cuda"):
+        runner._run_cvviewer_micro(["native"], raw, log, {}, tmp_path, 10,
+                                   "vulkan")
+
+
+def test_cvviewer_python_gpu_completion_and_selection(tmp_path, monkeypatch):
+    import cloudViewer_benchmark as shared
+    clock = [0.0]
+    monkeypatch.setattr(shared.time, "perf_counter", lambda: clock[0])
+
+    # Simulate completion deferred until synchronization, as on CUDA.
+    def synchronize():
+        clock[0] += .003
+
+    fixture = shared.SimpleBenchmarkFixture(synchronize=synchronize)
+    fixture.pedantic(lambda: None, rounds=2)
+    assert fixture.samples == pytest.approx([.003, .003])
+    monkeypatch.setitem(
+        sys.modules, "cloudViewer",
+        SimpleNamespace(core=SimpleNamespace(cuda=SimpleNamespace(
+            is_available=lambda: True, synchronize=synchronize))))
+
+    def pytest_main(args, plugins):
+        items = [
+            SimpleNamespace(callspec=SimpleNamespace(params=dict(device=d)))
+            for d in ("CPU:0", "CUDA:0")
+        ]
+        deselected = []
+        config = SimpleNamespace(hook=SimpleNamespace(
+            pytest_deselected=lambda items: deselected.extend(items)))
+        plugins[0].pytest_collection_modifyitems(config, items)
+        assert [str(item.callspec.params["device"]) for item in items
+               ] == ["CUDA:0"]
+        assert len(deselected) == 1
+        return 0
+
+    monkeypatch.setattr(pytest, "main", pytest_main)
+    shared.run_core_pytest(tmp_path / "cuda.json", backend="cuda")
+    shared.run_core_pytest(tmp_path / "vulkan.json", backend="vulkan")
+    assert "support cpu/cuda" in json.loads(
+        (tmp_path / "vulkan.json").read_text())["failures"][0]
+
+
 @pytest.fixture
 def yolo_compare():
     return load_module("yolo_compare_audit",
@@ -2071,9 +2154,34 @@ def test_cpp_process_metrics(tmp_path):
     compiler = shutil.which("c++") or shutil.which("clang++")
     if not compiler:
         pytest.skip("C++ compiler unavailable")
+    stub = tmp_path / "benchmark"
+    stub.mkdir()
+    (stub / "benchmark.h").write_text('''#pragma once
+#include <cstdint>
+#include <map>
+#include <string>
+namespace benchmark {
+struct State {
+    std::map<std::string, double> counters;
+    int64_t processed = 0;
+    int64_t iterations() const { return 7; }
+    void SetItemsProcessed(int64_t value) { processed = value; }
+};
+}
+''')
     source = tmp_path / "metrics.cpp"
-    source.write_text('''#include "benchmark_utilities/ProcessMetrics.h"
+    source.write_text('''#include "benchmark_utilities/BenchmarkMetrics.h"
 #include <cassert>
+#include <cstdlib>
+#include <new>
+static size_t sample_allocations = 0;
+void* operator new(size_t size) {
+    if (size == 8192 * sizeof(double)) ++sample_allocations;
+    if (void* pointer = std::malloc(size)) return pointer;
+    throw std::bad_alloc();
+}
+void operator delete(void* pointer) noexcept { std::free(pointer); }
+void operator delete(void* pointer, size_t) noexcept { std::free(pointer); }
 int main() {
     using namespace cloudViewer::benchmarks;
     auto empty = ComputeSampleStats({});
@@ -2085,12 +2193,36 @@ int main() {
     assert(std::abs(stats.p95_ms - 3.85) < 1e-9);
     assert(std::abs(stats.cv_pct - 44.72135955) < 1e-7);
     assert(stats.iqr_ms == 1.5);
+    std::vector<double> samples(8192);
+    for (size_t i = 0; i < samples.size(); ++i) samples[i] = (i * 13) % 127;
+    const auto expected = ComputeSampleStats(samples);
+    const auto count = samples.size();
+    const auto total = std::accumulate(samples.begin(), samples.end(), 0.0);
+    benchmark::State state;
+    sample_allocations = 0;
+    RecordSamples(state, samples, 3);
+    assert(sample_allocations == 0);
+    assert(state.counters["p50_ms"] == expected.p50_ms);
+    assert(state.counters["p95_ms"] == expected.p95_ms);
+    assert(state.counters["cv_pct"] == expected.cv_pct);
+    assert(state.counters["iqr_ms"] == expected.iqr_ms);
+    assert(state.counters["fps"] == 1000 * count / total);
+    assert(state.processed == 21);
+    // A sorted-order sum would round differently for this input.
+    std::vector<double> ordered{1e16, 1, 1, 1};
+    const auto ordered_sum = std::accumulate(ordered.begin(), ordered.end(), 0.0);
+    RecordSamples(state, ordered, 1);
+    assert(state.counters["fps"] == 4000 / ordered_sum);
+    std::vector<double> no_samples;
+    RecordSamples(state, no_samples, 0);
+    assert(state.counters["fps"] == 0);
     assert(CurrentPeakRssMiB() > 0);
 }
 ''')
     binary = tmp_path / "metrics"
     command = [
-        compiler, "-std=c++17", "-I" + str(ROOT / "benchmarks"),
+        compiler, "-std=c++17", "-I" + str(tmp_path),
+        "-I" + str(ROOT / "benchmarks"),
         str(source), "-o",
         str(binary)
     ]
@@ -2114,6 +2246,10 @@ def test_phase1_throughput_metrics(metric):
 
 @pytest.mark.parametrize("key,backend,expected",
                          [("build_type", "cpu", "FAIL"),
+                          ("compiler", "cpu", "FAIL"),
+                          ("compiler", "vulkan", "FAIL"),
+                          ("cpu_model", "cpu", "FAIL"),
+                          ("cpu_model", "vulkan", "FAIL"),
                           ("cpu_affinity", "cpu", "FAIL"),
                           ("cpu_affinity", "vulkan", "FAIL"),
                           ("gpu_info", "vulkan", "FAIL"),
@@ -2123,8 +2259,17 @@ def test_provenance_rejection(key, backend, expected):
     for data, value in ((a, "before"), (b, "after")):
         data["metadata"] = {key: value}
         data["protocol"]["backend"] = backend
-    assert compare(a, b)["verdict"] == expected
+    result = compare(a, b)
+    assert result["verdict"] == expected
+    if expected == "FAIL":
+        assert "Host protocol mismatch: " + key in result["failures"]
+    b["metadata"][key] = "before"
+    assert compare(a, b)["verdict"] == "PASS"
+    b["metadata"][key] = "after"
     a["metadata"][key] = None
+    assert compare(a, b)["verdict"] == "PASS"
+    a["metadata"][key] = "before"
+    b["metadata"][key] = None
     assert compare(a, b)["verdict"] == "PASS"
 
 

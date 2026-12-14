@@ -60,6 +60,7 @@ class QToolBar;
 class QProgressDialog;
 class QProgressBar;
 class QPushButton;
+class QRadioButton;
 class QSpinBox;
 class QDialog;
 class QWidget;
@@ -399,8 +400,9 @@ private:
     QToolButton* m_sidebarToggle = nullptr;
     QToolButton* m_settingsButton = nullptr;
     QAction* m_createRelationAction = nullptr;
-    int m_rightSidebarWidth = 320;
-    int m_sidebarBaseWidth = 260;
+    int m_rightSidebarWidth = 0;
+    int m_sidebarBaseWidth = 0;
+    qreal m_sidebarWidthRatio = -1.0;
     AnnotationNavigator* m_navigator = nullptr;
     QDockWidget* m_navigatorDock = nullptr;
     // The auto-labeling controls are a plain central-widget section between
@@ -569,6 +571,9 @@ private:
     QLabel* m_compareValue = nullptr;
     QFrame* m_adjustmentPanel = nullptr;
     QToolButton* m_adjustmentToggle = nullptr;
+    QToolButton* m_opacityPin = nullptr;
+    QToolButton* m_brightnessPin = nullptr;
+    QToolButton* m_contrastPin = nullptr;
     QSlider* m_opacitySlider = nullptr;
     QSlider* m_brightnessSlider = nullptr;
     QSlider* m_contrastSlider = nullptr;
@@ -576,13 +581,10 @@ private:
     QLabel* m_brightnessValue = nullptr;
     QLabel* m_contrastValue = nullptr;
     // Canvas-panel annotation check status (upstream status controls).
-    QToolButton* m_checkStatePass = nullptr;
-    QToolButton* m_checkStateFail = nullptr;
-    QToolButton* m_checkStatePending = nullptr;
-    // Attribute overlay font size and image grid controls.
-    QSlider* m_fontSizeSlider = nullptr;
-    QLabel* m_fontSizeValue = nullptr;
-    QCheckBox* m_gridCheck = nullptr;
+    QRadioButton* m_checkStatePass = nullptr;
+    QRadioButton* m_checkStateFail = nullptr;
+    QRadioButton* m_checkStatePending = nullptr;
+    // Image grid options live in the canvas adjustment popup.
     QSpinBox* m_gridSizeSpin = nullptr;
     QComboBox* m_gridColorCombo = nullptr;
     QCheckBox* m_gridLabelsCheck = nullptr;

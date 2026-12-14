@@ -120,15 +120,17 @@ TEST(CanvasVisualGate, DisplayModesChangeTheRenderedOutput) {
 TEST(CanvasVisualGate, OverlayGridChangesTheRenderedOutput) {
     QMainWindow* window = openDemoWindow();
     if (!window) GTEST_SKIP() << "plugin or shared anylabeling demo absent";
-    auto* grid = window->findChild<QCheckBox*>(
-            QStringLiteral("AnnotationGridCheck"));
+    auto* grid = window->findChild<QSlider*>(
+            QStringLiteral("AnnotationGridOpacity"));
     ASSERT_NE(grid, nullptr);
+    grid->setValue(0);
+    pump(30);
     const quint64 plain = hashImage(grabCanvas(window));
-    grid->setChecked(true);
+    grid->setValue(100);
     pump(30);
     const quint64 gridded = hashImage(grabCanvas(window));
     EXPECT_NE(plain, gridded);
-    grid->setChecked(false);
+    grid->setValue(0);
 }
 
 TEST(CanvasVisualGate, OpacityAdjustsAnnotationsOnly) {

@@ -36,6 +36,21 @@
 #include "VideoPlaybackWidget.h"
 #include "VideoSegmentExporter.h"
 
+TEST(VideoWorkspaceThemeTest, UsesOwningPaletteWithoutChangingHost) {
+    const auto hostPalette = QApplication::palette();
+    for (const auto color : {QColor("#1c1c1e"), QColor("#ffffff")}) {
+        QWidget owner;
+        auto colors = owner.palette();
+        colors.setColor(QPalette::Window, color);
+        owner.setPalette(colors);
+        VideoAnnotationDialog dialog(&owner);
+        dialog.ensurePolished();
+        EXPECT_EQ(dialog.palette().color(QPalette::Window).lightness() < 128,
+                  color.lightness() < 128);
+        EXPECT_EQ(QApplication::palette(), hostPalette);
+    }
+}
+
 class VideoUiTest : public ::testing::Test {
 protected:
     QTemporaryDir folder;

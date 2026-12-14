@@ -11874,18 +11874,18 @@ remain unchanged. The final handoff separates these from passed Qt5 evidence.
 
 ### Phase 3D.1 — InternImage-L native classification status (2026-12-12)
 
-The frozen `internimage_l_22kto1k_384-r20230520` source/config were read from revision `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; config SHA-256 is `95cb2911508312d4c99280475a2f21bbdd3a13fea8bc48912aa09426a273dd8b`. Its acquired ONNX uses opset 16, the default domain, and decomposes DCNv3 into standard operations including 37 `GridSample` nodes. CPU ORT loads it, so the conditional Chinese-CLIP implementation pivot does not apply. Inventory and independent CPU fixtures are recorded at `/tmp/opencode/phase3d1/internimage_inventory.json` and `/tmp/opencode/phase3d1/references/internimage/manifest.json`.
+The frozen `internimage_l_22kto1k_384-r20230520` source/config were read from revision `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; config SHA-256 is `95cb2911508312d4c99280475a2f21bbdd3a13fea8bc48912aa09426a273dd8b`. Its acquired ONNX uses opset 16, the default domain, and decomposes DCNv3 into standard operations including 37 `GridSample` nodes. CPU ORT loads it, so the conditional Chinese-CLIP implementation pivot does not apply. Inventory and independent CPU fixtures are recorded at **unavailable receipt E011** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and **unavailable receipt E013** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
-The native classifier/typed C ABI/plugin wiring is not accepted as complete. CPU numeric parity fails materially (maximum absolute logit error 13.7780323; cosine 0.999813864; maximum probability error 0.198199868). CUDA0 is physically selected, but execution fails at `CONV_2D` GPU support. No full numeric, plugin end-to-end, or zero-device-fallback pass is claimed. See `/tmp/opencode/phase3d1/report.json` for machine-readable status and outstanding gates. The separately acquired Chinese-CLIP readiness inventory and CPU ORT fixtures are recorded at `/tmp/opencode/phase3d1/chinese_clip_inventory.json` and `/tmp/opencode/phase3d1/references/chinese_clip/manifest.json`; this family remains unimplemented.
+The native classifier/typed C ABI/plugin wiring is not accepted as complete. CPU numeric parity fails materially (maximum absolute logit error 13.7780323; cosine 0.999813864; maximum probability error 0.198199868). CUDA0 is physically selected, but execution fails at `CONV_2D` GPU support. No full numeric, plugin end-to-end, or zero-device-fallback pass is claimed. See **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) for machine-readable status and outstanding gates. The separately acquired Chinese-CLIP readiness inventory and CPU ORT fixtures are recorded at **unavailable receipt E009** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and **unavailable receipt E012** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); this family remains unimplemented.
 
 
 ### Phase 3D.1 verification update — 2026-12-12
 
-The completed rebuild of `AICore`, `QANYLABELING_PLUGIN`, `test_dfine_capi_contract` and `test_qanylabeling_run_path` exited 0 (`/tmp/opencode/phase3d1/build-acceptance-20261212.log`). The current production library passed all four frozen CPU ORT fixtures: worst max-absolute logit error `1.7166138e-5`, minimum cosine `0.9999999324`, worst softmax error `1.4305115e-6`; timing `valid_fields=23`, padded-stride equivalence, determinism, error clearing, reload and typed-result checks passed (`/tmp/opencode/phase3d1/internimage_cpu_final.json`).
+The completed rebuild of `AICore`, `QANYLABELING_PLUGIN`, `test_dfine_capi_contract` and `test_qanylabeling_run_path` exited 0 (`/tmp/opencode/phase3d1/build-acceptance-20261212.log`). The current production library passed all four frozen CPU ORT fixtures: worst max-absolute logit error `1.7166138e-5`, minimum cosine `0.9999999324`, worst softmax error `1.4305115e-6`; timing `valid_fields=23`, padded-stride equivalence, determinism, error clearing, reload and typed-result checks passed (**unavailable receipt E010** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json))).
 
 The C ABI contract and loaded Qt5 run-path CTests passed serially, 2/2, zero failures and zero skips. Formatting, staged/unstaged `git diff --check` and Python compilation passed. `graph.cpp` now materializes convolution views, uses the contiguous depthwise initializer layout, gates strict `SUM_ROWS` to 256-wide rows and uses folded 3D axis handling; temporary `AICORE_DFINE_DEBUG_*` hooks are absent.
 
-CUDA0 acceptance remains incomplete. The required preflight found external GPU compute clients before inference, so no new CUDA probe was launched; an earlier attempt ended in a generic ggml CUDA error inside `CONV_2D`, without a numerical result. We did not terminate external processes. CLRNet/RTMDet/RTMO regression reruns, loaded Qt5 `--internimage` sidecar inference, and owned Xvfb/child cleanup receipts are also not established. Production Qt6 6.4/6.10 remains unavailable. Chinese-CLIP inventory and independent ORT fixtures remain ready for Phase 3D.2. Machine-readable current evidence is in `/tmp/opencode/phase3d1/report.json`.
+CUDA0 acceptance remains incomplete. The required preflight found external GPU compute clients before inference, so no new CUDA probe was launched; an earlier attempt ended in a generic ggml CUDA error inside `CONV_2D`, without a numerical result. We did not terminate external processes. CLRNet/RTMDet/RTMO regression reruns, loaded Qt5 `--internimage` sidecar inference, and owned Xvfb/child cleanup receipts are also not established. Production Qt6 6.4/6.10 remains unavailable. Chinese-CLIP inventory and independent ORT fixtures remain ready for Phase 3D.2. Machine-readable current evidence is in **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 
 ### Phase 3D.1 final CPU / CUDA0 / Qt5 receipt — 2026-12-12
@@ -11894,7 +11894,7 @@ This receipt supersedes the incomplete Phase 3D.1 entries above; their failed lo
 
 Production `libAICore.so` SHA-256 `1b40aeb7a854224b987c91fc6844703b306aa0478deec98ba079c5e522265f84` passes all four independent CPU ORT fixtures on both CPU F32 and physical CUDA0 F32. CPU worst logit error is `1.71661377e-05`, minimum cosine `0.9999999324`, and worst probability error `1.430511475e-06`. CUDA0 values are `1.525878906e-05`, `0.9999999271`, and `1.25169754e-06` respectively. The unchanged gates are 0.001 / 0.999999 / 0.0001. Exact top-1/top-5 IDs and names, one-hot flags, zero generated shapes, replace=false, padded stride, determinism, error clearing, reload and timing valid_fields=23 pass. Every executable device graph node is pinned to and checked against CUDA0; device-compute CPU fallback is rejected.
 
-All four production/plugin/test targets rebuild with -j4. CLRNet and RTMDet/RTMO each pass four fixtures on CPU and CUDA0. The final five CTests pass serially with zero failures and zero skips: the C ABI contract, general loaded-plugin run path, and real Qt5 InternImage, CLRNet and RTMDet/RTMO inference. InternImage sidecars contain exactly 1000 one-hot flags, preserve seeded manual shapes and metadata, and remain deterministic on repeat. All heavy steps run serially through paseo-heavy with at most four inference threads and CTest --parallel 1. CUDA explicitly selects `/usr/local/cuda-11.8/lib64`; before/after compute-process audits are empty. Owned Xvfb is terminated and waited for. Commands, exit codes, numeric receipts, sidecars, JUnit, source checks and preservation audit are linked from `/tmp/opencode/phase3d1/report.json`.
+All four production/plugin/test targets rebuild with -j4. CLRNet and RTMDet/RTMO each pass four fixtures on CPU and CUDA0. The final five CTests pass serially with zero failures and zero skips: the C ABI contract, general loaded-plugin run path, and real Qt5 InternImage, CLRNet and RTMDet/RTMO inference. InternImage sidecars contain exactly 1000 one-hot flags, preserve seeded manual shapes and metadata, and remain deterministic on repeat. All heavy steps run serially through paseo-heavy with at most four inference threads and CTest --parallel 1. CUDA explicitly selects `/usr/local/cuda-11.8/lib64`; before/after compute-process audits are empty. Owned Xvfb is terminated and waited for. Commands, exit codes, numeric receipts, sidecars, JUnit, source checks and preservation audit are linked from **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 Qt6 6.4/6.10 production trees remain unavailable; cross-Qt-major acceptance is unverified. Chinese-CLIP assets, inventories and independent CPU ORT text/image/crop plus EdgeSAM composition fixtures are ready for Phase 3D.2; no native Chinese-CLIP completion is claimed. No benchmark, CMake, ggml patch, quantized-model, wheel, Vulkan/Metal or performance result is added by this receipt.
 
@@ -11961,7 +11961,7 @@ Geometry/reference assertions remain unchanged. C ABI contracts and four
 CUDA fixtures each for InternImage, CLRNet and RTMDet/RTMO pass as well.
 Failed attempts remain archived. Commands, library/source provenance,
 JUnit, GPU audits and reaped Xvfb receipts are linked from
-`/tmp/opencode/phase3d2/report.json`.
+**unavailable receipt E015** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 Qt6 is statically reviewed only under the revised task scope. This receipt
 does not imply Metal execution, quantized/wheel delivery, complete visual
@@ -11988,7 +11988,7 @@ There are twelve executions, zero failures and zero skips. These receipts
 use local TCP protocol mocks, as authorized by the revised scope; they do
 not establish real service availability or remote model inference parity.
 Static anchors, command logs, JUnit and library provenance are linked from
-`/tmp/opencode/phase3q/protocol_report_01.json`. Qt6 is reviewed statically
+**unavailable receipt E022** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Qt6 is reviewed statically
 only; no Qt6 runtime or full visual acceptance is implied.
 
 ### Original YOLOE MobileCLIP and SAM3 tokenizer differential receipts (2026-12-13)
@@ -12003,7 +12003,7 @@ empty input, Chinese, accented text, HTML, literal special-token strings and
 truncation. All 77 token IDs match. Native string/token encoding, repeat and
 reload are exact. CUDA0 and Vulkan0 each execute 485 GPU nodes with no CPU
 nodes; maximum embedding errors are 1.1921e-7 and 2.5053e-7, respectively.
-Receipt: `/tmp/opencode/phase3d4/mobileclip_sequence_05.json`. The four original
+Receipt: **unavailable receipt E021** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). The four original
 YOLOE detector and visual-prompt modes are not covered by this text receipt.
 
 The SAM3 tokenizer now implements the frozen Python standard-regex behavior,
@@ -12012,7 +12012,7 @@ collapse, lowercase and overflow rejection. The existing PPOCR decoder/table
 move to the core helper instead of maintaining another entity implementation.
 C API wrappers contain tokenizer exceptions and support null text for box-only
 input. All 26 independent frozen-source text cases pass in
-`/tmp/opencode/phase3q-original-assets-01/tokenizer-comparison-01.json`. This
+[preserved phase3q-original-assets-01/tokenizer-comparison-01.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/846c8208d402198573a94284df4337bea3770f2eb86d871e94023a12d134aa51.json). This
 text-only comparison does not establish the six-role SAM3 model comparison,
 PPOCR editor regression, visual parity or installed-wheel acceptance.
 
@@ -12024,7 +12024,7 @@ reference on native CUDA0 and Vulkan0. The GGUF SHA-256 is
 `9007b74ba30c03e335cd5624cc1cdc87deb4fbd05b40b7f2d440200d90d628d5`;
 reference manifest SHA-256 is
 `d85e8e9ab40b7dadb2073e14b10adc58e78f86b72838afd079e2fb724ef44687`.
-`/tmp/opencode/phase3d3/geco_cuda_11.json` reports maximum encoder feature
+**unavailable receipt E016** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) reports maximum encoder feature
 error 3.4333e-5, minimum cosine 0.9999999999980467, candidate box error
 1.4902e-7, candidate score error 1.9074e-6 and final box error 8.7739e-5 pixels.
 `geco_vulkan_11.json` reports 4.1485e-5, 0.9999999999882755, 4.1724e-7,
@@ -12036,11 +12036,11 @@ The common typed counting ABI, clear/reload/cancel, stride, encoder cache and
 timing checks pass. Build-tree Python bindings pass on both GPUs. Five real
 loaded Qt5 plugin scenarios pass in three consecutive rounds with zero skips;
 InternImage, CLRNet, RTMDet/RTMO and Chinese-CLIP CUDA regressions also pass.
-The full receipt is `/tmp/opencode/phase3d3/native_sequence_11.json`.
+The full receipt is **unavailable receipt E018** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 Persistent registration is separately exercised through `validate_all.py`'s
 `sam3-geco-original-gpu` scenario on both backends with two stability runs
-each: `/tmp/opencode/phase3d3/persistent-gate-02/report.json`. Its original
+each: **unavailable receipt E019** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Its original
 reference and local-only model are hash-pinned, GPU audits are empty and
 adopted workers are joined. Earlier unsuccessful attempts are retained.
 The desktop resource cap precludes controlled performance claims.
@@ -12048,7 +12048,7 @@ The desktop resource cap precludes controlled performance claims.
 The shared HTML5 decoder/PPOCR table editor additionally passes all 5,284
 differential fixtures and three editor/upstream-comparison rounds, zero
 failures/skips and complete Xvfb cleanup, in
-`/tmp/opencode/phase3d3/html-regression-06/report.json`. This closes the
+**unavailable receipt E017** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). This closes the
 preceding tokenizer receipt's editor regression item. Neither receipt implies
 SAM3 six-role parity, quantized-family acceptance, complete visual parity or
 installed-wheel delivery. Qt6/Metal remain static-only scope.
@@ -12057,12 +12057,12 @@ installed-wheel delivery. Qt6/Metal remain static-only scope.
 
 The pinned Metal source and ordered patches contain no GRID_SAMPLE support;
 InternImage's DCNv3 graph therefore remains unsupported on that backend.
-Evidence: `/tmp/opencode/metal-grid-static-70/report.json`. Qt6 source review
-is recorded in `/tmp/opencode/qt-static-68/report.json`; the three existing
+Evidence: **unavailable receipt E007** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Qt6 source review
+is recorded in **unavailable receipt E023** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the three existing
 mouse-position call sites now use the shared compatibility helper, while
 their Qt5 regression is pending. No Qt6 build or Metal execution was run.
 
-`/tmp/opencode/wheel-dfine-static-71/report.json` records a separate delivery
+**unavailable receipt E030** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) records a separate delivery
 gap: the D-FINE Python facade has no pose, lane, classification or paired
 Chinese-CLIP methods, but its generic `detect` recipe matches six assets for
 those stages. Native model acceptance does not close these missing wheel
@@ -12072,9 +12072,9 @@ must also finish before any new runtime acceptance is recorded.
 ### GRID_SAMPLE rebuild and independent GPU truth (2026-12-13)
 
 The AICore rebuild and both selected patch-manifest replays pass in
-`/tmp/opencode/operator66.foreground.json`. The four-case independent
+[preserved opencode/operator66.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/735da0d452f65c9a8035f9cc0caef3c692eac4a22d162b21fab2324f9cdf386d.json). The four-case independent
 operator matrix subsequently passes on physical CUDA0 and Vulkan0 in
-`/tmp/opencode/grid-sample-58/operator.json`: all eight maximum absolute
+**unavailable receipt E004** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)): all eight maximum absolute
 errors and RMS errors are zero against PyTorch 2.6.0+cu118, CUDA 11.8 and
 cuDNN 90100. The comparison fixes bilinear/zeros/align_corners=False and
 retains the original 5e-6 threshold. Inputs exercise ordinary boundaries,
@@ -12085,7 +12085,7 @@ Every row records zero CPU fallback, exact repetition, offset input/grid
 views and rejection of unsupported noncontiguous inputs. Runtime and probe
 hashes match before/after; GPU audits are empty and the foreground wrapper
 returns success with no unjoined workers
-(`/tmp/opencode/operator59.foreground.json`). The preceding failed build
+([preserved opencode/operator59.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/44ad66746bf796bb1bf3555c73bcbd28833118ae58c4f81f1e0a05618a4c898c.json)). The preceding failed build
 remains archived. This receipt establishes the rebuilt operator only;
 three-family original-model regression and permanent GPU regression
 registration are pending. The Metal implementation and wheel gaps in the
@@ -12105,7 +12105,7 @@ FMA and nonfinite coordinates are guarded before integer conversion.
 The complete 27-patch chain passes forward, idempotent, reverse and reapply
 verification. The reverse tree equals the pinned archive and the second
 forward tree equals the first, with source packaging and dispatch checks
-recorded in `/tmp/opencode/metal-grid-72/report.json`. No macOS compilation
+recorded in **unavailable receipt E006** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). No macOS compilation
 or Metal inference was performed; older compiler support for the scoped
 pragmas and numerical device behavior are unverified. This receipt changes
 the earlier source-gap status only and does not certify InternImage or any
@@ -12118,7 +12118,7 @@ and RTMDet/RTMO scenarios on physical CUDA0 and Vulkan0. Each of the six
 scenario/backend rows passes both independent probe invocations, including
 the four fixtures, exact result checks, stride, repeat and lifecycle checks.
 The frozen references and existing thresholds are unchanged. Evidence:
-`/tmp/opencode/dfine-unified-63/summary.json` and the two backend reports.
+**unavailable receipt E002** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and the two backend reports.
 
 Maximum InternImage logit errors are 1.5259e-5 (CUDA) and 3.0518e-5 (Vulkan).
 CLRNet restored integer points and endpoints are exact, with maximum spline
@@ -12129,7 +12129,7 @@ error 5.5638e-4 pixels on both backends. RTMDet/RTMO maximum box error is
 The runtime, probe, manifest and reference hashes are unchanged across the
 run. GPU compute audits are empty and adopted workers exit successfully;
 the foreground wrapper also returns zero
-(`/tmp/opencode/operator63.foreground.json`). This closes the preceding
+([preserved opencode/operator63.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/78ca99021543b40e61dd511f6ab657e48fb08fee045f94d5c87bd61d18a2cd7f.json)). This closes the preceding
 three-family regression item for this build. Permanent operator registration,
 installed-wheel acceptance and the remaining model families remain separate;
 these resource-limited runs provide no performance claim.
@@ -12140,7 +12140,7 @@ The earlier Phase 3C.0 inventory describes its historical state; the current
 grounding session now contains the UPN graph. Its numerical acceptance remains
 open. Analysis of the saved CUDA source trace and native trace 21, without
 running a model or changing either trace, is recorded in
-`/tmp/opencode/upn-rank-86/report.json`.
+**unavailable receipt E029** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 Both traces select the same 900 candidates, but two pairs exchange ranks
 (576/577 and 682/683). The source scores have no exact ties within the selected
@@ -12158,8 +12158,8 @@ projections plus normalization on the host before uploading the geometry
 graph input. The no-box path still executes the final learned projection.
 Consequently, counting only that graph's GPU nodes cannot certify the full
 PCS pipeline as GPU-only. The source audit and original ONNX topology are
-`/tmp/opencode/sam3-geometry-audit-113.json` and
-`/tmp/opencode/sam3-geometry-topology-114.json`.
+[preserved opencode/sam3-geometry-audit-113.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/486a155727d52c56edb3a7d3dcb4da4e93159518529cbeae28c04a24699eb4a2.json) and
+[preserved opencode/sam3-geometry-topology-114.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/944376407e4bf7de6cf892aa5f6c6a0366244599107014cec2de325f4832a3bb.json).
 
 This is static evidence, with no new model execution or numerical pass.
 The existing SAM3 geometry owner must absorb these learned operations;
@@ -12171,13 +12171,13 @@ independent verification before the end-to-end GPU cell can close.
 The registered `test_grid_sample` GPU contract now acquires CUDA and Vulkan by
 their backend aliases while still asserting the physical `CUDA0` and `Vulkan0`
 handles. Both backend cases pass, with zero skips, in
-`/tmp/opencode/grid-sample-test-114/report.json`; the test covers bilinear zero
+**unavailable receipt E005** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the test covers bilinear zero
 padding, singleton inputs, batches, channels, strided storage, and non-finite
 coordinates. This repairs the test's device-request spelling after the earlier
 failed CTest attempt; it changes no production operator. Metal remains unrun.
 
 A 20-case same-input UPN projection diagnostic is recorded in
-`/tmp/opencode/upn-convolution-110/results/report.json`. The five GGUF-loaded
+**unavailable receipt E028** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). The five GGUF-loaded
 projection weight/bias pairs match the pinned checkpoint byte-for-byte. CUDA
 `addmm` or `mm` plus bias reproduces each corresponding native layout, while
 source convolution differences remain in later levels (up to 1.4038e-3);
@@ -12192,9 +12192,9 @@ The ordered Vulkan patch `0069-acv-vulkan-strict-f32-sqrt-div.patch` implements
 round-to-nearest-even binary32 square root and division for explicitly marked
 `GGML_HINT_STRICT_F32` nodes. Unmarked operations retain their existing path.
 Clean forward, reverse and repeated patch application, the AICore rebuild, and
-the foreground wrapper all pass in `/tmp/opencode/operator96.foreground.json`.
+the foreground wrapper all pass in [preserved opencode/operator96.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/0f82231c603b4121ebf4247e23b25d7b443f5b006cf7a39598281d3e3441b3d6.json).
 
-`/tmp/opencode/strict-f32-candidate-95/report.json` records CUDA0 and Vulkan0
+**unavailable receipt E026** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) records CUDA0 and Vulkan0
 checks for square root, division and broadcast division, with 8,192 values per
 case. Every strict case matches the independent reference bit patterns (NaN
 payloads are compared by classification); all six default-path outputs remain
@@ -12208,15 +12208,15 @@ installed-wheel acceptance remain separate.
 The unchanged original-reference InternImage-L, CLRNet and RTMDet/RTMO scenarios
 pass on CUDA and Vulkan, with two independent probe invocations per scenario
 and backend. The common gate receipt is
-`/tmp/opencode/dfine-unified-99/summary.json`; the authoritative foreground
-receipt `/tmp/opencode/operator103.foreground.json` records success, worker
+**unavailable receipt E003** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the authoritative foreground
+receipt [preserved opencode/operator103.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/ac71cacfeae7b67f4bbdb207923dd845af596f9f95e6e1718d41cb3f11842e7d.json) records success, worker
 cleanup and an empty final GPU compute-process audit. This closes the focused
 three-family regression after the strict-F32 arithmetic change for the recorded
 runtime hashes. It does not certify an installed wheel, the full model matrix,
 visual workflows, Metal, or performance.
 
 The same foreground run also completes the causal diagnostic summarized in
-`/tmp/opencode/c2f-evidence-103/summary.json`. For each of YOLOE-v8l fused-text
+**unavailable receipt E001** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). For each of YOLOE-v8l fused-text
 and unfused-visual models, all 48 examined first-C2f parameter tensors match
 checkpoint, GGUF and loaded host/device bytes on CUDA and Vulkan. Instrumented
 and production graphs give identical final outputs, and artifact hashes remain
@@ -12238,7 +12238,7 @@ feature pixel.
 
 The implementation delta and retained-boundary diagnostic preparation are in
 `/tmp/opencode/sam3-geometry-123/implementation.patch` and
-`/tmp/opencode/sam3-geometry-123/preparation.json`. Compilation, original-F32
+[preserved sam3-geometry-123/preparation.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/abff3777898685f901fbf98e2264754233b981f1b37181e108f866404bd5c00c.json). Compilation, original-F32
 ONNX comparison on CUDA, native CUDA/Vulkan comparison and complete PCS
 acceptance are still pending. The active wheel117 build uses its earlier
 immutable source snapshot and cannot validate this later geometry change.
@@ -12252,8 +12252,8 @@ fixture paths are present. GeCo prompts and boxes match the hashed independent
 CUDA reference. DWPose retains its historical original reference and its open
 discrete-boundary failures. Staging does not establish inference acceptance or
 a clean-configuration pass. Evidence is retained in
-`/tmp/opencode/registration-124/report.json` and
-`/tmp/opencode/registration-125/report.json`.
+**unavailable receipt E024** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and
+**unavailable receipt E025** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
 
 The existing operator69 receipt and three JUnit files confirm the focused Qt5
 PPOCR document, table and rich-text regression passed all three rounds, with
@@ -12264,14 +12264,14 @@ runtime evidence; no new model, Qt6 build or Qt6 test was executed.
 ### YOLOE all-variant mapping evidence, numerical acceptance open (2026-12-13)
 
 The first-C2f investigation is extended by the independent full audit in
-`/tmp/opencode/yoloe-parameter-136/summary.json`: all 2,708 source-derived F32
+**unavailable receipt E032** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)): all 2,708 source-derived F32
 parameter tensors across YOLOE-11s/v8l normal and PF variants match their
 GGUF bytes, topology metadata and layer endpoints. Twelve CUDA0/Vulkan0
 loading plans verify the bytes of every parameter they actually allocate;
 unused parameters are listed rather than claimed as device-tested. Derived
 BN/exponential constants use the frozen exporter arithmetic contract.
 
-The authoritative wrapper `/tmp/opencode/operator136.foreground.json` exits
+The authoritative wrapper [preserved opencode/operator136.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/e2a8c4c6e3da85296d3653da4139af4c1c4147609ec5350aa8055a9e0a071be0.json) exits
 successfully; artifact hashes remain stable and all recorded GPU compute
 audits are empty. No model forward executes and no production source changes
 are made by this audit. It excludes the examined mapping errors, but does not
@@ -12284,7 +12284,7 @@ original references and thresholds unchanged.
 The Chinese, Japanese and Korean resources each contained a second identical
 `AnnotationWindow` / `Image Classifier` message. The duplicate without source
 location is removed; the located message and every other translation payload
-are preserved. `/tmp/opencode/translation-contract-152/report.json` verifies
+are preserved. **unavailable receipt E027** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) verifies
 1,717 active messages per language, no duplicate keys, unfinished or empty
 translations, matching placeholders and identical source-key sets. This is
 static evidence only. Qt5 resource compilation, loaded-plugin behavior and
@@ -12293,12 +12293,12 @@ visual acceptance are not established by this check.
 ### Qt5 full-key translation verification (2026-12-13)
 
 The focused runtime follow-up in
-`/tmp/opencode/translation-qt5-156/report.json` compiles all three resources and
+[preserved translation-qt5-156/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/d59f898a63368581ee101de47112860a1b49c1d75e075ff57746a845d82a9908.json) compiles all three resources and
 queries every original context, source and disambiguation key: 1,717 per
 language, 5,151 total. Direct `QTranslator` and installed
 `QCoreApplication::translate` results match the original translations, with
 the missing-key negative control also passing. Source hashes remain unchanged
-and `/tmp/opencode/operator156.foreground.json` records clean success.
+and [preserved opencode/operator156.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/8525dd6eb2ae22659b22df300aa4ef0881dab6c196b4ce11f0c1614ace7a4a62.json) records clean success.
 
 The failed literal-roundtrip receipt under `translation-qt5-153` is retained.
 Its object-label disambiguation comment is omitted by QM-to-TS conversion,
@@ -12317,7 +12317,7 @@ The isolated installation passes 27 focused functional cases on CUDA0 and
 zero failures, errors or skips. All nine selected recipes report the requested
 physical GPU stages and load native libraries exclusively from the installation.
 
-Evidence: `/tmp/opencode/wheel-dfine-162/report.json`, its backend JUnit and
+Evidence: [preserved wheel-dfine-162/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/c983e7e201d54f2c16e581e35c0e1d0a74575b408308237ab59fd5f0ba9bfe9c.json), its backend JUnit and
 identity files, and `outer-exit-audit.json`. The latter is checked against the
 persistent heavy-wrapper event log: exit 0, clean GPU audits and child cleanup.
 The failed157 receipt remains preserved. This closes only the selected wheel
@@ -12337,7 +12337,7 @@ the installed wheel's native libraries; all 32 before/after GPU compute
 audits are empty. Native artifacts, models and reference/probe inputs retain
 their recorded hashes.
 
-Evidence: `/tmp/opencode/wheel-dfine-numeric-163/report.json`, `junit.xml`,
+Evidence: [preserved wheel-dfine-numeric-163/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/8e5968779ef67902178dfa60eaf44f097edb8be659a4a7dacfdd99cdae211b14.json), `junit.xml`,
 per-process `loader.json`, and the independently checked
 `outer-exit-audit.json`. The persistent heavy-wrapper event records exit 0,
 and the foreground receipt has no remaining children. This qualifies only
@@ -12354,8 +12354,8 @@ non-CUDA nodes; the authenticated image and language captures contribute
 12,840 and 17,514 CUDA executions respectively. Concrete input-shape
 specialization, caller-owned image dimensions and the audited schema
 partitions preserve the original learned nodes and initializer bytes. Evidence:
-`/tmp/opencode/sam3-decoder-189/manifest.json` and
-`/tmp/opencode/operator189.foreground.json` (exit 0, clean child teardown and
+[preserved sam3-decoder-189/manifest.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/ce53257533ed9e7b7e0d3e5e46bcf0fe862b3ebbe3ba09defa50741500af5167.json) and
+[preserved opencode/operator189.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/16be769da48bc91fa5e9af27ae3ea7d314b346978ddea5c55379aefbd7669c2e.json) (exit 0, clean child teardown and
 empty post-exit GPU audit). Earlier failed reference attempts remain preserved.
 
 These references do not establish native SAM3 acceptance. Operator178 captures
@@ -12366,8 +12366,8 @@ exact repeats, but compares native F16 storage against original F32 ONNX:
 feature maximum absolute differences reach 1.000485 on CUDA and 1.673331 on
 Vulkan. Both wrappers exit 0 with clean GPU teardown; their reports explicitly
 remain diagnostics, not full-model accuracy passes. Evidence is retained in
-`/tmp/opencode/sam3-geometry-178/report.json` and
-`/tmp/opencode/sam3-encoder-187/report.json`. Original-F32 storage isolation,
+[preserved sam3-geometry-178/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/d3d890e5a93f9af5aee6f3dd9f523deef57aa566023898a425f85fc191467a2a.json) and
+[preserved sam3-encoder-187/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/dac3f4019876b3b32052aa35578a2ca6b43a06bed3ed63ab5af5385628621940.json). Original-F32 storage isolation,
 native language/decoder alignment and complete PCS acceptance remain open.
 
 
@@ -12379,13 +12379,13 @@ LayerNorm and 32 transformer blocks. Two forwards execute 3,022 GPU graph
 nodes each with zero CPU nodes, finite outputs and identical repeated bytes.
 The focused C API contract also passes. The foreground wrapper exits zero,
 with no remaining children and empty before/after GPU compute audits.
-Evidence: `/tmp/opencode/sam3-production-252/report.json`, `foreground.json`
+Evidence: [preserved sam3-production-252/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/446a65137ab105aa385b58364c1e82994d72523194be2cfa8eabd3e469016967.json), `foreground.json`
 and `capi.xml`; the production build receipt is under
-`/tmp/opencode/sam3-production-251/build-foreground.json`.
+[preserved sam3-production-251/build-foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/817182dc6820565f04e44cb6ed4dd6df70b18eb7ff6faba42dd0c91d5d2d8401.json).
 
 The first production discrepancy was caused by in-place LayerNorm affine
 nodes preventing CUDA norm/multiply/add fusion. Same-input replay in
-`/tmp/opencode/sam3-norm-graph-250/report.json` reproduces the old discrepancy
+[preserved sam3-norm-graph-250/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/34f923db9415921ac4d02ddc4d66ab97c66c3af9f73108970c2b9e238d33c3ea.json) reproduces the old discrepancy
 (maximum absolute difference 1.9073486328125e-6), while non-in-place affine
 nodes match exactly. The existing `sam3_layer_norm` owner now preserves
 fusion for its ONNX-F32 path. Reference bytes and thresholds are unchanged;
@@ -12424,7 +12424,7 @@ empty GPU audits, complete child teardown and outer exit zero are recorded.
 The finest neck output is exact for every image, as is the bus ViT output;
 the other neck levels retain maxima of 1.9073486328125e-5 and
 9.298324584960938e-6. CTest passes its 13 internal C API cases without skips.
-Evidence: `/tmp/opencode/sam3-raw-production-268/report.json`,
+Evidence: [preserved sam3-raw-production-268/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/a93cbc72ed505bf351fed54858b86a86b12c25ace90c76bddb09112f38f9f887.json),
 `foreground.json` and `capi.xml`. This does not qualify public C API model
 inference, positional encodings, text/geometry/mask decoding, Vulkan, plugin
 execution or full-model acceptance. Frozen references and thresholds remain
@@ -12440,7 +12440,7 @@ twice on CUDA0 with exact tokens, repeatable output and clean GPU teardown.
 The wrapper exits zero, but the report explicitly has `acceptance=false`
 and `production_inference=false`. Subsequent projection differences remain
 under investigation; no production text change or complete model pass is
-claimed. Evidence: `/tmp/opencode/sam3-text-norm-270/report.json`,
+claimed. Evidence: [preserved sam3-text-norm-270/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/faaa84571f9457574f8b6620b0707579b7e060506e063d3bedb13739ee942063.json),
 `summary.json`, `source.json` and `foreground.json`.
 
 ### SAM3 text QKV first-divergence audit (2026-12-13)
@@ -12453,12 +12453,12 @@ initializers under the declared transpose/identity mapping, respectively.
 All cases repeat exactly on physical CUDA0, with zero CPU nodes, clean GPU
 teardown and outer exit zero. The report retains `acceptance=false` and
 `production_inference=false`; no production text change or full-model pass
-is claimed. Evidence: `/tmp/opencode/sam3-text-qkv-271/report.json`,
+is claimed. Evidence: [preserved sam3-text-qkv-271/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/a17060a971016e8842f2d245d2e2ae9a73e9848e4f5e0f474e2a9c06532f7422.json),
 `weight-audit.json`, `source.json` and `foreground.json`.
 
 ### SAM3 text output projection isolation (2026-12-13)
 
-`/tmp/opencode/sam3-text-outproj-272/report.json` and `foreground.json` record
+[preserved sam3-text-outproj-272/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/44954d721ed0836ee98af262621962d57080e6ef18b4941b011b458e376e6f2d.json) and `foreground.json` record
 a CUDA0-only source-clone diagnostic, nine texts with two exact repeats,
 empty before/after compute audits, no CPU model nodes, and wrapper exit 0.
 Relative to experiment 271, only the attention output projection receives
@@ -12481,5 +12481,117 @@ Two forwards per text repeat exactly on physical CUDA0, with zero CPU model
 nodes, empty compute audits, complete child teardown and wrapper exit zero.
 References and thresholds are unchanged. These are source-clone diagnostics,
 not production or complete-model acceptance. Evidence:
-`/tmp/opencode/sam3-text-scale-273/summary.json`,
-`/tmp/opencode/sam3-text-softmax-274/summary.json` and their foreground receipts.
+[preserved sam3-text-scale-273/summary.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/f0172e5dfc7a9d051b7a707692b193a78bbbd3f31b407eb2bc8465947c17e772.json),
+[preserved sam3-text-softmax-274/summary.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/388db4b05e994ec104a652cbe38a8c65d73600d5cec7db07c422bf9b70663db8.json) and their foreground receipts.
+
+### Evidence availability and acceptance stages (2026-12-14)
+
+The current receipt availability audit found 30 present and 32 unavailable
+unique JSON paths in its bounded scan of recent documentation. A missing
+receipt cannot certify the current source, and its cause is not established
+by absence alone. Historical text remains unchanged; unavailable citations
+are excluded from current acceptance. Surviving receipts, producer scripts,
+source snapshots and the audit are now preserved in the content-addressed
+index at
+`~/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/index.json`
+(120 saved artifacts, 32 unavailable entries). Saving the evidence does not
+rerun or expand its original scope.
+
+The static inventory now emits per-configuration qualification stages. The
+185 complete declarations among 204 registrations establish source-binding
+declarations only; production consumption, GPU numerical, plugin, wheel and
+release fields remain `not_established`. Historical wheel163's 16 selected
+F32 checks and the workflow's 176 selected Qt5 tests do not constitute a
+current complete-candidate pass. In particular, the historical workflow's
+strict foreground wrapper exited 1 after source identity drift, so its
+overall result remains incomplete despite passing selected binary tests.
+
+Independent workflow/protocol/training tickets no longer wait for the entire
+original-model numerical ticket. Current unresolved numerical owners remain
+SAM3 text/PCS, original YOLOE convolution, UPN projection/ranking sensitivity
+and DWPose SimCC/crop sensitivity. No reference, threshold or ranking rule
+is changed by these evidence and progress corrections.
+
+### Preserved production PCS result and follow-up inputs (2026-12-14)
+
+The [follow-up evidence index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-01/index.json)
+preserves 129 compact source, receipt and diagnostic-input snapshots without
+changing the preceding archive. Prepared inputs are explicitly distinguished
+from executed evidence; no missing historical result is reconstructed.
+
+The [production PCS receipt](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-01/objects/78f7251666ccae969071a2a1cce5164468f795b67a8f4f9c6024168b49b23aca.json)
+now exercises the public C API on six CUDA0 scenarios with exact repeats and
+zero CPU model execution. Five scenarios meet the unchanged result checks;
+the bus box-prompt scenario retains a maximum box error of
+0.012599945068359375 px against the 0.01 px bound. Its score error is
+4.45246696472168e-5 and its masks are exact. The receipt remains
+`acceptance=false`: complete production execution is established, but full
+numerical acceptance is not. The newly retained all-text-block and
+UPN/DWPose/YOLOE parameter and identical-input scripts are queued diagnostic
+inputs, not additional passing results.
+
+### Verified operands and first differing operators (2026-12-14)
+
+The [follow-up 03 evidence index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/index.json)
+preserves the completed causal diagnostics and labels queued scripts as
+unexecuted inputs. The source snapshots do not certify their pending binaries.
+
+- [YOLOE boundary capture](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/9b9e46bb4f878278a44ecd7d43deb9b5bf15d9ed0903e5dfb5412090fc4b5c0d.json)
+  and [identical-input replay](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/5d2cc2ac294a8d84a44cca6eae42d96dec00274a374af6af83bb7ceea80388af.json)
+  verify the loaded parameters. The first C2f cv1 and slices are exact; its
+  first 3x3 convolution has raw maximum error 1.71661376953125e-5 with identical
+  operands. The frozen cuDNN replay is exact. Arithmetic divergence is localized;
+  complete normal/PF detection and prototype-mask gates are still open.
+- [UPN projection isolation](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/afb0c9030f18484351fb6a23a657e9cc538028755e57dcfa4058751d3ac65094.json)
+  verifies 725 mapped tensors and 20 uploaded parameters. Convolution differs
+  at levels 1, 3 and 4; identical-input GroupNorm and the production affine
+  result are exact. Separate observation modes control normalization retention
+  and fusion eligibility. Full score and near-tied ranking failures remain open.
+- [SAM3 geometry isolation](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/de8625c6e3876e3f28652d2073c63515ea71dd0594a87a09faa529c80f8907a6.json)
+  verifies 70 uploaded parameters and reduces isolated box-prompt output error
+  to 4.172325134277344e-6 with existing ONNX F32 operator paths. Production
+  six-scenario and plugin verification remain pending; the previous failed
+  0.01 px box gate is not reclassified.
+- [DWPose retry precursor](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/53082c9bb1a12ddff4ad8e5fb676f07bb5ee4c0a67855c17b30de2b9df753f6a.json)
+  did not reach comparisons because ORT could not fold dynamic batch Shape.
+  The prepared GPU-only retry fixes batch=1 through session options. SimCC
+  argmax and detector-driven affine-transition acceptance remain open.
+
+The [workflow retry](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/ec196dba066a1d5d798903f889e3ccf48a35abc7970b5723db7bf950f2551a81.json)
+passes 43 of 45 selected cases. Both video-export failures used a binary named
+ffmpeg that identified itself as FFprobe. A verified official encoder is
+isolated to the next retry's PATH; that prepared retry is not a pass. Full
+workflow/GL repeats, visual review and installed-wheel common-candidate
+qualification remain open. No reference, tolerance, ranking or decoder rule
+is changed by these diagnostics.
+
+### Current UPN encoder boundary and Qt5 workspace qualification (2026-12-14)
+
+The [follow-up 04 archive](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/index.json) preserves
+completed results separately from prepared inputs and pending source changes.
+It leaves the 32 unavailable historical receipts unavailable.
+
+[UPN completed prefixes](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/525d593230f00455bd2bb85b4cfcdbd606373181767c9bcff44c4527cbfd3a33.json)
+verify all 725 actual GPU-loaded parameter payloads against the pinned original
+checkpoint. The five projected feature levels, positions and encoder inputs
+are byte-exact to the official CUDA source. The first encoder layer differs
+by at most 2.3603439331054688e-5 with identical operands. The original full
+source outputs remain byte-exact before and after observation. Truncated
+prefixes do not establish full-graph kernel-selection equivalence. The prepared
+first-attention operand/sampling crossover has not yet run and does not close
+the coarse/fine raw-output or ranking gate.
+
+[Qt5 workflow results](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/95ba137f15c89ebe65e4129833a158a88bed701b5d7d74644e3fcb89a096694a.json)
+pass 45 selected workflow/protocol tests in the first round, followed by two
+seven-test GUI/GL repeat rounds (59 test executions, zero failures or skips).
+[The foreground wrapper](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/23a1a8513dc0e192874b5d3cd3e3619264d79450326b09923d5b780b355e9c02.json)
+completed with exit zero and descendant cleanup. These bounded results do not
+certify the complete current candidate. [Official/native captures](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/1ed80be2fa5bb460141c6545b7309b99710dad9095915e8634b057f901e3eb71.json)
+remain marked for visual review; screenshot capture is not visual acceptance.
+
+Two owner-local follow-ups are pending their matching build and runtime checks:
+the video workspace reads its owning palette instead of the host application
+palette, and VQA preview fitting observes the preview control's resize so a
+splitter move updates the image. Prepared tests do not constitute a pass. Qt6
+remains a static compatibility review under the requested scope; GPU model
+execution and acceptance use supported GPUs without CPU fallback.

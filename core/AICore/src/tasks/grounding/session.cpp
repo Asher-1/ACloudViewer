@@ -533,6 +533,16 @@ struct Session::Impl {
                          int stride,
                          int padding) {
             Tensor* kernel = weight(base + ".weight");
+            if (model.upn && !model.quantized &&
+                base.rfind("input_proj.", 0) == 0) {
+                Tensor* result =
+                        ggml_conv_2d_direct(ctx, kernel, input, stride, stride,
+                                            padding, padding, 1, 1);
+                const int width = result->ne[0], height = result->ne[1];
+                result = ggml_add(ctx, image_to_tokens(result),
+                                  weight(base + ".bias"));
+                return tokens_to_image(result, width, height);
+            }
             Tensor* scale = nullptr;
             if (model.quantized) {
                 const auto value = quantize(input);

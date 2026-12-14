@@ -62,6 +62,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSet>
@@ -81,6 +82,7 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <QtEndian>
 #include <cstdio>
 #include <cstdlib>
@@ -1136,6 +1138,9 @@ bool wave2RoundTrip(QMainWindow* window, QString* importedName) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const bool visualMatrix =
+            (argc == 5 || argc == 6) &&
+            QByteArray(argv[2]) == QByteArrayLiteral("--visual-matrix");
     QTemporaryDir settingsDir;
     if (!settingsDir.isValid()) return 1;
     qputenv("XDG_CONFIG_HOME", settingsDir.path().toUtf8());
@@ -1159,10 +1164,16 @@ int main(int argc, char** argv) {
     // isolated settings root so a real user profile cannot leak defaults in.
     startupShortcuts.setValue(QStringLiteral("qAnyLabeling/workDirectory"),
                               settingsDir.path());
+    if (visualMatrix) {
+        const QString theme = QString::fromLocal8Bit(argv[3]);
+        if (theme != QStringLiteral("light") && theme != QStringLiteral("dark"))
+            return 2;
+        startupShortcuts.setValue(QStringLiteral("qAnyLabeling/theme"), theme);
+    }
     startupShortcuts.sync();
     if (startupShortcuts.status() != QSettings::NoError) return 1;
     const bool reviewOnly = argc == 3 && QByteArray(argv[2]) == "--review-only";
-    if (argc != 2 && !reviewOnly) return 2;
+    if (argc != 2 && !reviewOnly && !visualMatrix) return 2;
     // QPluginLoader's metadata pass rejects a non-normalized relative path
     // with "The shared library was not found"; resolve to an absolute path
     // so the harness works from any working directory.
@@ -1347,6 +1358,131 @@ int main(int argc, char** argv) {
                      actualWorkflow.join('|').toLocal8Bit().constData());
         return 1;
     }
+    if (visualMatrix) {
+        const QDir output(QString::fromLocal8Bit(argv[4]));
+        if (!QDir().mkpath(output.absolutePath())) return 1;
+        QJsonArray frames;
+        const auto capture = [&](QWidget* target, const QString& name) {
+            if (!target || !target->isVisible()) return false;
+            target->raise();
+            target->activateWindow();
+            QEventLoop repaint;
+            QTimer::singleShot(150, &repaint, &QEventLoop::quit);
+            repaint.exec();
+            QWindow* handle = target->windowHandle();
+            if (!handle || !handle->screen()) return false;
+            // Capture the composited window: QWidget::grab omits some Qt5
+            // QOpenGLWidget overlays in the point-cloud workspace.
+            const QPixmap pixels =
+                    handle->screen()->grabWindow(target->winId());
+            const QString path = output.filePath(name + ".png");
+            if (pixels.isNull() || !pixels.save(path)) return false;
+            QJsonArray widgets;
+            for (QWidget* child : target->findChildren<QWidget*>()) {
+                if (!child->isVisibleTo(target) ||
+                    child->objectName().isEmpty() || child->isWindow())
+                    continue;
+                const QPoint origin = child->mapTo(target, QPoint());
+                widgets.append(QJsonObject{
+                        {"name", child->objectName()},
+                        {"class",
+                         QString::fromLatin1(child->metaObject()->className())},
+                        {"x", origin.x()},
+                        {"y", origin.y()},
+                        {"width", child->width()},
+                        {"height", child->height()}});
+            }
+            frames.append(QJsonObject{
+                    {"name", name},
+                    {"window", target->objectName()},
+                    {"path", path},
+                    {"width", pixels.width()},
+                    {"height", pixels.height()},
+                    {"device_pixel_ratio", pixels.devicePixelRatioF()},
+                    {"widgets", widgets}});
+            return true;
+        };
+        window->resize(1440, 980);
+        if (argc == 6 &&
+            (!QFileInfo::exists(QString::fromLocal8Bit(argv[5])) ||
+             !QMetaObject::invokeMethod(
+                     window, "openImage",
+                     Q_ARG(QString, QString::fromLocal8Bit(argv[5])))))
+            return 1;
+        if (!capture(window, "annotation-main")) return 1;
+        auto* gridOpacity =
+                window->findChild<QSlider*>("AnnotationGridOpacity");
+        auto* gridLabels =
+                window->findChild<QCheckBox*>("AnnotationGridLabels");
+        auto* gridSettings =
+                window->findChild<QToolButton*>("AnnotationGridSettings");
+        auto* gridReset =
+                window->findChild<QToolButton*>("AnnotationGridReset");
+        auto* gridPopup = window->findChild<QFrame*>("grid_settings_popup");
+        if (!gridOpacity || !gridLabels || !gridSettings || !gridReset ||
+            !gridPopup)
+            return 1;
+        gridOpacity->setValue(100);
+        gridLabels->setChecked(true);
+        if (!capture(window, "annotation-grid")) return 1;
+        gridSettings->click();
+        if (!capture(gridPopup, "annotation-grid-settings")) return 1;
+        gridPopup->hide();
+        gridReset->click();
+        auto* model = window->findChild<QComboBox*>("AnnotationModelFamily");
+        auto* sidebar =
+                window->findChild<QToolButton*>("AnnotationSidebarToggle");
+        if (!model || !sidebar || model->findText("sam3") < 0) return 1;
+        model->setCurrentText("sam3");
+        if (!capture(window, "annotation-model-controls")) return 1;
+        sidebar->click();
+        if (!capture(window, "annotation-sidebar-hidden")) return 1;
+        sidebar->click();
+        window->resize(window->minimumSizeHint());
+        if (!capture(window, "annotation-minimum")) return 1;
+        window->resize(1440, 980);
+        const QStringList workspaceNames = {
+                QStringLiteral("AnnotationChatbot"),
+                QStringLiteral("AnnotationVQA"),
+                QStringLiteral("AnnotationImageClassifier"),
+                QStringLiteral("AnnotationPaddleOCR"),
+                QStringLiteral("VideoClassifierDialog"),
+                QStringLiteral("pointcloudWorkspace")};
+        for (int index = 0; index < workflowMenu->actions().size(); ++index) {
+            bool captured = false;
+            QTimer captureTimer;
+            captureTimer.setSingleShot(true);
+            QObject::connect(&captureTimer, &QTimer::timeout, window, [&]() {
+                QPointer<QWidget> target =
+                        window->findChild<QWidget*>(workspaceNames.at(index));
+                captured = target && target->isWindow() &&
+                           capture(target, QString("workspace-%1").arg(index));
+                if (target) target->close();
+            });
+            captureTimer.start(100);
+            workflowMenu->actions().at(index)->trigger();
+            QEventLoop settle;
+            QTimer::singleShot(300, &settle, &QEventLoop::quit);
+            settle.exec();
+            if (!captured) return 1;
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        QFile manifest(output.filePath("screenshots.json"));
+        if (!manifest.open(QIODevice::WriteOnly)) return 1;
+        const QByteArray json =
+                QJsonDocument(
+                        QJsonObject{
+                                {"qt_version", QString::fromLatin1(qVersion())},
+                                {"theme", QString::fromLocal8Bit(argv[3])},
+                                {"full_visual_parity_accepted", false},
+                                {"frames", frames}})
+                        .toJson();
+        if (manifest.write(json) != json.size()) return 1;
+        // These captures support visual review; they do not replace the full
+        // workflow regression below or comparison with the frozen upstream.
+        window->close();
+        return 0;
+    }
     // Train gap #6: the Ultralytics entry opens the three-tab training
     // dialog, a second trigger reuses the live instance, and closing with
     // no background task destroys it (WA_DeleteOnClose).
@@ -1446,23 +1582,47 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "File menu contract failed\n");
         return 1;
     }
-    // v4.3.1 alignment: the new canvas-panel controls and the jump commands
-    // must exist with their pinned object names / texts.
-    auto* attributeFont =
-            window->findChild<QSlider*>(QStringLiteral("AnnotationAttrFont"));
-    auto* attributeFontValue = window->findChild<QLabel*>(
-            QStringLiteral("AnnotationAttrFontValue"));
-    if (!window->findChild<QWidget*>(QStringLiteral("AnnotationCheckPass")) ||
-        !window->findChild<QWidget*>(QStringLiteral("AnnotationCheckFail")) ||
-        !window->findChild<QWidget*>(
+    // Frozen canvas_adjustment.py: four slider rows and a grid popup.
+    auto* gridOpacity = window->findChild<QSlider*>(
+            QStringLiteral("AnnotationGridOpacity"));
+    auto* gridValue = window->findChild<QLabel*>(
+            QStringLiteral("AnnotationGridOpacityValue"));
+    auto* gridSize =
+            window->findChild<QSpinBox*>(QStringLiteral("AnnotationGridSize"));
+    auto* gridColor = window->findChild<QComboBox*>(
+            QStringLiteral("AnnotationGridColor"));
+    auto* gridLabels = window->findChild<QCheckBox*>(
+            QStringLiteral("AnnotationGridLabels"));
+    auto* gridPopup =
+            window->findChild<QFrame*>(QStringLiteral("grid_settings_popup"));
+    auto* gridSettings = window->findChild<QToolButton*>(
+            QStringLiteral("AnnotationGridSettings"));
+    auto* gridReset = window->findChild<QToolButton*>(
+            QStringLiteral("AnnotationGridReset"));
+    if (!window->findChild<QRadioButton*>(
+                QStringLiteral("AnnotationCheckPass")) ||
+        !window->findChild<QRadioButton*>(
+                QStringLiteral("AnnotationCheckFail")) ||
+        !window->findChild<QRadioButton*>(
                 QStringLiteral("AnnotationCheckPending")) ||
-        !attributeFont || attributeFont->minimum() != 6 ||
-        attributeFont->maximum() != 48 || !attributeFontValue ||
-        attributeFontValue->text() != QString::number(attributeFont->value()) ||
-        !window->findChild<QCheckBox*>(QStringLiteral("AnnotationGridCheck"))) {
-        std::fprintf(stderr, "v4.3.1 canvas-panel controls missing\n");
+        !gridOpacity || gridOpacity->minimum() != 0 ||
+        gridOpacity->maximum() != 100 || gridOpacity->value() != 0 ||
+        !gridValue || gridValue->text() != QStringLiteral("0%") || !gridSize ||
+        gridSize->minimum() != 5 || gridSize->maximum() != 1000 ||
+        gridSize->value() != 100 || !gridColor || gridColor->count() != 5 ||
+        !gridLabels || gridLabels->isChecked() || !gridPopup ||
+        gridPopup->isVisible() || !gridSettings || !gridReset) {
+        std::fprintf(stderr, "Frozen canvas adjustment controls differ\n");
         return 1;
     }
+    for (int i = 0; i < 5; ++i) {
+        const QStringList colors = {
+                QStringLiteral("white"), QStringLiteral("black"),
+                QStringLiteral("red"), QStringLiteral("green"),
+                QStringLiteral("blue")};
+        if (gridColor->itemData(i).toString() != colors.at(i)) return 1;
+    }
+    // Real popup open/close is checked below once the canvas has an image.
     bool jumpCommandsPresent = false;
     for (QAction* action : window->findChildren<QAction*>()) {
         if (action->text() == QStringLiteral("Forward 10 Images") ||
@@ -4014,6 +4174,8 @@ int main(int argc, char** argv) {
                                     : 0)
                     : -1;
     if (!toolbarScroll || toolbarScroll->height() != expectedStripHeight ||
+        toolbarScroll->viewport()->height() < 26 ||
+        toolbarScroll->horizontalScrollBar()->sizeHint().height() != 6 ||
         !canvasScroll || !workspaceSplitter || !rightSidebar ||
         !sidebarToggle || !rightSidebar->isVisible() ||
         sidebarToggle->width() != 26 || !annotationToolbar ||
@@ -4501,13 +4663,87 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Canvas adjustment sliders are not addressable\n");
         return 1;
     }
-    keepPreviousBrightness->setChecked(true);
-    keepPreviousContrast->setChecked(true);
+    auto* opacitySlider =
+            window->findChild<QSlider*>(QStringLiteral("AnnotationOpacity"));
+    auto* opacityPin = window->findChild<QToolButton*>(
+            QStringLiteral("AnnotationOpacityPin"));
+    auto* brightnessPin = window->findChild<QToolButton*>(
+            QStringLiteral("AnnotationBrightnessPin"));
+    auto* contrastPin = window->findChild<QToolButton*>(
+            QStringLiteral("AnnotationContrastPin"));
+    if (!opacitySlider || !opacityPin || !brightnessPin || !contrastPin ||
+        !opacityPin->isChecked()) {
+        std::fprintf(stderr, "Canvas adjustment keep controls are missing\n");
+        return 1;
+    }
+    keepPreviousBrightness->setChecked(false);
+    keepPreviousContrast->setChecked(false);
+    brightnessPin->click();
+    contrastPin->click();
+    if (!keepPreviousBrightness->isChecked() ||
+        !keepPreviousContrast->isChecked()) {
+        std::fprintf(stderr,
+                     "Canvas keep buttons did not update the menu actions\n");
+        return 1;
+    }
+    const AnnotationCanvas* adjustmentCanvas = nullptr;
+    for (auto* widget : window->findChildren<QWidget*>()) {
+        if (widget->inherits("AnnotationCanvas")) {
+            adjustmentCanvas = static_cast<const AnnotationCanvas*>(widget);
+            break;
+        }
+    }
+    if (!adjustmentCanvas) {
+        std::fprintf(stderr, "Canvas owner not found for opacity navigation\n");
+        return 1;
+    }
+    gridSettings->click();
+    QCoreApplication::processEvents();
+    if (!gridPopup->isVisible()) {
+        std::fprintf(stderr, "Grid settings popup did not open\n");
+        return 1;
+    }
+    gridSize->setValue(5);
+    gridColor->setCurrentIndex(gridColor->findData(QStringLiteral("red")));
+    gridLabels->setChecked(true);
+    gridOpacity->setValue(37);
+    QSettings gridSaved;
+    if (gridValue->text() != QStringLiteral("37%") ||
+        !gridSaved.value(QStringLiteral("qAnyLabeling/grid/enabled"))
+                 .toBool() ||
+        gridSaved.value(QStringLiteral("qAnyLabeling/grid/size")).toInt() !=
+                5 ||
+        gridSaved.value(QStringLiteral("qAnyLabeling/grid/color")).toString() !=
+                QStringLiteral("red") ||
+        !gridSaved.value(QStringLiteral("qAnyLabeling/grid/labels")).toBool() ||
+        gridSaved.value(QStringLiteral("qAnyLabeling/grid/opacity")).toInt() !=
+                37) {
+        std::fprintf(stderr,
+                     "Grid controls did not persist the current options\n");
+        return 1;
+    }
+    gridSettings->click();
+    QCoreApplication::processEvents();
+    if (gridPopup->isVisible()) return 1;
+    gridReset->click();
+    if (gridOpacity->value() != 0 || gridSize->value() != 100 ||
+        gridColor->currentData().toString() != QStringLiteral("white") ||
+        gridLabels->isChecked() || gridValue->text() != QStringLiteral("0%") ||
+        QSettings()
+                .value(QStringLiteral("qAnyLabeling/grid/enabled"))
+                .toBool()) {
+        std::fprintf(stderr,
+                     "Grid reset did not restore the frozen defaults\n");
+        return 1;
+    }
+    opacitySlider->setValue(43);
     brightnessSlider->setValue(83);
     contrastSlider->setValue(67);
     if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                    Q_ARG(QString, uncheckedImagePath)) ||
-        brightnessSlider->value() != 83 || contrastSlider->value() != 67) {
+        brightnessSlider->value() != 83 || contrastSlider->value() != 67 ||
+        opacitySlider->value() != 43 ||
+        adjustmentCanvas->shapeOpacity() != 43) {
         std::fprintf(stderr,
                      "Keep-previous display adjustments did not follow the "
                      "next image\n");
@@ -4515,7 +4751,36 @@ int main(int argc, char** argv) {
     }
     keepPreviousBrightness->setChecked(false);
     keepPreviousContrast->setChecked(false);
+    if (brightnessPin->isChecked() || contrastPin->isChecked()) {
+        std::fprintf(stderr,
+                     "Canvas keep buttons did not follow menu changes\n");
+        return 1;
+    }
+    opacityPin->click();
+    if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
+                                   Q_ARG(QString, uncheckedImagePath)) ||
+        opacitySlider->value() != 43 ||
+        adjustmentCanvas->shapeOpacity() != 43) {
+        std::fprintf(stderr, "Reloading an image reset its fill opacity\n");
+        return 1;
+    }
+    if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
+                                   Q_ARG(QString, checkedImagePath)) ||
+        opacitySlider->value() != 100 ||
+        adjustmentCanvas->shapeOpacity() != 100) {
+        std::fprintf(stderr,
+                     "Unpinned fill opacity did not reset across images\n");
+        return 1;
+    }
+    opacitySlider->setValue(43);
     nextUnchecked->trigger();
+    if (opacitySlider->value() != 100 ||
+        adjustmentCanvas->shapeOpacity() != 100) {
+        std::fprintf(
+                stderr,
+                "Unpinned fill opacity did not reset for the next image\n");
+        return 1;
+    }
     if (!files ||
         files->currentItem()->text() != QStringLiteral("sample3.png")) {
         std::fprintf(stderr, "Unchecked image navigation failed\n");

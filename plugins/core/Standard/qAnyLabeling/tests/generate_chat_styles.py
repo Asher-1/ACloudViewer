@@ -338,6 +338,12 @@ for name in ("list", "search"):
 for path in (filter_source, search_source):
     lines.append("// %s SHA-256 %s" % (path.relative_to(args.upstream),
                  hashlib.sha256(path.read_bytes()).hexdigest()))
+values = []
+for mode in ("LIGHT", "DARK"):
+    pointcloud_module["THEME"] = constants[mode]
+    values.append(emit_style_text(
+        pointcloud_module["get_toolbar_scroll_area_style"]()))
+style_rows.append('{"workspace_toolbar_scroll_area", %s, %s},' % tuple(values))
 lines.append("static const Style styles[] = {")
 lines.extend(style_rows)
 lines.append("};")

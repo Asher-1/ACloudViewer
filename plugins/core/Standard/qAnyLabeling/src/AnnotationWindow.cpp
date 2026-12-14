@@ -68,6 +68,7 @@
 #include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -557,6 +558,37 @@ protected:
 
 private:
     QWidget* m_corners[4] = {nullptr, nullptr, nullptr, nullptr};
+};
+
+// Upstream canvas_adjustment.py:GridSettingsPopup. Keep this light popup
+// independent of the workspace theme, as in the source widget.
+class AnnotationGridPopup final : public QFrame {
+public:
+    explicit AnnotationGridPopup(QWidget* parent)
+        : QFrame(parent,
+                 Qt::Popup | Qt::FramelessWindowHint |
+                         Qt::NoDropShadowWindowHint) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setObjectName(QStringLiteral("grid_settings_popup"));
+    }
+    int arrowY = 24;
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath rounded;
+        rounded.addRoundedRect(QRectF(9.5, 0.5, width() - 10, height() - 1), 8,
+                               8);
+        QPainterPath arrow;
+        QPolygonF points;
+        points << QPointF(10, arrowY - 7) << QPointF(1, arrowY)
+               << QPointF(10, arrowY + 7);
+        arrow.addPolygon(points);
+        painter.setPen(QColor(QStringLiteral("#d2d2d7")));
+        painter.setBrush(Qt::white);
+        painter.drawPath(rounded.united(arrow));
+    }
 };
 
 // Upstream settings/dialog.py:_drag_offset -- frameless dialogs move by
@@ -1417,27 +1449,22 @@ void AnnotationWindow::createUi() {
     adjustmentLayout->setContentsMargins(10, 8, 10, 8);
     adjustmentLayout->setSpacing(5);
     auto* adjustmentHeader = new QHBoxLayout;
-    auto* adjustmentTitle = new QLabel(tr("Canvas Display"), m_adjustmentPanel);
-    QFont titleFont = adjustmentTitle->font();
-    titleFont.setBold(true);
-    adjustmentTitle->setFont(titleFont);
-    adjustmentHeader->addWidget(adjustmentTitle);
-    adjustmentHeader->addStretch();
     m_adjustmentToggle = new QToolButton(m_adjustmentPanel);
     m_adjustmentToggle->setIcon(
-            QIcon(iconPath(QStringLiteral("caret-up.svg"))));
+            QIcon(iconPath(QStringLiteral("caret-down.svg"))));
+    m_adjustmentToggle->setIconSize(QSize(10, 10));
     m_adjustmentToggle->setToolTip(tr("Collapse adjustments"));
     m_adjustmentToggle->setFixedSize(20, 20);
     m_adjustmentToggle->setFocusPolicy(Qt::NoFocus);
     adjustmentHeader->addWidget(m_adjustmentToggle);
-    adjustmentLayout->addLayout(adjustmentHeader);
+    adjustmentHeader->addStretch();
     auto* adjustmentContent = new QWidget(m_adjustmentPanel);
     auto* contentLayout = new QVBoxLayout(adjustmentContent);
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(5);
     auto addAdjustment = [this, contentLayout](const QString& name, int maximum,
-                                               int initial,
-                                               QLabel*& valueLabel) {
+                                               int initial, QLabel*& valueLabel,
+                                               QToolButton** pin = nullptr) {
         auto* row = new QHBoxLayout;
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(4);
@@ -1446,10 +1473,10 @@ void AnnotationWindow::createUi() {
         auto* slider = new QSlider(Qt::Horizontal, m_adjustmentPanel);
         slider->setRange(0, maximum);
         slider->setValue(initial);
-        slider->setFixedWidth(120);
+        slider->setFixedWidth(90);
         slider->setFocusPolicy(Qt::NoFocus);
         valueLabel = new QLabel(m_adjustmentPanel);
-        valueLabel->setFixedWidth(38);
+        valueLabel->setFixedWidth(36);
         valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         auto* reset = new QToolButton(m_adjustmentPanel);
         reset->setIcon(QIcon(iconPath(QStringLiteral("refresh.svg"))));
@@ -1462,13 +1489,37 @@ void AnnotationWindow::createUi() {
         row->addWidget(slider);
         row->addWidget(valueLabel);
         row->addWidget(reset);
+        if (pin) {
+            *pin = new QToolButton(m_adjustmentPanel);
+            (*pin)->setCheckable(true);
+            (*pin)->setFixedSize(22, 20);
+            (*pin)->setIconSize(QSize(14, 14));
+            (*pin)->setFocusPolicy(Qt::NoFocus);
+            (*pin)->setToolTip(tr("Keep this value when switching images"));
+            (*pin)->setAccessibleName((*pin)->toolTip());
+            (*pin)->setIcon(QIcon(iconPath(QStringLiteral("unlock.svg"))));
+            connect(*pin, &QToolButton::toggled, *pin,
+                    [button = *pin](bool checked) {
+                        button->setIcon(QIcon(iconPath(
+                                checked ? QStringLiteral("lock.svg")
+                                        : QStringLiteral("unlock.svg"))));
+                    });
+            row->addWidget(*pin);
+        }
+        row->addSpacing(4);
         contentLayout->addLayout(row);
         return slider;
     };
-    m_opacitySlider = addAdjustment(tr("Opacity"), 100, 100, m_opacityValue);
-    m_brightnessSlider =
-            addAdjustment(tr("Brightness"), 150, 50, m_brightnessValue);
-    m_contrastSlider = addAdjustment(tr("Contrast"), 150, 50, m_contrastValue);
+    m_opacitySlider = addAdjustment(tr("Fill Opacity"), 100, 100,
+                                    m_opacityValue, &m_opacityPin);
+    m_brightnessSlider = addAdjustment(tr("Brightness"), 150, 50,
+                                       m_brightnessValue, &m_brightnessPin);
+    m_contrastSlider = addAdjustment(tr("Contrast"), 150, 50, m_contrastValue,
+                                     &m_contrastPin);
+    m_opacityPin->setObjectName(QStringLiteral("AnnotationOpacityPin"));
+    m_brightnessPin->setObjectName(QStringLiteral("AnnotationBrightnessPin"));
+    m_contrastPin->setObjectName(QStringLiteral("AnnotationContrastPin"));
+    m_opacityPin->setChecked(true);
     m_opacitySlider->setObjectName(QStringLiteral("AnnotationOpacity"));
     m_brightnessSlider->setObjectName(QStringLiteral("AnnotationBrightness"));
     m_contrastSlider->setObjectName(QStringLiteral("AnnotationContrast"));
@@ -1477,128 +1528,203 @@ void AnnotationWindow::createUi() {
     auto* statusRow = new QHBoxLayout;
     statusRow->setContentsMargins(0, 0, 0, 0);
     statusRow->setSpacing(4);
-    auto* statusName = new QLabel(tr("Check"), m_adjustmentPanel);
+    auto* statusName = new QLabel(tr("Status"), m_adjustmentPanel);
     statusName->setFixedWidth(64);
     auto makeStateButton = [this](const QString& tip, const QString& text,
                                   const QString& objectName) {
-        auto* button = new QToolButton(m_adjustmentPanel);
-        button->setCheckable(true);
+        auto* button = new QRadioButton(text, m_adjustmentPanel);
         button->setToolTip(tip);
-        button->setText(text);
         button->setObjectName(objectName);
-        button->setFixedSize(34, 20);
         button->setFocusPolicy(Qt::NoFocus);
         return button;
     };
-    m_checkStatePass = makeStateButton(tr("Mark annotation as checked"),
-                                       QStringLiteral("\u2713"),
-                                       QStringLiteral("AnnotationCheckPass"));
-    m_checkStateFail = makeStateButton(tr("Mark annotation as failed"),
-                                       QStringLiteral("\u2717"),
-                                       QStringLiteral("AnnotationCheckFail"));
-    m_checkStatePending = makeStateButton(
-            tr("Clear the check state"), QStringLiteral("\u2013"),
-            QStringLiteral("AnnotationCheckPending"));
-    connect(m_checkStatePass, &QToolButton::clicked, this,
+    m_checkStatePending =
+            makeStateButton(tr("Clear the check state"), tr("Pending"),
+                            QStringLiteral("AnnotationCheckPending"));
+    m_checkStatePass =
+            makeStateButton(tr("Mark annotation as checked"), tr("Passed"),
+                            QStringLiteral("AnnotationCheckPass"));
+    m_checkStateFail =
+            makeStateButton(tr("Mark annotation as failed"), tr("Failed"),
+                            QStringLiteral("AnnotationCheckFail"));
+    connect(m_checkStatePass, &QRadioButton::clicked, this,
             [this]() { setAnnotationChecked(QJsonValue(true)); });
-    connect(m_checkStateFail, &QToolButton::clicked, this, [this]() {
+    connect(m_checkStateFail, &QRadioButton::clicked, this, [this]() {
         setAnnotationChecked(QJsonValue(QStringLiteral("failed")));
     });
-    connect(m_checkStatePending, &QToolButton::clicked, this,
+    connect(m_checkStatePending, &QRadioButton::clicked, this,
             [this]() { setAnnotationChecked(QJsonValue(false)); });
     statusRow->addWidget(statusName);
-    statusRow->addWidget(m_checkStatePass);
-    statusRow->addWidget(m_checkStateFail);
     statusRow->addWidget(m_checkStatePending);
     statusRow->addStretch();
-    contentLayout->addLayout(statusRow);
-    // Attribute overlay font size (upstream configurable overlay font).
-    m_fontSizeSlider =
-            addAdjustment(tr("Attr Font"), 48,
-                          annotationConfig::jsonValue(
-                                  QStringLiteral("canvas/attributes/font_size"))
-                                  .toInt(8),
-                          m_fontSizeValue);
-    m_fontSizeSlider->setRange(6, 48);
-    m_fontSizeSlider->setObjectName(QStringLiteral("AnnotationAttrFont"));
-    m_fontSizeValue->setObjectName(QStringLiteral("AnnotationAttrFontValue"));
-    m_fontSizeValue->setText(QString::number(m_fontSizeSlider->value()));
-    connect(m_fontSizeSlider, &QSlider::valueChanged, this, [this](int value) {
-        m_fontSizeValue->setText(QString::number(value));
-        m_canvas->setAttributeFontSize(value);
-    });
-    // addAdjustment sets the slider value before the connect above, so push
-    // the configured overlay font into the canvas once at startup.
-    m_canvas->setAttributeFontSize(m_fontSizeSlider->value());
-    // Adjustable overlay grid (upstream canvas grid controls).
+    statusRow->addWidget(m_checkStatePass);
+    statusRow->addStretch();
+    statusRow->addWidget(m_checkStateFail);
+    // Attribute font remains a canvas configuration value, not an extra
+    // adjustment row in the frozen upstream widget.
+    m_canvas->setAttributeFontSize(
+            annotationConfig::jsonValue(
+                    QStringLiteral("canvas/attributes/font_size"))
+                    .toInt(8));
     auto* gridRow = new QHBoxLayout;
     gridRow->setContentsMargins(0, 0, 0, 0);
     gridRow->setSpacing(4);
-    auto* gridName = new QLabel(tr("Grid"), m_adjustmentPanel);
+    auto* gridName = new QLabel(tr("Image grid"), m_adjustmentPanel);
     gridName->setFixedWidth(64);
-    m_gridCheck = new QCheckBox(m_adjustmentPanel);
-    m_gridCheck->setObjectName(QStringLiteral("AnnotationGridCheck"));
-    m_gridCheck->setToolTip(tr("Show the coordinate grid"));
-    m_gridSizeSpin = new QSpinBox(m_adjustmentPanel);
-    m_gridSizeSpin->setRange(10, 2000);
-    m_gridSizeSpin->setValue(
-            annotationConfig::jsonValue(QStringLiteral("canvas/grid/size"))
-                    .toInt(100));
-    m_gridSizeSpin->setFixedWidth(70);
-    m_gridColorCombo = new QComboBox(m_adjustmentPanel);
+    gridName->setToolTip(tr("Adjust image grid opacity."));
+    m_gridOpacitySlider = new QSlider(Qt::Horizontal, m_adjustmentPanel);
+    m_gridOpacitySlider->setObjectName(QStringLiteral("AnnotationGridOpacity"));
+    m_gridOpacitySlider->setRange(0, 100);
+    m_gridOpacitySlider->setFixedWidth(90);
+    m_gridOpacitySlider->setFocusPolicy(Qt::NoFocus);
+    m_gridOpacitySlider->setToolTip(gridName->toolTip());
+    QSettings gridSettings;
+    m_gridOpacitySlider->setValue(
+            gridSettings.value(QStringLiteral("qAnyLabeling/grid/enabled"),
+                               false)
+                            .toBool()
+                    ? gridSettings
+                              .value(QStringLiteral(
+                                             "qAnyLabeling/grid/opacity"),
+                                     100)
+                              .toInt()
+                    : 0);
+    auto* gridValue = new QLabel(m_adjustmentPanel);
+    gridValue->setObjectName(QStringLiteral("AnnotationGridOpacityValue"));
+    gridValue->setFixedWidth(36);
+    gridValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto* gridReset = new QToolButton(m_adjustmentPanel);
+    gridReset->setObjectName(QStringLiteral("AnnotationGridReset"));
+    gridReset->setIcon(QIcon(iconPath(QStringLiteral("refresh.svg"))));
+    gridReset->setToolTip(tr("Reset to default"));
+    auto* gridButton = new QToolButton(m_adjustmentPanel);
+    gridButton->setObjectName(QStringLiteral("AnnotationGridSettings"));
+    gridButton->setIcon(QIcon(iconPath(QStringLiteral("settings.svg"))));
+    gridButton->setToolTip(tr("Grid settings"));
+    gridButton->setAccessibleName(gridButton->toolTip());
+    for (auto* button : {gridReset, gridButton}) {
+        button->setFixedSize(22, 20);
+        button->setIconSize(QSize(14, 14));
+        button->setFocusPolicy(Qt::NoFocus);
+    }
+    gridRow->addWidget(gridName);
+    gridRow->addWidget(m_gridOpacitySlider);
+    gridRow->addWidget(gridValue);
+    gridRow->addWidget(gridReset);
+    gridRow->addWidget(gridButton);
+    gridRow->addSpacing(4);
+    contentLayout->addLayout(gridRow);
+    contentLayout->addLayout(statusRow);
+
+    auto* gridPopup = new AnnotationGridPopup(m_adjustmentPanel);
+    gridPopup->setStyleSheet(QStringLiteral(
+            "#grid_settings_popup QLabel, #grid_settings_popup QCheckBox {"
+            " color: #1d1d1f; background: transparent; }"
+            "#grid_settings_popup QCheckBox { spacing: 6px; }"
+            "#grid_settings_popup QSpinBox, #grid_settings_popup QComboBox {"
+            " color: #1d1d1f; background: white; border: 1px solid #d2d2d7;"
+            " border-radius: 5px; padding: 4px 8px; min-height: 20px; }"));
+    auto* gridLayout = new QGridLayout(gridPopup);
+    gridLayout->setContentsMargins(21, 12, 12, 12);
+    gridLayout->setHorizontalSpacing(12);
+    gridLayout->setVerticalSpacing(8);
+    m_gridSizeSpin = new QSpinBox(gridPopup);
+    m_gridSizeSpin->setObjectName(QStringLiteral("AnnotationGridSize"));
+    m_gridSizeSpin->setRange(5, 1000);
+    m_gridSizeSpin->setValue(100);
+    m_gridColorCombo = new QComboBox(gridPopup);
+    m_gridColorCombo->setObjectName(QStringLiteral("AnnotationGridColor"));
     m_gridColorCombo->addItem(tr("White"), QStringLiteral("white"));
     m_gridColorCombo->addItem(tr("Black"), QStringLiteral("black"));
-    m_gridColorCombo->addItem(tr("Yellow"), QStringLiteral("yellow"));
-    m_gridColorCombo->addItem(tr("Cyan"), QStringLiteral("cyan"));
-    m_gridLabelsCheck = new QCheckBox(tr("Labels"), m_adjustmentPanel);
-    gridRow->addWidget(gridName);
-    gridRow->addWidget(m_gridCheck);
-    gridRow->addWidget(m_gridSizeSpin);
-    gridRow->addWidget(m_gridColorCombo);
-    gridRow->addWidget(m_gridLabelsCheck);
-    contentLayout->addLayout(gridRow);
-    auto* gridOpacityRow = new QHBoxLayout;
-    gridOpacityRow->setContentsMargins(0, 0, 0, 0);
-    gridOpacityRow->setSpacing(4);
-    auto* gridOpacityName = new QLabel(tr("Grid Opacity"), m_adjustmentPanel);
-    gridOpacityName->setFixedWidth(64);
-    m_gridOpacitySlider = new QSlider(Qt::Horizontal, m_adjustmentPanel);
-    m_gridOpacitySlider->setRange(0, 100);
-    m_gridOpacitySlider->setValue(
-            annotationConfig::jsonValue(QStringLiteral("canvas/grid/opacity"))
-                    .toInt(100));
-    m_gridOpacitySlider->setFixedWidth(120);
-    m_gridOpacitySlider->setFocusPolicy(Qt::NoFocus);
-    auto* gridOpacityValue = new QLabel(m_adjustmentPanel);
-    gridOpacityValue->setFixedWidth(38);
-    gridOpacityValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    gridOpacityValue->setText(QStringLiteral("100%"));
-    gridOpacityRow->addWidget(gridOpacityName);
-    gridOpacityRow->addWidget(m_gridOpacitySlider);
-    gridOpacityRow->addWidget(gridOpacityValue);
-    gridOpacityRow->addStretch();
-    contentLayout->addLayout(gridOpacityRow);
-    auto applyGrid = [this]() {
-        m_canvas->setGridOptions(
-                m_gridCheck->isChecked(), m_gridSizeSpin->value(),
-                m_gridColorCombo->currentData().toString(),
-                m_gridOpacitySlider->value(), m_gridLabelsCheck->isChecked());
+    m_gridColorCombo->addItem(tr("Red"), QStringLiteral("red"));
+    m_gridColorCombo->addItem(tr("Green"), QStringLiteral("green"));
+    m_gridColorCombo->addItem(tr("Blue"), QStringLiteral("blue"));
+    m_gridColorCombo->setCurrentIndex(
+            std::max(0, m_gridColorCombo->findData(gridSettings.value(
+                                QStringLiteral("qAnyLabeling/grid/color"),
+                                QStringLiteral("white")))));
+    m_gridLabelsCheck = new QCheckBox(tr("Show grid labels"), gridPopup);
+    m_gridLabelsCheck->setObjectName(QStringLiteral("AnnotationGridLabels"));
+    gridLayout->addWidget(new QLabel(tr("Size:"), gridPopup), 0, 0);
+    gridLayout->addWidget(m_gridSizeSpin, 0, 1);
+    gridLayout->addWidget(new QLabel(tr("Color:"), gridPopup), 1, 0);
+    gridLayout->addWidget(m_gridColorCombo, 1, 1);
+    gridLayout->addWidget(m_gridLabelsCheck, 2, 1);
+    auto applyGrid = [this, gridValue]() {
+        const int opacity = m_gridOpacitySlider->value();
+        const bool enabled = opacity > 0;
+        const int size = m_gridSizeSpin->value();
+        const QString color = m_gridColorCombo->currentData().toString();
+        const bool labels = m_gridLabelsCheck->isChecked();
+        QSettings settings;
+        settings.setValue(QStringLiteral("qAnyLabeling/grid/enabled"), enabled);
+        settings.setValue(QStringLiteral("qAnyLabeling/grid/size"), size);
+        settings.setValue(QStringLiteral("qAnyLabeling/grid/color"), color);
+        settings.setValue(QStringLiteral("qAnyLabeling/grid/opacity"), opacity);
+        settings.setValue(QStringLiteral("qAnyLabeling/grid/labels"), labels);
+        gridValue->setText(QStringLiteral("%1%").arg(opacity));
+        m_canvas->setGridOptions(enabled, size, color, opacity, labels);
     };
-    connect(m_gridCheck, &QCheckBox::toggled, this, applyGrid);
     connect(m_gridSizeSpin, qOverload<int>(&QSpinBox::valueChanged), this,
             applyGrid);
     connect(m_gridColorCombo, qOverload<int>(&QComboBox::currentIndexChanged),
             this, applyGrid);
     connect(m_gridLabelsCheck, &QCheckBox::toggled, this, applyGrid);
-    connect(m_gridOpacitySlider, &QSlider::valueChanged, this,
-            [this, gridOpacityValue](int value) {
-                gridOpacityValue->setText(QStringLiteral("%1%").arg(value));
-                m_canvas->setGridOptions(
-                        m_gridCheck->isChecked(), m_gridSizeSpin->value(),
-                        m_gridColorCombo->currentData().toString(), value,
-                        m_gridLabelsCheck->isChecked());
+    connect(m_gridOpacitySlider, &QSlider::valueChanged, this, applyGrid);
+    connect(gridReset, &QToolButton::clicked, this, [this, applyGrid]() {
+        const QSignalBlocker opacity(m_gridOpacitySlider);
+        const QSignalBlocker size(m_gridSizeSpin);
+        const QSignalBlocker color(m_gridColorCombo);
+        const QSignalBlocker labels(m_gridLabelsCheck);
+        m_gridOpacitySlider->setValue(0);
+        m_gridSizeSpin->setValue(100);
+        m_gridColorCombo->setCurrentIndex(
+                m_gridColorCombo->findData(QStringLiteral("white")));
+        m_gridLabelsCheck->setChecked(false);
+        applyGrid();
+    });
+    connect(gridButton, &QToolButton::clicked, this,
+            [this, gridPopup, gridButton]() {
+                if (gridPopup->isVisible()) {
+                    gridPopup->hide();
+                    return;
+                }
+                gridPopup->adjustSize();
+                gridPopup->layout()->activate();
+                const QPoint anchor = gridButton->mapToGlobal(
+                        QPoint(gridButton->width(), gridButton->height() / 2));
+                const auto* screen = QGuiApplication::screenAt(anchor);
+                gridPopup->arrowY = m_gridColorCombo->geometry().center().y();
+                int top = anchor.y() - gridPopup->arrowY;
+                const QRect bounds =
+                        screen ? screen->availableGeometry() : QRect();
+                if (screen)
+                    top = std::max(
+                            bounds.top(),
+                            std::min(top, bounds.bottom() -
+                                                  gridPopup->height() + 1));
+                const int right =
+                        m_adjustmentPanel
+                                ->mapToGlobal(
+                                        QPoint(m_adjustmentPanel->width(), 0))
+                                .x();
+                gridPopup->move(right - 1, top);
+                gridPopup->show();
+                gridPopup->arrowY = m_gridColorCombo->geometry().center().y();
+                const int actualTop = gridPopup->mapToGlobal(QPoint()).y();
+                int offset = anchor.y() - actualTop - gridPopup->arrowY;
+                if (screen)
+                    offset = std::max(
+                            bounds.top() - actualTop,
+                            std::min(offset, bounds.bottom() + 1 -
+                                                     gridPopup->height() -
+                                                     actualTop));
+                gridPopup->move(gridPopup->x(), gridPopup->y() + offset);
+                gridPopup->update();
             });
+    applyGrid();
     adjustmentLayout->addWidget(adjustmentContent);
+    adjustmentLayout->addLayout(adjustmentHeader);
     m_opacityValue->setText(QStringLiteral("100%"));
     m_brightnessValue->setText(QStringLiteral("1.00"));
     m_contrastValue->setText(QStringLiteral("1.00"));
@@ -1661,13 +1787,16 @@ void AnnotationWindow::createUi() {
                                                   m_contrastSlider->value()));
     });
     connect(m_adjustmentToggle, &QToolButton::clicked, this,
-            [this, adjustmentContent, adjustmentTitle]() {
+            [this, adjustmentContent, gridPopup]() {
+                gridPopup->hide();
                 const bool show = !adjustmentContent->isVisible();
                 adjustmentContent->setVisible(show);
-                adjustmentTitle->setVisible(show);
-                m_adjustmentToggle->setIcon(QIcon(
-                        iconPath(show ? QStringLiteral("caret-up.svg")
-                                      : QStringLiteral("caret-down.svg"))));
+                m_adjustmentPanel->setProperty("collapsed", !show);
+                m_adjustmentPanel->style()->unpolish(m_adjustmentPanel);
+                m_adjustmentPanel->style()->polish(m_adjustmentPanel);
+                m_adjustmentToggle->setIcon(
+                        QIcon(iconPath(show ? QStringLiteral("caret-down.svg")
+                                            : QStringLiteral("caret-up.svg"))));
                 m_adjustmentToggle->setToolTip(show ? tr("Collapse adjustments")
                                                     : tr("Expand adjustments"));
                 m_adjustmentPanel->adjustSize();
@@ -1877,7 +2006,7 @@ void AnnotationWindow::createUi() {
                                     QLabel* titleLabel = nullptr,
                                     bool showHeader = true,
                                     const QList<QWidget*>& extraControls = {}) {
-        auto* section = new QFrame(m_rightSidebar);
+        auto* section = new AnnotationRoundedPanel(m_rightSidebar);
         section->setObjectName(QStringLiteral("AnnotationSidebarSection"));
         section->setFrameShape(QFrame::NoFrame);
         auto* sectionLayout = new QVBoxLayout(section);
@@ -2007,9 +2136,21 @@ void AnnotationWindow::createUi() {
     m_workspaceSplitter->addWidget(m_rightSidebar);
     m_workspaceSplitter->setStretchFactor(0, 1);
     m_workspaceSplitter->setStretchFactor(1, 0);
+    m_rightSidebar->ensurePolished();
+    m_sidebarBaseWidth = m_rightSidebar->sizeHint().width();
+    m_rightSidebarWidth = m_sidebarBaseWidth;
     m_rightSidebar->setMinimumWidth(m_sidebarBaseWidth);
     m_rightSidebar->setMaximumWidth(m_sidebarBaseWidth * 2);
-    m_workspaceSplitter->setSizes({800, 320});
+    m_workspaceSplitter->setSizes(
+            {central->sizeHint().width(), m_sidebarBaseWidth});
+    connect(m_workspaceSplitter, &QSplitter::splitterMoved, this,
+            [this](int, int) {
+                const int available = m_workspaceSplitter->width() -
+                                      m_workspaceSplitter->handleWidth();
+                if (available > 0 && !m_rightSidebar->isHidden())
+                    m_sidebarWidthRatio =
+                            qreal(m_rightSidebar->width()) / available;
+            });
     connect(m_sidebarToggle, &QToolButton::clicked, this, [this]() {
         if (!m_rightSidebar || !m_workspaceSplitter) return;
         const bool show = m_rightSidebar->isHidden();
@@ -6223,12 +6364,15 @@ void AnnotationWindow::updateUiDensity() {
     if (!m_rightSidebar || !m_workspaceSplitter) return;
     m_rightSidebar->setMinimumWidth(baseWidth);
     m_rightSidebar->setMaximumWidth(baseWidth * 2);
-    if (m_rightSidebar->isHidden()) return;
     const int available =
             m_workspaceSplitter->width() - m_workspaceSplitter->handleWidth();
-    const int target =
-            qMax(baseWidth, qMin(baseWidth * 2, m_rightSidebarWidth));
-    m_workspaceSplitter->setSizes({qMax(1, available - target), target});
+    const int target = m_sidebarWidthRatio >= 0.0
+                               ? qRound(available * m_sidebarWidthRatio)
+                               : baseWidth;
+    m_rightSidebarWidth = qMax(baseWidth, qMin(baseWidth * 2, target));
+    if (!m_rightSidebar->isHidden())
+        m_workspaceSplitter->setSizes({qMax(1, available - m_rightSidebarWidth),
+                                       m_rightSidebarWidth});
 }
 
 void AnnotationWindow::applyTheme(const QString& mode) {
@@ -6313,9 +6457,14 @@ void AnnotationWindow::applyTheme(const QString& mode) {
              {"Description", "Objects", "Labels", "ImageFlags", "Files"})
             if (auto* dock = findChild<QDockWidget*>(QString::fromLatin1(name)))
                 dock->setStyleSheet(styles.value("dock").toString());
-        for (auto* panel :
-             findChildren<QFrame*>(QStringLiteral("AnnotationSidebarSection")))
+        for (auto* panel : findChildren<QFrame*>(
+                     QStringLiteral("AnnotationSidebarSection"))) {
+            panel->setProperty("panelBorderColor",
+                               QColor(dark ? QStringLiteral("#3a3a3c")
+                                           : QStringLiteral("#E5E5E5")));
             panel->setStyleSheet(styles.value("panel").toString());
+            panel->update();
+        }
         if (m_description)
             m_description->setStyleSheet(
                     styles.value("description").toString());
@@ -6332,10 +6481,47 @@ void AnnotationWindow::applyTheme(const QString& mode) {
     }
     if (m_adjustmentPanel) {
         m_adjustmentPanel->setStyleSheet(
-                dark ? QStringLiteral(
-                               "QFrame { background: rgba(25,25,25,235); }")
-                     : QStringLiteral("QFrame { background: "
-                                      "rgba(245,245,245,235); }"));
+                QStringLiteral(
+                        "#canvas_adjustment { background: "
+                        "rgba(255,255,255,220); "
+                        "border: none; border-radius: 6px; }"
+                        "#canvas_adjustment[collapsed='true'] { background: "
+                        "transparent; }"
+                        "#canvas_adjustment QLabel, #canvas_adjustment "
+                        "QRadioButton "
+                        "{ color: #333; font-size: 11px; background: "
+                        "transparent; }"
+                        "#canvas_adjustment QRadioButton { spacing: 3px; }"
+                        "#canvas_adjustment QRadioButton::indicator { width: "
+                        "12px; "
+                        "height: 12px; border: 1px solid #666; border-radius: "
+                        "7px; "
+                        "background: white; }"
+                        "#canvas_adjustment QRadioButton::indicator:checked { "
+                        "border: 4px solid %1; width: 6px; height: 6px; }"
+                        "#AnnotationCheckPass::indicator:checked { "
+                        "border-color: #30D158; }"
+                        "#AnnotationCheckFail::indicator:checked { "
+                        "border-color: #FF453A; }"
+                        "#canvas_adjustment QToolButton { background: "
+                        "transparent; "
+                        "border: none; border-radius: 3px; padding: 0; }"
+                        "#canvas_adjustment QToolButton:hover { background: "
+                        "rgba(120,120,120,110); }"
+                        "#canvas_adjustment QToolButton:pressed { background: "
+                        "rgba(120,120,120,150); }"
+                        "#canvas_adjustment QSlider::groove:horizontal { "
+                        "height: 4px; "
+                        "background: rgba(0,0,0,55); border-radius: 2px; }"
+                        "#canvas_adjustment QSlider::handle:horizontal { "
+                        "background: %1; "
+                        "border: none; width: 14px; height: 14px; margin: -5px "
+                        "0; "
+                        "border-radius: 7px; }"
+                        "#canvas_adjustment QSlider::sub-page:horizontal { "
+                        "background: %1; border-radius: 2px; }")
+                        .arg(dark ? QStringLiteral("#0A84FF")
+                                  : QStringLiteral("#0071e3")));
     }
     // Upstream utils/style.py:get_panel_style for the canvas RoundedPanel.
     if (m_canvasPanel) {
@@ -6390,6 +6576,11 @@ void AnnotationWindow::applyTheme(const QString& mode) {
                                   : QStringLiteral("#1d1d1f"),
                              dark ? QStringLiteral("#48484a")
                                   : QStringLiteral("#d2d2d7")));
+    }
+    if (m_toolbarScrollArea) {
+        m_toolbarScrollArea->setStyleSheet(
+                chatStyle("workspace_toolbar_scroll_area", dark));
+        m_toolbarScrollArea->viewport()->setAutoFillBackground(false);
     }
     // Upstream widgets/toolbar.py ToolBar QSS: transparent strip, borderless
     // 26px cells, radius-6 hover/checked states and a 1x18 themed separator.
@@ -7104,6 +7295,11 @@ void AnnotationWindow::createActions() {
                         QStringLiteral("qAnyLabeling/keepPreviousBrightness"),
                         enabled);
             });
+    m_brightnessPin->setChecked(m_keepBrightnessAction->isChecked());
+    connect(m_brightnessPin, &QToolButton::clicked, m_keepBrightnessAction,
+            &QAction::trigger);
+    connect(m_keepBrightnessAction, &QAction::toggled, m_brightnessPin,
+            &QToolButton::setChecked);
     m_keepContrastAction = viewMenu->addAction(tr("Keep Previous Contrast"));
     m_keepContrastAction->setCheckable(true);
     m_keepContrastAction->setChecked(m_keepPreviousContrast);
@@ -7115,6 +7311,11 @@ void AnnotationWindow::createActions() {
                         QStringLiteral("qAnyLabeling/keepPreviousContrast"),
                         enabled);
             });
+    m_contrastPin->setChecked(m_keepContrastAction->isChecked());
+    connect(m_contrastPin, &QToolButton::clicked, m_keepContrastAction,
+            &QAction::trigger);
+    connect(m_keepContrastAction, &QAction::toggled, m_contrastPin,
+            &QToolButton::setChecked);
     QAction* keepPreviousScale = viewMenu->addAction(tr("Keep Previous Scale"));
     keepPreviousScale->setCheckable(true);
     keepPreviousScale->setChecked(m_keepPreviousScale);
@@ -10843,7 +11044,8 @@ void AnnotationWindow::openFile(const QString& file) {
     }
     const auto previousAdjustment =
             qMakePair(m_brightnessSlider->value(), m_contrastSlider->value());
-    const bool hadPreviousImage = !m_imagePath.isEmpty();
+    const QString previousImagePath = m_imagePath;
+    const bool hadPreviousImage = !previousImagePath.isEmpty();
     const double previousZoom = m_canvas ? m_canvas->zoomFactor() : 1.0;
     if (hadPreviousImage) {
         m_displayAdjustments[m_imagePath] = qMakePair(
@@ -10904,15 +11106,20 @@ void AnnotationWindow::openFile(const QString& file) {
     if (hadPreviousImage && m_keepPreviousContrast)
         adjustment.second = previousAdjustment.second;
     m_displayAdjustments.insert(m_imagePath, adjustment);
+    const int opacity = !m_opacityPin->isChecked() && hadPreviousImage &&
+                                        previousImagePath != m_imagePath
+                                ? 100
+                                : m_opacitySlider->value();
     {
         const QSignalBlocker opacityBlock(m_opacitySlider);
         const QSignalBlocker brightnessBlock(m_brightnessSlider);
         const QSignalBlocker contrastBlock(m_contrastSlider);
-        m_opacitySlider->setValue(100);
+        m_opacitySlider->setValue(opacity);
         m_brightnessSlider->setValue(adjustment.first);
         m_contrastSlider->setValue(adjustment.second);
     }
-    m_opacityValue->setText(QStringLiteral("100%"));
+    m_opacityValue->setText(QStringLiteral("%1%").arg(opacity));
+    m_canvas->setShapeOpacity(opacity);
     m_brightnessValue->setText(
             QString::number(adjustment.first / 50.0, 'f', 2));
     m_contrastValue->setText(QString::number(adjustment.second / 50.0, 'f', 2));
@@ -16521,6 +16728,26 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     if (textPrompt || model->task == QStringLiteral("gkd") ||
         (openVocabulary && model->supportsText && !visualPrompt))
         prompt.text = m_samText->text().trimmed();
+    if (textPrompt) {
+        // The original PCS wrapper consumes only the first mark, including
+        // remove marks, and represents a point as a 1%-wide exemplar box.
+        prompt.exemplarBoxes.clear();
+        for (const auto& mark : m_canvas->promptMarks()) {
+            if (mark.type == QLatin1String("rectangle") &&
+                mark.points.size() >= 3) {
+                prompt.exemplarBoxes.append(
+                        QRectF(mark.points[0], mark.points[2]).normalized());
+                break;
+            }
+            if (mark.type == QLatin1String("point") && !mark.points.isEmpty()) {
+                const QPointF radius(.005 * m_image.width(),
+                                     .005 * m_image.height());
+                prompt.exemplarBoxes.append(QRectF(mark.points[0] - radius,
+                                                   mark.points[0] + radius));
+                break;
+            }
+        }
+    }
     const bool wevisone = model->task == WeVisOneLabeling::prefix();
     const QString wevisoneTask =
             wevisone ? m_wevisoneTask->currentData().toString() : QString();

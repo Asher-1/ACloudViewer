@@ -403,7 +403,7 @@ def install_export_packages(packages: list[str]) -> None:
         )
 
 
-def get_export_kwargs(export_format, end2end=None):
+def get_export_kwargs(export_format, end2end=None, device=None):
     if export_format == "tfjs":
         from ultralytics.engine.exporter import export_formats
 
@@ -413,6 +413,8 @@ def get_export_kwargs(export_format, end2end=None):
                 "export. Select an environment that lists the tfjs format."
             )
     kwargs = {"format": export_format}
+    if device is not None:
+        kwargs["device"] = device
     if end2end is not None:
         from ultralytics.cfg import DEFAULT_CFG_DICT
 
@@ -456,7 +458,8 @@ def run_export(payload: dict) -> None:
         sys.stdout = log_stream
         sys.stderr = log_stream
         result = YOLO(weights_path).export(
-            **get_export_kwargs(export_format, payload["args"].get("end2end"))
+            **get_export_kwargs(export_format, payload["args"].get("end2end"),
+                                payload["args"].get("device"))
         )
     finally:
         log_stream.flush()
@@ -504,7 +507,7 @@ def load_payload(payload_path: str) -> dict:
             "options": {"auto_install_packages"},
         },
         "export": {
-            "args": {"format", "end2end"},
+            "args": {"format", "end2end", "device"},
             "paths": {"data_directory", "weights_path"},
             "options": {"auto_install_packages"},
         },

@@ -61,6 +61,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -1396,6 +1397,146 @@ int runSamAutomatic(QMainWindow* window,
                "Reopening retains every saved automatic annotation"))
         return 1;
     std::fprintf(stderr, "SAM2 automatic-mask interaction PASS\n");
+    return 0;
+}
+
+int runSamPCS(QMainWindow* window,
+              const QTemporaryDir& work,
+              const QJsonObject& fixture) {
+    if (!check(importCustomModel(window, "sam3-f16.gguf",
+                                 fixture["recipe"].toString()),
+               "Import the source-pinned SAM3 PCS F32 recipe"))
+        return 1;
+    auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* preserve = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    auto* canvas = static_cast<AnnotationCanvas*>(findCanvas(window));
+    if (!check(backend && backend->findData("cuda") >= 0 && text && output &&
+                       confidence && preserve && canvas &&
+                       fixture["cases"].toArray().size() >= 6,
+               "SAM3 PCS controls and independent fixtures are available"))
+        return 1;
+    backend->setCurrentIndex(backend->findData("cuda"));
+    for (const auto& value : fixture["cases"].toArray()) {
+        const auto item = value.toObject();
+        const QString image = work.filePath(item["name"].toString() + ".png");
+        if (!check(QFile::copy(item["image"].toString(), image),
+                   "Copy the frozen SAM3 PCS image"))
+            return 1;
+        QImage rgba(image);
+        if (!rgba.convertToFormat(QImage::Format_RGBA8888).save(image))
+            return 1;
+        QFile sidecar(work.filePath(item["name"].toString() + ".json"));
+        const QJsonObject manual{{"label", "manual"},
+                                 {"shape_type", "point"},
+                                 {"points", QJsonArray{QJsonArray{1, 1}}}};
+        if (!sidecar.open(QIODevice::WriteOnly) ||
+            sidecar.write(
+                    QJsonDocument(QJsonObject{{"imagePath",
+                                               QFileInfo(image).fileName()},
+                                              {"shapes", QJsonArray{manual}}})
+                            .toJson()) <= 0)
+            return 1;
+        sidecar.close();
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        QApplication::processEvents();
+        canvas->repaint();
+        preserve->setChecked(item["preserve"].toBool());
+        text->setText(item["text"].toString());
+        confidence->setValue(item["threshold"].toDouble());
+        const int mode = output->findData(item["mode"].toString());
+        if (!check(mode >= 0, "Select the official SAM3 output mode")) return 1;
+        output->setCurrentIndex(mode);
+        {
+            // Assemble all marks before the single explicit Run request.
+            const QSignalBlocker blocked(canvas);
+            auto* clear = window->findChild<QPushButton*>(
+                    "AnnotationRemote_button_clear");
+            if (!check(clear, "Find the actual prompt-clear control")) return 1;
+            clear->click();
+            for (const auto& mark : item["prompts"].toArray()) {
+                const auto prompt = mark.toObject();
+                const auto data = prompt["data"].toArray();
+                const bool rectangle = prompt["type"] == "rectangle";
+                auto* tool = window->findChild<QPushButton*>(
+                        rectangle ? "AnnotationRemote_button_add_rect"
+                        : prompt["negative"].toBool()
+                                ? "AnnotationRemote_button_remove_point"
+                                : "AnnotationRemote_button_add_point");
+                if (!check(tool && tool->isEnabled(),
+                           "Select the actual SAM3 prompt control"))
+                    return 1;
+                tool->click();
+                const auto screen = [&](double x, double y) {
+                    return QPointF(canvas->width() / 2.,
+                                   canvas->height() / 2.) +
+                           QPointF(x - rgba.width() / 2.,
+                                   y - rgba.height() / 2.) *
+                                   canvas->zoomFactor();
+                };
+                const QPointF first =
+                        screen(data[0].toDouble(), data[1].toDouble());
+                const QPointF last = rectangle ? screen(data[2].toDouble(),
+                                                        data[3].toDouble())
+                                               : first;
+                QMouseEvent press(QEvent::MouseButtonPress, first,
+                                  canvas->mapToGlobal(first.toPoint()),
+                                  Qt::LeftButton, Qt::LeftButton,
+                                  Qt::NoModifier);
+                QApplication::sendEvent(canvas, &press);
+                if (rectangle) {
+                    QMouseEvent move(QEvent::MouseMove, last,
+                                     canvas->mapToGlobal(last.toPoint()),
+                                     Qt::NoButton, Qt::LeftButton,
+                                     Qt::NoModifier);
+                    QApplication::sendEvent(canvas, &move);
+                }
+                QMouseEvent release(QEvent::MouseButtonRelease, last,
+                                    canvas->mapToGlobal(last.toPoint()),
+                                    Qt::LeftButton, Qt::NoButton,
+                                    Qt::NoModifier);
+                QApplication::sendEvent(canvas, &release);
+            }
+        }
+        QString status;
+        if (!check(runAndWait(window, &status, nullptr),
+                   "SAM3 PCS finishes through the real plugin Run path"))
+            return 1;
+        const auto expected = item["shapes"].toArray();
+        const auto& actual = canvas->shapes();
+        const int offset = item["preserve"].toBool() ? 1 : 0;
+        if (!check(actual.size() == expected.size() + offset &&
+                           (!offset || actual.first().label == "manual"),
+                   "SAM3 PCS preserves the official replacement policy"))
+            return 1;
+        for (int i = 0; i < expected.size(); ++i) {
+            const auto& shape = actual[i + offset];
+            QJsonObject got = shape.extra;
+            got.insert("label", shape.label);
+            got.insert("shape_type", shape.type);
+            QJsonArray points;
+            for (const auto& point : shape.points)
+                points.append(QJsonArray{point.x(), point.y()});
+            got.insert("points", points);
+            const auto want = expected[i].toObject();
+            if (!check(got["label"] == want["label"] &&
+                               got["shape_type"] == want["shape_type"] &&
+                               got["points"] == want["points"] &&
+                               std::abs(got["score"].toDouble() -
+                                        want["score"].toDouble()) <= 1e-4,
+                       "Frozen SAM3 labels, contours and scores match")) {
+                std::fprintf(stderr, "Case: %s\nActual: %s\nReference: %s\n",
+                             item["name"].toString().toUtf8().constData(),
+                             QJsonDocument(got).toJson().constData(),
+                             QJsonDocument(want).toJson().constData());
+                return 1;
+            }
+        }
+    }
+    std::fprintf(stderr, "SAM3 PCS source-pinned plugin workflow PASS\n");
     return 0;
 }
 
@@ -5923,6 +6064,7 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--classifier"))
         return 2;
     const bool upnOnly = argc == 4 && QByteArray(argv[2]) == "--upn";
+    const bool sam3PcsOnly = argc == 4 && QByteArray(argv[2]) == "--sam3-pcs";
     const bool gecoOnly = argc == 4 && QByteArray(argv[2]) == "--geco";
     const bool internimageOnly =
             argc == 4 && QByteArray(argv[2]) == "--internimage";
@@ -6023,19 +6165,20 @@ int main(int argc, char** argv) {
             rmbgOnly && argc == 4 ? QByteArray(argv[3])
                                   : QByteArray("bria-rmbg-1.4-source-f32.gguf");
     const bool explicitMode =
-            upnOnly || gecoOnly || internimageOnly || clrnetOnly ||
-            rtmdetPoseOnly || dwposeOnly || taggedOnly || classifierOnly ||
-            ocrOnly || attributeOnly || wevisoneOnly || florenceOnly ||
-            groundingOnly || groundingHQOnly || samMed2dOnly || edgeSamOnly ||
-            edgeSamClipOnly || efficientVitSamOnly || samNegativeOnly ||
-            samAutomaticOnly || classFilterOnly || dfineSegOnly || rtdetrOnly ||
-            scrfdOnly || rmbgOnly || yoloSegOnly || yoloPoseOnly ||
-            yoloFaceOnly || yoloObbOnly || yoloWorldOnly || yoloDetectOnly ||
-            remoteOnly || remoteControlsOnly || remoteMarksOnly ||
-            yoloSam2Only || yoloMobileSamOnly || yoloResnetOnly;
+            upnOnly || sam3PcsOnly || gecoOnly || internimageOnly ||
+            clrnetOnly || rtmdetPoseOnly || dwposeOnly || taggedOnly ||
+            classifierOnly || ocrOnly || attributeOnly || wevisoneOnly ||
+            florenceOnly || groundingOnly || groundingHQOnly || samMed2dOnly ||
+            edgeSamOnly || edgeSamClipOnly || efficientVitSamOnly ||
+            samNegativeOnly || samAutomaticOnly || classFilterOnly ||
+            dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
+            yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
+            yoloWorldOnly || yoloDetectOnly || remoteOnly ||
+            remoteControlsOnly || remoteMarksOnly || yoloSam2Only ||
+            yoloMobileSamOnly || yoloResnetOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QJsonObject sourceFixture;
-    if (upnOnly || gecoOnly || internimageOnly || clrnetOnly ||
+    if (upnOnly || sam3PcsOnly || gecoOnly || internimageOnly || clrnetOnly ||
         rtmdetPoseOnly || dwposeOnly || samMed2dOnly || edgeSamOnly ||
         edgeSamClipOnly || efficientVitSamOnly) {
         const QString path =
@@ -6078,9 +6221,9 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            upnOnly || gecoOnly || internimageOnly || clrnetOnly ||
-                            rtmdetPoseOnly || dwposeOnly || samMed2dOnly ||
-                            edgeSamOnly || edgeSamClipOnly ||
+            upnOnly || sam3PcsOnly || gecoOnly || internimageOnly ||
+                            clrnetOnly || rtmdetPoseOnly || dwposeOnly ||
+                            samMed2dOnly || edgeSamOnly || edgeSamClipOnly ||
                             efficientVitSamOnly || remoteOnly ||
                             remoteControlsOnly || remoteMarksOnly
                     ? QStringList{}
@@ -6366,6 +6509,7 @@ int main(int argc, char** argv) {
                "Deferred model and device catalogs are ready"))
         return 1;
     if (upnOnly) return runUPN(window, workDir, sourceFixture);
+    if (sam3PcsOnly) return runSamPCS(window, workDir, sourceFixture);
     if (gecoOnly) return runGeCo(window, workDir, sourceFixture);
     if (internimageOnly) return runInternImage(window, workDir, sourceFixture);
     if (clrnetOnly)

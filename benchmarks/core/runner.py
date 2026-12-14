@@ -252,6 +252,83 @@ def _runtime_hashes(env):
     return hashes
 
 
+def _run_cvviewer_micro(command, raw, log, env, cwd, timeout, backend):
+    """Intersect the native Google Benchmark filter with the requested device.
+
+    Discover names using the binary's own regex engine (POSIX on Unix). CUDA
+    hash-map captures use Slab/StdGPU rather than CUDA in their names. Bounded
+    batches also keep the exact-name filters within Windows command limits.
+    """
+    if backend not in ("cpu", "cuda"):
+        raise ValueError("CVViewer tensors support cpu/cuda, not " + backend)
+    listing = log.with_name(log.stem + "-list.log")
+    status = execute(command + ["--benchmark_list_tests=true"],
+                     listing,
+                     env,
+                     cwd,
+                     timeout=timeout)
+    if status:
+        raise RuntimeError(f"CVViewer discovery exited {status}; see {listing}")
+    names = [
+        line.strip()
+        for line in listing.read_text().splitlines()
+        if re.match(r"^[A-Za-z_][A-Za-z_0-9:]*/", line)
+    ]
+    selected = [
+        name for name in names
+        if bool(re.search(r"CUDA|Slab|StdGPU", name)) == (backend == "cuda")
+    ]
+    if not selected:
+        raise ValueError(
+            "No CVViewer benchmarks match the filter and backend " + backend)
+    base = []
+    skip = False
+    for token in command:
+        if skip:
+            skip = False
+            continue
+        if token in ("--benchmark_filter", "--benchmark_out"):
+            skip = True
+        elif not token.startswith(("--benchmark_filter=", "--benchmark_out=")):
+            base.append(token)
+    batches = [[]]
+    size = 0
+    for name in selected:
+        # Escape only regex metacharacters shared by POSIX and std::regex.
+        escaped = re.sub(r"([.\\^$*+?{}\[\]()|])", r"\\\1", name)
+        if size + len(escaped) > 8000 and batches[-1]:
+            batches.append([])
+            size = 0
+        batches[-1].append(escaped)
+        size += len(escaped) + 1
+    measurements = None
+    for index, batch in enumerate(batches):
+        batch_raw = raw.with_name(f"{raw.stem}-batch{index}.json")
+        batch_log = log.with_name(f"{log.stem}-batch{index}.log")
+        batch_raw.unlink(missing_ok=True)
+        status = execute(base + [
+            "--benchmark_out=" + str(batch_raw),
+            "--benchmark_filter=^(" + "|".join(batch) + ")$"
+        ],
+                         batch_log,
+                         env,
+                         cwd,
+                         timeout=timeout)
+        if status:
+            raise RuntimeError(f"CVViewer exited {status}; see {batch_log}")
+        chunk = json.loads(batch_raw.read_text())
+        if measurements is None:
+            measurements = chunk
+        else:
+            measurements["benchmarks"].extend(chunk["benchmarks"])
+    measurements["context"]["device"] = backend
+    raw.write_text(json.dumps(measurements, indent=2) + "\n")
+    log.write_text("\n".join(
+        str(log.with_name(f"{log.stem}-batch{i}.log"))
+        for i in range(len(batches))) + "\n")
+    return 0
+
+
 def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
     child_verdict = None
     if not args.build:
@@ -270,6 +347,10 @@ def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
         raise ValueError("No registered micro benchmarks for " + lane)
     data["protocol"]["benchmark_args"] = micro_arguments(args)
     for entry in entries:
+        if lane not in ("cpp_micro",
+                        "cvviewer_micro") and args.backend != "cpu":
+            raise ValueError(entry["name"] + " has no " + args.backend +
+                             " compute backend; select aicore or cvviewer")
         entry_raw = raw.with_name(f"{raw.stem}-{entry['name']}.json") if len(
             entries) > 1 else raw
         entry_log = log.with_name(f"{log.stem}-{entry['name']}.log") if len(
@@ -278,6 +359,14 @@ def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
         command = entry["command"] + [
             "--benchmark_out=" + str(entry_raw), "--benchmark_out_format=json"
         ] + data["protocol"]["benchmark_args"]
+        if lane == "cvviewer_micro" and args.preset == "smoke" and not args.filter and not any(
+                token.startswith("--benchmark_filter")
+                for token in args.benchmark_arg):
+            # Avoid data downloads and large tensor allocations in CI smoke.
+            command += [
+                "--benchmark_filter=^(ParallelForScalar/CPU100|"
+                "BinaryEW/Add__(CPU|CUDA)_Float32__100)$"
+            ]
         if lane == "cpp_micro":
             command += ["--aicore-device=" + args.backend]
             for i, token in enumerate(passthrough):
@@ -298,11 +387,15 @@ def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
                     "Graphics benchmark requires DISPLAY or xvfb-run")
             command = ["xvfb-run", "-a"] + command
             entry_env["QT_QPA_PLATFORM"] = "xcb"
-        status = execute(command,
-                         entry_log,
-                         entry_env,
-                         entry.get("working_directory") or None,
-                         timeout=timeout)
+        status = _run_cvviewer_micro(
+            command, entry_raw, entry_log, entry_env,
+            entry.get("working_directory") or None, timeout,
+            args.backend) if lane == "cvviewer_micro" else execute(
+                command,
+                entry_log,
+                entry_env,
+                entry.get("working_directory") or None,
+                timeout=timeout)
         if status:
             raise RuntimeError(
                 f"{entry['name']} exited {status}; see {entry_log}")
@@ -377,7 +470,7 @@ def _run_cvviewer_python_lane(args, passthrough, lane, raw, log, env, data,
         command.append("-I")
     command += [
         str(ROOT / "benchmarks/python/cloudViewer_benchmark.py"), "--output",
-        str(raw)
+        str(raw), "--backend", args.backend
     ]
     if args.filter:
         command += ["--filter", args.filter]

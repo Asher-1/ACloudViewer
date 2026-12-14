@@ -152,3 +152,6 @@ patches:
 
   - file: 0071-acv-cuda-onnx-f32-arithmetic.patch
     note: "Explicit CUDA F32 scalar Welford LayerNorm, normal-CDF GELU, ILP4 softmax and transposed NN projection. Original SAM3 opts in; require independent frozen GPU boundaries and full-model gates."
+
+  - file: 0072-acv-vulkan-pow.patch
+    note: "Implement existing F32 POW in the Vulkan binary shader owner, including negative integral powers and zero/NaN/infinity domains. Reuse descriptor offsets and strides; require independent CUDA pow truth, repeated GPU execution, DIV regression and the frozen UPN model gate."

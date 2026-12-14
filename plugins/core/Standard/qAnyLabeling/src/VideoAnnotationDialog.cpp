@@ -2071,7 +2071,9 @@ void VideoAnnotationDialog::applyTheme() {
 }
 
 bool VideoAnnotationDialog::isDark() const {
-    return QApplication::palette().color(QPalette::Window).lightness() < 128;
+    const auto colors = parentWidget() ? parentWidget()->palette()
+                                       : QApplication::palette();
+    return colors.color(QPalette::Window).lightness() < 128;
 }
 
 QColor VideoAnnotationDialog::themeColor(const QString& role) const {

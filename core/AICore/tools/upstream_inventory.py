@@ -474,6 +474,14 @@ def derive_manifest_coverage(expected, manifest, aliases=()):
                  consumer=None,
                  declared_consumer="manifest:" +
                  sorted(complete)[0] if complete else None,
+                 qualification={
+                     "source_binding": "declared" if complete else "unmatched",
+                     "production_consumer": "not_established",
+                     "gpu_numerical": "not_established",
+                     "plugin": "not_established",
+                     "installed_wheel": "not_established",
+                     "release": "not_established"
+                 },
                  binding={
                      "roles": roles,
                      "unverified_local_roles": local,
@@ -642,6 +650,7 @@ def main():
             "id": row["id"],
             "consumer": row["consumer"],
             "declared_consumer": row["declared_consumer"],
+            "qualification": row["qualification"],
             "binding": row["binding"]
         } for row in declarations]
         report["declared_checkpoint_matches"] = sum(

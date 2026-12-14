@@ -859,6 +859,22 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     vqaRestore->click();
     REQUIRE(vqaSplitter->sizes().first() > 0 && !vqaRestore->isVisible() &&
             !vqaRefreshRight->isVisible());
+    auto* vqaPreview = vqa->findChild<QLabel*>("VQAImagePreview");
+    REQUIRE(vqaPreview);
+    const auto dialogSize = vqa->size();
+    QSize previousPreviewSize;
+    for (const int width : {350, 650}) {
+        vqaSplitter->setSizes({width, 1200 - width});
+        REQUIRE(waitFor([&]() {
+            const auto available = vqaPreview->size() - QSize(10, 10);
+            return available.width() > 0 && available.height() > 0 &&
+                   qtCompatLabelPixmap(vqaPreview).size() ==
+                           image.size().scaled(available, Qt::KeepAspectRatio);
+        }));
+        REQUIRE(vqa->size() == dialogSize &&
+                vqaPreview->size() != previousPreviewSize);
+        previousPreviewSize = vqaPreview->size();
+    }
     QJsonArray vqaThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
         previewTheme(mode);

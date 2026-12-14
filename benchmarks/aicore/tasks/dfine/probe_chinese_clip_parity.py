@@ -40,16 +40,49 @@ def digest(path):
     return value.hexdigest()
 
 
+def max_abs(actual, expected):
+    actual = np.asarray(actual, dtype=np.float64)
+    expected = np.asarray(expected, dtype=np.float64)
+    if (actual.shape != expected.shape or not np.isfinite(actual).all() or
+            not np.isfinite(expected).all()):
+        raise ValueError('non-finite values or mismatched reference shape')
+    return float(np.max(np.abs(actual - expected), initial=0))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lib', required=True)
     parser.add_argument('--cache', required=True)
     parser.add_argument('--manifest', required=True)
+    parser.add_argument('--manifest-sha256')
+    parser.add_argument('--model-sha256', action='append')
+    parser.add_argument('--threads', type=int, default=4)
     parser.add_argument('--backend',
-                        choices=['cuda:0', 'vulkan:0'],
+                        choices=['cuda', 'cuda:0', 'vulkan', 'vulkan:0'],
                         required=True)
     parser.add_argument('--report', required=True)
     args = parser.parse_args()
+    args.backend = {
+        'cuda': 'cuda:0',
+        'vulkan': 'vulkan:0'
+    }.get(args.backend, args.backend)
+    if args.threads < 1:
+        parser.error('--threads must be positive')
+    manifest_sha = digest(args.manifest)
+    if args.manifest_sha256 and manifest_sha != args.manifest_sha256:
+        parser.error('reference manifest SHA-256 mismatch')
+    manifest = json.loads(Path(args.manifest).read_text())
+    if not manifest.get('fixture_classes') or not manifest.get('cases'):
+        parser.error('at least one text and image fixture is required')
+    model_sha = {
+        role:
+            digest(
+                Path(args.cache) /
+                ('chinese_clip_vit_b16_' + role + '-source-f32.gguf'))
+        for role in ('image', 'text')
+    }
+    if args.model_sha256 and args.model_sha256 != list(model_sha.values()):
+        parser.error('model SHA-256 mismatch; expected image then text')
     lib = C.CDLL(args.lib)
     ptr, integer, text = C.c_void_p, C.c_int, C.c_char_p
     float_ptr = C.POINTER(C.c_float)
@@ -61,7 +94,7 @@ def main():
 
     opts = bind('options_new', ptr)()
     bind('options_set_device', None, ptr, text)(opts, args.backend.encode())
-    bind('options_set_threads', None, ptr, integer)(opts, 4)
+    bind('options_set_threads', None, ptr, integer)(opts, args.threads)
     free = bind('free', None, ptr)
     load = bind('load_clip_opts', ptr, text, text, ptr)
     ready = bind('is_ready', integer, ptr)
@@ -81,7 +114,8 @@ def main():
     report = dict(status='failed',
                   backend_requested=args.backend,
                   library_sha256=digest(args.lib),
-                  manifest_sha256=digest(args.manifest),
+                  manifest_sha256=manifest_sha,
+                  model_sha256=model_sha,
                   tolerances=dict(raw_max_abs=.001,
                                   cosine_min=.999999,
                                   normalized_max_abs=.0001,
@@ -108,11 +142,10 @@ def main():
     def compare(raw, norm, expected_raw, expected_norm, name):
         a, b = raw.astype(np.float64), expected_raw.ravel().astype(np.float64)
         row = dict(name=name,
-                   raw_max_abs=float(np.max(np.abs(a - b))),
+                   raw_max_abs=max_abs(a, b),
                    cosine=float(
                        np.dot(a, b) / np.linalg.norm(a) / np.linalg.norm(b)),
-                   normalized_max_abs=float(
-                       np.max(np.abs(norm - expected_norm.ravel()))))
+                   normalized_max_abs=max_abs(norm, expected_norm.ravel()))
         report['cases'].append(row)
         check(
             row['raw_max_abs'] <= .001 and row['cosine'] >= .999999 and
@@ -129,12 +162,6 @@ def main():
 
     def open_context():
         cache = Path(args.cache)
-        report['model_sha256'] = {
-            role:
-                digest(cache /
-                       ('chinese_clip_vit_b16_' + role + '-source-f32.gguf'))
-            for role in ('image', 'text')
-        }
         value = load(
             str(cache / 'chinese_clip_vit_b16_image-source-f32.gguf').encode(),
             str(cache / 'chinese_clip_vit_b16_text-source-f32.gguf').encode(),
@@ -155,7 +182,6 @@ def main():
         return value
 
     try:
-        manifest = json.loads(Path(args.manifest).read_text())
         ctx = open_context()
         labels = manifest['fixture_classes']
         reference = fixture(manifest['text']['path'],
@@ -191,10 +217,9 @@ def main():
                 row = compare(raw, norm, data['raw_embeddings'],
                               data['embeddings'], case['name'])
             else:
-                row = dict(
-                    name=case['name'],
-                    normalized_max_abs=float(
-                        np.max(np.abs(norm - data['image_embedding'].ravel()))))
+                row = dict(name=case['name'],
+                           normalized_max_abs=max_abs(
+                               norm, data['image_embedding'].ravel()))
                 report['cases'].append(row)
                 check(row['normalized_max_abs'] <= .0001,
                       f'crop embedding: {row}')
@@ -202,8 +227,8 @@ def main():
             values = probabilities(ctx, C.byref(count))
             check(count.value == len(labels), 'probability count')
             probs = np.ctypeslib.as_array(values, shape=(len(labels),)).copy()
-            row['probability_max_abs'] = float(
-                np.max(np.abs(probs - data['probabilities'].ravel())))
+            row['probability_max_abs'] = max_abs(probs,
+                                                 data['probabilities'].ravel())
             row['argmax'] = int(probs.argmax())
             check(
                 row['probability_max_abs'] <= .0001 and
@@ -257,6 +282,16 @@ def main():
         compare(read_embedding(1, 0), read_embedding(1, 1),
                 reference['raw_embeddings'][0], reference['embeddings'][0],
                 'reload:' + labels[0])
+        report['metrics'] = dict(
+            raw_max_abs=max(
+                row.get('raw_max_abs', 0.) for row in report['cases']),
+            cosine_min=min(
+                row['cosine'] for row in report['cases'] if 'cosine' in row),
+            normalized_max_abs=max(
+                row['normalized_max_abs'] for row in report['cases']),
+            probability_max_abs=max(
+                row.get('probability_max_abs', 0.) for row in report['cases']),
+            exact_case_count=len(report['cases']))
         report['status'] = 'passed'
     except Exception as exc:
         report['error'] = str(exc)

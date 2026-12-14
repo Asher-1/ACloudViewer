@@ -53,6 +53,30 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Fill Opacity</source>
+            <translation>塗りつぶしの不透明度</translation>
+        </message>
+        <message>
+            <source>Keep this value when switching images</source>
+            <translation>画像を切り替えるときにこの値を保持</translation>
+        </message>
+        <message>
+            <source>Status</source>
+            <translation>状態</translation>
+        </message>
+        <message>
+            <source>Pending</source>
+            <translation>未確認</translation>
+        </message>
+        <message>
+            <source>Passed</source>
+            <translation>合格</translation>
+        </message>
+        <message>
+            <source>Failed</source>
+            <translation>不合格</translation>
+        </message>
+        <message>
             <source>Custom file</source>
             <translation>カスタムファイル</translation>
         </message>
@@ -5390,6 +5414,42 @@ Failed: %3</source>
             <location filename="../src/AnnotationWorker.cpp" line="1774" />
             <source>object</source>
             <translation>オブジェクト</translation>
+        </message>
+        <message>
+            <source>Image grid</source>
+            <translation>画像グリッド</translation>
+        </message>
+        <message>
+            <source>Adjust image grid opacity.</source>
+            <translation>画像グリッドの不透明度を調整します。</translation>
+        </message>
+        <message>
+            <source>Grid settings</source>
+            <translation>グリッド設定</translation>
+        </message>
+        <message>
+            <source>Show grid labels</source>
+            <translation>グリッドラベルを表示</translation>
+        </message>
+        <message>
+            <source>Size:</source>
+            <translation>サイズ：</translation>
+        </message>
+        <message>
+            <source>Color:</source>
+            <translation>色：</translation>
+        </message>
+        <message>
+            <source>Red</source>
+            <translation>赤</translation>
+        </message>
+        <message>
+            <source>Green</source>
+            <translation>緑</translation>
+        </message>
+        <message>
+            <source>Blue</source>
+            <translation>青</translation>
         </message>
     </context>
     <context>

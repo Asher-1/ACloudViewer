@@ -103,3 +103,6 @@ patches:
 
   - file: 0070-acv-onnx-f32-hint-api.patch
     note: "Isolated original ONNX F32 arithmetic intent. Existing STRICT and default hints retain their semantics; registered for shared graph compilation on every backend."
+
+  - file: 0072-acv-vulkan-pow.patch
+    note: "Implement existing F32 POW in the Vulkan binary shader owner, including negative integral powers and zero/NaN/infinity domains. Reuse descriptor offsets and strides; require independent CUDA pow truth, repeated GPU execution, DIV regression and the frozen UPN model gate."

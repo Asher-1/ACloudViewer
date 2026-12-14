@@ -159,6 +159,33 @@ cpp_test_only() {
      && GTEST_FILTER='-*Reduce*Sum*' GTEST_SHUFFLE=1 run_cpp_unit_tests . ${test_profile} \
     "
 
+    {
+        # Run the real native micro closure, not model/GPU acceptance. Preserve
+        # receipts and logs outside the disposable test container, even on failure.
+        local benchmark_output="${HOST_ACLOUDVIEWER_ROOT}/.ci-evidence/benchmarks/docker"
+        mkdir -p "${benchmark_output}"
+        ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
+            "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                source util/ci_utils.sh
+                cp build/benchmarks/catalog-*.json build/benchmarks/runtime-*.json /opt/benchmark-results/
+                cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
+                    -DSUITE=all -DMODE=micro -DJOBS=4 \
+                    -DOUTPUT=/opt/benchmark-results/smoke.json \
+                    "-DBENCH_ARGS=--preset;smoke;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;180" \
+                    -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/smoke.log
+            '
+        if [[ "${docker_run}" == *"--gpus all"* ]]; then
+            ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
+                "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                    cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
+                        -DSUITE=cvviewer -DMODE=micro -DBACKEND=cuda -DJOBS=4 \
+                        -DOUTPUT=/opt/benchmark-results/cuda-smoke.json \
+                        "-DBENCH_ARGS=--preset;smoke;--threads;4;--lane-timeout;180" \
+                        -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/cuda-smoke.log
+                '
+        fi
+    }
+
     # Python unit tests (whole python/test tree). The CI image installs the
     # python package (build_gui_app: BUILD_PYTHON_MODULE=ON + BUILD_
     # RECONSTRUCTION=ON + make install), so this covers the reconstruction

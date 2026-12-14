@@ -261,6 +261,14 @@ jobs:
           fi
           docker/docker_test.sh ${TEST_CONFIG}
 
+      - name: Upload native benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-native-benchmarks-${{ matrix.CI_CONFIG }}
+          path: .ci-evidence/benchmarks/docker/
+          if-no-files-found: ignore
+
       - name: Public CPU App Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
@@ -433,6 +441,7 @@ jobs:
               - 'app/**'
               - 'plugins/**'
               - 'tests/**'
+              - 'benchmarks/**'
               - '3rdparty/**'
               - 'cmake/**'
               - 'util/**'
@@ -534,7 +543,7 @@ jobs:
             -DBUILD_RECONSTRUCTION=OFF \
             -DBUILD_EXAMPLES=OFF \
             -DBUILD_UNIT_TESTS=ON \
-            -DBUILD_BENCHMARKS=OFF \
+            -DBUILD_BENCHMARKS=ON \
             -DBUILD_WITH_CONDA=OFF \
             -DAICore_ENABLED=ON \
             -DAICore_BUILD_TESTS=ON \
@@ -545,6 +554,27 @@ jobs:
       - name: Run unified headless test gate
         if: steps.gate.outputs.run == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -P tests/Run.cmake
+      - name: Run native benchmark smoke (CPU, no models)
+        if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 10
+        run: |
+          set -e -o pipefail
+          mkdir -p .ci-evidence/benchmarks/tiered
+          cmake -DBUILD_DIR=build-aicore -DCONFIG=Release -DSUITE=aicore -DMODE=micro \
+            -DJOBS=2 -DPYTHON_EXECUTABLE="$(command -v python3)" \
+            -DOUTPUT="$PWD/.ci-evidence/benchmarks/tiered/smoke.json" \
+            "-DBENCH_ARGS=--preset;smoke;--backend;cpu;--threads;2;--lane-timeout;180" \
+            -P benchmarks/Run.cmake 2>&1 | tee .ci-evidence/benchmarks/tiered/smoke.log
+      - name: Upload native benchmark evidence
+        if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-tiered-native-benchmarks
+          path: |
+            .ci-evidence/benchmarks/tiered/
+            build-aicore/benchmarks/catalog-*.json
+            build-aicore/benchmarks/runtime-*.json
+          if-no-files-found: ignore
       - name: Run benchmark registration and boundary contracts
         if: steps.gate.outputs.run == 'true'
         run: |

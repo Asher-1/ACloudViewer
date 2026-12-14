@@ -53,6 +53,30 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Fill Opacity</source>
+            <translation>채우기 불투명도</translation>
+        </message>
+        <message>
+            <source>Keep this value when switching images</source>
+            <translation>이미지를 전환할 때 이 값 유지</translation>
+        </message>
+        <message>
+            <source>Status</source>
+            <translation>상태</translation>
+        </message>
+        <message>
+            <source>Pending</source>
+            <translation>검토 대기</translation>
+        </message>
+        <message>
+            <source>Passed</source>
+            <translation>통과</translation>
+        </message>
+        <message>
+            <source>Failed</source>
+            <translation>실패</translation>
+        </message>
+        <message>
             <source>Custom file</source>
             <translation>사용자 지정 파일</translation>
         </message>
@@ -5390,6 +5414,42 @@ Failed: %3</source>
             <location filename="../src/AnnotationWorker.cpp" line="1774" />
             <source>object</source>
             <translation>객체</translation>
+        </message>
+        <message>
+            <source>Image grid</source>
+            <translation>이미지 격자</translation>
+        </message>
+        <message>
+            <source>Adjust image grid opacity.</source>
+            <translation>이미지 격자 불투명도를 조정합니다.</translation>
+        </message>
+        <message>
+            <source>Grid settings</source>
+            <translation>격자 설정</translation>
+        </message>
+        <message>
+            <source>Show grid labels</source>
+            <translation>격자 레이블 표시</translation>
+        </message>
+        <message>
+            <source>Size:</source>
+            <translation>크기:</translation>
+        </message>
+        <message>
+            <source>Color:</source>
+            <translation>색상:</translation>
+        </message>
+        <message>
+            <source>Red</source>
+            <translation>빨강</translation>
+        </message>
+        <message>
+            <source>Green</source>
+            <translation>초록</translation>
+        </message>
+        <message>
+            <source>Blue</source>
+            <translation>파랑</translation>
         </message>
     </context>
     <context>

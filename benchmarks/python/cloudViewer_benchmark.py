@@ -106,13 +106,14 @@ def to_numpy_dtype(dtype):
 class SimpleBenchmarkFixture:
     """Callable pytest-benchmark subset for model-free API measurements."""
 
-    def __init__(self, rounds=5):
+    def __init__(self, rounds=5, synchronize=None):
         if rounds < 1:
             raise ValueError("rounds must be positive")
         self.rounds = rounds
         self.samples = []
         self.stats = {}
         self.extra_info = {}
+        self.synchronize = synchronize or (lambda: None)
 
     def __call__(self, function, *args, **kwargs):
         return self.pedantic(function,
@@ -134,9 +135,11 @@ class SimpleBenchmarkFixture:
             function(*args, **kwargs)
         self.samples = []
         for _ in range(rounds):
+            self.synchronize()
             start = time.perf_counter()
             for _ in range(iterations):
                 result = function(*args, **kwargs)
+            self.synchronize()
             self.samples.append((time.perf_counter() - start) / iterations)
         self.stats = dict(mean=statistics.mean(self.samples),
                           median=statistics.median(self.samples),
@@ -144,13 +147,33 @@ class SimpleBenchmarkFixture:
         return result
 
 
-def run_core_pytest(output, filter=None):
+def run_core_pytest(output, filter=None, backend=None):
     """Run the existing tensor suite with a portable fixture and v1 receipts."""
     import sys
     import pytest
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
     from schema import ROOT, finalize, report, write_report
     data = report(dict(lane="cvviewer_python"))
+    synchronize = None
+    if backend is not None:
+        data["protocol"]["backend"] = backend
+        if backend not in ("cpu", "cuda"):
+            data["failures"].append("CVViewer tensors support cpu/cuda, not " +
+                                    backend)
+            write_report(finalize(data), output)
+            return 1
+        try:
+            import cloudViewer as cv3d
+        except ImportError as error:
+            data["failures"].append(str(error))
+            write_report(finalize(data), output)
+            return 1
+        if backend == "cuda":
+            if not cv3d.core.cuda.is_available():
+                data["failures"].append("CVViewer CUDA device unavailable")
+                write_report(finalize(data), output)
+                return 1
+            synchronize = cv3d.core.cuda.synchronize
     if filter is not None:
         import re
         re.compile(filter)
@@ -163,9 +186,21 @@ def run_core_pytest(output, filter=None):
 
         @pytest.fixture
         def benchmark(self, request):
-            fixture = SimpleBenchmarkFixture()
+            fixture = SimpleBenchmarkFixture(synchronize=synchronize)
             self.fixtures[request.node.nodeid] = fixture
             return fixture
+
+        def pytest_collection_modifyitems(self, config, items):
+            if backend is None:
+                return
+            selected, deselected = [], []
+            for item in items:
+                params = getattr(getattr(item, "callspec", None), "params", {})
+                device = str(params.get("device",
+                                        "CPU:0")).lower().split(":")[0]
+                (selected if device == backend else deselected).append(item)
+            config.hook.pytest_deselected(items=deselected)
+            items[:] = selected
 
         def pytest_runtest_logreport(self, report):
             if report.when != "call" and not report.failed and not report.skipped:
@@ -199,5 +234,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
     parser.add_argument("--filter")
+    parser.add_argument("--backend",
+                        default="cpu",
+                        choices=("cpu", "cuda", "vulkan", "metal"))
     args = parser.parse_args()
-    raise SystemExit(run_core_pytest(args.output, args.filter))
+    raise SystemExit(run_core_pytest(args.output, args.filter, args.backend))

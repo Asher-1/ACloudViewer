@@ -5,8 +5,6 @@ add_executable(benchmarks)
 set_target_properties(benchmarks PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/cloudviewer_test")
 
-include_directories(${CloudViewer_SOURCE_DIR})
-
 add_subdirectory(benchmark_utilities)
 add_subdirectory(core)
 add_subdirectory(geometry)
@@ -45,7 +43,9 @@ target_sources(benchmarks PRIVATE
     Main.cpp
 )
 target_link_libraries(benchmarks PRIVATE benchmark::benchmark)
-target_include_directories(benchmarks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(benchmarks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/..)
 cloudviewer_add_benchmark(NAME cvviewer_micro SUITE cvviewer KIND micro
-    COMMAND benchmarks LABELS cpp google-benchmark core geometry io pipelines
+    COMMAND benchmarks LABELS cpp google-benchmark headless core geometry io pipelines tensor
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DESCRIPTION "Open3D-style CVViewer C++ Google Benchmark micro-suite")
