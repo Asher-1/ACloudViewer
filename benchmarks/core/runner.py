@@ -381,8 +381,8 @@ def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
         raise ValueError("No registered micro benchmarks for " + lane)
     data["protocol"]["benchmark_args"] = micro_arguments(args)
     for entry in entries:
-        if lane not in ("cpp_micro",
-                        "cvviewer_micro") and args.backend != "cpu":
+        if args.suite != "all" and lane not in (
+                "cpp_micro", "cvviewer_micro") and args.backend != "cpu":
             raise ValueError(entry["name"] + " has no " + args.backend +
                              " compute backend; select aicore or cvviewer")
         entry_raw = raw.with_name(f"{raw.stem}-{entry['name']}.json") if len(

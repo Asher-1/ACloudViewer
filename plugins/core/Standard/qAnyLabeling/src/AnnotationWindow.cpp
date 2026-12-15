@@ -6311,7 +6311,13 @@ void AnnotationWindow::openSettings(int page) {
 }
 
 QIcon AnnotationWindow::newIcon(const QString& name) const {
-    return annotationIcon(name,
+    // Upstream toolbar icons differ from the common dialog variants.
+    const QString path = (name == QStringLiteral("circle") ||
+                          name == QStringLiteral("undo") ||
+                          name == QStringLiteral("scan-search"))
+                                 ? QStringLiteral("toolbar/") + name
+                                 : name;
+    return annotationIcon(path,
                           palette().color(QPalette::Window).lightness() < 128);
 }
 

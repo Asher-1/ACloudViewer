@@ -3762,8 +3762,13 @@ int runGeCo(QMainWindow* window,
                "GeCo preserves manual annotations and exact count"))
         return 1;
     const QString capture = fixture["capture"].toString();
-    if (!capture.isEmpty() && !window->grab().save(capture)) return 1;
-    if (!finishPendingObject(window)) return 1;
+    if (!capture.isEmpty() &&
+        !check(window->grab().save(capture),
+               "Capture GeCo annotations to the fixture path"))
+        return 1;
+    if (!check(finishPendingObject(window),
+               "Finish pending GeCo counting object"))
+        return 1;
     const auto saved = readJson(work.filePath("geco.json"));
     if (!check(saved["flags"].toObject()["reviewed"].toBool() &&
                        saved["shapes"].toArray().size() == count + 1 &&

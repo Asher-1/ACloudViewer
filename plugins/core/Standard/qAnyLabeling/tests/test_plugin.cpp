@@ -1447,6 +1447,21 @@ int main(int argc, char** argv) {
         gridLabels->setChecked(true);
         if (!capture(window, "annotation-grid")) return 1;
         gridSettings->click();
+        // The upstream grid popup deliberately stays light in both themes.
+        auto* gridSize = window->findChild<QSpinBox*>("AnnotationGridSize");
+        auto* gridColor = window->findChild<QComboBox*>("AnnotationGridColor");
+        auto* gridLayout = qobject_cast<QGridLayout*>(gridPopup->layout());
+        if (!gridSize || !gridColor || !gridLayout ||
+            gridLayout->contentsMargins() != QMargins(21, 12, 12, 12) ||
+            gridLayout->horizontalSpacing() != 12 ||
+            gridLayout->verticalSpacing() != 8 ||
+            gridSize->palette().color(QPalette::Text) != QColor("#1d1d1f") ||
+            gridColor->palette().color(QPalette::Text) != QColor("#000000") ||
+            gridLabels->palette().color(QPalette::WindowText) !=
+                    QColor("#1d1d1f")) {
+            std::fprintf(stderr, "Grid popup palette or layout differs\n");
+            return 1;
+        }
         if (!capture(gridPopup, "annotation-grid-settings")) return 1;
         gridPopup->hide();
         gridReset->click();
@@ -1485,6 +1500,30 @@ int main(int argc, char** argv) {
                         window->findChild<QWidget*>(workspaceNames.at(index));
                 captured = target && target->isWindow() &&
                            capture(target, QString("workspace-%1").arg(index));
+                if (captured && index == 2) {
+                    auto* button = target->findChild<QPushButton*>(
+                            QStringLiteral("ClassifierExport"));
+                    const bool dark = QByteArray(argv[3]) == "dark";
+                    if (!button) {
+                        captured = false;
+                    } else {
+                        button->setAttribute(Qt::WA_UnderMouse, false);
+                        button->setEnabled(false);
+                        QApplication::processEvents();
+                        const QImage image = button->grab().toImage();
+                        captured =
+                                image.pixelColor(12, image.height() / 2) ==
+                                        QColor(dark ? "#2c2c2e" : "#f5f5f7") &&
+                                button->palette().color(QPalette::Disabled,
+                                                        QPalette::ButtonText) ==
+                                        QColor(dark ? "#aeaeb2" : "#86868b");
+                        button->setEnabled(true);
+                        if (!captured)
+                            std::fprintf(
+                                    stderr,
+                                    "Classifier disabled palette differs\n");
+                    }
+                }
                 if (target) target->close();
             });
             captureTimer.start(100);

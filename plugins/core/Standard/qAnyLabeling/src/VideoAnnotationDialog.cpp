@@ -479,10 +479,10 @@ QString cancelButtonStyle(const VideoClassifierTheme& t) {
                            "solid %3; border-radius: 8px; font-weight: 500; "
                            "min-width: 100px; height: 36px")
                     .arg(t.surface, t.text, t.borderLight));
-    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
+    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton:hover, "
                                 "QPushButton#ImportVideoLabels:hover"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
-    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
+    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton:pressed, "
                                 "QPushButton#ImportVideoLabels:pressed"),
                  QStringLiteral("background-color: %1").arg(t.surfacePressed));
     return css;

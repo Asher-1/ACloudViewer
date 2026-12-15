@@ -40,6 +40,20 @@ std::unique_ptr<PointCloud> Plane(unsigned count, float z = 0) {
     return cloud;
 }
 
+std::unique_ptr<PointCloud> TiltedPlane(unsigned count,
+                                        float normal_offset = 0.0f) {
+    auto cloud = Plane(count);
+    if (!cloud) return nullptr;
+    const float shift = normal_offset / std::sqrt(1.5f);
+    for (unsigned i = 0; i < count; ++i) {
+        const CCVector3 point = *cloud->getPoint(i);
+        cloud->setPoint(
+                i, CCVector3(point.x - 0.5f * shift, point.y - 0.5f * shift,
+                             0.5f * point.x + 0.5f * point.y + shift));
+    }
+    return cloud;
+}
+
 bool Build(benchmark::State& state, DgmOctree& octree, unsigned count) {
     if (octree.build() <= 0 || octree.getNumberOfProjectedPoints() != count) {
         state.SkipWithError("Octree did not project every input point");
@@ -210,8 +224,8 @@ void BM_CVCore_GeometricalCurvature(benchmark::State& state) {
 }
 
 void BM_CVCore_Cloud2CloudDistance(benchmark::State& state) {
-    auto cloud = Plane(state.range(0));
-    auto reference = Plane(state.range(0), .25f);
+    auto cloud = TiltedPlane(state.range(0), 0.0f);
+    auto reference = TiltedPlane(state.range(0), 0.05f);
     if (!cloud || !reference || !cloud->enableScalarField()) {
         state.SkipWithError("Point/scalar allocation failed");
         return;
@@ -222,7 +236,8 @@ void BM_CVCore_Cloud2CloudDistance(benchmark::State& state) {
         return DistanceComputationTools::computeCloud2CloudDistances(
                 cloud.get(), reference.get(), params);
     };
-    if (compute() != 0) {
+    if (compute() !=
+        DistanceComputationTools::DISTANCE_COMPUTATION_RESULTS::SUCCESS) {
         state.SkipWithError("Cloud distance computation failed");
         return;
     }
@@ -230,8 +245,8 @@ void BM_CVCore_Cloud2CloudDistance(benchmark::State& state) {
     for (unsigned i = 0; i < cloud->size(); ++i)
         mean += cloud->getPointScalarValue(i);
     mean /= cloud->size();
-    if (!std::isfinite(mean) || std::abs(mean - .25) > .01) {
-        state.SkipWithError("Mean distance differs from 0.25");
+    if (!std::isfinite(mean) || std::abs(mean - 0.05) > 0.002) {
+        state.SkipWithError("Mean distance differs from 0.05");
         return;
     }
     for (auto _ : state) benchmark::DoNotOptimize(compute());

@@ -1830,6 +1830,52 @@ def test_custom_suite_execution(tmp_path, monkeypatch, suite):
     assert compare(data, other)["verdict"] == "FAIL"
 
 
+def test_mixed_gpu_and_cpu_only_suites(tmp_path, monkeypatch):
+    import runner
+    entries = custom_catalog(tmp_path)
+    entries.append(
+        dict(name="aicore_cpp_micro",
+             suite="aicore",
+             kind="micro",
+             command=["aicore"],
+             working_directory=""))
+    (tmp_path / "benchmarks/catalog-.json").write_text(json.dumps(entries))
+    calls = []
+
+    def execute(command, log, env=None, cwd=None, timeout=None):
+        calls.append(command)
+        raw = next(
+            token.split("=", 1)[1]
+            for token in command
+            if token.startswith("--benchmark_out="))
+        Path(raw).write_text(
+            json.dumps(dict(benchmarks=[dict(name="work", real_time=1)])))
+        return 0
+
+    monkeypatch.delenv("AICORE_BUILD_CONFIG", raising=False)
+    monkeypatch.setattr(runner, "execute", execute)
+    common = [
+        "--backend", "vulkan", "--build",
+        str(tmp_path), "--output",
+        str(tmp_path / "out.json")
+    ]
+    data = runner.run(
+        parser().parse_args(["--suite", "reconstruction"] + common), [])
+    assert data["verdict"] == "FAIL"
+    assert "has no vulkan compute backend" in str(data["failures"])
+    assert not calls
+    data = runner.run(
+        parser().parse_args(
+            ["--suite", "all", "--lanes", "reconstruction_micro,cpp_micro"] +
+            common), [])
+    assert data["verdict"] == "PASS"
+    assert {row["lane"] for row in data["rows"]
+           } == {"reconstruction_micro", "cpp_micro"}
+    assert len(calls) == 3
+    assert all(("--aicore-device=vulkan" in call) == (call[0] == "aicore")
+               for call in calls)
+
+
 @pytest.mark.parametrize("raw_text", [None, '{"benchmarks": [', '{}'])
 def test_micro_crash_preserves_exit_and_entry_log(tmp_path, monkeypatch,
                                                   raw_text):

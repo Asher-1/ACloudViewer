@@ -35,7 +35,10 @@ namespace {
 QIcon themedIcon(const QString& name, const QPalette& palette) {
     const QString base =
             QStringLiteral(":/CC/plugin/qAnyLabeling/images/") + name;
-    QFile svg(base + QStringLiteral(".svg"));
+    const QString toolbar =
+            QStringLiteral(":/CC/plugin/qAnyLabeling/images/toolbar/") + name +
+            QStringLiteral(".svg");
+    QFile svg(QFile::exists(toolbar) ? toolbar : base + QStringLiteral(".svg"));
     if (svg.open(QIODevice::ReadOnly)) {
         QByteArray data = svg.readAll();
         data.replace("currentColor",

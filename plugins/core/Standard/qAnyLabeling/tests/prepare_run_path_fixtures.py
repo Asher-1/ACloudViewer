@@ -43,7 +43,7 @@ def stage_fixture(mode, source, output):
         if not fixture.get("prompts") or "boxes" not in fixture:
             raise ValueError(
                 "GeCo needs independent exemplar prompts and boxes")
-        fixture["capture"] = str(directory / "plugin-shapes.json")
+        fixture["capture"] = str(directory / "plugin-capture.png")
     else:
         cases = fixture["cases"]
         if not cases:

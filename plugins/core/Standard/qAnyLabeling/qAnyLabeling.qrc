@@ -111,6 +111,9 @@
         <file>images/trash.svg</file>
         <file>images/undo.png</file>
         <file>images/undo.svg</file>
+        <file>images/toolbar/undo.svg</file>
+        <file>images/toolbar/circle.svg</file>
+        <file>images/toolbar/scan-search.svg</file>
         <file>images/ungroup-shapes.png</file>
         <file>images/union.png</file>
         <file>images/wand.svg</file>

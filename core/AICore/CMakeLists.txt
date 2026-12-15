@@ -678,7 +678,7 @@ endif()
 # AICore_USE_CUMESH switch is declared in cmake/AICoreOptions.cmake.
 include(${AICORE_TRELLIS_SRC_DIR}/cmake/cumesh.cmake)
 aicore_trellis_wire_cumesh(${PROJECT_NAME} ${AICORE_TRELLIS_SRC_DIR})
-# Vulkan ALIKED custom compute: 3rdparty/llama/llama-patches/0005-acv-vulkan-operators.patch
+# Vulkan ALIKED custom compute: 3rdparty/llama/llama-patches/0020-acv-vulkan-operators.patch
 # (AICORE_VULKAN_ALIKED when AICore_VULKAN_ENABLED — see AICoreCompileDefinitions.cmake)
 
 # Static mode only: ggml-cuda static archives are embedded into libAICore.so

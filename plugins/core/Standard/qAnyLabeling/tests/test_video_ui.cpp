@@ -76,6 +76,54 @@ TEST(VideoWorkspaceThemeTest, UsesOwningPaletteWithoutChangingHost) {
     }
 }
 
+TEST(VideoWorkspaceThemeTest, SecondaryDialogButtonTracksInteractionState) {
+    for (const bool dark : {false, true}) {
+        QWidget owner;
+        auto palette = owner.palette();
+        palette.setColor(QPalette::Window,
+                         QColor(dark ? "#1c1c1e" : "#ffffff"));
+        owner.setPalette(palette);
+        VideoAnnotationDialog dialog(&owner);
+        dialog.show();
+        auto* settings = dialog.findChild<QPushButton*>(
+                QStringLiteral("VideoLabelSettings"));
+        ASSERT_NE(settings, nullptr);
+        bool inspected = false;
+        QTimer::singleShot(0, &dialog, [&]() {
+            auto* editor =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!editor) return;
+            for (const auto& name : {QStringLiteral("XvaDialogSecondaryButton"),
+                                     QStringLiteral("ImportVideoLabels")}) {
+                auto* button = editor->findChild<QPushButton*>(name);
+                EXPECT_NE(button, nullptr);
+                if (!button) continue;
+                button->clearFocus();
+                button->setAttribute(Qt::WA_UnderMouse, false);
+                const auto background = [&]() {
+                    QApplication::processEvents();
+                    const QImage image = button->grab().toImage();
+                    return image.pixelColor(12, image.height() / 2);
+                };
+                EXPECT_EQ(background(), QColor(dark ? "#2c2c2e" : "#f5f5f7"))
+                        << name.toStdString() << " normal";
+                button->setAttribute(Qt::WA_UnderMouse, true);
+                EXPECT_EQ(background(), QColor(dark ? "#3a3a3c" : "#e5e5e5"))
+                        << name.toStdString() << " hover";
+                button->setDown(true);
+                EXPECT_EQ(background(), QColor(dark ? "#48484a" : "#d5d5d5"))
+                        << name.toStdString() << " pressed";
+                button->setDown(false);
+                button->setAttribute(Qt::WA_UnderMouse, false);
+            }
+            inspected = true;
+            editor->reject();
+        });
+        settings->click();
+        EXPECT_TRUE(inspected);
+    }
+}
+
 class VideoUiTest : public ::testing::Test {
 protected:
     QTemporaryDir folder;
