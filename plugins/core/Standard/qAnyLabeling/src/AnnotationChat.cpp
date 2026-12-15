@@ -3026,6 +3026,7 @@ public:
         imageLayout->setContentsMargins(8, 8, 8, 8);
         m_preview = new QLabel(imageContainer);
         m_preview->setObjectName("VQAImagePreview");
+        m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
         m_preview->setAlignment(Qt::AlignCenter);
         m_preview->installEventFilter(this);
         imageLayout->addWidget(m_preview, 1);
