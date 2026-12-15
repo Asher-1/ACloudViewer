@@ -166,6 +166,8 @@ cpp_test_only() {
         mkdir -p "${benchmark_output}"
         ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
             "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                # Atomic receipts are private to the writer; export them to the host owner.
+                trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
                 source util/ci_utils.sh
                 cp build/benchmarks/catalog-*.json build/benchmarks/runtime-*.json /opt/benchmark-results/
                 status=0
@@ -178,10 +180,11 @@ cpp_test_only() {
                     python3 benchmarks/core/runner.py --trend /opt/benchmark-results/pr-fast.json --output /opt/benchmark-results/trend-entry.json || status=$?
                 fi
                 exit "$status"
-            '
+            ' bash "$(id -u)" "$(id -g)"
         if [[ "${docker_run}" == *"--gpus all"* ]]; then
             ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
                 "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                    trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
                     status=0
                     cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
                         -DSUITE=cvviewer -DMODE=micro -DBACKEND=cuda -DJOBS=4 \
@@ -192,7 +195,7 @@ cpp_test_only() {
                         python3 benchmarks/core/runner.py --trend /opt/benchmark-results/cuda-pr-fast.json --output /opt/benchmark-results/cuda-trend-entry.json || status=$?
                     fi
                     exit "$status"
-                '
+                ' bash "$(id -u)" "$(id -g)"
         fi
     }
 
