@@ -166,6 +166,8 @@ cpp_test_only() {
         mkdir -p "${benchmark_output}"
         ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
             "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                # Atomic receipts are private to the writer; export them to the host owner.
+                trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
                 source util/ci_utils.sh
                 cp build/benchmarks/catalog-*.json build/benchmarks/runtime-*.json /opt/benchmark-results/
                 cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
@@ -173,16 +175,17 @@ cpp_test_only() {
                     -DOUTPUT=/opt/benchmark-results/smoke.json \
                     "-DBENCH_ARGS=--preset;smoke;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;180" \
                     -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/smoke.log
-            '
+            ' bash "$(id -u)" "$(id -g)"
         if [[ "${docker_run}" == *"--gpus all"* ]]; then
             ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
                 "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                    trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
                     cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
                         -DSUITE=cvviewer -DMODE=micro -DBACKEND=cuda -DJOBS=4 \
                         -DOUTPUT=/opt/benchmark-results/cuda-smoke.json \
                         "-DBENCH_ARGS=--preset;smoke;--threads;4;--lane-timeout;180" \
                         -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/cuda-smoke.log
-                '
+                ' bash "$(id -u)" "$(id -g)"
         fi
     }
 
