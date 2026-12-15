@@ -221,8 +221,10 @@ def pair_artifacts(scenario, manifest, resolve):
         if path not in {item['path'] for item in result}:
             result.append({'role': 'input', 'path': path, 'sha256': sha})
     # Reject the entire bundle when even one declared graph lacks a valid pin.
-    if any(len(x['sha256']) != 64 or any(c not in '0123456789abcdef'
-               for c in x['sha256'].lower()) for x in result):
+    if any(
+            len(x['sha256']) != 64 or any(c not in '0123456789abcdef'
+                                          for c in x['sha256'].lower())
+            for x in result):
         return []
     return result
 
@@ -250,7 +252,7 @@ def adapter_kind(family, scenario):
         if '--ground-truth' not in argv and '--selected-regions' not in argv:
             return 'ocr'
     if family == 'sam3' and scenario['id'].startswith(
-            ('sam3-original-', 'sam3-yolov5-mobile-682-')):
+        ('sam3-original-', 'sam3-yolov5-mobile-682-')):
         if '--text' in argv and argument(argv, '--text') == '':
             return 'sam3'
     if family == 'rmbg' and probe == 'probe_rmbg_source.py':
@@ -307,8 +309,9 @@ def inspect_pairs(args, manifest, catalog, cached_onnx):
         sha = artifacts[0]['sha256'] if artifacts else None
         argv = scenario.get('args', []) if scenario else []
         image_arg = argument(argv, '--image')
-        image = resolve(image_arg) if image_arg else (mapping['ocr_image']
-                    if adapter_kind(family, scenario) == 'ocr' else None)
+        image = resolve(image_arg) if image_arg else (
+            mapping['ocr_image']
+            if adapter_kind(family, scenario) == 'ocr' else None)
         if not onnx:
             missing.append('explicit pinned ONNX pair / input mapping')
         elif any(not Path(path).is_file() for path in onnx):
@@ -342,28 +345,39 @@ def inspect_pairs(args, manifest, catalog, cached_onnx):
             quant = argument(argv, '--quant', 'f32')
             det_quant = argument(argv, '--det-quant', quant)
             detector = 'ppocrv4-source' if stem == 'ppocrv3-japan' else stem
-            names = [f'{detector}-det-{det_quant}.gguf',
-                     f'{stem}-rec-{quant}.gguf', f'ppocr-cls-{quant}.gguf']
+            names = [
+                f'{detector}-det-{det_quant}.gguf', f'{stem}-rec-{quant}.gguf',
+                f'ppocr-cls-{quant}.gguf'
+            ]
             for name in names:
-                entry = next((x for x in catalog if Path(x.relative_path).name == name), None)
-                if not entry or not (args.assets / entry.relative_path).is_file():
+                entry = next(
+                    (x for x in catalog if Path(x.relative_path).name == name),
+                    None)
+                if not entry or not (args.assets /
+                                     entry.relative_path).is_file():
                     missing.append('OCR companion GGUF: ' + name)
                 elif entry:
-                    companions.append(dict(path=str(args.assets / entry.relative_path),
-                                           sha256=entry.sha256))
-            pins = json.loads((REPO / 'core/AICore/tools/ocr_onnx_sources.json').read_text())
-            rec = next((x for x in artifacts if '_rec_infer' in x['path']), None)
-            pin = next((x.get('dictionary') for x in pins['assets']
+                    companions.append(
+                        dict(path=str(args.assets / entry.relative_path),
+                             sha256=entry.sha256))
+            pins = json.loads(
+                (REPO / 'core/AICore/tools/ocr_onnx_sources.json').read_text())
+            rec = next((x for x in artifacts if '_rec_infer' in x['path']),
+                       None)
+            pin = next((x.get('dictionary')
+                        for x in pins['assets']
                         if rec and x['name'] == Path(rec['path']).name), None)
             if pin:
                 value = argument(argv, '--dictionary')
-                path = Path(resolve(value)) if value else args.source / pin['path']
+                path = Path(
+                    resolve(value)) if value else args.source / pin['path']
                 dictionary = dict(path=str(path), sha256=pin['sha256'])
             if not dictionary or not Path(dictionary['path']).is_file():
                 missing.append('pinned OCR dictionary')
             if len(artifacts) != 3:
                 missing.append('OCR det/rec/cls ONNX bundle')
-        if adapter == 'sam3' and (len(artifacts) != 2 or
+        if adapter == 'sam3' and (
+                len(artifacts) != 2 or
                 not any('encoder' in x['path'] for x in artifacts) or
                 not any('decoder' in x['path'] for x in artifacts)):
             missing.append('SAM encoder/decoder ONNX bundle')
@@ -500,8 +514,13 @@ def frozen_numeric(source, filename, owner, methods, dependencies=()):
     import numpy as np
     import cv2
     from PIL import Image
-    namespace = dict(np=np, cv2=cv2, Image=Image, deepcopy=copy.deepcopy,
-                     math=math, os=os, Args=SimpleNamespace)
+    namespace = dict(np=np,
+                     cv2=cv2,
+                     Image=Image,
+                     deepcopy=copy.deepcopy,
+                     math=math,
+                     os=os,
+                     Args=SimpleNamespace)
     prefix = 'anylabeling/services/auto_labeling/'
     for relative, names in dependencies:
         data = frozen_bytes(source, prefix + relative)
@@ -523,8 +542,11 @@ def frozen_numeric(source, filename, owner, methods, dependencies=()):
     ]
     if len(cls.body) != len(methods):
         raise ValueError('missing pinned numerical method: ' + filename)
-    exec(compile(ast.Module(body=[cls], type_ignores=[]), filename, 'exec', flags=__future__.annotations.compiler_flag),
-         namespace)
+    exec(
+        compile(ast.Module(body=[cls], type_ignores=[]),
+                filename,
+                'exec',
+                flags=__future__.annotations.compiler_flag), namespace)
     return namespace[owner]()
 
 
@@ -550,7 +572,9 @@ def ort_session(args, path):
     options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
     if args.backend == 'cuda':
         options.add_session_config_entry('session.disable_cpu_ep_fallback', '1')
-    providers = [(provider, {'use_tf32': '0'})] if args.backend == 'cuda' else [provider]
+    providers = [(provider, {
+        'use_tf32': '0'
+    })] if args.backend == 'cuda' else [provider]
     session = ort.InferenceSession(path, options, providers=providers)
     if session.get_providers()[0] != provider:
         raise RuntimeError('ORT changed the requested provider')
@@ -1088,7 +1112,7 @@ def run_pair(args, pair):
     if digest(pair['gguf']) != pair['gguf_sha256'] or any(
             digest(item['path']) != item['sha256']
             for item in pair['artifacts'] + pair.get('companions', []) +
-            ([pair['dictionary']] if pair.get('dictionary') else [])):
+        ([pair['dictionary']] if pair.get('dictionary') else [])):
         raise ValueError('model pair SHA-256 mismatch: ' + pair['model'])
     outputs = []
     stem = args.output_json.parent / (args.output_json.stem + '.' +
