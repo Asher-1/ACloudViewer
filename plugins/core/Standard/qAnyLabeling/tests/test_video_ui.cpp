@@ -14,6 +14,7 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QEnterEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFrame>
@@ -99,7 +100,8 @@ TEST(VideoWorkspaceThemeTest, SecondaryDialogButtonTracksInteractionState) {
                 EXPECT_NE(button, nullptr);
                 if (!button) continue;
                 button->clearFocus();
-                button->setAttribute(Qt::WA_UnderMouse, false);
+                QEvent leave(QEvent::Leave);
+                QApplication::sendEvent(button, &leave);
                 const auto background = [&]() {
                     QApplication::processEvents();
                     const QImage image = button->grab().toImage();
@@ -107,14 +109,20 @@ TEST(VideoWorkspaceThemeTest, SecondaryDialogButtonTracksInteractionState) {
                 };
                 EXPECT_EQ(background(), QColor(dark ? "#2c2c2e" : "#f5f5f7"))
                         << name.toStdString() << " normal";
-                button->setAttribute(Qt::WA_UnderMouse, true);
+                // Exercise the widget/style event path, not only its flag.
+                const QPointF position = button->rect().center();
+                QEnterEvent enter(
+                        position,
+                        button->mapTo(button->window(), position.toPoint()),
+                        button->mapToGlobal(position.toPoint()));
+                QApplication::sendEvent(button, &enter);
                 EXPECT_EQ(background(), QColor(dark ? "#3a3a3c" : "#e5e5e5"))
                         << name.toStdString() << " hover";
                 button->setDown(true);
                 EXPECT_EQ(background(), QColor(dark ? "#48484a" : "#d5d5d5"))
                         << name.toStdString() << " pressed";
                 button->setDown(false);
-                button->setAttribute(Qt::WA_UnderMouse, false);
+                QApplication::sendEvent(button, &leave);
             }
             inspected = true;
             editor->reject();
