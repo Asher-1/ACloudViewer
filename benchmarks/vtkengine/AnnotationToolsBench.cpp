@@ -31,16 +31,16 @@ void BM_Annotation3D_ComputeOBB(benchmark::State& state) {
     auto points = MakeAnnotationPoints(count);
     std::vector<int> slice(count);
     std::iota(slice.begin(), slice.end(), 0);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         double p1[3], p2[3];
         Annotation::ComputeOBB(points, slice, p1, p2);
         benchmark::DoNotOptimize(p1);
         benchmark::DoNotOptimize(p2);
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Annotation3D_CreateTransformBoxLabel(benchmark::State& state) {
     const int count = state.range(0);
@@ -51,7 +51,7 @@ void BM_Annotation3D_CreateTransformBoxLabel(benchmark::State& state) {
     transform->PostMultiply();
     transform->RotateY(20);
     transform->Translate(1, 2, 3);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
@@ -60,9 +60,9 @@ void BM_Annotation3D_CreateTransformBoxLabel(benchmark::State& state) {
             auto label = annotation.getBoxLabel();
             benchmark::DoNotOptimize(label);
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Annotation3D_CollectionSaveLoad(benchmark::State& state) {
     QTemporaryDir directory;
@@ -78,7 +78,7 @@ void BM_Annotation3D_CollectionSaveLoad(benchmark::State& state) {
         const double p2[] = {double(i + 1), 2, 3};
         annotations.add(new Annotation(BoxLabel(p1, p2, "car")));
     }
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         annotations.saveAnnotations(filename, 1);
@@ -86,9 +86,9 @@ void BM_Annotation3D_CollectionSaveLoad(benchmark::State& state) {
         if (annotations.getSize() != size_t(count))
             state.SkipWithError("Annotation round trip changed the box count");
         benchmark::DoNotOptimize(annotations);
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Annotation3D_PickSliceAlgebra(benchmark::State& state) {
     const int count = state.range(0);
@@ -97,7 +97,7 @@ void BM_Annotation3D_PickSliceAlgebra(benchmark::State& state) {
     std::iota(first.rbegin(), first.rend(), 0);
     std::iota(second.begin(), second.end(), count / 2);
     std::rotate(second.begin(), second.begin() + count / 3, second.end());
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
@@ -114,9 +114,9 @@ void BM_Annotation3D_PickSliceAlgebra(benchmark::State& state) {
             benchmark::DoNotOptimize(intersection);
             benchmark::DoNotOptimize(difference);
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 BENCHMARK(BM_Annotation3D_ComputeOBB)->Arg(1000)->Arg(50000)->UseRealTime();
 BENCHMARK(BM_Annotation3D_CreateTransformBoxLabel)

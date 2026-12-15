@@ -1,0 +1,417 @@
+diff --git a/src/ggml-metal/ggml-metal-device.cpp b/src/ggml-metal/ggml-metal-device.cpp
+index 6d05463..99e9e43 100644
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -2329,6 +2329,14 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_l2_norm(ggml_met
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_batch_norm(ggml_metal_library_t lib, const ggml_tensor * op) {
++    GGML_ASSERT(op->op == GGML_OP_BATCH_NORM);
++    const char * name = "kernel_batch_norm_f32";
++    auto res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_group_norm(ggml_metal_library_t lib, const ggml_tensor * op) {
+     assert(op->op == GGML_OP_GROUP_NORM);
+ 
+@@ -2668,6 +2676,24 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_3d(ggml_met
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_grounding_deform(ggml_metal_library_t lib, const ggml_tensor * op) {
++    GGML_ASSERT(op->op == GGML_OP_CUSTOM);
++    const char * name = "kernel_grounding_deform_attention_f32";
++    auto res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_grid_sample(ggml_metal_library_t lib, const ggml_tensor * op) {
++    GGML_ASSERT(op->op == GGML_OP_GRID_SAMPLE);
++    const char * name = "kernel_grid_sample_f32";
++    auto res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) {
++        res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    }
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_upscale(ggml_metal_library_t lib, const ggml_tensor * op) {
+     assert(op->op == GGML_OP_UPSCALE);
+ 
+diff --git a/src/ggml-metal/ggml-metal-device.h b/src/ggml-metal/ggml-metal-device.h
+index a3e2cca..fd3a260 100644
+--- a/src/ggml-metal/ggml-metal-device.h
++++ b/src/ggml-metal/ggml-metal-device.h
+@@ -159,6 +159,7 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_moe_reduc
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_bin               (ggml_metal_library_t lib, const struct ggml_tensor * op, int32_t n_fuse);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_bin_one           (ggml_metal_library_t lib, enum ggml_op op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_l2_norm           (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_batch_norm        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_group_norm        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm              (ggml_metal_library_t lib, const struct ggml_tensor * op, int32_t n_fuse);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm_scale        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+@@ -173,6 +174,8 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_snake
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_2d           (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_2d_dw        (ggml_metal_library_t lib, const struct ggml_tensor * op, bool tiled);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_3d           (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_grounding_deform(ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_grid_sample       (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_upscale           (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pad               (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pad_reflect_1d    (ggml_metal_library_t lib, const struct ggml_tensor * op);
+diff --git a/src/ggml-metal/ggml-metal-device.m b/src/ggml-metal/ggml-metal-device.m
+index 4eb21b1..b971221 100644
+--- a/src/ggml-metal/ggml-metal-device.m
++++ b/src/ggml-metal/ggml-metal-device.m
+@@ -11,6 +11,7 @@
+ #include <Metal/Metal.h>
+ 
+ #include <stdatomic.h>
++#include <limits.h>
+ 
+ #ifndef TARGET_OS_VISION
+ #define TARGET_OS_VISION 0
+@@ -1673,6 +1674,11 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+                    op->src[1]->type == GGML_TYPE_F32;
+         case GGML_OP_SUM:
+             return has_simdgroup_reduction && ggml_is_contiguous(op->src[0]);
++        case GGML_OP_BATCH_NORM:
++            for (int i = 0; i < 6; ++i) {
++                if (op->src[i]->type != GGML_TYPE_F32 || !ggml_is_contiguous(op->src[i])) return false;
++            }
++            return op->type == GGML_TYPE_F32 && ggml_is_contiguous(op);
+         case GGML_OP_TRI:
+             return ggml_is_contiguous_rows(op->src[0]);
+         case GGML_OP_SUM_ROWS:
+@@ -1713,6 +1719,18 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+             return op->src[1]->type == GGML_TYPE_F32 &&
+                    op->type == GGML_TYPE_F32 &&
+                    (op->src[0]->type == GGML_TYPE_F16 || op->src[0]->type == GGML_TYPE_F32);
++        case GGML_OP_GRID_SAMPLE:
++            for (int i = 0; i < 3; ++i) {
++                const struct ggml_tensor * t = i == 0 ? op : op->src[i - 1];
++                if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) ||
++                    ggml_nbytes(t) > UINT32_MAX) return false;
++            }
++            return op->src[1]->ne[0] == 2 &&
++                   op->src[1]->ne[1] == op->ne[0] &&
++                   op->src[1]->ne[2] == op->ne[1] &&
++                   op->src[1]->ne[3] == op->src[0]->ne[3] &&
++                   op->ne[2] == op->src[0]->ne[2] &&
++                   op->ne[3] == op->src[0]->ne[3];
+         case GGML_OP_UPSCALE:
+             return op->src[0]->type == GGML_TYPE_F32;
+         case GGML_OP_POOL_1D:
+@@ -1976,6 +1994,25 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+                         return false;
+                 };
+             }
++        case GGML_OP_CUSTOM:
++            if (strcmp(ggml_get_name(op), "grounding_deform_attention") != 0) return false;
++            if (op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op) ||
++                ggml_nbytes(op) > INT_MAX || op->ne[3] != 1) return false;
++            for (int i = 0; i < 4; ++i) {
++                const struct ggml_tensor * t = op->src[i];
++                if (!t || !ggml_is_contiguous(t) || ggml_nbytes(t) > INT_MAX ||
++                    t->type != (i == 3 ? GGML_TYPE_I32 : GGML_TYPE_F32)) return false;
++            }
++            {
++                const struct ggml_tensor * v = op->src[0], * l = op->src[1];
++                const struct ggml_tensor * w = op->src[2], * s = op->src[3];
++                return s->ne[0] == 2 && s->ne[1] > 0 && s->ne[2] == 1 && s->ne[3] == 1 &&
++                    l->ne[0] == 2 && l->ne[1] % s->ne[1] == 0 &&
++                    l->ne[2] == op->ne[1] && l->ne[3] == op->ne[2] &&
++                    w->ne[0] == l->ne[1] && w->ne[1] == l->ne[2] &&
++                    w->ne[2] == l->ne[3] && w->ne[3] == 1 &&
++                    v->ne[0] == op->ne[0] * op->ne[1] && v->ne[2] == 1 && v->ne[3] == 1;
++            }
+         case GGML_OP_DIAG:
+             return true;
+         case GGML_OP_OPT_STEP_ADAMW:
+diff --git a/src/ggml-metal/ggml-metal-impl.h b/src/ggml-metal/ggml-metal-impl.h
+index 6eaa0ae..3d30333 100644
+--- a/src/ggml-metal/ggml-metal-impl.h
++++ b/src/ggml-metal/ggml-metal-impl.h
+@@ -1167,6 +1167,15 @@ typedef struct {
+     int32_t  direct_coords;
+ } ggml_metal_kargs_upscale;
+ 
++typedef struct {
++    uint32_t n;
++    uint32_t width;
++    uint32_t height;
++    uint32_t channels;
++    uint32_t out_width;
++    uint32_t out_height;
++} ggml_metal_kargs_grid_sample;
++
+ typedef struct {
+     int64_t  ne00;
+     int64_t  ne01;
+@@ -1452,4 +1461,19 @@ typedef struct {
+     int64_t ne;
+ } ggml_metal_kargs_silu_back;
+ 
++
++typedef struct {
++    uint64_t n;
++    uint64_t spatial;
++    uint64_t channels;
++} ggml_metal_kargs_batch_norm;
++typedef struct {
++    uint32_t n;
++    uint32_t channels;
++    uint32_t heads;
++    uint32_t levels;
++    uint32_t points;
++} ggml_metal_kargs_grounding_deform;
++
+ #endif // GGML_METAL_IMPL
++
+diff --git a/src/ggml-metal/ggml-metal-ops.cpp b/src/ggml-metal/ggml-metal-ops.cpp
+index a78189c..0fd8945 100644
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -411,6 +411,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+             {
+                 n_fuse = ggml_metal_op_l2_norm(ctx, idx);
+             } break;
++        case GGML_OP_BATCH_NORM:
++            {
++                n_fuse = ggml_metal_op_batch_norm(ctx, idx);
++            } break;
+         case GGML_OP_GROUP_NORM:
+             {
+                 n_fuse = ggml_metal_op_group_norm(ctx, idx);
+@@ -461,6 +465,14 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+             {
+                 n_fuse = ggml_metal_op_conv_3d(ctx, idx);
+             } break;
++        case GGML_OP_CUSTOM:
++            {
++                n_fuse = ggml_metal_op_grounding_deform(ctx, idx);
++            } break;
++        case GGML_OP_GRID_SAMPLE:
++            {
++                n_fuse = ggml_metal_op_grid_sample(ctx, idx);
++            } break;
+         case GGML_OP_UPSCALE:
+             {
+                 n_fuse = ggml_metal_op_upscale(ctx, idx);
+@@ -4480,6 +4492,22 @@ int ggml_metal_op_l2_norm(ggml_metal_op_t ctx, int idx) {
+     return 1;
+ }
+ 
++int ggml_metal_op_batch_norm(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    ggml_metal_kargs_batch_norm args = {
++        (uint64_t) ggml_nelements(op), (uint64_t) (op->ne[0] * op->ne[1]), (uint64_t) op->ne[2],
++    };
++    auto pipeline = ggml_metal_library_get_pipeline_batch_norm(ctx->lib, op);
++    const int nth = std::min(256, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
++    ggml_metal_encoder_set_pipeline(ctx->enc, pipeline);
++    ggml_metal_encoder_set_bytes(ctx->enc, &args, sizeof(args), 0);
++    for (int i = 0; i < 6; ++i)
++        ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op->src[i]), i + 1);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op), 7);
++    ggml_metal_encoder_dispatch_threadgroups(ctx->enc, (args.n + nth - 1) / nth, 1, 1, nth, 1, 1);
++    return 1;
++}
++
+ int ggml_metal_op_group_norm(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+@@ -5435,6 +5463,43 @@ int ggml_metal_op_conv_transpose_2d(ggml_metal_op_t ctx, int idx) {
+     return 1;
+ }
+ 
++int ggml_metal_op_grounding_deform(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    GGML_ASSERT(strcmp(ggml_get_name(op), "grounding_deform_attention") == 0);
++    ggml_metal_kargs_grounding_deform args = {
++        (uint32_t) ggml_nelements(op), (uint32_t) op->ne[0], (uint32_t) op->ne[1],
++        (uint32_t) op->src[3]->ne[1],
++        (uint32_t) (op->src[1]->ne[1] / op->src[3]->ne[1]),
++    };
++    auto pipeline = ggml_metal_library_get_pipeline_grounding_deform(ctx->lib, op);
++    const int nth = std::min(256, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
++    ggml_metal_encoder_set_pipeline(ctx->enc, pipeline);
++    ggml_metal_encoder_set_bytes(ctx->enc, &args, sizeof(args), 0);
++    for (int i = 0; i < 4; ++i)
++        ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op->src[i]), i + 1);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op), 5);
++    ggml_metal_encoder_dispatch_threadgroups(ctx->enc, (args.n + nth - 1) / nth, 1, 1, nth, 1, 1);
++    return 1;
++}
++
++int ggml_metal_op_grid_sample(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    const ggml_tensor * x = op->src[0];
++    ggml_metal_kargs_grid_sample args = {
++        (uint32_t) ggml_nelements(op), (uint32_t) x->ne[0], (uint32_t) x->ne[1],
++        (uint32_t) x->ne[2], (uint32_t) op->ne[0], (uint32_t) op->ne[1],
++    };
++    auto pipeline = ggml_metal_library_get_pipeline_grid_sample(ctx->lib, op);
++    const int nth = std::min(256, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
++    ggml_metal_encoder_set_pipeline(ctx->enc, pipeline);
++    ggml_metal_encoder_set_bytes(ctx->enc, &args, sizeof(args), 0);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(x), 1);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op->src[1]), 2);
++    ggml_metal_encoder_set_buffer(ctx->enc, ggml_metal_get_buffer_id(op), 3);
++    ggml_metal_encoder_dispatch_threadgroups(ctx->enc, (args.n + nth - 1) / nth, 1, 1, nth, 1, 1);
++    return 1;
++}
++
+ int ggml_metal_op_upscale(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+diff --git a/src/ggml-metal/ggml-metal-ops.h b/src/ggml-metal/ggml-metal-ops.h
+index cd3998a..2a461b2 100644
+--- a/src/ggml-metal/ggml-metal-ops.h
++++ b/src/ggml-metal/ggml-metal-ops.h
+@@ -79,6 +79,7 @@ int ggml_metal_op_flash_attn_ext    (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_bin               (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_silu_back         (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_l2_norm           (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_batch_norm        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_group_norm        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_norm              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_rope              (ggml_metal_op_t ctx, int idx);
+@@ -92,6 +93,8 @@ int ggml_metal_op_conv_transpose_1d (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_conv_transpose_2d (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_col2im_1d         (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_snake_fused       (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_grounding_deform  (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_grid_sample       (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_upscale           (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_pad               (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_pad_reflect_1d    (ggml_metal_op_t ctx, int idx);
+diff --git a/src/ggml-metal/kernels/norm.metal b/src/ggml-metal/kernels/norm.metal
+index 93eb5c5..215541f 100644
+--- a/src/ggml-metal/kernels/norm.metal
++++ b/src/ggml-metal/kernels/norm.metal
+@@ -326,3 +326,21 @@ kernel void kernel_group_norm_f32(
+         dst_b[j] *= scale;
+     }
+ }
++
++kernel void kernel_batch_norm_f32(
++        constant ggml_metal_kargs_batch_norm & args [[buffer(0)]],
++        device const float * x [[buffer(1)]],
++        device const float * gamma [[buffer(2)]],
++        device const float * beta [[buffer(3)]],
++        device const float * mean [[buffer(4)]],
++        device const float * var [[buffer(5)]],
++        device const float * epsilon [[buffer(6)]],
++        device float * y [[buffer(7)]],
++        uint i [[thread_position_in_grid]]) {
++    if (i >= args.n) return;
++    const uint64_t c = (i / args.spatial) % args.channels;
++    const float variance = var[c] + epsilon[0];
++    const float center = x[i] - mean[c];
++    const float scaled = gamma[c] * center;
++    y[i] = fma(scaled, rsqrt(variance), beta[c]);
++}
+diff --git a/src/ggml-metal/kernels/upscale.metal b/src/ggml-metal/kernels/upscale.metal
+index 2704bab..b4665e9 100644
+--- a/src/ggml-metal/kernels/upscale.metal
++++ b/src/ggml-metal/kernels/upscale.metal
+@@ -1,5 +1,94 @@
+ #include "common.h"
+ 
++// Multi-scale deformable attention from Deformable DETR, Copyright (c) 2020
++// SenseTime; based on Deformable ConvNets, Copyright (c) 2018 Microsoft.
++// Licensed under Apache-2.0. Retain the normalized-coordinate source kernel.
++kernel void kernel_grounding_deform_attention_f32(
++        constant ggml_metal_kargs_grounding_deform & args [[buffer(0)]],
++        device const float * values [[buffer(1)]],
++        device const float * locations [[buffer(2)]],
++        device const float * weights [[buffer(3)]],
++        device const int * shapes [[buffer(4)]],
++        device float * output [[buffer(5)]],
++        uint index [[thread_position_in_grid]]) {
++#pragma METAL fp math_mode(safe)
++#pragma METAL fp contract(off)
++    if (index >= args.n) return;
++    const uint channel = index % args.channels;
++    const uint sample_id = index / args.channels, head = sample_id % args.heads;
++    uint offset = sample_id * args.levels * args.points;
++    int start = 0;
++    float sum = 0.0f;
++    for (uint level = 0; level < args.levels; ++level) {
++        const int width = shapes[2 * level], height = shapes[2 * level + 1];
++        const int pixel_stride = int(args.heads * args.channels);
++        const int row_stride = width * pixel_stride;
++        device const float * value = values + start * pixel_stride + head * args.channels + channel;
++        for (uint point = 0; point < args.points; ++point, ++offset) {
++            const float h = fma(locations[2 * offset + 1], float(height), -0.5f);
++            const float w = fma(locations[2 * offset], float(width), -0.5f);
++            if (!(h > -1.0f && w > -1.0f && h < float(height) && w < float(width))) continue;
++            const int h0 = int(floor(h)), w0 = int(floor(w)), h1 = h0 + 1, w1 = w0 + 1;
++            const float lh = h - float(h0), lw = w - float(w0);
++            const float hh = 1.0f - lh, hw = 1.0f - lw;
++            const float v1 = h0 >= 0 && w0 >= 0 ? value[h0 * row_stride + w0 * pixel_stride] : 0.0f;
++            const float v2 = h0 >= 0 && w1 < width ? value[h0 * row_stride + w1 * pixel_stride] : 0.0f;
++            const float v3 = h1 < height && w0 >= 0 ? value[h1 * row_stride + w0 * pixel_stride] : 0.0f;
++            const float v4 = h1 < height && w1 < width ? value[h1 * row_stride + w1 * pixel_stride] : 0.0f;
++            const float a = hh * hw, b = hh * lw, c = lh * hw, d = lh * lw;
++            const float second = b * v2;
++            float val = fma(a, v1, second);
++            val = fma(c, v3, val);
++            val = fma(d, v4, val);
++            sum = fma(val, weights[offset], sum);
++        }
++        start += width * height;
++    }
++    output[index] = sum;
++}
++
++// F32 NCHW input, NHW2 normalized grid, bilinear / zeros / align_corners=false.
++static inline float grid_sample_source_coordinate(float coord, uint size) {
++#pragma METAL fp math_mode(safe)
++#pragma METAL fp contract(off)
++    const float shifted = coord + 1.0f;
++    const float value = fma(shifted, float(size), -1.0f) * 0.5f;
++    return !isfinite(value) || value >= 2147483648.0f || value < -2147483648.0f ? -100.0f : value;
++}
++
++kernel void kernel_grid_sample_f32(
++        constant ggml_metal_kargs_grid_sample & args [[buffer(0)]],
++        device const float * x [[buffer(1)]],
++        device const float * grid [[buffer(2)]],
++        device float * y [[buffer(3)]],
++        uint i [[thread_position_in_grid]]) {
++#pragma METAL fp math_mode(safe)
++#pragma METAL fp contract(off)
++    if (i >= args.n) return;
++    const uint plane = args.out_width * args.out_height;
++    const uint nc = i / plane;
++    const uint g = 2 * ((nc / args.channels) * plane + i % plane);
++    const float ix = grid_sample_source_coordinate(grid[g], args.width);
++    const float iy = grid_sample_source_coordinate(grid[g + 1], args.height);
++    const int x0 = int(floor(ix)), y0 = int(floor(iy));
++    const int x1 = x0 + 1, y1 = y0 + 1;
++    const float nw = (float(x1) - ix) * (float(y1) - iy);
++    const float ne = (ix - float(x0)) * (float(y1) - iy);
++    const float sw = (float(x1) - ix) * (iy - float(y0));
++    const float se = (ix - float(x0)) * (iy - float(y0));
++    const uint base = nc * args.width * args.height;
++    float value = 0.0f;
++    if (y0 >= 0 && y0 < int(args.height) && x0 >= 0 && x0 < int(args.width))
++        value = fma(x[base + uint(y0) * args.width + uint(x0)], nw, value);
++    if (y0 >= 0 && y0 < int(args.height) && x1 >= 0 && x1 < int(args.width))
++        value = fma(x[base + uint(y0) * args.width + uint(x1)], ne, value);
++    if (y1 >= 0 && y1 < int(args.height) && x0 >= 0 && x0 < int(args.width))
++        value = fma(x[base + uint(y1) * args.width + uint(x0)], sw, value);
++    if (y1 >= 0 && y1 < int(args.height) && x1 >= 0 && x1 < int(args.width))
++        value = fma(x[base + uint(y1) * args.width + uint(x1)], se, value);
++    y[i] = value;
++}
++
+ constant bool FC_upscale_aa [[function_constant(FC_UPSCALE + 0)]];
+ 
+ kernel void kernel_upscale_nearest_f32(

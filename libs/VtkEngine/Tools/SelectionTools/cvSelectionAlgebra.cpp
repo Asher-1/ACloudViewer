@@ -24,6 +24,8 @@
 
 // Qt
 #include <QSet>
+#include <cstdint>
+#include <vector>
 
 // Qt5/Qt6 Compatibility
 #include <QtCompat.h>
@@ -169,32 +171,38 @@ cvSelectionData cvSelectionAlgebra::complementOf(vtkPolyData* polyData,
                         : polyData->GetNumberOfCells();
 
         QVector<qint64> allIds;
+        allIds.reserve(static_cast<int>(totalCount));
         for (vtkIdType i = 0; i < totalCount; ++i) {
             allIds.append(i);
         }
 
-        CVLog::Print(QString("[cvSelectionAlgebra] Complement: 0 -> %1 (all)")
-                             .arg(totalCount));
+        CVLog::PrintDebug(
+                QString("[cvSelectionAlgebra] Complement: 0 -> %1 (all)")
+                        .arg(totalCount));
 
         return cvSelectionData(allIds, input.fieldAssociation());
     }
 
-    QSet<qint64> selectedSet = qSetFromVector(input.ids());
-    QVector<qint64> complementIds;
-
     vtkIdType totalCount = (input.fieldAssociation() == cvSelectionData::POINTS)
                                    ? polyData->GetNumberOfPoints()
                                    : polyData->GetNumberOfCells();
-
-    for (vtkIdType i = 0; i < totalCount; ++i) {
-        if (!selectedSet.contains(i)) {
-            complementIds.append(i);
+    std::vector<uint8_t> selected(static_cast<size_t>(totalCount), 0);
+    vtkIdType inRangeCount = 0;
+    for (const qint64 id : input.ids()) {
+        if (id >= 0 && id < totalCount && !selected[static_cast<size_t>(id)]) {
+            selected[static_cast<size_t>(id)] = 1;
+            ++inRangeCount;
         }
     }
+    QVector<qint64> complementIds;
+    complementIds.reserve(static_cast<int>(totalCount - inRangeCount));
+    for (vtkIdType i = 0; i < totalCount; ++i) {
+        if (!selected[static_cast<size_t>(i)]) complementIds.append(i);
+    }
 
-    CVLog::Print(QString("[cvSelectionAlgebra] Complement: ~%1 = %2")
-                         .arg(input.count())
-                         .arg(complementIds.size()));
+    CVLog::PrintDebug(QString("[cvSelectionAlgebra] Complement: ~%1 = %2")
+                              .arg(input.count())
+                              .arg(complementIds.size()));
 
     return cvSelectionData(complementIds, input.fieldAssociation());
 }

@@ -1,100 +1,20 @@
-# CUDA migration candidate; not enabled in the production dependency entry.
+# Ordered domain patches for the pinned llama.cpp archive.
 patches:
-  - file: 0001-acv-cpu-operators.patch
-    note: "At the current pin, instantmesh_cpu_matmul_ nodes retain frozen DINO/LRM CPU vec-dot dispatch without disabling global LLAMAFILE or changing attention/other tasks. Remove after an official per-node replacement; require original frozen numeric gates, clean replay and same-host performance regression checks."
-  - file: 0002-acv-cuda-operators.patch
-  - file: 0003-acv-cuda-dispatch-api.patch
-  - file: 0004-acv-cuda-attention-linkage.patch
-  - file: 0006-acv-cuda-native-output-stride.patch
-  - file: 0007-acv-sam3d-allocation-size.patch
-  - file: 0011-acv-cuda-im2col-spatial-blocks.patch
-  - file: 0013-acv-elementwise-hint-api.patch
-    note: "Keep the same graph annotation API across backends; CUDA's explicit ADD/GELU consumer is registered at the end of this chain."
-  - file: 0014-acv-depthwise-bias-api-cpu.patch
-  - file: 0014-acv-depthwise-bias-cuda.patch
-    note: "Add F32 channel bias after DW write-out rounding; require bitwise equality with separate ADD."
-  - file: 0015-acv-llama-cuda-numerics.patch
-    note: "Restore pinned upstream LLM GEMM/SiLU arithmetic; graph keys include naming semantics and non-LLM routes remain unchanged."
-  - file: 0019-acv-cuda-pool2d-average.patch
-    note: "AVG sums in F32 before RNE division by area; require independent scalar/warp oracles and real-consumer gates."
-  - file: 0020-acv-cuda-igemm-plan-owner.patch
-    note: "Read the task's monotonic plan identity to prevent stale weights at reused addresses/shapes across models; require public-ABI model-switch and original accuracy/performance gates."
-  - file: 0021-acv-openpcdet-igemm-f32.patch
-    note: "OpenPCDet nodes named opcpd_conv permit WMMA TF32 igemm for F32 convolution; other F32 tasks retain strict fp32 fallback. Gate detection per box against the upstream OpenPCDet-GGML CUDA baseline using the same tensor-core arithmetic."
-  - file: 0022-acv-openpcdet-tf32-conv2d.patch
-    note: "Route opcpd_conv F32 convolution from WMMA igemm to the bitwise port of upstream OpenPCDet-GGML dispatch (Winograd/TF32 implicit GEMM/FMA); f16/q8 and other F32 task routes remain unchanged."
-  - file: 0023-acv-openpcdet-sparse-ext.patch
-    note: "OpenPCDet-GGML fused sparse convolution: sparse_gather (zero-fill row -1) plus sparse_scatter_add(_n) (kernel-group chunked scatter-add, folded bias, no concat). Only OpenPCDet CUDA-ext compact graphs emit these nodes; append operators to the enum, retaining existing op IDs and CPU/Vulkan behavior."
-  - file: 0024-acv-cuda-depthwise7.patch
-    note: "RelateAnything 14c9744 CWHN 7x7 input-register reuse preserves tap order, separate bias ADD and all ineligible original routes. Original numeric/performance gates remain unchanged."
-  - file: 0024-acv-openpcdet-bn-fold-relu.patch
-    note: "OpenPCDet-GGML fused BN-fold+ReLU operator (relu(x*scale+bias), CUDA float4 fast path and CPU scalar fallback). Only OpenPCDet CUDA-ext graphs (bev_backbone g_bn_fuse_relu) emit it; append the operator to the enum without changing CPU/Vulkan behavior."
-  - file: 0025-acv-cuda-perf-op-profiler.patch
-    note: "Port upstream OpenPCDet-GGML per-op CUDA event timing byte-for-byte (GGML_CUDA_PERF_OP=1, disabled by default); diagnostics only, with no arithmetic or graph-semantic changes. Rows are comparable to the upstream per-op table."
-  - file: 0026-acv-openpcdet-deconv-gemm.patch
-    note: "Byte-for-byte port of the OpenPCDet-GGML phase-decomposed transposed-convolution GEMM path (gather_phase + cuBLAS sgemm + scatter_phase; TF32 follows the handle math mode, and the GGML_CUDA_DISABLE_DECONV_GEMM debug gate is ported as well). Only F32 deblock nodes tagged opcpd_deconv take this path; f16 (SAM3) and every other task keep their existing routing, and CPU/Vulkan are untouched."
-  - file: 0027-acv-cuda-add-gelu-epilogue.patch
-    note: "Explicit F32 row-bias ADD/GELU write-out; preserve original arithmetic, fusion switches, and fallbacks for observable outputs, multiple consumers, non-adjacent nodes, layout constraints and unsafe aliasing. Original numeric and performance gates remain unchanged."
-  - file: 0033-acv-llama-cuda-norm-parity.patch
-    note: "Extend the 0015 pinned-llama numerics contract to RMS norm: llama LLM norm nodes (build_norm 'norm-<il>'/'norm' naming) keep the pinned scalar sum-of-squares accumulation instead of the newer float4 vectorized order, which flips near-tied greedy argmax tokens across the version gap. Owner-scoped by the strict-f32 op_params hint that the wevisone/vlx runtimes set on their LLM norm nodes through cp.cb_eval (ggml_rms_norm_set_hint, patch 0036); the llm task references the pristine-new vectorized kernel and leaves its norm nodes untagged, so it keeps the float4 path. clip/mtmd ViT norms are unnamed and never matched, and the fused norm+mul+rope kernel is byte-identical to the pinned upstream. Require the wevisone/vlx upstream parity gates, the llm pristine-new greedy-text gates, and non-LLM bitwise regression."
-  - file: 0035-acv-llama-cuda-q6k-mmvq-parity.patch
-    note: "Extend the 0015 pinned-llama numerics contract to q6_K mmvq: keep the pinned VDR-1 dot (single-int loads, per-i dp4a) instead of the newer VDR-2 vectorization whose doubled per-thread partial-sum span reorders the fp32 reduction and flips near-tied greedy argmax in q4_K_M LLMs (output/ffn_down tensors are q6_K). The revert is global to q6_K mmvq and matches both pinned upstreams, which use VDR-1 (WeVisOne llama 620d2225; upstream reference ggml v0.24.0 VDR_Q6_K_Q8_1_MMVQ=1). The newer VDR-2 reorders the fp32 reduction and diverges from both (vggt-omega q6_K max_diff 1.19e-7 under VDR-2). With VDR-1 the multi_view_recon dust3r/vggt-omega q6_K upstream gates are bit-exact (max_diff==0) and llm/vlx carry no q6_K tensors (q8_0/f16), so they are unaffected. mapanything/pi3x q6_K carry a separate pre-existing residual diff (points/pose ~1e-5, local_points/points ~3e-3) identical under VDR-1 and VDR-2, tracked apart from this patch. Isolated by controlled repin bisection (vecdotq.cuh alone reproduces/restores the divergence; mmvq.cu and mmq.cuh proven innocent). Require the wevisone q4_K_M upstream parity rows, the multi_view_recon dust3r/vggt-omega q6_K upstream bitwise gates, and non-LLM bitwise regression."
-
-  - file: 0036-acv-rms-norm-hint-api.patch
-    note: "Public ggml_rms_norm_set_hint API mirroring ggml_norm_set_hint so task runtimes can tag llama LLM RMS-norm nodes with the strict-f32 hint through cp.cb_eval. Consumed by 0033 to owner-scope the pinned scalar norm to wevisone/vlx (old-pinned upstream) while the llm task (pristine-new upstream) keeps the vectorized kernel. Registered in every backend manifest because the task runtime calls it unconditionally."
-
-  - file: 0038-acv-pi4-refiner-cuda.patch
-    note: "pi4 DepthRefiner CUDA fast path ported from the pinned upstream reference ggml v0.24.0 reference (aae92dc, patches 0002/0003/0009): fused submanifold-conv3x3x3 (scalar FMA gather+GEMM and Ampere+ tensor-core mma.m16n8k16 variants with optional epilogue bias), the device-side sparse-refiner index build (deterministic first-touch numbering via unsigned atomicMin + CUB radix sort, shared pool_cnt overwrite — both load-bearing for host parity), and the fused 8-gather sparse pool (strict left-to-right F32 adds, bit-identical to the get_rows+add chain). Nodes are name-tagged GGML_OP_CUSTOM (parity_submconv/parity_submconv_tc/parity_refiner_pool, rmbg pattern for the dlopen'd backend); the device-index C API (including the module-owned CUB temp release) and the tc bias-fold decision resolve through the CUDA registry get_proc_address; ggml-cuda-refiner.h is installed as a public header so the task builder compiles against it. tc kernels are arch-guarded (cp.async/mma need Ampere; supports_op rejects older devices so the builder keeps the im2col path). Only the pi4 graph builder emits these nodes; CPU/Vulkan/Metal and every other task are untouched. Require the frames-pi4 CUDA upstream-parity gate and a same-host A/B against the pre-patch build."
-  - file: 0039-acv-cuda-norm-f16.patch
-    note: "NORM/GROUP_NORM accept F16 in/out with f32 accumulation (port of the pinned upstream reference patch 0005 onto the v0.27.0 norm.cu): norm_t/group_norm_t templated kernels whose float instantiation keeps the validated sum/sum-of-squares codegen, half loads/stores through ggml_cuda_cast, strides in elements. The SAM 3D PyTorch-Welford dispatch stays F32-only via if constexpr; the strict-f32 hint path and the affine fusion matcher already reject F16 and fall back to the plain op. Enables the pi4 CUDA F16 activation islands (geometry decoder / point head); F32 graphs of every task are codegen-identical, CPU/Vulkan/Metal untouched. Require the frames-pi4 CUDA upstream-parity gate and a same-host A/B against the pre-patch build."
-  - file: 0040-acv-cuda-im2col-f16src-gnmb.patch
-    note: "im2col accepts F16 src (port of the pinned upstream reference patch 0011 onto v0.27.0): im2col_kernel/im2col_flat_kernel/im2col_cuda templated on the src type, including the repo-local flat small-channel fast path; F16->F16 is a pure half copy (bit-exact vs cast+im2col), F16->F32 the exact widening, strides in elements; im2col_3d keeps its F32-input contract. Adds the deterministic two-kernel multi-block F16 group_norm for large groups (pi4 phead groups=1 ran on a single SM); the F32 GN path keeps the legacy kernel bit-identical. The upstream MAPGGML_NO_GNMB env knob is dropped (controlled A/B uses --baseline-build). Upstream patch 0022 (cuBLAS direct F16 dst) is deliberately NOT ported: this repo already writes compute-type destinations directly (dst_ddf==nullptr branch, identical CUBLAS_COMPUTE_16F traits) and guards the F32 conversion. Require the frames-pi4 CUDA upstream-parity gate and a same-host A/B against the pre-patch build."
-
-  - file: 0053-acv-get-rows-typed-f16.patch
-    note: "Public ggml_get_rows_typed API (the typed half of the pinned upstream reference patch 0004, upstream lev4; the narrow-row grid-stride half was tried as ACV 0051 and reverted with zero gain). ggml_get_rows delegates to ggml_get_rows_typed with the historical default (F32, or I32 for I32 sources), so every existing graph and backend path is unchanged; only an explicit typed call creates a non-F32 result. The v0.27.0 CUDA get_rows kernel and supports_op are already generalized over the result type (F32/F16/BF16/I32), so this patch adds no kernel change; the CPU host path keeps the default only. The pi4 graph builder (separate change) uses an F16 result for the deep-level submconv im2col gathers on CUDA, deleting the lossless F16->F32->F16 round trip (upstream profiled 6.9 ms/pass of convert_unary plus 2x gather write traffic; the round trip was exact so values are bit-identical). Registered in every backend manifest because the task runtime references the symbol unconditionally (compile-time link). Require the frames-pi4 CUDA upstream-parity gate, all-backend bit-identical zero-regression and a same-host A/B."
-
-  - file: 0054-acv-f32-no-tf32-hint-api.patch
-    note: "Public op-hint enum value GGML_HINT_F32_NO_TF32 (=5): requests strict-F32 cuBLAS operand math for F32-compute GEMMs without the GGML_PREC_F32 kernel-routing bypass. Consumed by 0055 on CUDA; CPU/Vulkan/Metal ignore the value (no TF32 there), so tagging is bit-neutral on those backends. Registered in every backend manifest because the pi4 graph builder sets it unconditionally (compile-time enum). Require the frames-pi4 CUDA upstream-parity gate, CPU/Vulkan bit-identical zero-regression and a same-host A/B."
-
-  - file: 0055-acv-cuda-f32-no-tf32.patch
-    note: "CUDA strict_f32_math honors GGML_HINT_F32_NO_TF32 alongside GGML_PREC_F32: pi4 F32xF32 GEMMs falling through to cuBLAS ran the handle-default TF32 (10-bit mantissa) while the official torch reference (allow_tf32=false) and the chunked upstream reference run strict F32; measured S=88 full-caliber drift br 6.0115 -> 0.2386 with driver-level TF32 off. The hint keeps mmf/mmvf routing intact (unlike PREC_F32), so only the cuBLAS math mode changes; the lingbot_scalar_/relateanything_ TF32 exceptions are preserved. Require the frames-pi4 CUDA upstream-parity gate (S=88 PASS), CPU/Vulkan bit-identical zero-regression and a same-host A/B."
-
-  - file: 0037-acv-cuda-empty-graph-key.patch
-    note: "Accept legal zero-node scheduler graphs in the content-signature key, whose node-count hash already distinguishes empty from nonempty graphs. Remove the invalid nonempty precondition without changing any populated key, capture, arithmetic or owner isolation; require empty/leaf-only/addition graph transitions and RT-DETR L/X source gates."
-  - file: 0038-acv-bilinear-align-corners-coordinate.patch
-    note: "Explicit GGML_SCALE_FLAG_DIRECT_COORDS selects multiply-before-divide bilinear align-corners coordinates for Depth V1/V2 source checkpoints. Unflagged callers retain pinned ggml arithmetic; nearest, bicubic, antialias and half-pixel paths keep their semantics. Require operator, independent source and backend gates; Metal replay alone is not native acceptance."
-
-  - file: 0056-acv-pi4-refiner-headers.patch
-    note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. The multi-view-recon task builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."
-
-  - file: 0039-acv-cpu-f32-vector-dot-hint.patch
-    note: "Per-node CPU F32 vector-dot reduction intent. QuerySplat strict TTO annotates non-aligned F32 reductions to retain pinned-reference arithmetic; unannotated nodes and GPU dispatch are unchanged. Registered everywhere because task graph construction references the shared hint enum."
-  - file: 0040-acv-cpu-f32-attention-fma.patch
-    note: "Explicit F32 CPU online attention uses rounded FMA for its softmax sum across compilers. Default precision keeps existing arithmetic; QuerySplat's strict encoder annotates its own graph. Require real-image encoder and complete TTO numerical gates."
-
-  - file: 0059-acv-group-norm-hint-api.patch
-    note: "Owner-scoped GroupNorm arithmetic hint at op parameter 2. Existing unhinted graphs and CPU/Vulkan/Metal dispatch retain their arithmetic; the shared symbol is registered on all backends."
-
-  - file: 0060-acv-cuda-strict-group-norm.patch
-    note: "CUDA STRICT_F32 GroupNorm uses PyTorch 2.6 scalar Welford, rounded channel bias and fused output multiply-add, including a validated channel MUL/ADD epilogue. Five independent original-CUDA same-input projections have exact moments and affine outputs; require the full UPN original-source gate and existing-family regression."
-
-  - file: 0061-acv-batch-norm-vocabulary-gpu.patch
-    note: "Append the BatchNorm op to this backend vocabulary without renumbering existing ops."
-
-  - file: 0061-acv-batch-norm-api.patch
-    note: "Unfolded inference BatchNorm over original running statistics; appended op id and shared fallback. Extend the existing owner-scoped elementwise hint to DIV without changing unhinted graphs."
-
-  - file: 0062-acv-cuda-batch-norm-div.patch
-    note: "Centered BatchNorm with explicit rounded multiply/FMA, and round-to-nearest DIV for marked contiguous F32 nodes. Require frozen original GPU numerical gates; no CPU inference fallback."
-
-  - file: 0065-acv-sqrt-hint-api.patch
-    note: "Extend the existing owner-scoped STRICT_F32 hint to SQRT. Default arithmetic and non-CUDA dispatch remain unchanged."
-
-  - file: 0066-acv-cuda-strict-sqrt.patch
-    note: "Round marked contiguous F32 square roots to nearest for original YOLOE BatchNorm folding. Unmarked CUDA nodes retain their existing kernel; require same-input and full-model GPU gates."
-
-  - file: 0070-acv-onnx-f32-hint-api.patch
-    note: "Isolated original ONNX F32 arithmetic intent. Existing STRICT and default hints retain their semantics; registered for shared graph compilation on every backend."
-
-  - file: 0071-acv-cuda-onnx-f32-arithmetic.patch
-    note: "Explicit CUDA F32 scalar Welford LayerNorm, normal-CDF GELU, ILP4 softmax and transposed NN projection. Original SAM3 opts in; require independent frozen GPU boundaries and full-model gates."
+  - file: 0001-acv-core-cpu-operators.patch
+    note: "CPU operators, depthwise write-out bias, explicit F32 attention FMA, direct align-corners coordinates on all backends and installed PI4 refiner declarations. Preserve frozen DINO/LRM, QuerySplat real-image encoder/full TTO, independent Depth V1/V2 operator/source/backend gates and same-host performance gates; Metal replay is not native acceptance."
+  - file: 0002-acv-openpcdet-sparse-ext.patch
+    note: "OpenPCDet sparse gather and scatter-add vocabulary, CPU fallback and CUDA lowering. Preserve unconditional shared-task compilation and original sparse-backbone accuracy gates."
+  - file: 0003-acv-op-hints-and-batch-norm-api.patch
+    note: "Elementwise, RMSNorm, vector-dot, no-TF32, GroupNorm, SQRT, ONNX F32, GELU_ERF and SkipLayerNorm hints; typed F16 get-rows and BatchNorm vocabulary/API/CPU fallback. Preserve default arithmetic, original task-specific GPU truth, frames-pi4 upstream parity, all-backend bitwise regression and same-host A/B gates."
+  - file: 0004-acv-openpcdet-bn-fold-relu.patch
+    note: "OpenPCDet folded BatchNorm/ReLU API, CPU fallback and CUDA implementation, with BN_FOLD_RELU immediately before BATCH_NORM. Preserve original GPU enum IDs and task numerical gates; not registered for CPU-only or Metal chains."
+  - file: 0010-acv-cuda-operators.patch
+    note: "CUDA operators/dispatch/attention, native strides, SAM3D allocation size, spatial im2col, rounded DW bias/DW7, AVG pooling, model-owned IGEMM plans, profiler, ADD/GELU epilogue and empty graph keys. Preserve independent pool oracles, bitwise bias/epilogue/DW gates, public-ABI model-switch, empty/leaf/add transitions, RT-DETR L/X source and original accuracy/performance gates."
+  - file: 0011-acv-cuda-openpcdet.patch
+    note: "OpenPCDet owner-tagged CUDA F32/TF32 convolution and phase-decomposed transposed-convolution GEMM. Preserve per-box upstream OpenPCDet-GGML CUDA truth, original routing/debug controls and non-OpenPCDet regression gates."
+  - file: 0012-acv-cuda-llama-numerics.patch
+    note: "Pinned Llama/VLM CUDA arithmetic, owner-scoped scalar RMSNorm and q6_K VDR-1 MMVQ. Preserve WeVisOne/VLX upstream parity, pristine-new LLM greedy-text, dust3r/vggt-omega q6_K max_diff==0 and non-LLM bitwise gates; existing mapanything/pi3x residuals remain separate."
+  - file: 0013-acv-cuda-pi4-refiner-f16.patch
+    note: "PI4 CUDA sparse-refiner index/submconv/pool fast paths, F16 NORM/GroupNorm/im2col, multi-block GroupNorm and strict F32 no-TF32 cuBLAS math. Preserve frames-pi4 upstream parity including S=88, F32/other-backend bitwise regression and same-host baseline-build A/B gates."
+  - file: 0014-acv-cuda-strict-onnx-ops.patch
+    note: "CUDA strict GroupNorm, BatchNorm/DIV/SQRT, original ONNX F32 arithmetic, Grounding deformable attention, SkipLayerNorm and ROIAlign. Preserve identical-input original-framework operator truth, repeated GPU execution and complete original UPN/SAM3/YOLOE/task model gates; default and unmarked routing remains unchanged."

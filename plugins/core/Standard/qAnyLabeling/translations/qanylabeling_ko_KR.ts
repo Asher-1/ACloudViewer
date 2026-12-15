@@ -53,6 +53,10 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>No Model</source>
+            <translation>모델 없음</translation>
+        </message>
+        <message>
             <source>Fill Opacity</source>
             <translation>채우기 불투명도</translation>
         </message>
@@ -6375,6 +6379,10 @@ Failed: %3</source>
         <message>
             <source> · %1 cuboids</source>
             <translation> · 직육면체 %1개</translation>
+        </message>
+        <message>
+            <source>Open a BIN, PLY, or PCD point cloud to begin.</source>
+            <translation>시작하려면 BIN, PLY 또는 PCD 포인트 클라우드를 여세요.</translation>
         </message>
         <message>
             <source>No points match the display filters. Check the class and instance eye icons.</source>

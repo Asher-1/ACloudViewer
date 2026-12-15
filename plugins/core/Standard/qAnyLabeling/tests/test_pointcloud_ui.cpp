@@ -2539,6 +2539,24 @@ TEST_F(PointCloudWorkspaceTest,
     QEventLoop repaintLoop;
     QTimer::singleShot(100, &repaintLoop, &QEventLoop::quit);
     repaintLoop.exec();
+    // Only the view-owned focus animations determine the captured geometry.
+    // Qt style animations may delete themselves while processing events.
+    auto focusAnimations = window.findChildren<QVariantAnimation*>(
+            "CuboidPerspectiveFocusAnimation");
+    focusAnimations.append(window.findChildren<QVariantAnimation*>(
+            "CuboidOrthographicFocusAnimation"));
+    ASSERT_EQ(focusAnimations.size(), 4);
+    for (auto* animation : focusAnimations) {
+        const QDeadlineTimer deadline(
+                std::max(0, animation->totalDuration() -
+                                    animation->currentTime()) +
+                1000);
+        while (animation->state() == QAbstractAnimation::Running &&
+               !deadline.hasExpired())
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        ASSERT_NE(animation->state(), QAbstractAnimation::Running)
+                << animation->objectName().toStdString();
+    }
     if (!fixturePath.isEmpty()) {
         const auto rendered = view->grabFramebuffer();
         int blue = 0;
@@ -7685,6 +7703,16 @@ TEST(PointCloudUiDetails, SubviewsOnlyDrawViewTitles) {
     for (const auto axes : {std::pair<int, int>{0, 1}, {0, 2}, {1, 2}}) {
         PointCloudCuboidView side(axes.first, axes.second, "Subview");
         side.resize(480, 360);
+        TextRecordingImage empty(side.size());
+        side.render(&empty);
+        EXPECT_TRUE(empty.engine.texts.contains(QStringLiteral(
+                "Open a BIN, PLY, or PCD point cloud to begin.")));
+        PointCloudDocument emptyDocument;
+        side.setDocument(&emptyDocument, 0);
+        TextRecordingImage emptyFrame(side.size());
+        side.render(&emptyFrame);
+        EXPECT_TRUE(emptyFrame.engine.texts.contains(QStringLiteral(
+                "Open a BIN, PLY, or PCD point cloud to begin.")));
         side.setDocument(&document, seed.id);
         side.focusCuboid();
         TextRecordingImage image(side.size());

@@ -51,6 +51,10 @@ public:
             float box_threshold = 0.3f,
             float text_threshold = 0.25f,
             const std::vector<std::array<float, 4>>& exemplars = {});
+    GroundingResult Propose(const aicore_image_view& image,
+                            const std::string& mode = "coarse",
+                            float score_threshold = 0.45f,
+                            float iou_threshold = 0.25f);
     std::string GetDevice() const;
     std::string GetFamily() const;
     GroundingSegmentResult Segment(

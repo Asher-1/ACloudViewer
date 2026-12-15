@@ -12595,3 +12595,38 @@ palette, and VQA preview fitting observes the preview control's resize so a
 splitter move updates the image. Prepared tests do not constitute a pass. Qt6
 remains a static compatibility review under the requested scope; GPU model
 execution and acceptance use supported GPUs without CPU fallback.
+
+### Completed sampling, palette and bounded training follow-up (2026-12-14)
+
+The [follow-up 07 index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-07/index.json)
+preserves 282 compact artifacts, including failed precursor runs and their
+original scopes. Three evidence/tracking findings are corrected; the four
+model-numerical findings, complete workflow/visual/training qualification and
+complete installed-wheel qualification remain open. The 32 unavailable
+historical receipts remain unavailable.
+
+Production UPN executes the source-order fused CUDA sampler with zero CPU
+graph nodes. Its six retained coarse/fine bus/non-square/blank cases preserve
+typed integer boxes and rounded scores, with padded input and repeat checks.
+Raw logits still differ by up to 0.0030007362365722656. Completed isolated
+Vulkan replay makes the first-encoder and boundary-coordinate sampler
+outputs byte-exact by matching coordinate FMA and bilinear contraction order.
+The corresponding ordered Vulkan/Metal patches are applied; complete
+production CUDA/Vulkan verification is queued. Metal is static-only, and
+isolated operator equality does not replace complete raw-output acceptance.
+
+The workspace palette fix handles owned dialogs on Show and preserves the
+host palette. Its matching Qt5 candidate passes chat, loaded-plugin and
+document tests in three fresh rounds, nine executions with zero failures or
+skips. Review of all 52 settled official/native captures still finds filename
+counters, empty-cloud instructions, panel shades and compact model-control
+differences. The official loaded-cloud capture lacks visible point geometry,
+so the native geometry test alone cannot certify visual parity.
+
+The preceding Qt5 training candidate completes two real CUDA epochs, dialog
+TorchScript export and finite CUDA artifact inference on six fixture images.
+It does not establish training quality, complete coverage or acceptance of
+the later palette candidate. SAM3 kernel-identity diagnostic 453 has executed
+and identifies the byte-exact source convolution paths; it is not a production
+correction. Full SAM3, original YOLOE, historical DWPose and installed-wheel
+acceptance remain open. No frozen reference or numerical rule is changed.

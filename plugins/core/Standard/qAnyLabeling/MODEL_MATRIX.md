@@ -5188,3 +5188,22 @@ selected Qt5 workflow run completes 59 test executions across three rounds
 without failures or skips; official/native workspace captures still require
 visual review. Pending video-theme and VQA-preview corrections, a captured
 screenshot and a source dependency match add no accepted model configuration.
+
+### GPU sampling and workspace qualification follow-up (2026-12-14)
+
+The [follow-up 07 archive](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-07/index.json)
+retains executed results and failed precursors without recovering missing
+historical receipts. Production CUDA UPN preserves typed integer boxes and
+rounded scores in six retained coarse/fine cases, padded input and repeats;
+its raw logits still differ by up to 0.0030007362365722656. Isolated Vulkan
+sampling becomes byte-exact after explicit source-order FMA corrections;
+complete production verification is queued. Neither result closes the full
+raw gate or adds an accepted configuration. Metal remains static-only.
+
+The palette candidate passes nine focused Qt5 test executions across three
+fresh rounds. The 52 official/native frames are reviewed with open visual
+differences. Two CUDA training epochs, dialog export and exported-artifact
+inference pass on an earlier candidate's six-image fixture. These results
+remain separate from complete workflow/visual/training, installed-wheel and
+release qualification. Original YOLOE, SAM3 and historical DWPose numerical
+acceptance remains open. Native Qt6 review is static-only per requested scope.

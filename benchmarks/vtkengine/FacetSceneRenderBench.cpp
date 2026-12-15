@@ -230,7 +230,7 @@ void MeasureScene(benchmark::State& state, bool sync, bool variant) {
         // Verify actual OpenGL geometry outside the timed hot path.
         scene.VerifyFrame();
         if (sync) scene.glWindow->SetReadyForRendering(false);
-        std::vector<double> samples;
+        SampleRecorder samples;
         double renderMs = 0, waitMs = 0;
         for (auto _ : state) {
             const auto start = Clock::now();
@@ -247,16 +247,16 @@ void MeasureScene(benchmark::State& state, bool sync, bool variant) {
                 scene.window->WaitForCompletion();
                 waitMs += Milliseconds(waitStart);
             }
-            samples.push_back(Milliseconds(start));
+            samples.Add(Milliseconds(start));
         }
         scene.glWindow->SetReadyForRendering(true);
-        if (!samples.empty() && !sync) {
-            state.counters["render_call_ms"] = renderMs / samples.size();
-            state.counters["completion_wait_ms"] = waitMs / samples.size();
+        if (state.iterations() > 0 && !sync) {
+            state.counters["render_call_ms"] = renderMs / state.iterations();
+            state.counters["completion_wait_ms"] = waitMs / state.iterations();
         }
         state.counters["actors"] =
                 scene.renderer->GetActors()->GetNumberOfItems();
-        RecordSamples(state, samples, FacetCount);
+        samples.Record(state, FacetCount);
     } catch (const std::exception& error) {
         state.SkipWithError(error.what());
     }

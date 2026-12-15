@@ -357,6 +357,7 @@ QAction* cameraButton(QWidget* panel,
 }  // namespace
 
 PointCloudWindow::PointCloudWindow(QWidget* parent) : QMainWindow(parent) {
+    if (parent) setPalette(parent->palette());
     m_savedClasses = classDefinitions();
     setObjectName(QStringLiteral("pointcloudWorkspace"));
     setWindowTitle(tr("Point Cloud"));

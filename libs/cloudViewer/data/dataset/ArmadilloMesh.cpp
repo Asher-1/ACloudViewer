@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220201-data/ArmadilloMesh.ply",
-        "9e68ff1b1cc914ed88cd84f6a8235021"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220201-data/ArmadilloMesh.ply",
+            "9e68ff1b1cc914ed88cd84f6a8235021"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 ArmadilloMesh::ArmadilloMesh(const std::string& data_root)
-    : DownloadDataset("ArmadilloMesh", data_descriptor, data_root) {
+    : DownloadDataset("ArmadilloMesh", GetDataDescriptor(), data_root) {
     path_ = GetExtractDir() + "/" + "ArmadilloMesh.ply";
 }
 

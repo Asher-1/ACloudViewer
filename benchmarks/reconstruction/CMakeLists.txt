@@ -1,4 +1,5 @@
-add_executable(benchmarks_reconstruction TriangulationBench.cpp)
+add_executable(benchmarks_reconstruction Main.cpp TriangulationBench.cpp
+    CostFunctionBench.cpp BundleAdjustmentBench.cpp)
 target_include_directories(benchmarks_reconstruction PRIVATE
     ${PROJECT_SOURCE_DIR}/core/include
     ${PROJECT_SOURCE_DIR}/libs/Reconstruction/src)
@@ -7,5 +8,5 @@ target_link_libraries(benchmarks_reconstruction PRIVATE ColmapLib
 cloudviewer_set_benchmark_runtime_layout(benchmarks_reconstruction)
 cloudviewer_add_benchmark(NAME reconstruction_cpp_micro SUITE reconstruction KIND micro
     COMMAND benchmarks_reconstruction
-    LABELS cpp google-benchmark headless reconstruction triangulation
-    DESCRIPTION "COLMAP two-view and multi-view triangulation using the production owner")
+    LABELS cpp google-benchmark headless reconstruction triangulation reprojection bundle-adjustment
+    DESCRIPTION "COLMAP triangulation, reprojection cost functions and synthetic bundle adjustment")

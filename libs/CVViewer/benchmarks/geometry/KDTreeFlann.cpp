@@ -15,7 +15,7 @@ namespace cloudViewer {
 namespace benchmarks {
 
 class TestKDTreeLine0 {
-    constexpr static double step = .139;
+    constexpr static double step = 0.125;
     ccPointCloud pc_;
     geometry::KDTreeFlann kdtree_;
 
@@ -37,7 +37,7 @@ public:
         pos_ = size / 2;
     }
 
-    void search(int radiusInSteps) {
+    std::string search(int radiusInSteps) {
         pos_ += 2 * radiusInSteps;
         if (pos_ >= size_ - radiusInSteps) {
             pos_ = radiusInSteps;
@@ -51,22 +51,26 @@ public:
         int result = kdtree_.SearchRadius<Eigen::Vector3d>(query, radius,
                                                            indices, distance2);
         if (result != radiusInSteps * 2) {
-            utility::LogError(
+            return fmt::format(
                     "error! size={:d} radiusInSteps={:d} pos={:d} num={:d}",
                     size_, radiusInSteps, pos_, result);
         }
+        return {};
     }
 };
-// reuse the same instance so we don't recreate the kdtree every time
-TestKDTreeLine0 testKDTreeLine0;
 
 static void BM_TestKDTreeLine0(benchmark::State& state) {
+    static TestKDTreeLine0 testKDTreeLine0;
     // state.range(n) are arguments that are passed to us
     int radius = state.range(0);
     int size = state.range(1);
     testKDTreeLine0.setup(size);
     for (auto _ : state) {
-        testKDTreeLine0.search(radius);
+        const auto error = testKDTreeLine0.search(radius);
+        if (!error.empty()) {
+            state.SkipWithError(error.c_str());
+            break;
+        }
     }
 }
 // a few specific sized tests, each ->Args({params}) will be a test

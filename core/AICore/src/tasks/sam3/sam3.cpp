@@ -1033,7 +1033,8 @@ static struct ggml_tensor* sam3_layer_norm(struct ggml_context* ctx,
                                            struct ggml_tensor* x,
                                            struct ggml_tensor* w,
                                            struct ggml_tensor* b,
-                                           bool onnx_f32 = false);
+                                           bool onnx_f32 = false,
+                                           bool onnx_skip = false);
 
 static struct ggml_tensor* sam3_layer_norm_2d(struct ggml_context* ctx,
                                               struct ggml_tensor* x,
@@ -1274,9 +1275,13 @@ static struct ggml_tensor* sam3_layer_norm(struct ggml_context* ctx,
                                            struct ggml_tensor* x,
                                            struct ggml_tensor* w,
                                            struct ggml_tensor* b,
-                                           bool onnx_f32) {
+                                           bool onnx_f32,
+                                           bool onnx_skip) {
     x = ggml_norm(ctx, x, 1e-5f);
-    if (onnx_f32) ggml_norm_set_hint(x, GGML_HINT_ONNX_F32);
+    if (onnx_f32) {
+        ggml_norm_set_hint(
+                x, onnx_skip ? GGML_HINT_ONNX_SKIP_F32 : GGML_HINT_ONNX_F32);
+    }
     // Keep ONNX affine nodes fusible to preserve the source rounding order.
     x = onnx_f32 ? ggml_mul(ctx, x, w) : ggml_mul_inplace(ctx, x, w);
     if (b) {
@@ -4991,9 +4996,11 @@ static void sam3_build_neck_graph(struct ggml_context* ctx,
         const int64_t batch = columns->ne[3], inner = columns->ne[0];
         auto* result = ggml_mul_mat(
                 ctx, ggml_reshape_2d(ctx, weight, inner, weight->ne[3]),
-                ggml_reshape_3d(ctx, columns, inner, width * height, batch));
+                ggml_reshape_2d(ctx, columns, inner, width * height * batch));
         ggml_prec_set_acc(result, GGML_PREC_F32);
-        ggml_mul_mat_set_hint(result, GGML_HINT_STRICT_F32);
+        // Source F32 neck convolutions accumulate in increasing-K FMA order.
+        // cuBLAS uses a different reduction even with F32 precision.
+        ggml_mul_mat_set_hint(result, GGML_HINT_SERIAL_F32);
         result = ggml_reshape_4d(ctx, result, weight->ne[3], width, height,
                                  batch);
         return ggml_cont(ctx, ggml_permute(ctx, result, 2, 0, 1, 3));
@@ -5204,7 +5211,9 @@ static struct ggml_tensor* sam3_build_text_encoder_graph(
 
     const bool onnx_f32 =
             sam3_backend_is_cuda() && enc.ln_final_w->type == GGML_TYPE_F32;
-    x = sam3_layer_norm(ctx, x, enc.ln_final_w, enc.ln_final_b, onnx_f32);
+    // The original terminal text node uses SkipLayerNorm, unlike block norms.
+    x = sam3_layer_norm(ctx, x, enc.ln_final_w, enc.ln_final_b, onnx_f32,
+                        onnx_f32);
     ggml_set_name(x, "text_final_ln");
 
     // Resizer: project 1024 → 256
@@ -8684,9 +8693,31 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
                                        ge.img_pre_norm_b, onnx_f32);
         normed = ggml_reshape_2d(ctx, normed, D, H * H);
         ggml_set_name(normed, "geom_img_pre_norm");
-        std::vector<float> divisors(64);
-        for (int i = 0; i < 64; ++i)
-            divisors[i] = std::pow(10000.f, 2.f * i / 128.f);
+        // Preserve the fixed F32 constants in the source geometry graph.
+        std::vector<float> divisors = {
+                0x1.000000p+0f,  0x1.279fcap+0f,  0x1.5561aap+0f,
+                0x1.8a38a0p+0f,  0x1.c73d52p+0f,  0x1.06d9e8p+1f,
+                0x1.2f892cp+1f,  0x1.5e8488p+1f,  0x1.94c584p+1f,
+                0x1.d36c42p+1f,  0x1.0de2c2p+2f,  0x1.37a8c2p+2f,
+                0x1.67e600p+2f,  0x1.9f9ab0p+2f,  0x1.dfeeaap+2f,
+                0x1.151bccp+3f,  0x1.400000p+3f,  0x1.7187bep+3f,
+                0x1.aaba14p+3f,  0x1.ecc6c8p+3f,  0x1.1c8654p+4f,
+                0x1.489062p+4f,  0x1.7b6b76p+4f,  0x1.b625acp+4f,
+                0x1.f9f6e4p+4f,  0x1.2423aap+5f,  0x1.515b72p+5f,
+                0x1.8592f4p+5f,  0x1.c1df80p+5f,  0x1.03c0aep+6f,
+                0x1.2bf52ap+6f,  0x1.5a62c0p+6f,  0x1.900000p+6f,
+                0x1.cde9aep+6f,  0x1.0ab44cp+7f,  0x1.33fc3cp+7f,
+                0x1.63a7e8p+7f,  0x1.9ab47cp+7f,  0x1.da4656p+7f,
+                0x1.11d78ap+8f,  0x1.3c3a4ep+8f,  0x1.6d2c94p+8f,
+                0x1.a5b24ep+8f,  0x1.e6f7b0p+8f,  0x1.192bb0p+9f,
+                0x1.44b0dap+9f,  0x1.76f276p+9f,  0x1.b0fb70p+9f,
+                0x1.f40000p+9f,  0x1.20b20cp+10f, 0x1.4d615ep+10f,
+                0x1.80fb4cp+10f, 0x1.bc91e2p+10f, 0x1.00b0cep+11f,
+                0x1.286bf6p+11f, 0x1.564d6ep+11f, 0x1.8b48e2p+11f,
+                0x1.c877b8p+11f, 0x1.078f70p+12f, 0x1.305acep+12f,
+                0x1.5f769cp+12f, 0x1.95dd10p+12f, 0x1.d4af12p+12f,
+                0x1.0e9d26p+13f,
+        };
         auto* dim_t = input(std::move(divisors));
         auto* pool_weight =
                 ggml_reshape_2d(ctx, ge.box_pool_proj_w, 7 * 7 * D, D);
@@ -8709,63 +8740,90 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
             // no half-pixel shift and a minimum ROI width/height of one pixel.
             const float left = (cx - width * .5f) * H;
             const float top = (cy - height * .5f) * H;
-            const float roi_w = std::max((cx + width * .5f) * H - left, 1.f);
-            const float roi_h = std::max((cy + height * .5f) * H - top, 1.f);
-            const float bin_w = roi_w / 7.f, bin_h = roi_h / 7.f;
-            const int nx = static_cast<int>(std::ceil(bin_w));
-            const int ny = static_cast<int>(std::ceil(bin_h));
-            const int samples = nx * ny;
-            std::vector<int32_t> indices[4];
-            std::vector<float> coefficients[4];
-            for (int ph = 0; ph < 7; ++ph)
-                for (int pw = 0; pw < 7; ++pw)
-                    for (int iy = 0; iy < ny; ++iy)
-                        for (int ix = 0; ix < nx; ++ix) {
-                            float x = left + bin_w * (pw + (ix + .5f) / nx);
-                            float y = top + bin_h * (ph + (iy + .5f) / ny);
-                            const bool outside =
-                                    x < -1.f || x > H || y < -1.f || y > H;
-                            x = std::max(0.f, std::min(x, float(H - 1)));
-                            y = std::max(0.f, std::min(y, float(H - 1)));
-                            const int xl = static_cast<int>(x);
-                            const int yl = static_cast<int>(y);
-                            const int xh = std::min(H - 1, xl + 1);
-                            const int yh = std::min(H - 1, yl + 1);
-                            const float dx = x - xl, dy = y - yl;
-                            const int32_t ids[] = {yl * H + xl, yl * H + xh,
-                                                   yh * H + xl, yh * H + xh};
-                            const float coeff[] = {(1 - dy) * (1 - dx),
-                                                   (1 - dy) * dx, dy * (1 - dx),
-                                                   dy * dx};
-                            for (int j = 0; j < 4; ++j) {
-                                indices[j].push_back(ids[j]);
-                                coefficients[j].push_back(outside ? 0.f
-                                                                  : coeff[j]);
+            ggml_tensor* roi = nullptr;
+            if (onnx_f32) {
+                auto* corners = input({left, top, (cx + width * .5f) * H,
+                                       (cy + height * .5f) * H});
+                ggml_tensor* args[]{ggml_reshape_3d(ctx, normed, D, H, H),
+                                    corners};
+                // A fused CUDA operator preserves the source coordinate/FMA
+                // and sample reduction order before the learned pool
+                // projection.
+                roi = ggml_custom_4d(
+                        ctx, GGML_TYPE_F32, D, 7, 7, 1, args, 2,
+                        [](ggml_tensor*, int, int, void*) {
+                            GGML_ABORT(
+                                    "ONNX RoiAlign requires the CUDA backend");
+                        },
+                        1, nullptr);
+                ggml_set_name(roi, "onnx_roi_align");
+            } else {
+                const float roi_w =
+                        std::max((cx + width * .5f) * H - left, 1.f);
+                const float roi_h =
+                        std::max((cy + height * .5f) * H - top, 1.f);
+                const float bin_w = roi_w / 7.f, bin_h = roi_h / 7.f;
+                const int nx = static_cast<int>(std::ceil(bin_w));
+                const int ny = static_cast<int>(std::ceil(bin_h));
+                const int samples = nx * ny;
+                std::vector<int32_t> indices[4];
+                std::vector<float> coefficients[4];
+                for (int ph = 0; ph < 7; ++ph)
+                    for (int pw = 0; pw < 7; ++pw)
+                        for (int iy = 0; iy < ny; ++iy)
+                            for (int ix = 0; ix < nx; ++ix) {
+                                float x = left + bin_w * (pw + (ix + .5f) / nx);
+                                float y = top + bin_h * (ph + (iy + .5f) / ny);
+                                const bool outside =
+                                        x < -1.f || x > H || y < -1.f || y > H;
+                                x = std::max(0.f, std::min(x, float(H - 1)));
+                                y = std::max(0.f, std::min(y, float(H - 1)));
+                                const int xl = static_cast<int>(x);
+                                const int yl = static_cast<int>(y);
+                                const int xh = std::min(H - 1, xl + 1);
+                                const int yh = std::min(H - 1, yl + 1);
+                                const float dx = x - xl, dy = y - yl;
+                                const int32_t ids[] = {yl * H + xl, yl * H + xh,
+                                                       yh * H + xl,
+                                                       yh * H + xh};
+                                const float coeff[] = {(1 - dy) * (1 - dx),
+                                                       (1 - dy) * dx,
+                                                       dy * (1 - dx), dy * dx};
+                                for (int j = 0; j < 4; ++j) {
+                                    indices[j].push_back(ids[j]);
+                                    coefficients[j].push_back(
+                                            outside ? 0.f : coeff[j]);
+                                }
                             }
-                        }
-            ggml_tensor* sampled = nullptr;
-            for (int j = 0; j < 4; ++j) {
-                auto* ids =
-                        ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 49 * samples);
-                ggml_set_input(ids);
-                inputs.integers.emplace_back(ids, std::move(indices[j]));
-                auto* coeff =
-                        ggml_reshape_2d(ctx, input(std::move(coefficients[j])),
-                                        1, 49 * samples);
-                auto* value =
-                        ggml_mul(ctx, ggml_get_rows(ctx, normed, ids), coeff);
-                sampled = sampled ? ggml_add(ctx, sampled, value) : value;
+                ggml_tensor* sampled = nullptr;
+                for (int j = 0; j < 4; ++j) {
+                    auto* ids = ggml_new_tensor_1d(ctx, GGML_TYPE_I32,
+                                                   49 * samples);
+                    ggml_set_input(ids);
+                    inputs.integers.emplace_back(ids, std::move(indices[j]));
+                    auto* coeff = ggml_reshape_2d(
+                            ctx, input(std::move(coefficients[j])), 1,
+                            49 * samples);
+                    auto* value = ggml_mul(ctx, ggml_get_rows(ctx, normed, ids),
+                                           coeff);
+                    sampled = sampled ? ggml_add(ctx, sampled, value) : value;
+                }
+                sampled = ggml_reshape_3d(ctx, sampled, D, samples, 49);
+                sampled =
+                        ggml_cont(ctx, ggml_permute(ctx, sampled, 1, 0, 2, 3));
+                roi = ggml_scale(ctx, ggml_sum_rows(ctx, sampled),
+                                 1.f / samples);
             }
-            sampled = ggml_reshape_3d(ctx, sampled, D, samples, 49);
-            sampled = ggml_cont(ctx, ggml_permute(ctx, sampled, 1, 0, 2, 3));
-            auto* roi =
-                    ggml_scale(ctx, ggml_sum_rows(ctx, sampled), 1.f / samples);
             roi = ggml_reshape_2d(ctx, roi, D, 49);
             sam3_name_tensorf(roi, "geom_box%d_roi", bi);
             // Pool Conv2d weights are [KW, KH, C_in, C_out].
             auto* patch = ggml_reshape_2d(
                     ctx, ggml_cont(ctx, ggml_transpose(ctx, roi)), 49 * D, 1);
-            auto* pooled = linear(patch, pool_weight, ge.box_pool_proj_b);
+            auto* pooled = ggml_mul_mat(ctx, pool_weight, patch);
+            ggml_prec_set_acc(pooled, GGML_PREC_F32);
+            // The source pool convolution accumulates in C/KH/KW order.
+            if (onnx_f32) ggml_mul_mat_set_hint(pooled, GGML_HINT_SERIAL_F32);
+            pooled = ggml_add(ctx, pooled, ge.box_pool_proj_b);
             sam3_name_tensorf(pooled, "geom_box%d_pool", bi);
             auto* embedded = ggml_add(ctx, direct, pooled);
 
@@ -8778,8 +8836,16 @@ static ggml_tensor* sam3_build_geom_input(ggml_context* ctx,
                                     ggml_scale(ctx, scalar, 2.f * float(M_PI)),
                                     dim_t),
                         dim_t);
-                auto* even = ggml_reshape_2d(ctx, ggml_sin(ctx, angle), 1, 64);
-                auto* odd = ggml_reshape_2d(ctx, ggml_cos(ctx, angle), 1, 64);
+                auto* sin = ggml_sin(ctx, angle);
+                auto* cos = ggml_cos(ctx, angle);
+                if (onnx_f32) {
+                    // Preserve source F32 division and trigonometric rounding.
+                    ggml_elementwise_set_hint(angle, GGML_HINT_STRICT_F32);
+                    ggml_elementwise_set_hint(sin, GGML_HINT_STRICT_F32);
+                    ggml_elementwise_set_hint(cos, GGML_HINT_STRICT_F32);
+                }
+                auto* even = ggml_reshape_2d(ctx, sin, 1, 64);
+                auto* odd = ggml_reshape_2d(ctx, cos, 1, 64);
                 return ggml_reshape_1d(ctx, ggml_concat(ctx, even, odd, 0),
                                        128);
             };
@@ -11185,6 +11251,8 @@ sam3_result sam3_segment_pcs(sam3_state& state,
             for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
                 auto* node = ggml_graph_node(graph, i);
                 if (node->op != GGML_OP_MUL_MAT) continue;
+                if (ggml_mul_mat_get_hint(node) == GGML_HINT_SERIAL_F32)
+                    continue;
                 const auto* a = node->src[0];
                 const auto* b = node->src[1];
                 if (a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 &&

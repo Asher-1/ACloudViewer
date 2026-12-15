@@ -108,19 +108,19 @@ void IOReadTensorPointCloud(benchmark::State& state,
 #define ENUM_BM_IO_EXTENSION_FORMAT(EXTENSION_NAME, FILE_NAME, FORMAT_NAME,    \
                                     ASCII, COMPRESSED)                         \
     BENCHMARK_CAPTURE(IOWriteLegacyPointCloud, EXTENSION_NAME##_##FORMAT_NAME, \
-                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
+                      std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
                       COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);                                   \
     BENCHMARK_CAPTURE(IOReadLegacyPointCloud, EXTENSION_NAME##_##FORMAT_NAME,  \
-                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
+                      std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
                       COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);                                   \
     BENCHMARK_CAPTURE(IOWriteTensorPointCloud, EXTENSION_NAME##_##FORMAT_NAME, \
-                      std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
+                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
                       COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);                                   \
     BENCHMARK_CAPTURE(IOReadTensorPointCloud, EXTENSION_NAME##_##FORMAT_NAME,  \
-                      std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
+                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
                       COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);
 

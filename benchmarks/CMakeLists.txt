@@ -2,6 +2,9 @@ if(NOT BUILD_BENCHMARKS)
     return()
 endif()
 add_subdirectory(benchmark_utilities)
+if(TARGET CVCoreLib)
+    add_subdirectory(cvcore)
+endif()
 if(TARGET CloudViewer::CloudViewer)
     # Keep the Open3D-style sources with CVViewer; the root owns their build,
     # catalog registration and execution alongside the other suites.

@@ -189,9 +189,8 @@ This verifies the public-header/link contract without reconfiguring production
 build directories. It does not establish full-repository rebuild, cross-platform
 acceptance, model accuracy, GPU throughput, or Python/native runtime equivalence.
 Use the existing native gate and explicit runtime identity verification for those
-claims. The pinned Google Benchmark 1.5.5 custom-context JSON comma defect is
-fixed by `3rdparty/benchmark/json-context.patch`, checked at population and on
-reuse against complete source and patch SHA-256 identities.
+claims. `3rdparty/benchmark` uses Google Benchmark v1.9.1, which includes the upstream
+custom-context JSON fix without local patches.
 
 ## Open3D/COLMAP ownership and layout
 
@@ -412,6 +411,13 @@ in fast runs. Use repeated captures with matched protocol and provenance for
 comparison and leaderboard inputs; fast resource-limited captures can still
 fail on real timing variation and do not establish a controlled speedup.
 
+Pass `--alpha 0.05` to optionally require two-sided Mann-Whitney U significance
+as well as the magnitude threshold for the primary timing metric when both
+captures contain repeated samples. Without `--alpha`, deterministic threshold
+gating is unchanged. Comparison receipts include `p_value` for repeated primary
+timings and a deduplicated `regressed_measurements` summary; other metrics retain
+their magnitude checks.
+
 The ownership guard also scans VtkEngine, app, and qAnyLabeling sources for
 accidental Google Benchmark dependencies or benchmark executable declarations.
 Existing correctness probes stay in their owning test trees.
@@ -491,3 +497,12 @@ module or plugin has a benchmark. Reconstruction currently covers
 triangulation, not complete SfM/MVS; plugin coverage currently focuses on
 qAnyLabeling and the shared AICore runtime. Other plugin workflows and
 interactive GUI performance still require dedicated fixtures and acceptance.
+
+The reconstruction micro suite also covers AutoDiff versus analytic reprojection
+cost functions for Pinhole, SimpleRadial and OpenCV camera models, and deterministic
+synthetic Ceres bundle adjustment. Residual/Jacobian agreement and reprojection
+error reduction are checked outside the timed loops.
+
+The `cvcore` micro suite covers synthetic octree build/search, sampling, local plane normals, curvature and cloud-to-cloud distance without dataset downloads. CVViewer also registers CPU/CUDA nearest-neighbor index and query benchmarks.
+
+`--preset pr-fast` selects a network-free CVViewer core regression set. `--trend receipt1.json receipt2.json --output trend.json` writes chronological per-measurement JSON and Markdown with percentage changes; CI retains these receipts for 90 days. Trend deltas are descriptive, not controlled performance comparisons.

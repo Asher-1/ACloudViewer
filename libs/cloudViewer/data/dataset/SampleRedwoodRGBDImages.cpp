@@ -15,13 +15,21 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() +
-                "20220301-data/SampleRedwoodRGBDImages.zip",
-        "43971c5f690c9cfc52dda8c96a0140ee"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "20220301-data/SampleRedwoodRGBDImages.zip",
+            "43971c5f690c9cfc52dda8c96a0140ee"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 SampleRedwoodRGBDImages::SampleRedwoodRGBDImages(const std::string& data_root)
-    : DownloadDataset("SampleRedwoodRGBDImages", data_descriptor, data_root) {
+    : DownloadDataset(
+              "SampleRedwoodRGBDImages", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
 
     color_paths_ = {

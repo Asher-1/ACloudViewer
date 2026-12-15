@@ -399,7 +399,7 @@ jobs:
           Run-CppUnitTests -Config "${{ matrix.CONFIG }}" `
             -GtestExclude '*ReduceSum64bit2DCase0*:*ReduceSum64bit2DCase3*'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run native benchmark smoke (CPU, no models)
+      - name: Run native benchmark pr-fast (CPU, no models)
         if: matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release'
         timeout-minutes: 10
         working-directory: ${{ env.SRC_DIR }}
@@ -408,10 +408,18 @@ jobs:
           New-Item -ItemType Directory -Force .ci-evidence/benchmarks | Out-Null
           cmake -DBUILD_DIR=build -DCONFIG=Release -DSUITE=all -DMODE=micro `
             -DJOBS=4 "-DPYTHON_EXECUTABLE=$env:CONDA_PREFIX\python.exe" `
-            "-DOUTPUT=$env:SRC_DIR/.ci-evidence/benchmarks/smoke.json" `
-            '-DBENCH_ARGS=--preset;smoke;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;180' `
-            -P benchmarks/Run.cmake 2>&1 | Tee-Object .ci-evidence/benchmarks/smoke.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "-DOUTPUT=$env:SRC_DIR/.ci-evidence/benchmarks/pr-fast.json" `
+            '-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;240' `
+            -P benchmarks/Run.cmake 2>&1 | Tee-Object .ci-evidence/benchmarks/pr-fast.log
+          $benchmarkStatus = $LASTEXITCODE
+          if (Test-Path .ci-evidence/benchmarks/pr-fast.json) {
+            & "$env:CONDA_PREFIX\python.exe" benchmarks/core/runner.py --trend .ci-evidence/benchmarks/pr-fast.json --output .ci-evidence/benchmarks/trend-entry.json
+            if ($LASTEXITCODE -ne 0) { $benchmarkStatus = $LASTEXITCODE }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              Get-Content .ci-evidence/benchmarks/trend-entry.md | Add-Content $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          exit $benchmarkStatus
       - name: Upload native benchmark evidence
         if: always() && matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release'
         uses: actions/upload-artifact@v4
@@ -422,6 +430,7 @@ jobs:
             ${{ env.SRC_DIR }}/build/benchmarks/catalog-*.json
             ${{ env.SRC_DIR }}/build/benchmarks/runtime-*.json
           if-no-files-found: ignore
+          retention-days: 90
       - name: Upload build diagnostics
         # Persist the full build log (GitHub truncates very long step logs in
         # the UI) together with the profiling evidence (stage timings, sccache

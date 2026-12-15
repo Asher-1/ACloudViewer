@@ -13,18 +13,28 @@ import os
 import math
 import re
 import shutil
+import signal
+import time
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compare import compare
-from scorecard import build_leaderboard, write_leaderboard
+from scorecard import build_leaderboard, write_leaderboard, build_trend_report, write_trend_report
 from schema import ROOT, atomic_write_text, adapt_validation, finalize, google_rows, report, runtime_hashes, write_report
 
 LANES = {
     "cpp_micro", "cpp_gate", "python_micro", "python_session", "python_models",
     "cvviewer_micro", "cvviewer_python"
 }
+
+# Capture names are owned by the native suite. Hash maps label CPU as TBB.
+PR_FAST_CVVIEWER_FILTER = (
+    r"^(ParallelForScalar/CPU100|"
+    r"BinaryEW/Add__(CPU|CUDA)_Float32__100000|"
+    r"UnaryEW/Sqrt__(CPU|CUDA)_Float32__100000|"
+    r"HashInsertInt/HashBackendType::(TBB|Slab|StdGPU)_100000_[0-9]+|"
+    r"NNS_KnnSearch/(CPU|CUDA).*|BM_TestKDTreeLine0/32/1024)$")
 
 
 def parser():
@@ -55,9 +65,11 @@ def parser():
     p.add_argument("--allow-incomplete", action="store_true")
     p.add_argument("--threshold", type=float, default=5)
     p.add_argument("--noise-floor", type=float, default=0.1)
+    p.add_argument("--alpha", type=float, default=None)
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--compare-only", nargs=2, type=Path)
     modes.add_argument("--leaderboard", nargs="+", type=Path)
+    modes.add_argument("--trend", nargs="+", type=Path)
     modes.add_argument("--list-catalog", action="store_true")
     p.add_argument("--label", action="append")
     p.add_argument("--output", type=Path)
@@ -155,15 +167,37 @@ def selection(args):
 
 def execute(command, log, env=None, cwd=None, timeout=None):
     with Path(log).open("w") as stream:
+        options = dict(start_new_session=True) if os.name == "posix" else dict(
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        proc = subprocess.Popen(list(map(str, command)),
+                                stdout=stream,
+                                stderr=subprocess.STDOUT,
+                                env=env,
+                                cwd=cwd,
+                                **options)
         try:
-            return subprocess.run(list(map(str, command)),
-                                  stdout=stream,
-                                  stderr=subprocess.STDOUT,
-                                  env=env,
-                                  cwd=cwd,
-                                  timeout=timeout).returncode
+            return proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired as error:
-            stream.write(f"\nTimed out after {timeout}s\n")
+            if os.name == "posix":
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                # Give descendants time to exit even if the direct child exits first.
+                time.sleep(.2)
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=.2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            proc.wait()
+            stream.write(
+                f"\nTimed out after {timeout}s; process group terminated\n")
             raise TimeoutError(
                 f"Timed out after {timeout}s; see {log}") from error
 
@@ -367,6 +401,10 @@ def _run_cpp_micro_lane(args, passthrough, lane, raw, log, env, data, timeout):
                 "--benchmark_filter=^(ParallelForScalar/CPU100|"
                 "BinaryEW/Add__(CPU|CUDA)_Float32__100)$"
             ]
+        if lane == "cvviewer_micro" and args.preset == "pr-fast" and not args.filter and not any(
+                token.split("=")[0] == "--benchmark_filter"
+                for token in args.benchmark_arg):
+            command += ["--benchmark_filter=" + PR_FAST_CVVIEWER_FILTER]
         if lane == "cpp_micro":
             command += ["--aicore-device=" + args.backend]
             for i, token in enumerate(passthrough):
@@ -474,6 +512,8 @@ def _run_cvviewer_python_lane(args, passthrough, lane, raw, log, env, data,
     ]
     if args.filter:
         command += ["--filter", args.filter]
+    if args.fast:
+        command.append("--fast")
     status = execute(command, log, env, timeout=timeout)
     child = json.loads(raw.read_text())
     child_verdict = child["verdict"]
@@ -679,7 +719,13 @@ def main(argv=None):
             args.output.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(args.output, json.dumps(entries, indent=2) + "\n")
         return 0
-    if args.leaderboard:
+    if args.trend:
+        data = build_trend_report(
+            [json.loads(path.read_text()) for path in args.trend],
+            args.label if args.label is not None else derive_labels(args.trend))
+        write_trend_report(data, args.output)
+        print(args.output.with_suffix(".md").read_text(), end="")
+    elif args.leaderboard:
         if len(args.leaderboard) < 2:
             cli.error(
                 "--leaderboard requires a baseline and at least one candidate")
@@ -689,13 +735,18 @@ def main(argv=None):
         automatic = derive_labels(args.leaderboard)
         baseline["label"] = automatic[0]
         labels = args.label if args.label is not None else automatic[1:]
-        data = build_leaderboard(baseline, candidates, labels, args.threshold,
-                                 args.noise_floor)
+        data = build_leaderboard(baseline,
+                                 candidates,
+                                 labels,
+                                 args.threshold,
+                                 args.noise_floor,
+                                 alpha=args.alpha)
         write_leaderboard(data, args.output)
     elif args.compare_only:
         data = compare(*(json.loads(p.read_text()) for p in args.compare_only),
                        threshold=args.threshold,
-                       noise_floor=args.noise_floor)
+                       noise_floor=args.noise_floor,
+                       alpha=args.alpha)
     else:
         data = run(args, passthrough)
         lanes = [lane for lane in selection(args) if lane != "cpp_gate"]
@@ -719,8 +770,12 @@ def main(argv=None):
                 baseline = comparison_view(baseline, lanes)
             fold_comparison(
                 data,
-                compare(baseline, candidate, args.threshold, args.noise_floor))
-    if not args.leaderboard:
+                compare(baseline,
+                        candidate,
+                        args.threshold,
+                        args.noise_floor,
+                        alpha=args.alpha))
+    if not args.leaderboard and not args.trend:
         write_report(data, args.output)
     print(data["verdict"] + ": " + str(args.output))
     return 0 if data["verdict"] == "PASS" or (

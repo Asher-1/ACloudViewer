@@ -166,7 +166,7 @@ void SelectByIndex(benchmark::State& state,
             pcd.SelectByIndex(indices, false, remove_duplicates);
 
     for (auto _ : state) {
-        pcd_selected = pcd.SelectByIndex(indices);
+        pcd_selected = pcd.SelectByIndex(indices, false, remove_duplicates);
         core::cuda::Synchronize(device);
     }
 }
@@ -208,6 +208,7 @@ void EstimateNormals(benchmark::State& state,
     pcd.EstimateNormals(max_nn, radius);
     for (auto _ : state) {
         pcd.EstimateNormals(max_nn, radius);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -243,6 +244,7 @@ void RemoveRadiusOutliers(benchmark::State& state,
     pcd.RemoveRadiusOutliers(nb_points, search_radius);
     for (auto _ : state) {
         pcd.RemoveRadiusOutliers(nb_points, search_radius);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -259,6 +261,7 @@ void RemoveStatisticalOutliers(benchmark::State& state,
     pcd.RemoveStatisticalOutliers(nb_neighbors, 1.0);
     for (auto _ : state) {
         pcd.RemoveStatisticalOutliers(nb_neighbors, 1.0);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -280,6 +283,7 @@ void ComputeBoundaryPoints(benchmark::State& state,
 
     for (auto _ : state) {
         pcd.ComputeBoundaryPoints(radius, max_nn);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -331,6 +335,7 @@ void CropByAxisAlignedBox(benchmark::State& state, const core::Device& device) {
 
     for (auto _ : state) {
         pcd.Crop(box);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -350,6 +355,7 @@ void CropByOrientedBox(benchmark::State& state, const core::Device& device) {
 
     for (auto _ : state) {
         pcd.Crop(box);
+        core::cuda::Synchronize(device);
     }
 }
 

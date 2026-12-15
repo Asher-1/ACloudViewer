@@ -53,6 +53,10 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>No Model</source>
+            <translation>无模型</translation>
+        </message>
+        <message>
             <source>Fill Opacity</source>
             <translation>填充透明度</translation>
         </message>
@@ -6375,6 +6379,10 @@ Failed: %3</source>
         <message>
             <source> · %1 cuboids</source>
             <translation> · %1 个长方体</translation>
+        </message>
+        <message>
+            <source>Open a BIN, PLY, or PCD point cloud to begin.</source>
+            <translation>打开 BIN、PLY 或 PCD 点云以开始。</translation>
         </message>
         <message>
             <source>No points match the display filters. Check the class and instance eye icons.</source>

@@ -1362,6 +1362,7 @@ int main(int argc, char** argv) {
         const QDir output(QString::fromLocal8Bit(argv[4]));
         if (!QDir().mkpath(output.absolutePath())) return 1;
         QJsonArray frames;
+        QJsonObject imageInput;
         const auto capture = [&](QWidget* target, const QString& name) {
             if (!target || !target->isVisible()) return false;
             target->raise();
@@ -1403,12 +1404,32 @@ int main(int argc, char** argv) {
             return true;
         };
         window->resize(1440, 980);
-        if (argc == 6 &&
-            (!QFileInfo::exists(QString::fromLocal8Bit(argv[5])) ||
-             !QMetaObject::invokeMethod(
-                     window, "openImage",
-                     Q_ARG(QString, QString::fromLocal8Bit(argv[5])))))
-            return 1;
+        if (argc == 6) {
+            const QFileInfo source(QString::fromLocal8Bit(argv[5]));
+            const QDir images(output.filePath("images"));
+            const QString image = images.filePath(source.fileName());
+            // Opening an image scans its siblings. Match upstream's isolated
+            // one-image directory instead of the shared multi-image cache.
+            if (!source.isFile() || !QDir().mkpath(images.absolutePath()) ||
+                !QFile::copy(source.absoluteFilePath(), image) ||
+                !QMetaObject::invokeMethod(window, "openImage",
+                                           Q_ARG(QString, image)))
+                return 1;
+            auto* files = window->findChild<QListWidget*>("AnnotationFiles");
+            QFile consumed(image);
+            if (!files || files->count() != 1 ||
+                !consumed.open(QIODevice::ReadOnly))
+                return 1;
+            imageInput = QJsonObject{
+                    {"source", source.absoluteFilePath()},
+                    {"consumed", image},
+                    {"sha256",
+                     QString::fromLatin1(QCryptographicHash::hash(
+                                                 consumed.readAll(),
+                                                 QCryptographicHash::Sha256)
+                                                 .toHex())},
+                    {"image_count", files->count()}};
+        }
         if (!capture(window, "annotation-main")) return 1;
         auto* gridOpacity =
                 window->findChild<QSlider*>("AnnotationGridOpacity");
@@ -1429,11 +1450,18 @@ int main(int argc, char** argv) {
         if (!capture(gridPopup, "annotation-grid-settings")) return 1;
         gridPopup->hide();
         gridReset->click();
-        auto* model = window->findChild<QComboBox*>("AnnotationModelFamily");
+        auto* modelPanel = window->findChild<QWidget*>("AIModel");
+        QAction* autoLabel = nullptr;
+        for (auto* action : window->findChildren<QAction*>())
+            if (action->property("qAnyShortcutId").toString() == "auto_label")
+                autoLabel = action;
         auto* sidebar =
                 window->findChild<QToolButton*>("AnnotationSidebarToggle");
-        if (!model || !sidebar || model->findText("sam3") < 0) return 1;
-        model->setCurrentText("sam3");
+        if (!modelPanel || !autoLabel || !sidebar || !autoLabel->isEnabled())
+            return 1;
+        // Match the source capture: open Auto Labeling with no model loaded.
+        autoLabel->trigger();
+        if (!modelPanel->isVisible()) return 1;
         if (!capture(window, "annotation-model-controls")) return 1;
         sidebar->click();
         if (!capture(window, "annotation-sidebar-hidden")) return 1;
@@ -1474,6 +1502,7 @@ int main(int argc, char** argv) {
                         QJsonObject{
                                 {"qt_version", QString::fromLatin1(qVersion())},
                                 {"theme", QString::fromLocal8Bit(argv[3])},
+                                {"image_input", imageInput},
                                 {"full_visual_parity_accepted", false},
                                 {"frames", frames}})
                         .toJson();
@@ -1777,7 +1806,7 @@ int main(int argc, char** argv) {
     }
     workspaceOpenVideo->trigger();
     QCoreApplication::processEvents();
-    QDialog* videoDialog = nullptr;
+    QPointer<QDialog> videoDialog;
     for (QWidget* widget : QApplication::topLevelWidgets()) {
         if (widget->windowTitle() == QStringLiteral("SAM3 video tracking"))
             videoDialog = qobject_cast<QDialog*>(widget);
@@ -1785,7 +1814,7 @@ int main(int argc, char** argv) {
     if (!videoDialog || !videoDialog->isVisible()) {
         std::fprintf(stderr,
                      "Video dialog failed: dialog=%p visible=%d topLevels=%d\n",
-                     static_cast<void*>(videoDialog),
+                     static_cast<void*>(videoDialog.data()),
                      videoDialog && videoDialog->isVisible(),
                      QApplication::topLevelWidgets().size());
         return 1;
@@ -1913,10 +1942,38 @@ int main(int argc, char** argv) {
     }
     auto* browseModels = window->findChild<QPushButton*>(
             QStringLiteral("AnnotationModelBrowse"));
+    auto* initialRun = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationRunModel"));
+    if (models->currentIndex() != 0 ||
+        models->currentText() != QStringLiteral("No Model") ||
+        quantization->count() != 0 || quantization->isVisible() ||
+        backend->isVisible() || !initialRun || initialRun->isVisible() ||
+        initialRun->isEnabled()) {
+        std::fprintf(stderr,
+                     "Initial model state must be No Model with hidden "
+                     "inference controls\n");
+        return 1;
+    }
     if (!browseModels) {
         std::fprintf(stderr, "AICore model browser button is missing\n");
         return 1;
     }
+    const QSize modelControlsWindowSize = window->size();
+    for (const QSize size : {QSize(1440, 980), window->minimumSizeHint()}) {
+        window->resize(size);
+        QCoreApplication::processEvents();
+        if (browseModels->width() < browseModels->sizeHint().width()) {
+            std::fprintf(stderr,
+                         "AICore model browser text is clipped: width=%d "
+                         "hint=%d minimum=%d\n",
+                         browseModels->width(),
+                         browseModels->sizeHint().width(),
+                         browseModels->minimumWidth());
+            return 1;
+        }
+    }
+    window->resize(modelControlsWindowSize);
+    QCoreApplication::processEvents();
     QTemporaryDir pickerCache;
     const auto* firstPreset = aicore_vision_language_preset_at(0);
     const auto* secondPreset = aicore_vision_language_preset_at(1);
@@ -2158,7 +2215,9 @@ int main(int argc, char** argv) {
     browseModels->click();
     if (!customRemovalPassed || !QFileInfo::exists(customPath) ||
         !QSettings().value("qAnyLabeling/customModels").toList().isEmpty() ||
-        models->currentIndex() != -1) {
+        models->currentIndex() != 0 ||
+        models->currentText() != QStringLiteral("No Model") ||
+        quantization->count() != 0) {
         std::fprintf(stderr,
                      "Removing a custom reference deleted user data or "
                      "retained the reference or selection\n");
@@ -2294,7 +2353,9 @@ int main(int argc, char** argv) {
     restoreDataRoot();
     activeCacheRemovalPassed =
             cachedModelSelected && activeCacheDeletionDialogPassed &&
-            models->currentIndex() == -1 && !runButton->isEnabled() &&
+            models->currentIndex() == 0 &&
+            models->currentText() == QStringLiteral("No Model") &&
+            !runButton->isEnabled() && runButton->isHidden() &&
             !QFileInfo::exists(QDir(cacheDirectory).filePath(firstFilename));
     if (!activeCacheRemovalPassed) {
         std::fprintf(stderr,
@@ -2381,7 +2442,7 @@ int main(int argc, char** argv) {
     // Every family published by AICore must expose at least one exact GGUF
     // filename in the quantization selector. This catches catalog/UI drift
     // without duplicating the catalog in the plugin test.
-    for (int familyIndex = 0; familyIndex < models->count(); ++familyIndex) {
+    for (int familyIndex = 1; familyIndex < models->count(); ++familyIndex) {
         models->setCurrentIndex(familyIndex);
         QCoreApplication::processEvents();
         if (quantization->count() == 0) {
@@ -3306,6 +3367,18 @@ int main(int argc, char** argv) {
                          "workspace\n");
             return 1;
         }
+        const QDir documents(QDir(settingsDir.path())
+                                     .filePath("xanylabeling_data/paddleocr"));
+        auto* records = dialog->findChild<QListWidget*>("PpocrRecords");
+        if (!records || !documents.exists("files") ||
+            !documents.exists("jsons") || records->count() != 1 ||
+            records->item(0)->data(Qt::UserRole).isValid() ||
+            records->item(0)->flags() != Qt::NoItemFlags) {
+            std::fprintf(stderr,
+                         "PaddleOCR must use the configured work directory "
+                         "without importing user history\n");
+            return 1;
+        }
         paddleOcr->trigger();
         if (window->findChildren<QDialog*>(
                           QStringLiteral("AnnotationPaddleOCR"))
@@ -3581,16 +3654,41 @@ int main(int argc, char** argv) {
                         QStringLiteral("ClassifierMultiLabel"));
                 auto* search = dialog->findChild<QLineEdit*>(
                         QStringLiteral("ClassifierSearch"));
+                auto* filename = dialog->findChild<QLabel*>(
+                        QStringLiteral("ClassifierFilename"));
+                const auto expectedTitle = [&](bool labeled) {
+                    return QStringLiteral("%1 (%2/%3)%4")
+                            .arg(QFileInfo(files->currentItem()
+                                                   ->data(Qt::UserRole)
+                                                   .toString())
+                                         .fileName())
+                            .arg(files->currentRow() + 1)
+                            .arg(files->count())
+                            .arg(labeled ? QStringLiteral(" \u2705")
+                                         : QStringLiteral(" \u274c"));
+                };
                 const auto categories = dialog->findChildren<QCheckBox*>(
                         QStringLiteral("ClassifierCategory"));
                 if (!multi || !multi->isChecked() || !many || !search ||
-                    categories.size() != 2) {
+                    !filename || !files || !files->currentItem() ||
+                    categories.size() != 2 ||
+                    filename->text() != expectedTitle(true)) {
                     dialog->reject();
                     return;
                 }
                 classifierStage = 2;
                 categories[1]->setChecked(true);
                 if (categories[0]->isChecked() || !categories[1]->isChecked()) {
+                    dialog->reject();
+                    return;
+                }
+                categories[1]->setChecked(false);
+                if (filename->text() != expectedTitle(false)) {
+                    dialog->reject();
+                    return;
+                }
+                categories[1]->setChecked(true);
+                if (filename->text() != expectedTitle(true)) {
                     dialog->reject();
                     return;
                 }
@@ -3638,7 +3736,8 @@ int main(int argc, char** argv) {
                 jumpToPage(originalPage);
                 if (files->currentRow() + 1 != originalPage ||
                     !categories[0]->isChecked() ||
-                    !categories[1]->isChecked()) {
+                    !categories[1]->isChecked() ||
+                    filename->text() != expectedTitle(true)) {
                     dialog->reject();
                     return;
                 }

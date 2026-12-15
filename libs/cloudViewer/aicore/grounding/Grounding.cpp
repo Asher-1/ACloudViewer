@@ -16,6 +16,42 @@ namespace aicore {
 
 using namespace detail;
 
+namespace {
+
+GroundingResult copyResult(const aicore_grounding_result& output,
+                           size_t logit_columns) {
+    if ((output.detection_count && !output.detections) ||
+        (output.token_count && !output.token_ids) ||
+        output.query_count > SIZE_MAX / 4 ||
+        (logit_columns && output.query_count > SIZE_MAX / logit_columns) ||
+        (output.query_count &&
+         (!output.boxes_cxcywh || (logit_columns && !output.token_logits))))
+        throw std::runtime_error("invalid grounding result");
+    GroundingResult result;
+    for (size_t i = 0; i < output.detection_count; ++i) {
+        const auto& d = output.detections[i];
+        result.detections.detections.push_back(
+                {d.box.x1, d.box.y1, d.box.x2, d.box.y2, d.score, -1});
+        result.detections.labels.emplace_back(d.label ? d.label : "");
+    }
+    result.query_count = output.query_count;
+    if (output.token_count)
+        result.token_ids.assign(output.token_ids,
+                                output.token_ids + output.token_count);
+    if (output.query_count) {
+        result.raw_boxes.assign(output.boxes_cxcywh,
+                                output.boxes_cxcywh + output.query_count * 4);
+        if (logit_columns)
+            result.token_logits.assign(
+                    output.token_logits,
+                    output.token_logits + output.query_count * logit_columns);
+    }
+    result.timings = result.detections.timings = output.timings;
+    return result;
+}
+
+}  // namespace
+
 struct GroundingSession::Impl {
     std::mutex mutex;
     NativeOwner<aicore_grounding_ctx, aicore_grounding_free> context{
@@ -172,37 +208,31 @@ GroundingResult GroundingSession::Infer(
     if (status || !output)
         throw std::runtime_error(
                 nativeError(aicore_grounding_last_error(impl_->context.get())));
-    if ((output->detection_count && !output->detections) ||
-        (output->token_count && !output->token_ids) ||
-        output->query_count > SIZE_MAX / 4 ||
-        (output->token_count &&
-         output->query_count > SIZE_MAX / output->token_count) ||
-        (output->query_count &&
-         (!output->boxes_cxcywh ||
-          (output->token_count && !output->token_logits))))
-        throw std::runtime_error("invalid grounding result");
-    GroundingResult result;
-    for (size_t i = 0; i < output->detection_count; ++i) {
-        const auto& d = output->detections[i];
-        result.detections.detections.push_back(
-                {d.box.x1, d.box.y1, d.box.x2, d.box.y2, d.score, -1});
-        result.detections.labels.emplace_back(d.label ? d.label : "");
-    }
-    result.query_count = output->query_count;
-    if (output->token_count)
-        result.token_ids.assign(output->token_ids,
-                                output->token_ids + output->token_count);
-    if (output->query_count) {
-        result.raw_boxes.assign(output->boxes_cxcywh,
-                                output->boxes_cxcywh + output->query_count * 4);
-        if (output->token_count)
-            result.token_logits.assign(
-                    output->token_logits,
-                    output->token_logits +
-                            output->query_count * output->token_count);
-    }
-    result.timings = result.detections.timings = output->timings;
-    return result;
+    return copyResult(*output, output->token_count);
+}
+
+GroundingResult GroundingSession::Propose(const aicore_image_view& image,
+                                          const std::string& mode,
+                                          float score_threshold,
+                                          float iou_threshold) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("GroundingSession is closed");
+    if (mode != "coarse" && mode != "fine")
+        throw std::invalid_argument("UPN mode must be coarse or fine");
+    auto request = aicore_grounding_default_proposal_request();
+    request.mode = mode == "fine" ? AICORE_GROUNDING_PROPOSAL_FINE
+                                  : AICORE_GROUNDING_PROPOSAL_COARSE;
+    request.score_threshold = score_threshold;
+    request.iou_threshold = iou_threshold;
+    aicore_grounding_result* output = nullptr;
+    const int status = aicore_grounding_propose_image(
+            impl_->context.get(), &image, &request, &output);
+    NativeOwner<aicore_grounding_result, aicore_grounding_result_free> native(
+            output, aicore_grounding_result_free);
+    if (status || !output)
+        throw std::runtime_error(
+                nativeError(aicore_grounding_last_error(impl_->context.get())));
+    return copyResult(*output, 1);
 }
 
 }  // namespace aicore

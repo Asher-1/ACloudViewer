@@ -34,8 +34,11 @@ void pybind_aicore_grounding_Grounding(pybind11::module& ai) {
                                    })
             .def_property_readonly(
                     "token_logits", [](const aicore::GroundingResult& r) {
-                        return planeArray(r.token_logits, r.query_count,
-                                          r.token_ids.size());
+                        return planeArray(
+                                r.token_logits, r.query_count,
+                                r.token_ids.empty() && !r.token_logits.empty()
+                                        ? 1
+                                        : r.token_ids.size());
                     });
 
     py::class_<aicore::GroundingSegmentResult>(ai, "GroundingSegmentResult")
@@ -54,12 +57,13 @@ void pybind_aicore_grounding_Grounding(pybind11::module& ai) {
             .def_readonly("timings", &aicore::GroundingSegmentResult::timings);
     auto groundingsession = py::class_<aicore::GroundingSession>(
             ai, "GroundingSession",
-            "Reusable text-conditioned object grounding session.");
+            "Reusable text-conditioned grounding or learned-prompt UPN "
+            "session.");
 
     groundingsession.def(
             py::init<const std::string&, const std::string&, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
-            "Load a local text-conditioned grounding GGUF without "
+            "Load a local grounding or UPN GGUF without "
             "downloading. device='auto' permits fallback; explicit unavailable "
             "devices raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
@@ -104,6 +108,24 @@ void pybind_aicore_grounding_Grounding(pybind11::module& ai) {
             "Return owned detections, mask scores and source-resolution masks; "
             "box and point coordinates are in source-image pixels.");
     bindSessionLifetime(groundingsession);
+
+    groundingsession.def(
+            "propose",
+            [](aicore::GroundingSession& session, py::array image,
+               const std::string& mode, float score_threshold,
+               float iou_threshold) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Propose(input.view(), mode, score_threshold,
+                                       iou_threshold);
+            },
+            "image"_a, "mode"_a = "coarse", "score_threshold"_a = 0.45f,
+            "iou_threshold"_a = 0.25f,
+            "Propose UPN object boxes using coarse or fine learned prompts. "
+            "Thresholds are inclusive score filtering and IoU NMS; zero IoU "
+            "disables NMS. Return owned integer pixel boxes, rounded scores, "
+            "normalized raw boxes and (query_count, 1) learned-prompt logits "
+            "with empty token_ids. No text or visual exemplars are required.");
 
     groundingsession.def(
             "infer",

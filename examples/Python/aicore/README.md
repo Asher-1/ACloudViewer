@@ -606,6 +606,7 @@ Registered task demonstrations (snapshot of the tested wheel; `list` is authorit
 | [`gaussian`](./gaussian_inference.py) | `GaussianSession.infer()`, `GaussianResult.export_ply()` |
 | [`gkd`](./gkd_inference.py) | `GkdSession.detect()` |
 | [`grounding`](./grounding_inference.py) | `GroundingSession.infer()` |
+| UPN learned-prompt proposals (same grounding example) | `GroundingSession.propose()`; select `--model grounding_models/upn-large-source-f32.gguf --mode coarse` or `--mode fine`. Optional `--score-threshold` and `--iou-threshold` preserve explicit zero values. Zero IoU disables NMS. Current-candidate wheel and GPU acceptance remain pending. |
 | [`instantmesh`](./instantmesh_inference.py) | `InstantMeshSession.generate()` |
 | [`lightglue`](./lightglue_inference.py) | `LightGlueSession.match()` |
 | [`lingbot`](./lingbot_inference.py) | `LingbotSession.infer()` |

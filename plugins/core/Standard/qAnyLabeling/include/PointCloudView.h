@@ -549,7 +549,17 @@ protected:
         glDisable(GL_BLEND);
         glDisable(GL_DITHER);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (!m_frame || m_frame->points.isEmpty()) return;
+        if (!m_frame || m_frame->points.isEmpty()) {
+            if (!property("captureGeometryOnly").toBool()) {
+                glDisable(GL_DEPTH_TEST);
+                QPainter painter(this);
+                painter.setPen(QColor("#cbd2df"));
+                painter.drawText(rect(), Qt::AlignCenter,
+                                 PointCloudWindow::tr("Open a BIN, PLY, or PCD "
+                                                      "point cloud to begin."));
+            }
+            return;
+        }
         if (m_upload) upload();
         drawPoints(false);
         drawCuboids();

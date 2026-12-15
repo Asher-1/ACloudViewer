@@ -68,6 +68,7 @@ struct Model {
     bool is_cpu = false;
     bool is_cuda = false;
     bool cuda_f16_compute = false;
+    bool from_quantized = false;
     bool upstream_q8_arithmetic = false;
     bool cpu_floating_qkv = false;
     bool profile = false;
@@ -306,8 +307,11 @@ struct Model {
             if (!needed(name)) continue;
             Tensor *source = ggml_get_tensor(host, name.c_str());
             require(source != nullptr, "GGUF tensor data missing: " + name);
+            from_quantized |= ggml_is_quantized(source->type);
             const bool caption_text_weight =
-                    caption && source->type == GGML_TYPE_F16 &&
+                    caption &&
+                    (source->type == GGML_TYPE_F16 ||
+                     source->type == GGML_TYPE_Q8_0) &&
                     (name.rfind(architecture + ".tag_encoder.", 0) == 0 ||
                      name.rfind(architecture + ".text_decoder.", 0) == 0);
             // Quantized matmul quantizes activations as well as the GGUF
@@ -318,10 +322,8 @@ struct Model {
             // path.
             const bool q8_weight_only =
                     !caption && ggml_is_quantized(source->type) &&
-                    ((is_cuda &&
-                      (architecture != "ram_plus" || upstream_q8_arithmetic)) ||
-                     (is_cpu && architecture == "ram_plus" &&
-                      !upstream_q8_arithmetic));
+                    (is_cuda || (is_cpu && architecture == "ram_plus" &&
+                                 !upstream_q8_arithmetic));
             Tensor *dst =
                     q8_weight_only
                             ? ggml_new_tensor(weights, GGML_TYPE_F16,
@@ -335,9 +337,24 @@ struct Model {
             if (caption_text_weight) {
                 auto &converted = constants[name];
                 converted.resize(ggml_nelements(source));
-                ggml_fp16_to_fp32_row(
-                        static_cast<const ggml_fp16_t *>(source->data),
-                        converted.data(), converted.size());
+                if (source->type == GGML_TYPE_F16) {
+                    ggml_fp16_to_fp32_row(
+                            static_cast<const ggml_fp16_t *>(source->data),
+                            converted.data(), converted.size());
+                } else {
+                    require(converted.size() % QK8_0 == 0,
+                            "Q8_0 caption weight is not block-aligned: " +
+                                    name);
+                    const auto *blocks =
+                            static_cast<const block_q8_0 *>(source->data);
+                    for (size_t block = 0; block < converted.size() / QK8_0;
+                         ++block) {
+                        const float scale = ggml_fp16_to_fp32(blocks[block].d);
+                        for (int j = 0; j < QK8_0; ++j)
+                            converted[block * QK8_0 + j] =
+                                    scale * blocks[block].qs[j];
+                    }
+                }
             }
         }
         const int depths[4] = {2, 2, 18, 2};
@@ -506,11 +523,6 @@ struct InferenceGraph {
         return ggml_reshape_2d(ctx, x, a, b);
     }
     Tensor *multiply(Tensor *weight, Tensor *x) {
-        // Quantized-weight classification must precede any prepared lookup:
-        // RAM++ AUTO keeps its native MMQ path and its stronger accumulation
-        // contract, while its UPSTREAM session and the other architectures
-        // receive F16 weights converted once at load time.
-        const bool quantized_weight = ggml_is_quantized(weight->type);
         const auto prepared = model.prepared_matrices.find(weight);
         if (prepared != model.prepared_matrices.end()) {
             weight = prepared->second;
@@ -518,13 +530,11 @@ struct InferenceGraph {
                 x = ggml_cast(ctx, x, GGML_TYPE_F16);
         }
         Tensor *product = ggml_mul_mat(ctx, weight, x);
-        // CUDA's owner-scoped fast path is F16 unless the graph explicitly
-        // requests F32. Only RAM++ quantized weights need that stronger
-        // accumulation contract; floating tagging models retain upstream F16.
-        if (!model.caption &&
-            (!model.is_cuda ||
-             (model.architecture == "ram_plus" && quantized_weight)))
+        // Retain RAM++ Q8's F32 accumulation after load-time conversion.
+        if (model.caption || !model.is_cuda ||
+            (model.architecture == "ram_plus" && model.from_quantized))
             ggml_mul_mat_set_prec(product, GGML_PREC_F32);
+        if (model.caption) ggml_mul_mat_set_hint(product, GGML_HINT_STRICT_F32);
         ggml_set_name(product,
                       model.caption ? "ram_caption_matmul" : "ram_tags_matmul");
         return product;
@@ -660,7 +670,8 @@ struct InferenceGraph {
         k = split(k);
         v = split(v);
         Tensor *scores = ggml_mul_mat(ctx, k, q);
-        if (!model.caption) ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+        ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+        if (model.caption) ggml_mul_mat_set_hint(scores, GGML_HINT_STRICT_F32);
         Tensor *probabilities;
         if (!model.is_cuda && !model.caption) {
             require(!bias || !mask, "fused attention requires a combined bias");
@@ -674,7 +685,8 @@ struct InferenceGraph {
         }
         Tensor *vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 0, 2, 3));
         Tensor *out = ggml_mul_mat(ctx, vt, probabilities);
-        if (!model.caption) ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+        ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+        if (model.caption) ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
         out = ggml_cont(ctx, ggml_permute(ctx, out, 0, 2, 1, 3));
         return ggml_reshape_3d(ctx, out, dim * heads, q->ne[1], q->ne[3]);
     }
@@ -1066,6 +1078,9 @@ struct CaptionGraph {
         is_decoder = true;
         attention_mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, length, length);
         ggml_set_input(attention_mask);
+        // The decoder reuses this fixed mask across graph executions.
+        // OUTPUT prevents the allocator from recycling its input buffer.
+        ggml_set_output(attention_mask);
         Tensor *hidden =
                 embeddings("text_decoder.bert.embeddings", length, batch);
         for (int i = 0; i < 12; ++i) {
@@ -1135,8 +1150,11 @@ struct CaptionGraph {
             }
         for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
             Tensor *node = ggml_graph_node(graph, i);
-            if (node->op == GGML_OP_MUL_MAT)
+            if (node->op == GGML_OP_MUL_MAT) {
+                ggml_mul_mat_set_prec(node, GGML_PREC_F32);
+                ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
                 ggml_set_name(node, "ram_caption_matmul");
+            }
         }
         require(ggml_backend_sched_alloc_graph(sched, graph),
                 "cannot allocate caption graph");
@@ -1178,8 +1196,7 @@ struct CaptionGraph {
                                 mask.size() * sizeof(float));
     }
 
-    void set_decoder_inputs(const std::vector<int32_t> &ids,
-                            const std::vector<float> &mask) {
+    void set_decoder_inputs(const std::vector<int32_t> &ids) {
         std::vector<int32_t> positions(ids.size());
         for (size_t i = 0; i < positions.size(); ++i)
             positions[i] = static_cast<int32_t>(i % attention_mask->ne[0]);
@@ -1187,8 +1204,6 @@ struct CaptionGraph {
                                 ids.size() * sizeof(int32_t));
         ggml_backend_tensor_set(position_ids, positions.data(), 0,
                                 positions.size() * sizeof(int32_t));
-        ggml_backend_tensor_set(attention_mask, mask.data(), 0,
-                                mask.size() * sizeof(float));
     }
 
     void compute() {
@@ -1278,6 +1293,8 @@ struct CaptionEngine {
             for (int key = 0; key < length; ++key)
                 decoder_mask[query * length + key] =
                         key <= query ? 0.f : -10000.f;
+        ggml_backend_tensor_set(decoder->attention_mask, decoder_mask.data(), 0,
+                                decoder_mask.size() * sizeof(float));
     }
 
     CaptionEngine(Model &m,
@@ -1384,7 +1401,7 @@ struct CaptionEngine {
                     std::copy(sequence.begin(), sequence.end(),
                               input.begin() + index * decoder_length);
                 }
-                decoder->set_decoder_inputs(input, decoder_mask);
+                decoder->set_decoder_inputs(input);
                 decoder->compute();
             }
             for (size_t beam_index = 0; beam_index < beams.size();
@@ -1401,7 +1418,7 @@ struct CaptionEngine {
                 if (batch_beams == 1) {
                     std::vector<int32_t> input = beam.tokens;
                     input.resize(decoder_length, 0);
-                    decoder->set_decoder_inputs(input, decoder_mask);
+                    decoder->set_decoder_inputs(input);
                     decoder->compute();
                 }
                 const size_t column =
@@ -1577,9 +1594,14 @@ struct Session::Impl {
         // retains F16 operands with F32 accumulation exactly as upstream.
         for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
             Tensor *node = ggml_graph_node(graph, i);
-            if (node->op == GGML_OP_MUL_MAT)
+            if (node->op == GGML_OP_MUL_MAT) {
+                if (model.caption) {
+                    ggml_mul_mat_set_prec(node, GGML_PREC_F32);
+                    ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+                }
                 ggml_set_name(node, model.caption ? "ram_caption_matmul"
                                                   : "ram_tags_matmul");
+            }
         }
         require(ggml_nelements(output) == int64_t(model.tag_names.size()),
                 "logit/label shape mismatch");

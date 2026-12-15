@@ -6,6 +6,7 @@
 # ----------------------------------------------------------------------------
 """Shared benchmark receipts and lossless adapters; no numerical policy."""
 from pathlib import Path
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -103,6 +104,7 @@ def metadata(build=None):
 
     manifest = ROOT / "3rdparty/llama/llama-patches/manifest.yaml"
     result = dict(
+        timestamp=datetime.now(timezone.utc).isoformat(),
         host=platform.node(),
         platform=platform.platform(),
         python=sys.version,
@@ -233,6 +235,8 @@ def google_rows(data, lane):
             for sample in samples
             if sample.get("run_type") != "aggregate" and "cv_pct" in sample
         ]
+        if len(repetitions) >= 2:
+            rows[-1]["samples_ms"] = repetitions
         if len(repetitions) >= 2 or within_run_cv:
             stability = stability_stats(repetitions)
             if within_run_cv:
@@ -281,6 +285,10 @@ def finalize(data):
     for row in data["rows"]:
         if row.get("status") == "FAIL":
             data["failures"].append("Failed row: " + row["id"])
+        if row.get("status") not in ("PASS", "FAIL"):
+            reason = f"Non-PASS row: {row['id']} ({row.get('status')})"
+            if reason not in data["incomplete_reasons"]:
+                data["incomplete_reasons"].append(reason)
         if any(not isinstance(v, (int, float)) or not math.isfinite(v)
                for v in row.get("metrics", {}).values()):
             data["failures"].append("Invalid metrics: " + row["id"])

@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220201-data/BunnyMesh.ply",
-        "568f871d1a221ba6627569f1e6f9a3f2"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220201-data/BunnyMesh.ply",
+            "568f871d1a221ba6627569f1e6f9a3f2"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 BunnyMesh::BunnyMesh(const std::string& data_root)
-    : DownloadDataset("BunnyMesh", data_descriptor, data_root) {
+    : DownloadDataset("BunnyMesh", GetDataDescriptor(), data_root) {
     path_ = GetExtractDir() + "/BunnyMesh.ply";
 }
 

@@ -22,14 +22,14 @@ inline void Require(bool condition, const char* message) {
 }
 template <typename Operation>
 void Measure(benchmark::State& state, int64_t items, Operation operation) {
-    std::vector<double> samples;
+    SampleRecorder samples;
     try {
         for (auto _ : state) {
             const auto start = Clock::now();
             operation();
-            samples.push_back(Milliseconds(start));
+            samples.Add(Milliseconds(start));
         }
-        RecordSamples(state, samples, items);
+        samples.Record(state, items);
     } catch (const std::exception& error) {
         state.SkipWithError(error.what());
     }

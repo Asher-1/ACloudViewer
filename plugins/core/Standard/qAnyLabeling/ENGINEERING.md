@@ -3659,3 +3659,41 @@ review. The video owner-palette and VQA child-resize fixes are source changes
 awaiting their pinned build and three-round focused regressions. They do not
 change the host application palette. No missing historical result, numerical
 tolerance, proposal ordering or argmax rule is replaced by these follow-ups.
+
+### Executed GPU sampling and workspace follow-up (2026-12-14)
+
+The [follow-up 07 evidence index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-07/index.json)
+preserves 282 compact artifacts, including failed precursors, with bounded
+execution scopes. Three evidence/tracking findings are corrected; six
+acceptance findings remain open. The 32 unavailable historical receipts
+remain unavailable, and neither source declarations nor captured screenshots
+establish configuration acceptance.
+
+UPN's source-order fused CUDA sampler executes in the production graph.
+All six retained bus/non-square/blank coarse/fine cases preserve the official
+typed integer boxes and rounded scores, including padded input and repeat
+checks. Raw logits still differ by up to 0.0030007362365722656, so complete raw
+numerical acceptance remains open. A completed isolated Vulkan crossover
+locates coordinate FMA and bilinear contraction differences: the retained
+first-encoder sample and boundary-coordinate sample become byte-exact to the
+frozen CUDA operator. The ordered Vulkan and Metal corrections are applied;
+production CUDA/Vulkan verification is queued, and Metal is static-only.
+An isolated sampler pass does not certify the complete UPN graph.
+
+The matching Qt5 palette candidate passes chat, loaded-plugin and document
+tests in three fresh rounds (nine selected test executions, zero failures or
+skips). Applying the workspace palette on Show reaches owned dialogs without
+changing the host palette. The 52 settled official/native light/dark captures
+are reviewed, with filename counters, empty point-cloud instructions, panel
+shades and matched compact model controls still requiring correction. The
+official loaded-cloud capture omits point geometry, so native geometry
+assertions cannot certify that visual comparison. Native Qt6 remains a static
+compatibility review under the requested scope.
+
+The earlier Qt5 training candidate completes two real CUDA epochs, dialog
+TorchScript export and finite CUDA inference of the exported artifact on its
+six-image fixture. It precedes the palette candidate and does not establish
+model quality, full training coverage or common-candidate acceptance. The
+installed-wheel candidate is prepared but unexecuted. Original YOLOE, SAM3
+and historical DWPose numerical findings remain open; their fixed references,
+thresholds, proposal order and argmax rules are unchanged.

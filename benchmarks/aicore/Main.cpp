@@ -44,6 +44,10 @@ int Run(int argc, char** argv) {
                 config.rmbg_model = value();
             else if (arg.find("--aicore-aliked-model=") == 0)
                 config.aliked_model = value();
+            else if (arg.find("--aicore-lightglue-model=") == 0)
+                config.lightglue_model = value();
+            else if (arg.find("--aicore-tagging-model=") == 0)
+                config.tagging_model = value();
             else if (arg.find("--aicore-depth-model=") == 0)
                 config.depth_model = value();
             else if (arg.find("--aicore-rfdetr-model=") == 0)

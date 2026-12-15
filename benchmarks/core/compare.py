@@ -31,8 +31,34 @@ def direction(metric):
     return 0
 
 
-def compare(baseline, candidate, threshold=5, noise_floor=0.1):
+def mann_whitney_u_pvalue(xs, ys):
+    """Two-sided normal approximation with average ranks and tie correction."""
+    n, m = len(xs), len(ys)
+    if min(n, m) < 2 or not all(math.isfinite(x) for x in (*xs, *ys)):
+        return None
+    pooled = sorted([(x, True) for x in xs] + [(y, False) for y in ys])
+    if pooled[0][0] == pooled[-1][0]:
+        return 1.0
+    rank_sum = 0.0
+    tie_sum = 0
+    i = 0
+    while i < n + m:
+        j = i + 1
+        while j < n + m and pooled[j][0] == pooled[i][0]:
+            j += 1
+        rank_sum += (i + 1 + j) / 2 * sum(first for _, first in pooled[i:j])
+        tie_sum += (j - i)**3 - (j - i)
+        i = j
+    u = rank_sum - n * (n + 1) / 2
+    variance = n * m / 12 * (n + m + 1 - tie_sum / ((n + m) * (n + m - 1)))
+    z = max(0.0, abs(u - n * m / 2) - 0.5) / math.sqrt(variance)
+    return math.erfc(z / math.sqrt(2))
+
+
+def compare(baseline, candidate, threshold=5, noise_floor=0.1, alpha=None):
     """Return the truthful verdict; the CLI alone controls incomplete exits."""
+    if alpha is not None and (not math.isfinite(alpha) or not 0 < alpha < 1):
+        raise ValueError("alpha must be finite and in (0, 1)")
     if not math.isfinite(threshold) or not math.isfinite(noise_floor) or min(
             threshold, noise_floor) < 0:
         raise ValueError("Comparison tolerances must be finite and nonnegative")
@@ -70,6 +96,9 @@ def compare(baseline, candidate, threshold=5, noise_floor=0.1):
                 result["failures"].append("Duplicate row: " + str(key))
             if row.get("status") == "FAIL":
                 result["failures"].append("Failed source row: " + str(key))
+            if row.get("status") not in ("PASS", "FAIL"):
+                result["incomplete_reasons"].append(
+                    f"Non-PASS source row: {key} ({row.get('status')})")
             rows[key] = row
         return rows
 
@@ -117,6 +146,14 @@ def compare(baseline, candidate, threshold=5, noise_floor=0.1):
                        after=y,
                        status="FAIL" if failed else "PASS",
                        improvement=(y - x) * sign)
+            if (metric == primary and len(a.get("samples_ms", [])) >= 2 and
+                    len(b.get("samples_ms", [])) >= 2):
+                p_value = mann_whitney_u_pvalue(a["samples_ms"],
+                                                b["samples_ms"])
+                row["p_value"] = p_value
+                if alpha is not None and p_value is not None:
+                    failed = failed and p_value <= alpha
+                    row["status"] = "FAIL" if failed else "PASS"
             result["rows"].append(row)
             if failed:
                 result["failures"].append("Regression: " + row["id"])
@@ -124,6 +161,10 @@ def compare(baseline, candidate, threshold=5, noise_floor=0.1):
                 speedups.append(x / y)
     if not result["rows"]:
         result["incomplete_reasons"].append("No comparable metric rows")
+    result["regressed_measurements"] = sorted({
+        f"{r['lane']}/{r['measurement_id']}" for r in result["rows"]
+        if r["status"] == "FAIL"
+    })
     result["geomean_speedup"] = math.exp(
         sum(map(math.log, speedups)) / len(speedups)) if speedups else None
     result["lane_summary"] = dict(Counter(r["lane"] for r in result["rows"]))
@@ -141,6 +182,11 @@ def markdown(data):
         "Verdict: **" + data["verdict"] + "**", ""
     ]
     comparison = "geomean_speedup" in data
+    if data.get("regressed_measurements"):
+        lines += [
+            "Unique regressed measurements: " +
+            str(len(data["regressed_measurements"])), ""
+        ]
     lines += ([
         "| Lane | Measurement | Status | Before | After | Delta % | Speedup |",
         "| --- | --- | --- | --- | --- | --- | --- |"

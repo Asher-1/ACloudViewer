@@ -8,7 +8,11 @@
 import importlib.util
 from pathlib import Path
 import statistics
+import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
+from schema import stability_stats
 
 
 class TrackingOperation:
@@ -37,7 +41,7 @@ class TrackingOperation:
         self.session.close()
 
 
-def runtime_operations(ai):
+def runtime_operations(ai, include_tracking=True):
     """The same public API selection feeds pytest and schema-reporting lanes."""
     operations = [("runtime/devices", ai.devices),
                   ("catalog/model_catalog", ai.model_catalog),
@@ -49,7 +53,8 @@ def runtime_operations(ai):
                            lambda: ai.is_device_available("cpu")))
     if hasattr(ai, "auto_device_order"):
         operations.append(("runtime/auto_device_order", ai.auto_device_order))
-    if hasattr(ai, "TrackingSession") and hasattr(ai, "TrackingConfig"):
+    if include_tracking and hasattr(ai, "TrackingSession") and hasattr(
+            ai, "TrackingConfig"):
         operations.append(
             ("tracking/bytetrack_update_64", TrackingOperation(ai)))
     if hasattr(ai, "FeatureResult"):
@@ -106,10 +111,11 @@ def to_numpy_dtype(dtype):
 class SimpleBenchmarkFixture:
     """Callable pytest-benchmark subset for model-free API measurements."""
 
-    def __init__(self, rounds=5, synchronize=None):
-        if rounds < 1:
+    def __init__(self, rounds=5, synchronize=None, warmup_rounds=1):
+        if rounds < 1 or warmup_rounds < 0:
             raise ValueError("rounds must be positive")
         self.rounds = rounds
+        self.warmup_rounds = warmup_rounds
         self.samples = []
         self.stats = {}
         self.extra_info = {}
@@ -119,7 +125,8 @@ class SimpleBenchmarkFixture:
         return self.pedantic(function,
                              args=args,
                              kwargs=kwargs,
-                             rounds=self.rounds)
+                             rounds=self.rounds,
+                             warmup_rounds=self.warmup_rounds)
 
     def pedantic(self,
                  function,
@@ -127,7 +134,9 @@ class SimpleBenchmarkFixture:
                  kwargs=None,
                  rounds=1,
                  iterations=1,
-                 warmup_rounds=0):
+                 warmup_rounds=None):
+        if warmup_rounds is None:
+            warmup_rounds = self.warmup_rounds
         if rounds < 1 or iterations < 1 or warmup_rounds < 0:
             raise ValueError("invalid benchmark sampling counts")
         kwargs = kwargs or {}
@@ -141,19 +150,35 @@ class SimpleBenchmarkFixture:
                 result = function(*args, **kwargs)
             self.synchronize()
             self.samples.append((time.perf_counter() - start) / iterations)
-        self.stats = dict(mean=statistics.mean(self.samples),
-                          median=statistics.median(self.samples),
-                          rounds=rounds)
+        samples_ms = sorted(value * 1000 for value in self.samples)
+        p95_index = (len(samples_ms) - 1) * .95
+        lower = int(p95_index)
+        stability = stability_stats(samples_ms)
+        self.stats = dict(
+            p50_ms=statistics.median(samples_ms),
+            p95_ms=samples_ms[lower] +
+            (samples_ms[min(lower + 1,
+                            len(samples_ms) - 1)] - samples_ms[lower]) *
+            (p95_index - lower),
+            cv_pct=stability["cv_pct"],
+            iqr_ms=stability["iqr_ms"],
+            stability=stability,
+            mean=statistics.mean(self.samples),
+            median=statistics.median(self.samples),
+            rounds=rounds)
         return result
 
 
-def run_core_pytest(output, filter=None, backend=None):
+def run_core_pytest(output, filter=None, backend=None, fast=False):
     """Run the existing tensor suite with a portable fixture and v1 receipts."""
     import sys
     import pytest
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
     from schema import ROOT, finalize, report, write_report
     data = report(dict(lane="cvviewer_python"))
+    data["protocol"].update(fast=fast,
+                            rounds=2 if fast else 5,
+                            warmup_rounds=0 if fast else 1)
     synchronize = None
     if backend is not None:
         data["protocol"]["backend"] = backend
@@ -186,7 +211,9 @@ def run_core_pytest(output, filter=None, backend=None):
 
         @pytest.fixture
         def benchmark(self, request):
-            fixture = SimpleBenchmarkFixture(synchronize=synchronize)
+            fixture = SimpleBenchmarkFixture(rounds=2 if fast else 5,
+                                             synchronize=synchronize,
+                                             warmup_rounds=0 if fast else 1)
             self.fixtures[request.node.nodeid] = fixture
             return fixture
 
@@ -206,14 +233,17 @@ def run_core_pytest(output, filter=None, backend=None):
             if report.when != "call" and not report.failed and not report.skipped:
                 return
             fixture = self.fixtures.get(report.nodeid)
-            metrics = dict(mean_ms=fixture.stats["mean"] *
-                           1000) if fixture and fixture.stats else {}
+            stats = fixture.stats if fixture else {}
+            metrics = dict(mean_ms=stats["mean"] * 1000,
+                           p50_ms=stats["p50_ms"],
+                           p95_ms=stats["p95_ms"]) if stats else {}
             data["rows"].append(
                 dict(id=report.nodeid,
                      lane="cvviewer_python",
                      status="FAIL"
                      if report.failed else "SKIP" if report.skipped else "PASS",
-                     metrics=metrics))
+                     metrics=metrics,
+                     stability=stats.get("stability", {})))
             if report.skipped:
                 data["incomplete_reasons"].append(str(report.longrepr))
             if report.failed:
@@ -234,8 +264,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
     parser.add_argument("--filter")
+    parser.add_argument("--fast", action="store_true")
     parser.add_argument("--backend",
                         default="cpu",
                         choices=("cpu", "cuda", "vulkan", "metal"))
     args = parser.parse_args()
-    raise SystemExit(run_core_pytest(args.output, args.filter, args.backend))
+    raise SystemExit(
+        run_core_pytest(args.output, args.filter, args.backend, args.fast))

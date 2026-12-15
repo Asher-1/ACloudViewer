@@ -16,6 +16,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
+#include <QFrame>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
@@ -43,8 +45,31 @@ TEST(VideoWorkspaceThemeTest, UsesOwningPaletteWithoutChangingHost) {
         auto colors = owner.palette();
         colors.setColor(QPalette::Window, color);
         owner.setPalette(colors);
+        owner.setStyleSheet(QStringLiteral("QWidget { background-color: %1; } "
+                                           "QPushButton { min-height: 36px; }")
+                                    .arg(color.name()));
         VideoAnnotationDialog dialog(&owner);
-        dialog.ensurePolished();
+        dialog.show();
+        QApplication::processEvents();
+        const bool dark = color.lightness() < 128;
+        const auto panels =
+                dialog.findChildren<QFrame*>(QStringLiteral("XvaPanel"));
+        ASSERT_EQ(panels.size(), 3);
+        for (auto* panel : panels)
+            EXPECT_TRUE(panel->testAttribute(Qt::WA_StyledBackground));
+        auto* labels =
+                dialog.findChild<QListWidget*>(QStringLiteral("VideoLabels"));
+        ASSERT_NE(labels, nullptr);
+        EXPECT_EQ(labels->palette().color(QPalette::Base),
+                  QColor(dark ? "#2c2c2e" : "#F9F9F9"));
+        for (auto* button : dialog.findChildren<QPushButton*>())
+            if (button->property("xvaIconButton").toBool())
+                // The source CSS adds a 1px border to its 24px content box.
+                EXPECT_EQ(button->size(), QSize(26, 26));
+        auto* duration =
+                dialog.findChild<QLabel*>(QStringLiteral("XvaDurationLabel"));
+        ASSERT_NE(duration, nullptr);
+        EXPECT_EQ(duration->text(), QStringLiteral("00:00:00:00"));
         EXPECT_EQ(dialog.palette().color(QPalette::Window).lightness() < 128,
                   color.lightness() < 128);
         EXPECT_EQ(QApplication::palette(), hostPalette);

@@ -30,7 +30,9 @@ class QIcon;
 QString chatStyle(const char* name, bool dark);
 
 // Source new_icon(): theme-tinted SVG at 96x96, with a raster fallback.
-QIcon annotationIcon(const QString& name, bool dark);
+QIcon annotationIcon(const QString& name,
+                     bool dark,
+                     const char* colorRole = "pointcloud_theme_text");
 
 namespace AnnotationChatConfig {
 // Process-local call tracking only; models.json remains the model-list owner.

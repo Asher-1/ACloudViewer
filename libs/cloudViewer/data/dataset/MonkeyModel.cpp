@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220301-data/MonkeyModel.zip",
-        "fc330bf4fd8e022c1e5ded76139785d4"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220301-data/MonkeyModel.zip",
+            "fc330bf4fd8e022c1e5ded76139785d4"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 MonkeyModel::MonkeyModel(const std::string& data_root)
-    : DownloadDataset("MonkeyModel", data_descriptor, data_root) {
+    : DownloadDataset("MonkeyModel", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
     map_filename_to_path_ = {
             {"albedo", extract_dir + "/albedo.png"},

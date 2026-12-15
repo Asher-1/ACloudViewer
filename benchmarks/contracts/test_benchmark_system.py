@@ -18,7 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks/core"))
 sys.path.insert(0, str(ROOT / "benchmarks/python"))
-from compare import compare, direction, markdown
+from compare import compare, direction, mann_whitney_u_pvalue, markdown
 from schema import SCHEMA, adapt_validation, finalize, google_rows, report, verify_runtime_identity
 from runner import main, parser, selection
 
@@ -57,6 +57,109 @@ def test_higher_direction(metric):
 def test_noise_floor():
     assert compare(receipt(0.01), receipt(0.02),
                    noise_floor=0.1)["verdict"] == "PASS"
+
+
+def test_mann_whitney_separated_and_overlapping():
+    assert mann_whitney_u_pvalue(range(10), range(20, 30)) < 0.01
+    assert mann_whitney_u_pvalue(range(10), range(1, 11)) > 0.2
+    assert mann_whitney_u_pvalue(range(10), range(10)) > 0.2
+    assert mann_whitney_u_pvalue([3, 3], [3, 3]) == 1.0
+
+
+def test_mann_whitney_ties_and_symmetry():
+    # U=0, tie correction=24, variance=80/7; continuity correction subtracts 0.5.
+    import math
+    xs, ys = [1, 1, 2, 2], [3, 3, 4, 4]
+    expected = math.erfc(7.5 / math.sqrt(160 / 7))
+    assert mann_whitney_u_pvalue(xs, ys) == pytest.approx(expected)
+    assert mann_whitney_u_pvalue(ys, xs) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("xs,ys", [([], [1, 2]), ([1], [1, 2]), ([1, 2], [1]),
+                                   ([1, float("nan")], [1, 2]),
+                                   ([1, 2], [1, float("inf")])])
+def test_mann_whitney_unavailable(xs, ys):
+    assert mann_whitney_u_pvalue(xs, ys) is None
+
+
+@pytest.mark.parametrize("alpha", [0, 1, -0.1, float("nan"), float("inf")])
+def test_invalid_alpha(alpha):
+    with pytest.raises(ValueError, match="alpha must be finite and in"):
+        compare(receipt(), receipt(), alpha=alpha)
+
+
+@pytest.mark.parametrize("significant", [False, True])
+def test_significance_gating_preserves_legacy(significant):
+    a, b = receipt(10), receipt(12)
+    if significant:
+        a["rows"][0]["samples_ms"] = [9.9, 10, 10.1] * 4
+        b["rows"][0]["samples_ms"] = [11.9, 12, 12.1] * 4
+    else:
+        a["rows"][0]["samples_ms"] = [1, 5, 10, 15, 19]
+        b["rows"][0]["samples_ms"] = [3, 7, 12, 17, 21]
+    result = compare(a, b, alpha=0.05)
+    assert result["verdict"] == ("FAIL" if significant else "PASS")
+    assert (result["rows"][0]["p_value"] <= 0.05) == significant
+    assert compare(a, b, alpha=None)["verdict"] == "FAIL"
+
+
+def test_significance_only_gates_primary_metric_and_needs_samples():
+    a, b = receipt(10, "real_time_ms"), receipt(12, "real_time_ms")
+    a["rows"][0].update(samples_ms=[1, 5, 10, 15, 19])
+    b["rows"][0].update(samples_ms=[3, 7, 12, 17, 21])
+    a["rows"][0]["metrics"]["fps"] = 100
+    b["rows"][0]["metrics"]["fps"] = 50
+    rows = {r["metric"]: r for r in compare(a, b, alpha=0.05)["rows"]}
+    assert rows["real_time_ms"]["status"] == "PASS"
+    assert rows["fps"]["status"] == "FAIL"
+    assert "p_value" not in rows["fps"]
+    assert compare(receipt(10), receipt(12), alpha=0.05)["verdict"] == "FAIL"
+
+
+def test_regressed_measurements_deduplicate_metrics():
+    a, b = receipt(), receipt()
+    a["rows"][0]["metrics"] = dict(real_time_ms=10,
+                                   fps=100,
+                                   items_per_second=100)
+    b["rows"][0]["metrics"] = dict(real_time_ms=12, fps=80, items_per_second=80)
+    result = compare(a, b)
+    assert sum(r["status"] == "FAIL" for r in result["rows"]) == 3
+    assert result["regressed_measurements"] == ["cpp_micro/model"]
+    assert "Unique regressed measurements: 1" in markdown(result)
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_google_repetition_samples_ms(count):
+    samples = [
+        dict(name="sample", real_time=i + 1, time_unit="us")
+        for i in range(count)
+    ]
+    row = google_rows(dict(benchmarks=samples), "cpp_micro")[0]
+    if count < 2:
+        assert "samples_ms" not in row
+    else:
+        assert row["samples_ms"] == pytest.approx([
+            (i + 1) / 1000 for i in range(count)
+        ])
+
+
+def test_alpha_forwarded_by_scorecard_and_cli(tmp_path):
+    from scorecard import build_leaderboard
+    a, b = receipt(10), receipt(12)
+    a["rows"][0]["samples_ms"] = [1, 5, 10, 15, 19]
+    b["rows"][0]["samples_ms"] = [3, 7, 12, 17, 21]
+    assert build_leaderboard(a, [b], alpha=0.05)["verdict"] == "PASS"
+    assert build_leaderboard(a, [b])["verdict"] == "FAIL"
+    paths = [tmp_path / name for name in ("a.json", "b.json")]
+    for path, data in zip(paths, (a, b)):
+        path.write_text(json.dumps(data))
+    for mode in ("--compare-only", "--leaderboard"):
+        output = tmp_path / (mode[2:] + ".json")
+        assert main([
+            mode, *map(str, paths), "--alpha", "0.05", "--output",
+            str(output)
+        ]) == 0
+        assert json.loads(output.read_text())["verdict"] == "PASS"
 
 
 def test_protocol_missing_and_duplicate():
@@ -302,8 +405,8 @@ def test_validation_identity_metrics_status(raw, normalized):
     data = report({})
     data["validation"] = adapted["owner_report"]
     data["rows"] = adapted["rows"]
-    assert finalize(data)["verdict"] == ("FAIL"
-                                         if normalized == "FAIL" else "PASS")
+    assert finalize(data)["verdict"] == ("FAIL" if normalized == "FAIL" else
+                                         "INCOMPLETE")
     assert data["validation"] is owner
 
 
@@ -1301,7 +1404,10 @@ def test_cvviewer_pytest_schema(tmp_path, monkeypatch, status):
         plugin = plugins[0]
         plugin.benchmark.__wrapped__(
             plugin, SimpleNamespace(node=SimpleNamespace(nodeid="test")))
-        plugin.fixtures["test"].stats = {"mean": .001}
+        plugin.fixtures["test"].stats = dict(mean=.001,
+                                             p50_ms=1,
+                                             p95_ms=1,
+                                             stability=dict(cv_pct=0, iqr_ms=0))
         plugin.pytest_runtest_logreport(
             SimpleNamespace(when="setup", failed=False, skipped=False))
         plugin.pytest_runtest_logreport(
@@ -1316,7 +1422,8 @@ def test_cvviewer_pytest_schema(tmp_path, monkeypatch, status):
     output = tmp_path / "cvviewer.json"
     assert shared.run_core_pytest(output) == int(status != "passed")
     data = json.loads(output.read_text())
-    assert data["rows"][0]["metrics"] == {"mean_ms": 1}
+    assert data["rows"][0]["metrics"] == dict(mean_ms=1, p50_ms=1, p95_ms=1)
+    assert data["rows"][0]["stability"] == dict(cv_pct=0, iqr_ms=0)
     assert data["verdict"] == {
         "passed": "PASS",
         "failed": "FAIL",
@@ -2232,6 +2339,86 @@ int main() {
     subprocess.run([str(binary)], check=True, capture_output=True)
 
 
+def test_cpp_sample_recorder_bounded_memory(tmp_path):
+    import shutil
+    compiler = shutil.which("c++") or shutil.which("clang++")
+    if not compiler:
+        pytest.skip("C++ compiler unavailable")
+    stub = tmp_path / "benchmark"
+    stub.mkdir()
+    (stub / "benchmark.h").write_text('''#pragma once
+#include <cstdint>
+#include <map>
+#include <string>
+namespace benchmark {
+struct State {
+    std::map<std::string, double> counters;
+    int64_t processed = 0;
+    int64_t iterations() const { return 100000; }
+    void SetItemsProcessed(int64_t value) { processed = value; }
+};
+}
+''')
+    source = tmp_path / "recorder.cpp"
+    source.write_text('''#include "benchmark_utilities/BenchmarkMetrics.h"
+#include <cassert>
+#include <cstdlib>
+#include <new>
+static size_t allocations = 0;
+void* operator new(size_t size) {
+    ++allocations;
+    if (void* pointer = std::malloc(size)) return pointer;
+    throw std::bad_alloc();
+}
+void operator delete(void* pointer) noexcept { std::free(pointer); }
+void operator delete(void* pointer, size_t) noexcept { std::free(pointer); }
+int main() {
+    using namespace cloudViewer::benchmarks;
+    SampleRecorder samples;
+    const auto before = allocations;
+    constexpr int n = 100000;
+    for (int i = 1; i <= n; ++i) {
+        samples.Add(i);
+        assert(samples.RetainedCount() <= SampleRecorder::kMaxRetained);
+    }
+    assert(allocations == before);
+    assert(samples.RetainedCount() == 4096);
+    benchmark::State state;
+    samples.Record(state, 3);
+    const double mean = (n + 1.0) / 2;
+    const double cv = std::sqrt((double(n) * n - 1) / 12) / mean * 100;
+    assert(std::abs(state.counters["fps"] - 1000 / mean) < 1e-12);
+    assert(std::abs(state.counters["cv_pct"] - cv) < 1e-10);
+    // Reservoir quantiles are estimates; these bounds cover sampling error
+    // while rejecting an unchanged first-4096 buffer or a sliding window.
+    assert(std::abs(state.counters["p50_ms"] - mean) < 3000);
+    assert(std::abs(state.counters["p95_ms"] - 95000.05) < 3000);
+    assert(std::abs(state.counters["iqr_ms"] - 49999.5) < 4000);
+    assert(state.processed == n * 3);
+    SampleRecorder exact;
+    for (double value : {4., 1., 3., 2.}) exact.Add(value);
+    exact.Record(state, 1);
+    assert(state.counters["p50_ms"] == 2.5);
+    assert(std::abs(state.counters["p95_ms"] - 3.85) < 1e-12);
+    assert(state.counters["iqr_ms"] == 1.5);
+    SampleRecorder empty;
+    empty.Record(state, 0);
+    assert(state.counters["fps"] == 0 && state.counters["cv_pct"] == 0);
+}
+''')
+    binary = tmp_path / "recorder"
+    command = [
+        compiler, "-std=c++17", "-I" + str(tmp_path),
+        "-I" + str(ROOT / "benchmarks"),
+        str(source), "-o",
+        str(binary)
+    ]
+    if sys.platform == "win32":
+        command.append("-lpsapi")
+    subprocess.run(command, check=True, capture_output=True)
+    subprocess.run([str(binary)], check=True, capture_output=True)
+
+
 @pytest.mark.parametrize("metric", ["load_ms", "ttft_ms", "pybind_overhead_ms"])
 def test_phase1_lower_metrics(metric):
     assert direction(metric) == -1
@@ -2984,3 +3171,161 @@ def test_final_multi_suite_catalog_discovery(tmp_path, monkeypatch, capsys):
     assert data["verdict"] == "PASS" and len(calls) == 3
     assert {row["lane"] for row in data["rows"]
            } == {"cpp_micro", "vtkengine_micro", "annotation_micro"}
+
+
+@pytest.mark.parametrize("side", ["baseline", "candidate"])
+def test_skip_metrics_cannot_pass(side):
+    baseline, candidate = receipt(), receipt()
+    source = baseline if side == "baseline" else candidate
+    source["rows"][0]["status"] = "SKIP"
+    assert compare(baseline, candidate)["verdict"] == "INCOMPLETE"
+    data = report({})
+    data["rows"] = source["rows"]
+    assert finalize(data)["verdict"] == "INCOMPLETE"
+    reasons = list(data["incomplete_reasons"])
+    assert finalize(data)["incomplete_reasons"] == reasons
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_cvviewer_python_forwards_fast(tmp_path, monkeypatch, fast):
+    import runner
+    raw = tmp_path / "raw.json"
+    raw.write_text(
+        json.dumps(
+            dict(verdict="PASS", rows=[], failures=[], incomplete_reasons=[])))
+    commands = []
+    monkeypatch.setattr(
+        runner, "execute",
+        lambda command, *args, **kwargs: commands.append(command) or 0)
+    args = SimpleNamespace(python_executable=sys.executable,
+                           isolated_python=False,
+                           backend="cpu",
+                           filter=None,
+                           fast=fast)
+    runner._run_cvviewer_python_lane(args, [], "cvviewer_python", raw,
+                                     tmp_path / "run.log", None, report({}), 1)
+    assert ("--fast" in commands[0]) == fast
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_execute_timeout_kills_grandchild(tmp_path):
+    import runner
+    import time
+    ready = tmp_path / "ready"
+    survivor = tmp_path / "survivor"
+    grandchild = ("import signal,time,pathlib; "
+                  "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                  f"pathlib.Path({str(ready)!r}).touch(); "
+                  "time.sleep(2); "
+                  f"pathlib.Path({str(survivor)!r}).touch()")
+    parent = ("import subprocess,sys,time,pathlib; "
+              f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); "
+              f"p=pathlib.Path({str(ready)!r}); "
+              "time.sleep(20)")
+    with pytest.raises(TimeoutError):
+        runner.execute([sys.executable, "-c", parent],
+                       tmp_path / "timeout.log",
+                       timeout=1)
+    assert ready.exists(), "grandchild must start before the timeout"
+    time.sleep(1.5)
+    assert not survivor.exists(), "grandchild survived timeout cleanup"
+    assert "process group terminated" in (tmp_path / "timeout.log").read_text()
+
+
+@pytest.mark.parametrize('explicit', [None, 'filter', 'benchmark-arg'])
+def test_pr_fast_cvviewer_core_filter(tmp_path, monkeypatch, explicit):
+    import runner
+    args = parser().parse_args(
+        ['--build', str(tmp_path), '--preset', 'pr-fast'])
+    if explicit == 'filter':
+        args.filter = 'custom'
+    elif explicit:
+        args.benchmark_arg = ['--benchmark_filter=custom']
+    calls = []
+    monkeypatch.setattr(
+        runner, 'catalog_micro_lanes', lambda _: {
+            'cvviewer_micro':
+                [dict(name='cvviewer', command=['binary'], labels=[])]
+        })
+
+    def execute(command, *unused, **kwargs):
+        calls.append(command)
+        output = next(
+            t.split('=', 1)[1]
+            for t in command
+            if t.startswith('--benchmark_out='))
+        Path(output).write_text(
+            json.dumps(
+                dict(context={}, benchmarks=[dict(name='custom',
+                                                  real_time=1)])))
+        return 0
+
+    monkeypatch.setattr(runner, '_run_cvviewer_micro', execute)
+    data = dict(protocol={}, rows=[])
+    runner._run_cpp_micro_lane(args, [], 'cvviewer_micro',
+                               tmp_path / 'raw.json', tmp_path / 'raw.log', {},
+                               data, 240)
+    filters = [t for t in calls[0] if t.startswith('--benchmark_filter=')]
+    assert filters == [
+        '--benchmark_filter=' +
+        ('custom' if explicit else runner.PR_FAST_CVVIEWER_FILTER)
+    ]
+    pattern = re.compile(runner.PR_FAST_CVVIEWER_FILTER)
+    for name in ('ParallelForScalar/CPU100',
+                 'BinaryEW/Add__CUDA_Float32__100000',
+                 'UnaryEW/Sqrt__CPU_Float32__100000',
+                 'HashInsertInt/HashBackendType::TBB_100000_1',
+                 'HashInsertInt/HashBackendType::Slab_100000_4',
+                 'NNS_KnnSearch/CUDA_10000_k8/real_time',
+                 'BM_TestKDTreeLine0/32/1024'):
+        assert pattern.fullmatch(name)
+    for name in ('LoadDataset/CPU', 'BenchmarkDopplerICP/CPU',
+                 'NNS_KnnBuild/CPU_10000'):
+        assert not pattern.fullmatch(name)
+
+
+def test_trend_chronology_and_cli(tmp_path, capsys):
+    from scorecard import build_trend_report, TREND_SCHEMA
+    receipts = []
+    for i, value in enumerate((10, 12, 9)):
+        data = receipt(value)
+        data['metadata'] = dict(revision=str(i),
+                                timestamp=f'2026-12-{10+i}T00:00:00+00:00',
+                                platform='host')
+        data['protocol']['preset'] = 'pr-fast'
+        receipts.append(data)
+    trend = build_trend_report(receipts[::-1])
+    assert trend['schema'] == TREND_SCHEMA
+    assert trend['verdict'] == 'PASS'
+    row = trend['rows'][0]
+    assert [v['value'] for v in row['values']] == [10, 12, 9]
+    assert row['latest_vs_previous_pct'] == -25
+    assert row['latest_vs_first_pct'] == -10
+    inputs = []
+    for i, data in enumerate(receipts):
+        path = tmp_path / f'run{i}.json'
+        path.write_text(json.dumps(data))
+        inputs.append(str(path))
+    output = tmp_path / 'trend.json'
+    assert main(['--trend', *inputs, '--output', str(output)]) == 0
+    assert json.loads(output.read_text())['schema'] == TREND_SCHEMA
+    assert '| Measurement |' in output.with_suffix('.md').read_text()
+    assert 'cpp_micro/model' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('change', ['missing', 'skip', 'platform', 'preset'])
+def test_trend_does_not_bridge_incomparable_observations(change):
+    from scorecard import build_trend_report
+    a, b = receipt(), receipt(12)
+    if change == 'missing':
+        b['rows'] = []
+    elif change == 'skip':
+        b['rows'][0]['status'] = 'SKIP'
+    elif change == 'platform':
+        b['metadata'] = dict(platform='different')
+    else:
+        b['protocol']['preset'] = 'different'
+    result = build_trend_report([a, b])
+    assert result['rows'][0]['latest_vs_previous_pct'] is None
+    if change in ('missing', 'skip'):
+        assert result['verdict'] == 'INCOMPLETE'

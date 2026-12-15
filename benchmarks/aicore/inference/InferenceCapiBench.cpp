@@ -27,6 +27,7 @@
 #include "aicore/rmbg_capi.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/table_capi.h"
+#include "aicore/tagging_capi.h"
 #include "aicore/yolo_capi.h"
 #include "benchmark_utilities/Config.h"
 #include "benchmark_utilities/ProcessMetrics.h"
@@ -160,6 +161,7 @@ void RegisterInferenceCapiBenchmarks(const Config& requested) {
         auto resolve = [&](const char* task, std::string& path, char* cache,
                            auto free_buffer, const char* role = "") {
             if (path.empty()) {
+                uintmax_t smallest_size = 0;
                 for (int i = 0; i < aicore_asset_catalog_count(); ++i) {
                     const auto* entry = aicore_asset_catalog_at(i);
                     if (std::string(entry->task) != task ||
@@ -178,8 +180,12 @@ void RegisterInferenceCapiBenchmarks(const Config& requested) {
                                     : std::filesystem::path(config.data_root) /
                                               "extract" / entry->relative_path;
                     if (std::filesystem::is_regular_file(candidate)) {
-                        path = std::filesystem::absolute(candidate).string();
-                        break;
+                        const auto size = std::filesystem::file_size(candidate);
+                        if (path.empty() || size < smallest_size) {
+                            path = std::filesystem::absolute(candidate)
+                                           .string();
+                            smallest_size = size;
+                        }
                     }
                 }
                 if (path.empty()) {
@@ -212,6 +218,11 @@ void RegisterInferenceCapiBenchmarks(const Config& requested) {
                 aicore_rmbg_free_buffer);
         resolve("aliked", config.aliked_model, aicore_aliked_model_cache_dir(),
                 aicore_aliked_free_buffer);
+        resolve("lightglue", config.lightglue_model,
+                aicore_lightglue_model_cache_dir(),
+                aicore_lightglue_free_buffer, "lightglue");
+        resolve("tagging", config.tagging_model,
+                aicore_tagging_model_cache_dir(), aicore_tagging_free_buffer);
         resolve("depth", config.depth_model, aicore_depth_model_cache_dir(),
                 aicore_depth_free_buffer);
         resolve("rfdetr", config.rfdetr_model, aicore_rfdetr_model_cache_dir(),
@@ -221,6 +232,156 @@ void RegisterInferenceCapiBenchmarks(const Config& requested) {
         resolve("facedetect", config.facedetect_model,
                 aicore_facedetect_model_cache_dir(),
                 aicore_facedetect_free_buffer);
+    }
+    if (!config.lightglue_model.empty()) {
+        benchmark::RegisterBenchmark(
+                "AICore/lightglue/synthetic",
+                [config](benchmark::State& state) {
+                    auto* options = aicore_lightglue_options_new();
+                    aicore_lightglue_options_set_device(options,
+                                                        config.device.c_str());
+                    aicore_lightglue_options_set_threads(options,
+                                                         config.threads);
+                    auto path = std::filesystem::path(config.lightglue_model);
+                    if (path.is_relative() && !config.data_root.empty())
+                        path = std::filesystem::path(config.data_root) / path;
+                    auto start = std::chrono::steady_clock::now();
+                    std::unique_ptr<aicore_lightglue_ctx,
+                                    decltype(&aicore_lightglue_free)>
+                            ctx(aicore_lightglue_load_opts(
+                                        path.string().c_str(), options),
+                                aicore_lightglue_free);
+                    const double load_ms =
+                            std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+                    aicore_lightglue_options_free(options);
+                    if (!ctx || !aicore_lightglue_is_ready(ctx.get())) {
+                        state.SkipWithError("LightGlue model load failed");
+                        return;
+                    }
+                    aicore_lightglue_geometry geometry{};
+                    if (aicore_lightglue_geometry_of(ctx.get(), &geometry) !=
+                                0 ||
+                        geometry.input_dim <= 0) {
+                        state.SkipWithError(
+                                "LightGlue model geometry unavailable");
+                        return;
+                    }
+                    std::array<aicore_lightglue_keypoint, 128> points0{},
+                            points1{};
+                    std::vector<float> descriptors(128 * geometry.input_dim);
+                    for (size_t i = 0; i < points0.size(); ++i) {
+                        points0[i] = {float(i % 16 * 16 + 8),
+                                      float(i / 16 * 32 + 8), 1.0f, 0.0f};
+                        points1[i] = points0[i];
+                        points1[i].x += 1.0f;
+                        for (int j = 0; j < geometry.input_dim; ++j)
+                            descriptors[i * geometry.input_dim + j] =
+                                    float((i * 17 + j * 13) % 127) / 127.0f;
+                    }
+                    aicore_lightglue_features first{
+                            points0.data(),     128, descriptors.data(),
+                            geometry.input_dim, 256, 256};
+                    aicore_lightglue_features second{
+                            points1.data(),     128, descriptors.data(),
+                            geometry.input_dim, 256, 256};
+                    auto infer = [&]() {
+                        aicore_lightglue_match* matches = nullptr;
+                        int32_t count = 0;
+                        const int status = aicore_lightglue_run_match(
+                                ctx.get(), &first, &second, &matches, &count);
+                        aicore_lightglue_free_matches(matches);
+                        return status;
+                    };
+                    for (int i = 0; i < 2; ++i) {
+                        if (infer() != 0) {
+                            state.SkipWithError(
+                                    aicore_lightglue_last_error(ctx.get()));
+                            return;
+                        }
+                    }
+                    std::vector<double> samples;
+                    for (auto _ : state) {
+                        start = std::chrono::steady_clock::now();
+                        if (infer() != 0) {
+                            state.SkipWithError(
+                                    aicore_lightglue_last_error(ctx.get()));
+                            break;
+                        }
+                        samples.push_back(
+                                std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() -
+                                        start)
+                                        .count());
+                    }
+                    RecordRunCounters(state, load_ms, samples);
+                })
+                ->UseRealTime();
+    }
+    if (!config.tagging_model.empty()) {
+        benchmark::RegisterBenchmark(
+                "AICore/tagging/synthetic",
+                [config](benchmark::State& state) {
+                    auto path = std::filesystem::path(config.tagging_model);
+                    if (path.is_relative() && !config.data_root.empty())
+                        path = std::filesystem::path(config.data_root) / path;
+                    const auto model_path = path.string();
+                    auto options = aicore_tagging_default_options();
+                    options.model_path = model_path.c_str();
+                    options.device = config.device.c_str();
+                    options.threads = config.threads;
+                    options.generate_caption = 0;
+                    auto start = std::chrono::steady_clock::now();
+                    std::unique_ptr<aicore_tagging_ctx,
+                                    decltype(&aicore_tagging_free)>
+                            ctx(aicore_tagging_create(&options),
+                                aicore_tagging_free);
+                    const double load_ms =
+                            std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+                    if (!ctx || !aicore_tagging_ready(ctx.get())) {
+                        state.SkipWithError("Tagging model load failed");
+                        return;
+                    }
+                    std::vector<uint8_t> pixels(384 * 384 * 3);
+                    for (size_t i = 0; i < pixels.size(); ++i)
+                        pixels[i] = uint8_t((i * 17 + 23) % 256);
+                    aicore_image_view image{pixels.data(), 384, 384, 384 * 3,
+                                            AICORE_IMAGE_RGB8};
+                    auto request = aicore_tagging_default_request();
+                    auto infer = [&]() {
+                        aicore_tagging_result* result = nullptr;
+                        const int status = aicore_tagging_infer_image(
+                                ctx.get(), &image, &request, &result);
+                        aicore_tagging_result_free(result);
+                        return status;
+                    };
+                    for (int i = 0; i < 2; ++i) {
+                        if (infer() != 0) {
+                            state.SkipWithError(
+                                    aicore_tagging_last_error(ctx.get()));
+                            return;
+                        }
+                    }
+                    std::vector<double> samples;
+                    for (auto _ : state) {
+                        start = std::chrono::steady_clock::now();
+                        if (infer() != 0) {
+                            state.SkipWithError(
+                                    aicore_tagging_last_error(ctx.get()));
+                            break;
+                        }
+                        samples.push_back(
+                                std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() -
+                                        start)
+                                        .count());
+                    }
+                    RecordRunCounters(state, load_ms, samples);
+                })
+                ->UseRealTime();
     }
     RegisterModelBenchmark(
             config, "yolo", config.yolo_model, aicore_yolo_options_new,

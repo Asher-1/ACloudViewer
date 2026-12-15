@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220301-data/SwordModel.zip",
-        "eb7df358b5c31c839f03c4b3b4157c04"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220301-data/SwordModel.zip",
+            "eb7df358b5c31c839f03c4b3b4157c04"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 SwordModel::SwordModel(const std::string& data_root)
-    : DownloadDataset("SwordModel", data_descriptor, data_root) {
+    : DownloadDataset("SwordModel", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
     map_filename_to_path_ = {
             {"sword_material", extract_dir + "/UV.mtl"},

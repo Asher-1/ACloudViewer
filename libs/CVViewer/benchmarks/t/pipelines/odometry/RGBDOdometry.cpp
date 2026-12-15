@@ -37,6 +37,7 @@ static core::Tensor CreateIntrisicTensor() {
 static void ComputeOdometryResultPointToPlane(benchmark::State& state,
                                               const core::Device& device) {
     if (!t::geometry::Image::HAVE_IPP && device.IsCPU()) {
+        state.SkipWithError("CPU RGBD odometry requires IPP");
         return;
     }
 
@@ -98,6 +99,7 @@ static void RGBDOdometryMultiScale(
         const core::Device& device,
         const t::pipelines::odometry::Method& method) {
     if (!t::geometry::Image::HAVE_IPP && device.IsCPU()) {
+        state.SkipWithError("CPU RGBD odometry requires IPP");
         return;
     }
 
@@ -115,7 +117,7 @@ static void RGBDOdometryMultiScale(
             *t::io::CreateImageFromFile(redwood_data.GetDepthPaths()[2]);
 
     t::geometry::Image dst_color =
-            *t::io::CreateImageFromFile(redwood_data.GetColorPaths()[0]);
+            *t::io::CreateImageFromFile(redwood_data.GetColorPaths()[2]);
 
     t::geometry::RGBDImage source, target;
     source.color_ = src_color.To(device);

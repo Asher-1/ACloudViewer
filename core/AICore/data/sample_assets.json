@@ -23107,7 +23107,7 @@
     {
       "id": "grounding",
       "task": "grounding",
-      "selector": "grounding_models/.*\\.gguf",
+      "selector": "grounding_models/(?!upn-).*\\.gguf",
       "session": "GroundingSession",
       "method": "infer",
       "models": {
@@ -23123,6 +23123,50 @@
         "text": "person . bus . car ."
       },
       "default_model": "grounding_models/groundingdino-swint-source-q8-f32.gguf"
+    },
+    {
+      "id": "grounding-upn-coarse",
+      "task": "grounding",
+      "selector": "grounding_models/upn-.*\\.gguf",
+      "session": "GroundingSession",
+      "method": "propose",
+      "mode": "coarse",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {
+        "mode": "coarse"
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "grounding-upn-fine",
+      "task": "grounding",
+      "selector": "grounding_models/upn-.*\\.gguf",
+      "session": "GroundingSession",
+      "method": "propose",
+      "mode": "fine",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {
+        "mode": "fine"
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
     },
     {
       "id": "openpcdet",

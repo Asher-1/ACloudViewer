@@ -15,7 +15,7 @@ import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.realpath(__file__)) + "/..")
-from cloudViewer_benchmark import list_tensor_sizes, list_non_bool_dtypes, list_float_dtypes, to_numpy_dtype
+from cloudViewer_benchmark import list_devices, list_tensor_sizes, list_non_bool_dtypes, list_float_dtypes, to_numpy_dtype
 
 
 class UnaryEWOps:
@@ -124,20 +124,22 @@ def to_numpy_unary_op(op):
 @pytest.mark.parametrize("size", list_tensor_sizes())
 @pytest.mark.parametrize("dtype", list_non_bool_dtypes())
 @pytest.mark.parametrize("op", list_unary_ops())
-def test_unary_ew_ops(benchmark, size, dtype, op):
+@pytest.mark.parametrize("device", list_devices())
+def test_unary_ew_ops(benchmark, size, dtype, op, device):
     # Set upper bound to 88 to avoid overflow for exp() op.
     np_a = np.array(np.random.uniform(1, 88, size), dtype=to_numpy_dtype(dtype))
-    a = o3c.Tensor(np_a, dtype=dtype, device=o3c.Device("CPU:0"))
+    a = o3c.Tensor(np_a, dtype=dtype, device=device)
     benchmark(op, a)
 
 
 @pytest.mark.parametrize("size", list_tensor_sizes())
 @pytest.mark.parametrize("dtype", list_float_dtypes())
 @pytest.mark.parametrize("op", list_float_unary_ops())
-def test_float_unary_ew_ops(benchmark, size, dtype, op):
+@pytest.mark.parametrize("device", list_devices())
+def test_float_unary_ew_ops(benchmark, size, dtype, op, device):
     # Set upper bound to 88 to avoid overflow for exp() op.
     np_a = np.array(np.random.uniform(1, 88, size), dtype=to_numpy_dtype(dtype))
-    a = o3c.Tensor(np_a, dtype=dtype, device=o3c.Device("CPU:0"))
+    a = o3c.Tensor(np_a, dtype=dtype, device=device)
     benchmark(op, a)
 
 

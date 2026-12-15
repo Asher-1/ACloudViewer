@@ -75,5 +75,3 @@ BENCHMARK(BM_TriangulateMultiView)->Arg(2)->Arg(8);
 
 }  // namespace
 }  // namespace cloudViewer::benchmarks
-
-BENCHMARK_MAIN();

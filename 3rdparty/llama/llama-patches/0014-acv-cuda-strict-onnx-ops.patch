@@ -1,0 +1,1044 @@
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+index f16db86..5591151 100644
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -93,6 +93,7 @@
+ #include <atomic>
+ #include <charconv>
+ #include <cinttypes>
++#include <climits>
+ #include <condition_variable>
+ #include <cstddef>
+ #include <cstdint>
+@@ -2042,7 +2043,9 @@ static bool ggml_cuda_should_fuse_mul_mat(const ggml_tensor * ffn_up,
+         ggml_get_op_params_i32(ffn_up, 1) == GGML_HINT_STRICT_F32 ||
+         ggml_get_op_params_i32(ffn_gate, 1) == GGML_HINT_STRICT_F32 ||
+         ggml_get_op_params_i32(ffn_up, 1) == GGML_HINT_SERIAL_F32 ||
+-        ggml_get_op_params_i32(ffn_gate, 1) == GGML_HINT_SERIAL_F32) {
++        ggml_get_op_params_i32(ffn_gate, 1) == GGML_HINT_SERIAL_F32 ||
++        ggml_get_op_params_i32(ffn_up, 1) == GGML_HINT_ONNX_F32 ||
++        ggml_get_op_params_i32(ffn_gate, 1) == GGML_HINT_ONNX_F32) {
+         return false;
+     }
+ 
+@@ -2132,7 +2135,8 @@ static bool ggml_cuda_should_fuse_mul_mat(const ggml_tensor * ffn_up,
+ 
+ static bool ggml_cuda_should_fuse_mul_mat_vec_f(const ggml_tensor * tensor) {
+     if (ggml_get_op_params_i32(tensor, 1) == GGML_HINT_STRICT_F32 ||
+-        ggml_get_op_params_i32(tensor, 1) == GGML_HINT_SERIAL_F32) {
++        ggml_get_op_params_i32(tensor, 1) == GGML_HINT_SERIAL_F32 ||
++        ggml_get_op_params_i32(tensor, 1) == GGML_HINT_ONNX_F32) {
+         return false;
+     }
+     ggml_tensor *       src0 = tensor->src[0];
+@@ -2251,6 +2255,26 @@ static void ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+ 
+     const int32_t hint = ggml_get_op_params_i32(dst, 1);
+ #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (hint == GGML_HINT_ONNX_F32) {
++        GGML_ASSERT(src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
++        GGML_ASSERT(ggml_is_contiguous(src0) && ggml_is_contiguous(src1) && ggml_is_contiguous(dst));
++        GGML_ASSERT(src0->ne[2] == 1 && src0->ne[3] == 1 && src1->ne[2] == 1 && src1->ne[3] == 1);
++        GGML_ASSERT(src0->ne[0] <= INT_MAX && src0->ne[1] <= INT_MAX && src1->ne[1] <= INT_MAX);
++        const int k = int(src0->ne[0]), out = int(src0->ne[1]), rows = int(src1->ne[1]);
++        ggml_cuda_pool_alloc<float> transposed(ctx.pool(), size_t(k) * out);
++        ggml_cuda_onnx_transpose((const float *) src0->data, transposed.get(), k, out, ctx.stream());
++        cublasHandle_t handle = ctx.cublas_handle();
++        cublasMath_t previous;
++        CUBLAS_CHECK(cublasGetMathMode(handle, &previous));
++        CUBLAS_CHECK(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH));
++        CUBLAS_CHECK(cublasSetStream(handle, ctx.stream()));
++        const float alpha = 1.0f, beta = 0.0f;
++        CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, out, rows, k,
++                               &alpha, transposed.get(), out, (const float *) src1->data, k,
++                               &beta, (float *) dst->data, out));
++        CUBLAS_CHECK(cublasSetMathMode(handle, previous));
++        return;
++    }
+     if (hint == GGML_HINT_SERIAL_F32) {
+         GGML_ASSERT(src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32);
+         GGML_ASSERT(ggml_is_contiguous(src0) && ggml_is_contiguous(src1) && ggml_is_contiguous(dst));
+@@ -2549,11 +2573,35 @@ static bool ggml_cuda_strict_norm(ggml_backend_cuda_context & ctx, const ggml_te
+     }
+     float eps;
+     memcpy(&eps, norm->op_params, sizeof(float));
++    const auto hint = ggml_get_op_params_i32(norm, 1);
++    if (hint == GGML_HINT_ONNX_F32 || hint == GGML_HINT_ONNX_SKIP_F32) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++        return ggml_cuda_onnx_layer_norm((const float *) src->data,
++            gamma ? (const float *) gamma->data : nullptr, beta ? (const float *) beta->data : nullptr,
++            (float *) out->data, src->ne[0], ggml_nrows(src), eps,
++            hint == GGML_HINT_ONNX_SKIP_F32, ctx.stream());
++#else
++        return false;
++#endif
++    }
+     return ggml_cuda_strict_layer_norm((const float *) src->data,
+         gamma ? (const float *) gamma->data : nullptr, beta ? (const float *) beta->data : nullptr,
+         (float *) out->data, src->ne[0], ggml_nrows(src), eps, ctx.stream());
+ }
+ 
++static bool ggml_cuda_strict_group_norm_op(ggml_backend_cuda_context & ctx, const ggml_tensor * norm,
++                                           const ggml_tensor * gamma, const ggml_tensor * beta, ggml_tensor * out) {
++    const ggml_tensor * src = norm->src[0];
++    if (src->type != GGML_TYPE_F32 || out->type != GGML_TYPE_F32 ||
++        !ggml_is_contiguous(src) || !ggml_is_contiguous(out) || !ggml_are_same_shape(src, out)) return false;
++    float eps;
++    memcpy(&eps, (const char *) norm->op_params + sizeof(int32_t), sizeof(float));
++    return ggml_cuda_strict_group_norm((const float *) src->data,
++        gamma ? (const float *) gamma->data : nullptr, beta ? (const float *) beta->data : nullptr,
++        (float *) out->data, src->ne[0] * src->ne[1], src->ne[2], src->ne[3],
++        ggml_get_op_params_i32(norm, 0), eps, ctx.stream());
++}
++
+ // Strict F32 MUL_MAT followed by a 1-D bias ADD, as one PyTorch addmm. The
+ // weight is a 2-D matrix and all rows of src1 form the flattened input. With
+ // gelu, the GELU consuming the ADD is the epilogue (_addmm_activation) and
+@@ -2613,6 +2661,7 @@ static bool ggml_cuda_strict_elementwise_hint(const ggml_tensor * op) {
+         case GGML_OP_SIN:
+         case GGML_OP_COS:
+         case GGML_OP_LOG:
++        case GGML_OP_SQRT:
+             return ggml_get_op_params_i32(op, 0) == GGML_HINT_STRICT_F32;
+         case GGML_OP_UNARY:
+             return (ggml_get_unary_op(op) == GGML_UNARY_OP_SILU || ggml_get_unary_op(op) == GGML_UNARY_OP_TANH ||
+@@ -2630,6 +2679,7 @@ static void ggml_cuda_strict_elementwise_op(ggml_backend_cuda_context & ctx, ggm
+         case GGML_OP_SIN: fn = GGML_CUDA_STRICT_SIN; break;
+         case GGML_OP_COS: fn = GGML_CUDA_STRICT_COS; break;
+         case GGML_OP_LOG: fn = GGML_CUDA_STRICT_LOG; break;
++        case GGML_OP_SQRT: fn = GGML_CUDA_STRICT_SQRT; break;
+         default:
+             fn = ggml_get_unary_op(dst) == GGML_UNARY_OP_SILU ? GGML_CUDA_STRICT_SILU :
+                  ggml_get_unary_op(dst) == GGML_UNARY_OP_EXP  ? GGML_CUDA_STRICT_EXP  : GGML_CUDA_STRICT_TANH;
+@@ -2689,6 +2739,13 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+         case GGML_OP_BN_FOLD_RELU:
+             ggml_cuda_op_bn_fold_relu(ctx, dst);
+             break;
++        case GGML_OP_BATCH_NORM:
++            ggml_cuda_strict_batch_norm((const float *) dst->src[0]->data,
++                (const float *) dst->src[1]->data, (const float *) dst->src[2]->data,
++                (const float *) dst->src[3]->data, (const float *) dst->src[4]->data,
++                (const float *) dst->src[5]->data, (float *) dst->data,
++                ggml_nelements(dst), dst->ne[0] * dst->ne[1], dst->ne[2], ctx.stream());
++            break;
+         case GGML_OP_GET_ROWS_BACK:
+             ggml_cuda_op_get_rows_back(ctx, dst);
+             break;
+@@ -2724,7 +2781,13 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_op_mul(ctx, dst);
+             break;
+         case GGML_OP_DIV:
+-            ggml_cuda_op_div(ctx, dst);
++            if (ggml_get_op_params_i32(dst, 0) == GGML_HINT_STRICT_F32) {
++                ggml_cuda_strict_div((const float *) dst->src[0]->data,
++                    (const float *) dst->src[1]->data, (float *) dst->data,
++                    ggml_nelements(dst), dst->ne, dst->src[1]->ne, ctx.stream());
++            } else {
++                ggml_cuda_op_div(ctx, dst);
++            }
+             break;
+         case GGML_OP_POW:
+             ggml_cuda_op_pow(ctx, dst);
+@@ -2763,7 +2826,16 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+                     }
+                     break;
+                 case GGML_UNARY_OP_GELU_ERF:
+-                    ggml_cuda_op_gelu_erf(ctx, dst);
++                    if (ggml_get_op_params_i32(dst, 1) == GGML_HINT_ONNX_F32) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++                        ggml_cuda_onnx_gelu((const float *) dst->src[0]->data, (float *) dst->data,
++                                           ggml_nelements(dst), ctx.stream());
++#else
++                        GGML_ABORT("ONNX F32 GELU requires CUDA");
++#endif
++                    } else {
++                        ggml_cuda_op_gelu_erf(ctx, dst);
++                    }
+                     break;
+                 case GGML_UNARY_OP_GELU_QUICK:
+                     ggml_cuda_op_gelu_quick(ctx, dst);
+@@ -2850,6 +2922,11 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             }
+             break;
+         case GGML_OP_NORM:
++            if (ggml_get_op_params_i32(dst, 1) == GGML_HINT_ONNX_F32 ||
++                ggml_get_op_params_i32(dst, 1) == GGML_HINT_ONNX_SKIP_F32) {
++                GGML_ASSERT(ggml_cuda_strict_norm(ctx, dst, nullptr, nullptr, dst));
++                break;
++            }
+             if (ggml_get_op_params_i32(dst, 1) == GGML_HINT_STRICT_F32 &&
+                 ggml_cuda_strict_norm(ctx, dst, nullptr, nullptr, dst)) {
+                 break;
+@@ -2857,6 +2934,8 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_op_norm(ctx, dst);
+             break;
+         case GGML_OP_GROUP_NORM:
++            if (ggml_get_op_params_i32(dst, 2) == GGML_HINT_STRICT_F32 &&
++                ggml_cuda_strict_group_norm_op(ctx, dst, nullptr, nullptr, dst)) break;
+             ggml_cuda_op_group_norm(ctx, dst);
+             break;
+         case GGML_OP_L2_NORM:
+@@ -2921,6 +3000,10 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_op_sqr(ctx, dst);
+             break;
+         case GGML_OP_SQRT:
++            if (ggml_cuda_strict_elementwise_hint(dst)) {
++                ggml_cuda_strict_elementwise_op(ctx, dst);
++                break;
++            }
+             ggml_cuda_op_sqrt(ctx, dst);
+             break;
+         case GGML_OP_SIN:
+@@ -3089,6 +3172,21 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_op_fill(ctx, dst);
+             break;
+         case GGML_OP_CUSTOM:
++            if (std::strcmp(ggml_get_name(dst), "onnx_roi_align") == 0) {
++                ggml_cuda_onnx_roi_align(
++                    (const float *) dst->src[0]->data, (const float *) dst->src[1]->data,
++                    (float *) dst->data, dst->ne[0], dst->src[0]->ne[1], dst->src[0]->ne[2],
++                    dst->ne[1], dst->ne[2], ctx.stream());
++                break;
++            }
++            if (std::strcmp(ggml_get_name(dst), "grounding_deform_attention") == 0) {
++                ggml_cuda_grounding_deform_attention(
++                    (const float *) dst->src[0]->data, (const float *) dst->src[1]->data,
++                    (const float *) dst->src[2]->data, (const int32_t *) dst->src[3]->data,
++                    (float *) dst->data, dst->ne[0], dst->ne[1], dst->ne[2],
++                    dst->src[3]->ne[1], dst->src[1]->ne[1] / dst->src[3]->ne[1], ctx.stream());
++                break;
++            }
+             // pi4 DepthRefiner fused kernels (name-tagged, rmbg pattern).
+             if (ggml_cuda_is_parity_submconv_tc(dst)) {
+                 ggml_cuda_submconv_tc(ctx, dst);
+@@ -4516,12 +4614,41 @@ static int ggml_cuda_try_fuse_norm_f32_affine_f16(ggml_backend_cuda_context & cu
+ // try and fuse nodes and return the number of nodes to skip
+ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+ 
++    // GroupNorm's affine parameters are channel vectors, possibly reached
++    // through weight-only views. Keep source rounding as part of STRICT_F32.
++    if (cgraph->nodes[i]->op == GGML_OP_GROUP_NORM &&
++        ggml_get_op_params_i32(cgraph->nodes[i], 2) == GGML_HINT_STRICT_F32) {
++        ggml_tensor * norm = cgraph->nodes[i];
++        int j = i + 1;
++        while (j < cgraph->n_nodes && ggml_cuda_is_view_or_noop(cgraph->nodes[j])) ++j;
++        int k = j + 1;
++        while (k < cgraph->n_nodes && ggml_cuda_is_view_or_noop(cgraph->nodes[k])) ++k;
++        const int idxs[] = { i, j, k };
++        const ggml_op ops[] = { GGML_OP_GROUP_NORM, GGML_OP_MUL, GGML_OP_ADD };
++        if (ggml_can_fuse_ext(cgraph, idxs, ops, 3)) {
++            const auto affine = [norm](const ggml_tensor * op, const ggml_tensor * prev) -> const ggml_tensor * {
++                const ggml_tensor * v = op->src[0] == prev ? op->src[1] : op->src[0];
++                return v && op->src[0] != op->src[1] && v->type == GGML_TYPE_F32 &&
++                    op->type == GGML_TYPE_F32 && ggml_is_contiguous(v) && ggml_is_contiguous(op) &&
++                    v->ne[0] == 1 && v->ne[1] == 1 && v->ne[2] == norm->ne[2] && v->ne[3] == 1
++                    ? v : nullptr;
++            };
++            const ggml_tensor * gamma = affine(cgraph->nodes[j], norm);
++            const ggml_tensor * beta = affine(cgraph->nodes[k], cgraph->nodes[j]);
++            if (gamma && beta && ggml_cuda_strict_group_norm_op(*cuda_ctx, norm, gamma, beta, cgraph->nodes[k]))
++                return k - i;
++        }
++        return 0;
++    }
++
+     // A strict LayerNorm is defined together with its affine epilogue
+     // gamma*(rstd*(x-mean))+beta; separate MUL/ADD nodes would round twice.
+     // This fusion is part of the arithmetic contract, so it precedes the
+     // performance-oriented fusion switch.
+     if (cgraph->nodes[i]->op == GGML_OP_NORM &&
+-        ggml_get_op_params_i32(cgraph->nodes[i], 1) == GGML_HINT_STRICT_F32) {
++        (ggml_get_op_params_i32(cgraph->nodes[i], 1) == GGML_HINT_STRICT_F32 ||
++         ggml_get_op_params_i32(cgraph->nodes[i], 1) == GGML_HINT_ONNX_F32 ||
++         ggml_get_op_params_i32(cgraph->nodes[i], 1) == GGML_HINT_ONNX_SKIP_F32)) {
+         ggml_tensor * norm = cgraph->nodes[i];
+         const auto affine = [norm](const ggml_tensor * op, const ggml_tensor * prev) -> const ggml_tensor * {
+             const ggml_tensor * v = op->src[0] == prev ? op->src[1] : op->src[0];
+@@ -6428,6 +6555,37 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+ 
+     switch (op->op) {
+         case GGML_OP_CUSTOM:
++            if (std::strcmp(ggml_get_name(op), "onnx_roi_align") == 0) {
++#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
++                return false;
++#else
++                const ggml_tensor * x = op->src[0], * roi = op->src[1];
++                if (!x || !roi || op->src[2] || op->type != GGML_TYPE_F32 ||
++                    x->type != GGML_TYPE_F32 || roi->type != GGML_TYPE_F32 ||
++                    !ggml_is_contiguous(op) || !ggml_is_contiguous(x) || !ggml_is_contiguous(roi) ||
++                    ggml_nbytes(op) > INT_MAX || ggml_nbytes(x) > INT_MAX) return false;
++                return op->ne[0] == x->ne[0] && op->ne[1] > 0 && op->ne[2] > 0 && op->ne[3] == 1 &&
++                    x->ne[0] > 0 && x->ne[1] > 0 && x->ne[2] > 0 && x->ne[3] == 1 &&
++                    roi->ne[0] == 4 && ggml_nelements(roi) == 4;
++#endif
++            }
++            if (std::strcmp(ggml_get_name(op), "grounding_deform_attention") == 0) {
++                if (op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op) ||
++                    ggml_nbytes(op) > INT_MAX || op->ne[3] != 1) return false;
++                for (int i = 0; i < 4; ++i) {
++                    const ggml_tensor * t = op->src[i];
++                    if (!t || !ggml_is_contiguous(t) || ggml_nbytes(t) > INT_MAX ||
++                        t->type != (i == 3 ? GGML_TYPE_I32 : GGML_TYPE_F32)) return false;
++                }
++                const ggml_tensor * v = op->src[0], * l = op->src[1];
++                const ggml_tensor * w = op->src[2], * s = op->src[3];
++                return s->ne[0] == 2 && s->ne[1] > 0 && s->ne[2] == 1 && s->ne[3] == 1 &&
++                    l->ne[0] == 2 && l->ne[1] % s->ne[1] == 0 &&
++                    l->ne[2] == op->ne[1] && l->ne[3] == op->ne[2] &&
++                    w->ne[0] == l->ne[1] && w->ne[1] == l->ne[2] &&
++                    w->ne[2] == l->ne[3] && w->ne[3] == 1 &&
++                    v->ne[0] == op->ne[0] * op->ne[1] && v->ne[2] == 1 && v->ne[3] == 1;
++            }
+             // pi4 DepthRefiner fused kernels: submconv x F16 {Ci,N}, idx
+             // I32 {N*27}, w F32 {27*Ci,Co}; the tc variant takes x F16
+             // {Ci,N+1} (sentinel zero row), w F16 and an optional src[3]
+@@ -6551,11 +6709,21 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+                 case GGML_UNARY_OP_EXP:
+                     return ggml_cuda_strict_elementwise_hint(op) ? ggml_cuda_strict_elementwise_domain(op)
+                                                                  : ggml_is_contiguous(op->src[0]);
++                case GGML_UNARY_OP_GELU_ERF:
++                    if (ggml_get_op_params_i32(op, 1) == GGML_HINT_ONNX_F32) {
++#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
++                        return false;
++#else
++                        return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 &&
++                               ggml_is_contiguous(op) && ggml_is_contiguous(op->src[0]);
++#endif
++                    }
++                    return op->src[0]->type == GGML_TYPE_F16 || op->src[0]->type == GGML_TYPE_F32 ||
++                           op->src[0]->type == GGML_TYPE_BF16;
+                 case GGML_UNARY_OP_RELU:
+                 case GGML_UNARY_OP_SIGMOID:
+                 case GGML_UNARY_OP_HARDSIGMOID:
+                 case GGML_UNARY_OP_HARDSWISH:
+-                case GGML_UNARY_OP_GELU_ERF:
+                 case GGML_UNARY_OP_GELU_QUICK:
+                 case GGML_UNARY_OP_EXPM1:
+                 case GGML_UNARY_OP_SOFTPLUS:
+@@ -6597,6 +6765,17 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+             {
+                 struct ggml_tensor * a = op->src[0];
+                 struct ggml_tensor * b = op->src[1];
++                if (ggml_get_op_params_i32(op, 1) == GGML_HINT_ONNX_F32) {
++#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
++                    return false;
++#else
++                    return op->op == GGML_OP_MUL_MAT && a->type == GGML_TYPE_F32 &&
++                        b->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
++                        ggml_is_contiguous(a) && ggml_is_contiguous(b) && ggml_is_contiguous(op) &&
++                        a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&
++                        a->ne[0] <= INT_MAX && a->ne[1] <= INT_MAX && b->ne[1] <= INT_MAX;
++#endif
++                }
+                 if (a->nb[0] != ggml_element_size(a) || b->nb[0] != ggml_element_size(b)) {
+                     return false; // TODO this could in principle be implemented though currently there is no use case.
+                 }
+@@ -6844,7 +7023,24 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+             }
+         case GGML_OP_SILU_BACK:
+             return ggml_is_contiguous(op->src[0]) && op->src[0]->type == GGML_TYPE_F32;
++        case GGML_OP_BATCH_NORM:
++            for (int i = 0; i < 6; ++i) {
++                if (op->src[i]->type != GGML_TYPE_F32 || !ggml_is_contiguous(op->src[i])) return false;
++            }
++            return op->type == GGML_TYPE_F32 && ggml_is_contiguous(op);
+         case GGML_OP_NORM:
++            if (ggml_get_op_params_i32(op, 1) == GGML_HINT_ONNX_F32 ||
++                ggml_get_op_params_i32(op, 1) == GGML_HINT_ONNX_SKIP_F32) {
++#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
++                return false;
++#else
++                return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 &&
++                    ggml_is_contiguous(op) && ggml_is_contiguous(op->src[0]) &&
++                    op->ne[0] > 0 && op->ne[0] <= INT_MAX - 127 && ggml_nelements(op) <= INT_MAX &&
++                    (ggml_get_op_params_i32(op, 1) != GGML_HINT_ONNX_SKIP_F32 || op->ne[0] == 1024);
++#endif
++            }
++            return ggml_is_contiguous_rows(op->src[0]);
+         case GGML_OP_RMS_NORM:
+             return ggml_is_contiguous_rows(op->src[0]);
+         case GGML_OP_L2_NORM:
+@@ -6858,6 +7054,7 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+         case GGML_OP_SIN:
+         case GGML_OP_COS:
+         case GGML_OP_LOG:
++        case GGML_OP_SQRT:
+             return !ggml_cuda_strict_elementwise_hint(op) || ggml_cuda_strict_elementwise_domain(op);
+         case GGML_OP_POW:
+             return ggml_cuda_pow_domain(op);
+@@ -6871,7 +7068,6 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+         case GGML_OP_ADD_ID:
+         case GGML_OP_ADD1:
+         case GGML_OP_SQR:
+-        case GGML_OP_SQRT:
+             return true;
+         case GGML_OP_SCALE:
+             return (op->src[0]->type == GGML_TYPE_F32 || op->src[0]->type == GGML_TYPE_BF16 || op->src[0]->type == GGML_TYPE_F16) && op->type == op->src[0]->type;
+@@ -6881,6 +7077,10 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+         case GGML_OP_SUB:
+         case GGML_OP_MUL:
+         case GGML_OP_DIV:
++            if (op->op == GGML_OP_DIV && ggml_get_op_params_i32(op, 0) == GGML_HINT_STRICT_F32) {
++                return ggml_cuda_strict_elementwise_domain(op) && op->src[1]->type == GGML_TYPE_F32 &&
++                    ggml_is_contiguous(op->src[1]);
++            }
+             if (op->src[0]->type == GGML_TYPE_BF16 || op->src[1]->type == GGML_TYPE_BF16 || op->type == GGML_TYPE_BF16) {
+                 return op->src[0]->type == GGML_TYPE_BF16 && op->type == GGML_TYPE_BF16 &&
+                     (op->src[1]->type == GGML_TYPE_BF16 || op->src[1]->type == GGML_TYPE_F32);
+@@ -6915,6 +7115,17 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+         case GGML_OP_DIAG_MASK_INF:
+             return true;
+         case GGML_OP_SOFT_MAX:
++            if (ggml_get_op_params_i32(op, 2) == GGML_HINT_ONNX_F32) {
++#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
++                return false;
++#else
++                return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 &&
++                    !op->src[1] && !op->src[2] && ggml_is_contiguous(op) && ggml_is_contiguous(op->src[0]) &&
++                    ggml_get_op_params_f32(op, 0) == 1.0f && ggml_get_op_params_f32(op, 1) == 0.0f &&
++                    op->ne[0] > 0 && ggml_nelements(op) <= INT_MAX &&
++                    (op->ne[0] <= 1024 || op->ne[0] % 4 == 0);
++#endif
++            }
+             return true;
+         case GGML_OP_SOFT_MAX_BACK: {
+             float max_bias = 0.0f;
+diff --git a/src/ggml-cuda/softmax.cu b/src/ggml-cuda/softmax.cu
+index 7710013..60c8a07 100644
+--- a/src/ggml-cuda/softmax.cu
++++ b/src/ggml-cuda/softmax.cu
+@@ -407,6 +407,12 @@ void ggml_cuda_op_soft_max(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     float strict_scale = 1.0f, strict_bias = 0.0f;
+     memcpy(&strict_scale, dst->op_params + 0, sizeof(strict_scale));
+     memcpy(&strict_bias, dst->op_params + 1, sizeof(strict_bias));
++    if (hint == GGML_HINT_ONNX_F32) {
++        GGML_ASSERT(!src1 && !src2 && strict_scale == 1.0f && strict_bias == 0.0f);
++        GGML_ASSERT(ggml_is_contiguous(src0) && ggml_is_contiguous(dst));
++        GGML_ASSERT(ggml_cuda_onnx_softmax(src0_d, dst_d, src0->ne[0], ggml_nrows(src0), stream));
++        return;
++    }
+     if (hint == GGML_HINT_STRICT_F32 && !src1 && !src2 && strict_bias == 0.0f &&
+         ggml_cuda_strict_softmax(src0_d, dst_d, src0->ne[0], ggml_nrows(src0), strict_scale, stream)) {
+         return;
+diff --git a/src/ggml-cuda/strict-arithmetic.cu b/src/ggml-cuda/strict-arithmetic.cu
+index b07268e..34a61b3 100644
+--- a/src/ggml-cuda/strict-arithmetic.cu
++++ b/src/ggml-cuda/strict-arithmetic.cu
+@@ -1,5 +1,7 @@
+ #include "strict-arithmetic.cuh"
+ #include <climits>
++#include <cfloat>
++#include <algorithm>
+ #include <cmath>
+ 
+ // Match the F32 persistent-warp reduction in PyTorch 2.6 PersistentSoftmax.cuh:
+@@ -363,6 +365,7 @@ static __global__ void strict_unary(const float * x, float * y, int64_t n) {
+         case GGML_CUDA_STRICT_EXP:  y[i] = expf(v); break;
+         case GGML_CUDA_STRICT_TANH: y[i] = tanhf(v); break;
+         case GGML_CUDA_STRICT_SILU: y[i] = v / (1.0f + expf(-v)); break;
++        case GGML_CUDA_STRICT_SQRT: y[i] = __fsqrt_rn(v); break;
+     }
+ }
+ 
+@@ -376,6 +379,7 @@ void ggml_cuda_strict_unary(ggml_cuda_strict_fn fn, const float * x, float * y,
+         case GGML_CUDA_STRICT_EXP:  strict_unary<GGML_CUDA_STRICT_EXP> <<<blocks, 256, 0, stream>>>(x, y, n); break;
+         case GGML_CUDA_STRICT_TANH: strict_unary<GGML_CUDA_STRICT_TANH><<<blocks, 256, 0, stream>>>(x, y, n); break;
+         case GGML_CUDA_STRICT_SILU: strict_unary<GGML_CUDA_STRICT_SILU><<<blocks, 256, 0, stream>>>(x, y, n); break;
++        case GGML_CUDA_STRICT_SQRT: strict_unary<GGML_CUDA_STRICT_SQRT><<<blocks, 256, 0, stream>>>(x, y, n); break;
+     }
+ }
+ 
+@@ -517,3 +521,534 @@ bool ggml_cuda_strict_linear_bias(void *, const float *, const float *, const fl
+     return false;
+ }
+ #endif
++
++struct group_welford { float mean, m2; int64_t n; float nf; };
++static __device__ group_welford group_combine(group_welford a, group_welford b) {
++    if (a.nf == 0) return b;
++    if (b.nf == 0) return a;
++    const float delta = b.mean - a.mean;
++    const float count = a.nf + b.nf;
++    const float ratio = b.nf / count;
++    return {a.mean + delta * ratio,
++            a.m2 + b.m2 + delta * delta * a.nf * ratio, -1, count};
++}
++static __device__ group_welford group_warp_reduce(group_welford v) {
++#pragma unroll
++    for (int offset = 16; offset > 0; offset >>= 1) {
++        const group_welford b{__shfl_down_sync(0xffffffff, v.mean, offset),
++                              __shfl_down_sync(0xffffffff, v.m2, offset),
++                              __shfl_down_sync(0xffffffff, v.n, offset),
++                              __shfl_down_sync(0xffffffff, v.nf, offset)};
++        v = group_combine(v, b);
++    }
++    return v;
++}
++// PyTorch 2.6 GroupNorm: scalar Welford, 32/512 threads, then the
++// channel-wise fused affine parameters and fused output expression.
++static __global__ void strict_group_norm(const float * x, const float * gamma,
++                                         const float * beta, float * y,
++                                         int64_t spatial, int channels, int groups,
++                                         float eps) {
++    __shared__ group_welford partial[32];
++    __shared__ float mean, rstd;
++    const int64_t count = int64_t(channels / groups) * spatial;
++    const int64_t row = blockIdx.x;
++    group_welford v{0, 0, 0, 0};
++    for (int64_t j = threadIdx.x; j < count; j += blockDim.x) {
++        const float value = x[row * count + j];
++        const int64_t n = v.n + 1;
++        const float nf = float(n);
++        const float delta = value - v.mean;
++        const float next = v.mean + delta / nf;
++        v = {next, v.m2 + delta * (value - next), n, nf};
++    }
++    v = group_warp_reduce(v);
++    if (blockDim.x > 32) {
++        if (threadIdx.x % 32 == 0) partial[threadIdx.x / 32] = v;
++        __syncthreads();
++        v = threadIdx.x < blockDim.x / 32 ? partial[threadIdx.x] : group_welford{0,0,0,0};
++        if (threadIdx.x < 32) v = group_warp_reduce(v);
++    }
++    if (threadIdx.x == 0) { mean = v.mean; rstd = rsqrtf(v.m2 / v.nf + eps); }
++    __syncthreads();
++    for (int64_t j = threadIdx.x; j < count; j += blockDim.x) {
++        const int c = int((row % groups) * (channels / groups) + j / spatial);
++        const int64_t index = row * count + j;
++        if (gamma || beta) {
++            const float scale = gamma ? __fmul_rn(rstd, gamma[c]) : rstd;
++            const float bias = __fadd_rn(__fmul_rn(-scale, mean), beta ? beta[c] : 0.f);
++            y[index] = __fmaf_rn(scale, x[index], bias);
++        } else {
++            y[index] = (x[index] - mean) * rstd;
++        }
++    }
++}
++
++bool ggml_cuda_strict_group_norm(const float * x, const float * gamma, const float * beta,
++                                 float * y, int64_t spatial, int64_t channels,
++                                 int64_t batches, int groups, float eps, cudaStream_t stream) {
++    if (spatial <= 1 || channels <= 0 || channels > INT_MAX || groups <= 0 ||
++        channels % groups != 0 || batches <= 0 || batches > INT_MAX / groups) return false;
++    const int threads = spatial * (channels / groups) < 512 ? 32 : 512;
++    strict_group_norm<<<batches * groups, threads, 0, stream>>>
++        (x, gamma, beta, y, spatial, int(channels), groups, eps);
++    return true;
++}
++
++static __global__ void strict_batch_norm_kernel(const float * x, const float * gamma,
++        const float * beta, const float * mean, const float * var, const float * epsilon,
++        float * y, int64_t n, int64_t spatial, int64_t channels) {
++    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    if (i >= n) return;
++    const int64_t c = (i / spatial) % channels;
++    const float inv = rsqrtf(__fadd_rn(var[c], epsilon[0]));
++    const float center = __fsub_rn(x[i], mean[c]);
++    y[i] = __fmaf_rn(__fmul_rn(gamma[c], center), inv, beta[c]);
++}
++
++void ggml_cuda_strict_batch_norm(const float * x, const float * gamma, const float * beta,
++        const float * mean, const float * var, const float * epsilon, float * y,
++        int64_t n, int64_t spatial, int64_t channels, cudaStream_t stream) {
++    strict_batch_norm_kernel<<<(n + 255) / 256, 256, 0, stream>>>(
++        x, gamma, beta, mean, var, epsilon, y, n, spatial, channels);
++}
++
++struct strict_div_shape { int64_t ne[4], bne[4]; };
++static __global__ void strict_div_kernel(const float * a, const float * b, float * y,
++        int64_t n, strict_div_shape shape) {
++    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    if (i >= n) return;
++    int64_t index = i, bi = 0, stride = 1;
++#pragma unroll
++    for (int d = 0; d < 4; ++d) {
++        bi += ((index % shape.ne[d]) % shape.bne[d]) * stride;
++        index /= shape.ne[d];
++        stride *= shape.bne[d];
++    }
++    y[i] = __fdiv_rn(a[i], b[bi]);
++}
++
++void ggml_cuda_strict_div(const float * a, const float * b, float * y, int64_t n,
++        const int64_t * ne, const int64_t * bne, cudaStream_t stream) {
++    strict_div_shape shape;
++    for (int d = 0; d < 4; ++d) { shape.ne[d] = ne[d]; shape.bne[d] = bne[d]; }
++    strict_div_kernel<<<(n + 255) / 256, 256, 0, stream>>>(a, b, y, n, shape);
++}
++
++// Adapted from ONNX Runtime v1.23.2 layer_norm_impl.cuh and
++// softmax_blockwise_impl.cuh.
++// Copyright (c) 2016-present, Facebook, Inc.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++//
++// LayerNorm also derives from NVIDIA/apex:
++// Copyright (c) 2017, NVIDIA CORPORATION. All rights reserved.
++// Modifications Copyright (c) Microsoft.
++//
++// Redistribution and use in source and binary forms, with or without
++// modification, are permitted provided that the following conditions are met:
++// 1. Redistributions of source code must retain the above copyright notice,
++//    this list of conditions and the following disclaimer.
++// 2. Redistributions in binary form must reproduce the above copyright notice,
++//    this list of conditions and the following disclaimer in the documentation
++//    and/or other materials provided with the distribution.
++// 3. Neither the name of the copyright holder nor the names of its contributors
++//    may be used to endorse or promote products derived from this software
++//    without specific prior written permission.
++//
++// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++// POSSIBILITY OF SUCH DAMAGE.
++// Keep the scalar update, reduction order and affine expression unchanged.
++static __device__ void onnx_welford(float value, float & mean, float & m2, float & count) {
++    count = count + 1.0f;
++    const float delta = value - mean;
++    mean = mean + delta / count;
++    m2 = m2 + delta * (value - mean);
++}
++
++static __device__ void onnx_chan(float other_mean, float other_m2, float other_count,
++                                 float & mean, float & m2, float & count) {
++    const float delta = other_mean - mean;
++    float a = count, b = other_count;
++    count = count + other_count;
++    if (count > 0.0f) {
++        a = a / count;
++        b = b / count;
++        mean = a * mean + b * other_mean;
++        m2 = m2 + other_m2 + delta * delta * a * b * count;
++    } else {
++        mean = 0.0f;
++        m2 = 0.0f;
++    }
++}
++
++static __global__ void onnx_layer_norm(const float * x, const float * gamma, const float * beta,
++                                       float * y, int cols, int rows, float eps) {
++    extern __shared__ float buf[];
++    const int tid = threadIdx.x + threadIdx.y * blockDim.x;
++    const int threads = blockDim.x * blockDim.y;
++    for (int row = blockIdx.y; row < rows; row += gridDim.y) {
++        float mean = 0.0f, m2 = 0.0f, count = 0.0f;
++        const float * values = x + int64_t(row) * cols;
++        int col = 4 * tid;
++        for (; col + 3 < cols; col += 4 * threads) {
++            for (int j = 0; j < 4; ++j) onnx_welford(values[col + j], mean, m2, count);
++        }
++        for (; col < cols; ++col) onnx_welford(values[col], mean, m2, count);
++#pragma unroll
++        for (int stride = 16; stride > 0; stride /= 2) {
++            const float other_mean = __shfl_down_sync(0xffffffff, mean, stride);
++            const float other_count = __shfl_down_sync(0xffffffff, count, stride);
++            const float other_m2 = __shfl_down_sync(0xffffffff, m2, stride);
++            onnx_chan(other_mean, other_m2, other_count, mean, m2, count);
++        }
++        if (blockDim.y > 1) {
++            float * counts = buf + blockDim.y;
++            for (int offset = blockDim.y / 2; offset > 0; offset /= 2) {
++                if (threadIdx.x == 0 && threadIdx.y >= offset && threadIdx.y < 2 * offset) {
++                    const int index = threadIdx.y - offset;
++                    buf[2 * index] = mean;
++                    buf[2 * index + 1] = m2;
++                    counts[index] = count;
++                }
++                __syncthreads();
++                if (threadIdx.x == 0 && threadIdx.y < offset) {
++                    onnx_chan(buf[2 * threadIdx.y], buf[2 * threadIdx.y + 1], counts[threadIdx.y],
++                              mean, m2, count);
++                }
++                __syncthreads();
++            }
++            if (threadIdx.x == 0 && threadIdx.y == 0) {
++                buf[0] = mean;
++                buf[1] = m2;
++            }
++            __syncthreads();
++            mean = buf[0];
++            m2 = buf[1] / float(cols);
++        } else {
++            mean = __shfl_sync(0xffffffff, mean, 0);
++            m2 = __shfl_sync(0xffffffff, m2 / float(cols), 0);
++        }
++        const float rstd = rsqrtf(m2 + eps);
++        for (int i = tid; i < cols; i += threads) {
++            const float g = gamma ? gamma[i] : 1.0f;
++            const float b = beta ? beta[i] : 0.0f;
++            y[int64_t(row) * cols + i] = g * rstd * (values[i] - mean) + b;
++        }
++        __syncthreads();
++    }
++}
++
++// The residual ADD is already rounded in x. Preserve the original ONNX
++// SkipLayerNorm 128-thread / ILP8 reduction and affine contraction boundaries.
++static __global__ void onnx_skip_layer_norm(const float * x, const float * gamma, const float * beta,
++                                            float * y, int rows, float eps) {
++    __shared__ float warp_sum[4], warp_square[4], mean, rstd;
++    const int lane = threadIdx.x % 32;
++    for (int row = blockIdx.x; row < rows; row += gridDim.x) {
++        const int col = threadIdx.x * 8;
++        const int64_t base = int64_t(row) * 1024 + col;
++        float values[8], sum = 0.0f, square = 0.0f;
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            values[i] = x[base + i];
++            const float scaled = __fmul_rn(values[i], 1.0f / 1024.0f);
++            sum = __fadd_rn(sum, scaled);
++            square = __fmaf_rn(scaled, values[i], square);
++        }
++#pragma unroll
++        for (int distance = 1; distance < 32; distance *= 2) {
++            const float next_sum = __shfl_down_sync(0xffffffff, sum, distance);
++            const float next_square = __shfl_down_sync(0xffffffff, square, distance);
++            if (lane + distance < 32) {
++                sum = __fadd_rn(sum, next_sum);
++                square = __fadd_rn(square, next_square);
++            }
++        }
++        if (lane == 0) {
++            warp_sum[threadIdx.x / 32] = sum;
++            warp_square[threadIdx.x / 32] = square;
++        }
++        __syncthreads();
++        if (threadIdx.x == 0) {
++            sum = warp_sum[0];
++            square = warp_square[0];
++#pragma unroll
++            for (int i = 1; i < 4; ++i) {
++                sum = __fadd_rn(sum, warp_sum[i]);
++                square = __fadd_rn(square, warp_square[i]);
++            }
++            mean = sum;
++            rstd = rsqrtf(__fadd_rn(__fmaf_rn(-sum, sum, square), eps));
++        }
++        __syncthreads();
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            const float g = gamma ? gamma[col + i] : 1.0f;
++            const float b = beta ? beta[col + i] : 0.0f;
++            const float scaled = __fmul_rn(g, __fsub_rn(values[i], mean));
++            y[base + i] = i == 0 ? __fadd_rn(__fmul_rn(scaled, rstd), b) : __fmaf_rn(scaled, rstd, b);
++        }
++        __syncthreads();
++    }
++}
++
++bool ggml_cuda_onnx_layer_norm(const float * x, const float * gamma, const float * beta,
++                               float * y, int64_t ncols, int64_t nrows, float eps,
++                               bool skip, cudaStream_t stream) {
++    if (ncols < 1 || ncols > INT_MAX - 127 || nrows < 1 || nrows > INT_MAX ||
++        ncols * nrows > INT_MAX) return false;
++    int device;
++    cudaDeviceProp prop;
++    if (cudaGetDevice(&device) != cudaSuccess || cudaGetDeviceProperties(&prop, device) != cudaSuccess ||
++        prop.warpSize != 32) return false;
++    if (skip) {
++        if (ncols != 1024 || prop.maxThreadsPerBlock < 128) return false;
++        onnx_skip_layer_norm<<<std::min<int64_t>(nrows, prop.maxGridSize[0]), 128, 0, stream>>>
++            (x, gamma, beta, y, int(nrows), eps);
++        return true;
++    }
++    int warps = 1;
++    while (warps < (ncols + 127) / 128) warps *= 2;
++    warps = std::min(warps, prop.maxThreadsPerBlock / 64);
++    int parallel_rows = prop.multiProcessorCount * ((prop.maxThreadsPerBlock / 2) / 32 / warps);
++    while (warps > 2 && parallel_rows < nrows) {
++        warps /= 2;
++        parallel_rows *= 2;
++    }
++    const size_t shared = warps > 1 ? (warps + warps / 2) * sizeof(float) : 0;
++    onnx_layer_norm<<<dim3(1, std::min<int64_t>(nrows, prop.maxGridSize[1])), dim3(32, warps), shared, stream>>>
++        (x, gamma, beta, y, int(ncols), int(nrows), eps);
++    return true;
++}
++
++template<bool sum>
++static __device__ float onnx_softmax_reduce(float * shared, float value) {
++    __syncthreads();
++    shared[threadIdx.x] = value;
++    __syncthreads();
++    float warp_value = sum ? 0.0f : -FLT_MAX;
++    if (threadIdx.x < 32) {
++        for (int i = 0; i < blockDim.x / 32; ++i) {
++            const float other = shared[i * 32 + threadIdx.x];
++            warp_value = sum ? warp_value + other : fmaxf(warp_value, other);
++        }
++        shared[threadIdx.x] = warp_value;
++    }
++    __syncthreads();
++    float block_value = sum ? 0.0f : -FLT_MAX;
++    if (threadIdx.x == 0) {
++#pragma unroll
++        for (int i = 0; i < 32; ++i) {
++            block_value = sum ? block_value + shared[i] : fmaxf(block_value, shared[i]);
++        }
++        shared[0] = block_value;
++    }
++    __syncthreads();
++    return shared[0];
++}
++
++template<bool sum>
++static __device__ float onnx_softmax_ilp4(const float * values, int cols, float maximum) {
++    float value = sum ? 0.0f : -FLT_MAX;
++    const int last = cols % (4 * blockDim.x);
++    for (int offset = threadIdx.x; offset * 4 < cols - last; offset += blockDim.x) {
++        const float4 v = reinterpret_cast<const float4 *>(values)[offset];
++        const float parts[4] = { v.x, v.y, v.z, v.w };
++#pragma unroll
++        for (int j = 0; j < 4; ++j) {
++            value = sum ? value + expf(parts[j] - maximum) : fmaxf(value, parts[j]);
++        }
++    }
++    for (int offset = cols - last + threadIdx.x; offset < cols; offset += blockDim.x) {
++        value = sum ? value + expf(values[offset] - maximum) : fmaxf(value, values[offset]);
++    }
++    return value;
++}
++
++static __global__ void onnx_softmax_block(const float * x, float * y, int cols) {
++    extern __shared__ float shared[];
++    x += int64_t(blockIdx.x) * cols;
++    y += int64_t(blockIdx.x) * cols;
++    const float maximum = onnx_softmax_reduce<false>(shared, onnx_softmax_ilp4<false>(x, cols, 0.0f));
++    const float total = onnx_softmax_reduce<true>(shared, onnx_softmax_ilp4<true>(x, cols, maximum));
++    const int last = cols % (4 * blockDim.x);
++    for (int offset = threadIdx.x; offset * 4 < cols - last; offset += blockDim.x) {
++        const float4 v = reinterpret_cast<const float4 *>(x)[offset];
++        reinterpret_cast<float4 *>(y)[offset] = make_float4(
++            expf(v.x - maximum) / total, expf(v.y - maximum) / total,
++            expf(v.z - maximum) / total, expf(v.w - maximum) / total);
++    }
++    for (int offset = cols - last + threadIdx.x; offset < cols; offset += blockDim.x) {
++        y[offset] = expf(x[offset] - maximum) / total;
++    }
++}
++
++bool ggml_cuda_onnx_softmax(const float * x, float * y, int64_t ncols,
++                            int64_t nrows, cudaStream_t stream) {
++    if (ncols < 1 || nrows < 1 || ncols > INT_MAX || nrows > INT_MAX || ncols * nrows > INT_MAX)
++        return false;
++    if (ncols <= 1024) return ggml_cuda_strict_softmax(x, y, ncols, nrows, 1.0f, stream);
++    if (ncols % 4 || (uintptr_t(x) % 16) || (uintptr_t(y) % 16)) return false;
++    int threads = 32;
++    const int maximum = int(std::min<int64_t>(ncols / 4, 1024)) / 2;
++    while (threads < maximum) threads *= 2;
++    onnx_softmax_block<<<int(nrows), threads, threads * sizeof(float), stream>>>(x, y, int(ncols));
++    return true;
++}
++
++static __global__ void onnx_gelu(const float * x, float * y, int64_t n) {
++    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    if (i < n) y[i] = x[i] * normcdff(x[i]);
++}
++
++void ggml_cuda_onnx_gelu(const float * x, float * y, int64_t n, cudaStream_t stream) {
++    onnx_gelu<<<(n + 255) / 256, 256, 0, stream>>>(x, y, n);
++}
++
++static __global__ void onnx_transpose(const float * w, float * wt, int k, int out) {
++    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    if (i < int64_t(k) * out) wt[(i % k) * out + i / k] = w[i];
++}
++
++void ggml_cuda_onnx_transpose(const float * w, float * wt, int k, int out, cudaStream_t stream) {
++    onnx_transpose<<<(int64_t(k) * out + 255) / 256, 256, 0, stream>>>(w, wt, k, out);
++}
++
++
++// Multi-scale deformable attention from Deformable DETR, Copyright (c) 2020
++// SenseTime; based on Deformable ConvNets, Copyright (c) 2018 Microsoft.
++// Licensed under Apache-2.0. Retain the source interpolation and serial
++// level/point reduction instead of a grid_sample coordinate round trip.
++static __global__ void grounding_deform_attention(
++    const float * values, const float * locations, const float * weights,
++    const int32_t * shapes, float * output, int channels, int heads,
++    int queries, int levels, int points) {
++    const int n = channels * heads * queries;
++    for (int64_t index = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; index < n;
++            index += int64_t(blockDim.x) * gridDim.x) {
++        const int channel = index % channels;
++        const int sample = index / channels;
++        const int head = sample % heads;
++        int offset = sample * levels * points;
++        int start = 0;
++        float col = 0.0f;
++        for (int level = 0; level < levels; ++level) {
++            const int width = shapes[2 * level], height = shapes[2 * level + 1];
++            const int row_stride = width * heads * channels;
++            const int pixel_stride = heads * channels;
++            const float * value = values + start * pixel_stride + head * channels + channel;
++            for (int point = 0; point < points; ++point, ++offset) {
++                const float h = locations[2 * offset + 1] * height - 0.5;
++                const float w = locations[2 * offset] * width - 0.5;
++                if (!(h > -1 && w > -1 && h < height && w < width)) continue;
++                const int h0 = floor(h), w0 = floor(w), h1 = h0 + 1, w1 = w0 + 1;
++                const float lh = h - h0, lw = w - w0;
++                const float hh = 1 - lh, hw = 1 - lw;
++                const float v1 = h0 >= 0 && w0 >= 0 ? value[h0 * row_stride + w0 * pixel_stride] : 0;
++                const float v2 = h0 >= 0 && w1 < width ? value[h0 * row_stride + w1 * pixel_stride] : 0;
++                const float v3 = h1 < height && w0 >= 0 ? value[h1 * row_stride + w0 * pixel_stride] : 0;
++                const float v4 = h1 < height && w1 < width ? value[h1 * row_stride + w1 * pixel_stride] : 0;
++                const float a = hh * hw, b = hh * lw, c = lh * hw, d = lh * lw;
++                const float val = a * v1 + b * v2 + c * v3 + d * v4;
++                col += val * weights[offset];
++            }
++            start += width * height;
++        }
++        output[index] = col;
++    }
++}
++
++void ggml_cuda_grounding_deform_attention(const float * values, const float * locations,
++    const float * weights, const int32_t * shapes, float * output,
++    int channels, int heads, int queries, int levels, int points, cudaStream_t stream) {
++    const int n = channels * heads * queries;
++    grounding_deform_attention<<<std::min((n - 1) / 256 + 1, 65535), 256, 0, stream>>>(
++        values, locations, weights, shapes, output, channels, heads, queries, levels, points);
++}
++
++/**
++ * Adapted from ONNX Runtime v1.23.2 CUDA RoiAlign (roialign_impl.cu).
++ * Copyright (c) 2016-present, Facebook, Inc.
++ * Modifications Copyright (c) Microsoft.
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ * http://www.apache.org/licenses/LICENSE-2.0
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++// Preserve coordinate association, contracted interpolation, serial sample
++// accumulation and final division; separate graph reductions round differently.
++static __global__ void onnx_roi_align(const float * input, const float * roi, float * output,
++    int channels, int width, int height, int pooled_width, int pooled_height) {
++    const int64_t n = int64_t(channels) * pooled_width * pooled_height;
++    for (int64_t index = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; index < n;
++            index += int64_t(blockDim.x) * gridDim.x) {
++        const int channel = index % channels;
++        const int pw = (index / channels) % pooled_width;
++        const int ph = index / channels / pooled_width;
++        const float left = roi[0], top = roi[1];
++        const float roi_width = max(roi[2] - left, 1.0f);
++        const float roi_height = max(roi[3] - top, 1.0f);
++        const float bin_h = roi_height / pooled_height, bin_w = roi_width / pooled_width;
++        const int ny = ceilf(roi_height / pooled_height), nx = ceilf(roi_width / pooled_width);
++        const float count = ny * nx;
++        float total = 0.0f;
++        for (int iy = 0; iy < ny; ++iy) {
++            const float y = top + ph * bin_h + (iy + .5f) * bin_h / ny;
++            for (int ix = 0; ix < nx; ++ix) {
++                const float x = left + pw * bin_w + (ix + .5f) * bin_w / nx;
++                float value = 0.0f;
++                if (!(y < -1.0f || y > height || x < -1.0f || x > width)) {
++                    float cy = max(y, 0.0f), cx = max(x, 0.0f);
++                    int yl = int(cy), xl = int(cx);
++                    int yh, xh;
++                    if (yl >= height - 1) { yh = yl = height - 1; cy = yl; }
++                    else { yh = yl + 1; }
++                    if (xl >= width - 1) { xh = xl = width - 1; cx = xl; }
++                    else { xh = xl + 1; }
++                    const float ly = cy - yl, lx = cx - xl;
++                    const float hy = 1. - ly, hx = 1. - lx;
++                    const float w1 = hy * hx, w2 = hy * lx, w3 = ly * hx, w4 = ly * lx;
++                    const float v1 = input[(yl * width + xl) * channels + channel];
++                    const float v2 = input[(yl * width + xh) * channels + channel];
++                    const float v3 = input[(yh * width + xl) * channels + channel];
++                    const float v4 = input[(yh * width + xh) * channels + channel];
++                    value = w1 * v1 + w2 * v2 + w3 * v3 + w4 * v4;
++                }
++                total += value;
++            }
++        }
++        output[index] = total / count;
++    }
++}
++
++void ggml_cuda_onnx_roi_align(const float * input, const float * roi, float * output,
++    int channels, int width, int height, int pooled_width, int pooled_height, cudaStream_t stream) {
++    const int64_t n = int64_t(channels) * pooled_width * pooled_height;
++    onnx_roi_align<<<std::min<int64_t>((n - 1) / 256 + 1, 65535), 256, 0, stream>>>(
++        input, roi, output, channels, width, height, pooled_width, pooled_height);
++}
+diff --git a/src/ggml-cuda/strict-arithmetic.cuh b/src/ggml-cuda/strict-arithmetic.cuh
+index 4a9b6e2..9f5d986 100644
+--- a/src/ggml-cuda/strict-arithmetic.cuh
++++ b/src/ggml-cuda/strict-arithmetic.cuh
+@@ -2,6 +2,17 @@
+ #include <cstdint>
+ #include <cuda_runtime.h>
+ 
++// Adaptive average RoiAlign, output_half_pixel (unaligned), spatial scale 1.
++// Contiguous F32 [C,W,H] input, one [x0,y0,x1,y1] ROI, [C,PW,PH] output.
++void ggml_cuda_onnx_roi_align(const float * input, const float * roi, float * output,
++    int channels, int width, int height, int pooled_width, int pooled_height, cudaStream_t stream);
++
++// Contiguous values [C*H,S], normalized locations [2,P*L,H,Q], attention
++// weights [P*L,H,Q], and I32 spatial shapes [2,L] in width/height order.
++void ggml_cuda_grounding_deform_attention(const float * values, const float * locations,
++    const float * weights, const int32_t * shapes, float * output,
++    int channels, int heads, int queries, int levels, int points, cudaStream_t stream);
++
+ // Unmasked contiguous F32 rows, no ALiBi or sinks. Returns false outside the
+ // persistent-warp domain; the caller retains the general softmax fallback.
+ bool ggml_cuda_strict_softmax(const float * x, float * dst, int64_t ncols,
+@@ -43,6 +54,7 @@ bool ggml_cuda_strict_linear_bias(void * handle, const float * w, const float *
+ enum ggml_cuda_strict_fn {
+     GGML_CUDA_STRICT_SIN, GGML_CUDA_STRICT_COS, GGML_CUDA_STRICT_LOG,
+     GGML_CUDA_STRICT_EXP, GGML_CUDA_STRICT_TANH, GGML_CUDA_STRICT_SILU,
++    GGML_CUDA_STRICT_SQRT,
+ };
+ void ggml_cuda_strict_unary(ggml_cuda_strict_fn fn, const float * x, float * y, int64_t n, cudaStream_t stream);
+ 
+@@ -54,3 +66,28 @@ void ggml_cuda_strict_grid_sample(const float * x, const float * grid, float * y
+ 
+ // y = powf(a, b) elementwise over contiguous F32, as PyTorch's pow kernel.
+ void ggml_cuda_strict_pow(const float * a, const float * b, float * y, int64_t n, cudaStream_t stream);
++
++// PyTorch 2.6 contiguous NCHW GroupNorm with scalar Welford reduction.
++// Spatial size must exceed one; gamma/beta are optional contiguous C-vectors.
++bool ggml_cuda_strict_group_norm(const float * x, const float * gamma, const float * beta,
++                                 float * y, int64_t spatial, int64_t channels,
++                                 int64_t batches, int groups, float eps, cudaStream_t stream);
++
++// Inference BatchNorm retaining the original centered multiply/FMA order.
++void ggml_cuda_strict_batch_norm(const float * x, const float * gamma, const float * beta,
++    const float * mean, const float * var, const float * epsilon, float * y,
++    int64_t n, int64_t spatial, int64_t channels, cudaStream_t stream);
++
++// Contiguous F32 numerator and broadcast denominator, round-to-nearest division.
++void ggml_cuda_strict_div(const float * a, const float * b, float * y, int64_t n,
++    const int64_t * ne, const int64_t * bne, cudaStream_t stream);
++
++// Original ONNX Runtime F32 arithmetic. Unlike STRICT_F32, these functions
++// preserve the ONNX scalar Welford/ILP4 reductions and GELU normal CDF.
++bool ggml_cuda_onnx_layer_norm(const float * x, const float * gamma, const float * beta,
++                               float * y, int64_t ncols, int64_t nrows, float eps,
++                               bool skip, cudaStream_t stream);
++bool ggml_cuda_onnx_softmax(const float * x, float * y, int64_t ncols,
++                            int64_t nrows, cudaStream_t stream);
++void ggml_cuda_onnx_gelu(const float * x, float * y, int64_t n, cudaStream_t stream);
++void ggml_cuda_onnx_transpose(const float * w, float * wt, int k, int out, cudaStream_t stream);

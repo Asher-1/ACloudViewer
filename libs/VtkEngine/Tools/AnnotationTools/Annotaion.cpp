@@ -41,7 +41,9 @@
 // SYSTEM
 #include <QFile>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 
@@ -575,22 +577,40 @@ void Annotaions::loadAnnotations(string filename, int mode) {
 
     } else if (mode == 1)  // bbox annotation
     {
-        std::ifstream input(filename.c_str(), std::ios::in);
+        std::ifstream input(filename.c_str(), std::ios::binary | std::ios::ate);
         if (!input.good()) {
             CVLog::Error(
                     QString("Cannot open file : %1").arg(filename.c_str()));
             return;
         }
-        std::string type;
-        while (input >> type) {
+        const auto bytes = input.tellg();
+        if (bytes < 0) return;
+        std::string contents(static_cast<size_t>(bytes), '\0');
+        input.seekg(0);
+        if (!input.read(contents.data(), bytes)) return;
+        m_annotations.reserve(contents.size() / 96 + 1);
+        const char* cursor = contents.c_str();
+        const auto skipSpace = [&]() {
+            while (std::isspace(static_cast<unsigned char>(*cursor))) ++cursor;
+        };
+        while (true) {
+            skipSpace();
+            if (!*cursor) break;
+            const char* begin = cursor;
+            while (*cursor &&
+                   !std::isspace(static_cast<unsigned char>(*cursor)))
+                ++cursor;
             BoxLabel label;
-            label.type = type;
-            for (int j = 0; j < 7; j++) {
-                input >> label.data[j];
+            label.type.assign(begin, cursor);
+            for (int j = 0; j < 7; ++j) {
+                skipSpace();
+                char* end = nullptr;
+                label.data[j] = std::strtod(cursor, &end);
+                if (end == cursor) return;
+                cursor = end;
             }
             add(new Annotation(label));
         }
-        input.close();
     }
 }
 
@@ -649,6 +669,7 @@ void Annotaions::saveAnnotations(string filename, int mode) {
 
     CVTools::TimeStart();
     std::string ss;
+    ss.reserve(mode == 0 ? m_capacity * 8 : m_annotations.size() * 96);
     if (mode == 0)  // semantic annotation
     {
         for (size_t i = 0; i < m_capacity; ++i) {
@@ -667,11 +688,11 @@ void Annotaions::saveAnnotations(string filename, int mode) {
     }
 
     if (!CVTools::QMappingWriter(filename, static_cast<const void*>(ss.c_str()),
-                                 strlen(ss.c_str()))) {
+                                 ss.size())) {
         CVLog::Warning("save annotation file failed!");
         return;
     }
-    CVLog::Print(
+    CVLog::PrintDebug(
             QString("Save annotation file cost %1 s").arg(CVTools::TimeOff()));
 }
 

@@ -16,7 +16,7 @@
 #include <iostream>
 #include <memory>
 
-#include "common/gguf_weight_quantize.hpp"
+#include "common/simple_gguf_io.hpp"
 #include "tasks/aliked/aliked_common.hpp"
 #include "tasks/aliked/aliked_gpu_ops.hpp"
 #include "tasks/aliked/aliked_stage_bench.hpp"
@@ -1183,8 +1183,10 @@ bool QuantizeAlikedModel(const std::string &input_gguf,
                          const std::string &output_gguf,
                          const std::string &type,
                          std::string *error) {
-    return aicore::common::quantize_gguf_weights(input_gguf, output_gguf, type,
-                                                 error);
+    // The shared quantizer already preserves 1D BN tensors. Detection scores
+    // also need their original weights to keep threshold-selected keypoints.
+    return aicore::common::quantize_simple_gguf_weights(
+            input_gguf, output_gguf, type, error, {"score_head"});
 }
 
 bool DumpAlikedDcnParity(const AlikedExtractionOptions &options,

@@ -1620,20 +1620,22 @@ void AnnotationWindow::createUi() {
     gridPopup->setStyleSheet(QStringLiteral(
             "#grid_settings_popup QLabel, #grid_settings_popup QCheckBox {"
             " color: #1d1d1f; background: transparent; }"
-            "#grid_settings_popup QCheckBox { spacing: 6px; }"
-            "#grid_settings_popup QSpinBox, #grid_settings_popup QComboBox {"
-            " color: #1d1d1f; background: white; border: 1px solid #d2d2d7;"
-            " border-radius: 5px; padding: 4px 8px; min-height: 20px; }"));
+            "#grid_settings_popup QCheckBox { spacing: 6px; }"));
     auto* gridLayout = new QGridLayout(gridPopup);
     gridLayout->setContentsMargins(21, 12, 12, 12);
     gridLayout->setHorizontalSpacing(12);
     gridLayout->setVerticalSpacing(8);
     m_gridSizeSpin = new QSpinBox(gridPopup);
     m_gridSizeSpin->setObjectName(QStringLiteral("AnnotationGridSize"));
+    m_gridSizeSpin->setStyleSheet(
+            chatStyle("workspace_spinbox", false) +
+            QStringLiteral("QSpinBox { color: #1d1d1f; }"));
     m_gridSizeSpin->setRange(5, 1000);
     m_gridSizeSpin->setValue(100);
     m_gridColorCombo = new QComboBox(gridPopup);
     m_gridColorCombo->setObjectName(QStringLiteral("AnnotationGridColor"));
+    m_gridColorCombo->setStyleSheet(
+            chatStyle("workspace_settings_combo", false));
     m_gridColorCombo->addItem(tr("White"), QStringLiteral("white"));
     m_gridColorCombo->addItem(tr("Black"), QStringLiteral("black"));
     m_gridColorCombo->addItem(tr("Red"), QStringLiteral("red"));
@@ -1645,6 +1647,8 @@ void AnnotationWindow::createUi() {
                                 QStringLiteral("white")))));
     m_gridLabelsCheck = new QCheckBox(tr("Show grid labels"), gridPopup);
     m_gridLabelsCheck->setObjectName(QStringLiteral("AnnotationGridLabels"));
+    m_gridLabelsCheck->setStyleSheet(
+            chatStyle("workspace_checkbox_indicator", false));
     gridLayout->addWidget(new QLabel(tr("Size:"), gridPopup), 0, 0);
     gridLayout->addWidget(m_gridSizeSpin, 0, 1);
     gridLayout->addWidget(new QLabel(tr("Color:"), gridPopup), 1, 0);
@@ -2474,7 +2478,7 @@ void AnnotationWindow::createUi() {
             ++m_generation;
             clearAutoLabelingMarks();
             m_canvas->setTool(QStringLiteral("edit"));
-            m_model->setCurrentIndex(-1);
+            m_model->setCurrentIndex(0);
             updateInstruction();
         };
         connect(m_worker, &AnnotationWorker::finished, &dialog,
@@ -6415,12 +6419,22 @@ void AnnotationWindow::applyTheme(const QString& mode) {
         if (source.open(QIODevice::ReadOnly))
             stylesheet = QString::fromUtf8(source.readAll());
     }
-    // The source sets the palette before its application stylesheet, so Qt's
-    // stylesheet polish derives the effective widget roles from the QSS.
-    // Setting the palette afterwards would keep the declared colors and diverge
-    // from the source window.
-    setStyleSheet(QString());
-    setPalette(palette);
+    // Upstream supplies this natural palette application-wide. Styled Qt
+    // children do not inherit a parent's palette, so rebuild only our hierarchy
+    // before QSS polish; the host application's palette remains untouched.
+    m_workspacePalette = palette;
+    QList<QPair<QPointer<QWidget>, QString>> styles;
+    styles.append(qMakePair(QPointer<QWidget>(this), styleSheet()));
+    for (auto* child : findChildren<QWidget*>())
+        styles.append(qMakePair(QPointer<QWidget>(child), child->styleSheet()));
+    for (const auto& item : styles)
+        if (item.first && !item.second.isEmpty())
+            item.first->setStyleSheet(QString());
+    for (const auto& item : styles)
+        if (item.first) item.first->setPalette(palette);
+    for (const auto& item : styles)
+        if (item.first && item.first != this && !item.second.isEmpty())
+            item.first->setStyleSheet(item.second);
     setStyleSheet(stylesheet);
     for (auto* combo : {m_remoteModel, m_remoteTask})
         if (combo)
@@ -6436,12 +6450,15 @@ void AnnotationWindow::applyTheme(const QString& mode) {
         for (auto* button :
              {findChild<QPushButton*>(QStringLiteral("AnnotationRunModel")),
               findChild<QPushButton*>(QStringLiteral("AnnotationModelBrowse")),
-              m_classesFilterButton})
+              m_classesFilterButton}) {
             button->setStyleSheet(chatStyle(
                     button->objectName() == QLatin1String("AnnotationRunModel")
                             ? "workspace_highlight_button"
                             : "workspace_normal_button",
                     dark));
+            button->ensurePolished();
+            button->setMinimumWidth(button->sizeHint().width());
+        }
         updatePromptButtonStyles();
     }
     // The source applies additional per-widget styles after its application
@@ -9731,6 +9748,7 @@ void AnnotationWindow::saveCustomModels() const {
 }
 
 void AnnotationWindow::populateModels() {
+    m_model->addItem(tr("No Model"));
     for (int i = 0; i < aicore_model_count(AICORE_MODEL_FAMILY_DEPTH); ++i) {
         const aicore_model_entry* entry =
                 aicore_model_at(AICORE_MODEL_FAMILY_DEPTH, i);
@@ -10513,13 +10531,13 @@ void AnnotationWindow::refreshQuantizations() {
     m_quant->setCurrentIndex(recommended);
     if (auto* runButton =
                 findChild<QPushButton*>(QStringLiteral("AnnotationRunModel"))) {
-        runButton->setVisible(!geco);
+        runButton->setVisible(hasModel && !geco);
         runButton->setEnabled(hasModel);
     }
     m_remoteModel->setVisible(remote);
     m_remoteTask->setVisible(remote && m_remoteTask->count() > 0);
-    m_quant->setVisible(!remote);
-    m_backend->setVisible(!remote);
+    m_quant->setVisible(hasModel && !remote);
+    m_backend->setVisible(hasModel && !remote);
     for (auto* control : m_modelPanel->findChildren<QWidget*>())
         if (control->property("remoteWidget").isValid()) control->hide();
     if (!remote) {
@@ -10985,6 +11003,19 @@ void AnnotationWindow::dropEvent(QDropEvent* event) {
 }
 
 bool AnnotationWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (event && event->type() == QEvent::Show) {
+        if (auto* widget = qobject_cast<QWidget*>(watched)) {
+            // isAncestorOf stops at child windows. Apply the natural palette
+            // after stylesheet polish, including newly opened workspaces.
+            if (!widget->testAttribute(Qt::WA_SetPalette))
+                for (auto* parent = widget->parentWidget(); parent;
+                     parent = parent->parentWidget())
+                    if (parent == this) {
+                        widget->setPalette(m_workspacePalette);
+                        break;
+                    }
+        }
+    }
     if (m_modelControlsScroll && watched == m_modelControlsScroll->widget() &&
         event &&
         (event->type() == QEvent::LayoutRequest ||

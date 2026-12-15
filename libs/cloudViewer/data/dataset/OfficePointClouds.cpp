@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "redwood/office1-fragments-ply.zip",
-        "c519fe0495b3c731ebe38ae3a227ac25"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "redwood/office1-fragments-ply.zip",
+            "c519fe0495b3c731ebe38ae3a227ac25"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 OfficePointClouds::OfficePointClouds(const std::string& data_root)
-    : DownloadDataset("OfficePointClouds", data_descriptor, data_root) {
+    : DownloadDataset("OfficePointClouds", GetDataDescriptor(), data_root) {
     paths_.reserve(53);
     for (int i = 0; i < 53; ++i) {
         paths_.push_back(GetExtractDir() + "/cloud_bin_" + std::to_string(i) +

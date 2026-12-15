@@ -1,5 +1,12 @@
 # AICore wheel tests
 
+UPN coarse/fine recipes use `GroundingSession.propose()`. The selected model
+test additionally checks padded image rows, zero score/IoU thresholds, all 900
+raw proposals, owned `(900, 4)` boxes and `(900, 1)` logits, invalid parameters,
+and result lifetime after session closure. These checks require an explicit GPU
+backend; implementation and signatures alone do not establish installed-wheel
+or upstream numerical acceptance.
+
 Like Open3D's `python/test/data` and module-specific suites, these tests import
 the installed package and exercise public Python APIs. Install an AICore-enabled
 wheel and the existing `python/requirements_test.txt`. There is no build-tree

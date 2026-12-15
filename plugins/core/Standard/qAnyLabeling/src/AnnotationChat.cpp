@@ -1332,8 +1332,7 @@ public:
                            Qt::AlignVCenter);
             auto* help = new QPushButton(backend);
             help->setObjectName(QString::fromLatin1(name));
-            help->setIcon(
-                    QIcon(":/CC/plugin/qAnyLabeling/images/help-circle.svg"));
+            help->setProperty("annotationIcon", "help-circle");
             help->setIconSize(QSize(14, 14));
             help->setFixedSize(16, 16);
             help->setCursor(Qt::PointingHandCursor);
@@ -1358,16 +1357,22 @@ public:
         visibility->setObjectName("ChatApiKeyVisibility");
         visibility->setCheckable(true);
         visibility->setFixedSize(32, 32);
-        visibility->setIcon(
-                QIcon(":/CC/plugin/qAnyLabeling/images/eye-off.svg"));
+        visibility->setProperty("annotationIcon", "eye-off");
         visibility->setIconSize(QSize(16, 16));
         connect(visibility, &QPushButton::toggled, key,
                 [key = key, visibility](bool visible) {
                     key->setEchoMode(visible ? QLineEdit::Normal
                                              : QLineEdit::Password);
-                    visibility->setIcon(QIcon(
-                            QString(":/CC/plugin/qAnyLabeling/images/%1.svg")
-                                    .arg(visible ? "eye" : "eye-off")));
+                    const QString name = visible ? "eye" : "eye-off";
+                    visibility->setProperty("annotationIcon", name);
+                    const bool dark = visibility->window()
+                                              ->parentWidget()
+                                              ->palette()
+                                              .color(QPalette::Window)
+                                              .lightness() < 128;
+                    auto icon = annotationIcon(name, dark);
+                    icon.addPixmap(icon.pixmap(32, 32), QIcon::Disabled);
+                    visibility->setIcon(icon);
                 });
         secret->addWidget(visibility);
         connection->addLayout(secret);
@@ -1446,6 +1451,7 @@ public:
         parameters->addStretch();
         tabs->addTab(backend, chatTr("Backend"));
         tabs->addTab(generation, chatTr("Generation"));
+        tabs->tabBar()->setExpanding(true);
         outer->addWidget(tabs, 1);
         outer->addWidget(status);
     }
@@ -1685,8 +1691,7 @@ public:
             auto* b = new QPushButton(bubble);
             b->setObjectName(QString("ChatMessage%1").arg(name));
             b->setToolTip(chatTr(title));
-            b->setIcon(QIcon(QString(":/CC/plugin/qAnyLabeling/images/%1.svg")
-                                     .arg(icon)));
+            b->setProperty("annotationIcon", icon);
             b->setIconSize(QSize(16, 16));
             b->setFixedSize(20, 20);
             controls->addWidget(b);
@@ -1730,7 +1735,7 @@ public:
         m_copyReset->setSingleShot(true);
         m_copyReset->setInterval(1000);
         connect(m_copyReset, &QTimer::timeout, this, [this]() {
-            m_copy->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/copy.svg"));
+            m_copy->setIcon(annotationIcon("copy", m_dark));
             setProperty("copyFeedback", false);
         });
         connect(copy, &QPushButton::clicked, this,
@@ -1829,8 +1834,14 @@ public:
             m_roleIcon->setStyleSheet(chatStyle("message_role", dark));
         }
         m_content->setStyleSheet(chatStyle("message_content", dark));
-        for (auto* button : m_buttons)
+        for (auto* button : m_buttons) {
             button->setStyleSheet(chatStyle("message_button", dark));
+            button->setIcon(annotationIcon(
+                    button == m_copy && property("copyFeedback").toBool()
+                            ? QStringLiteral("check")
+                            : button->property("annotationIcon").toString(),
+                    dark));
+        }
         // The native plain-text editor preserves the source's input contract;
         // adapt only the source selector to its Qt widget type.
         QString editor = chatStyle("message_editor", dark);
@@ -1865,7 +1876,7 @@ private:
     void copyContent(bool feedback) {
         QApplication::clipboard()->setText(m_text);
         if (feedback) {
-            m_copy->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/check.svg"));
+            m_copy->setIcon(annotationIcon("check", m_dark));
             setProperty("copyFeedback", true);
             m_copyReset->start();
         }
@@ -1968,8 +1979,7 @@ public:
             auto* button = new QPushButton(preview);
             button->setObjectName(name);
             button->setFixedSize(32, 32);
-            button->setIcon(
-                    QIcon(":/CC/plugin/qAnyLabeling/images/" + icon + ".svg"));
+            button->setProperty("annotationIcon", icon);
             return button;
         };
         auto* previous = mediaButton("ChatPreviousImage", "arrow-left");
@@ -1986,16 +1996,27 @@ public:
         navigation->addWidget(importExport);
         navigation->addStretch();
         navigation->addWidget(next);
-        m_mediaButtons = {previous, next, m_autoRun, importExport};
+        m_mediaButtons = {previous, next};
         for (auto* button : m_mediaButtons) button->setVisible(false);
+        m_autoRun->hide();
+        importExport->hide();
         connect(previous, &QPushButton::clicked, this,
                 [navigate]() { navigate(-1); });
         connect(next, &QPushButton::clicked, this,
                 [navigate]() { navigate(1); });
-        connect(image, &QPushButton::clicked, this,
-                [openMedia]() { openMedia(false); });
+        connect(image, &QPushButton::clicked, this, [this, openMedia]() {
+            openMedia(false);
+            if (!m_source().path.isEmpty()) sourceChanged();
+        });
         connect(folder, &QPushButton::clicked, this,
-                [openMedia]() { openMedia(true); });
+                [this, openMedia, importExport]() {
+                    openMedia(true);
+                    if (!m_files().isEmpty()) {
+                        sourceChanged();
+                        m_autoRun->show();
+                        importExport->show();
+                    }
+                });
         // The source groups dataset actions behind one "Dataset Operations"
         // dialog; chat JSON history moves there so no entry is lost.
         auto* operations = new QDialog(this);
@@ -2116,7 +2137,7 @@ public:
         // Upstream shows no button tooltips; the streaming state and its
         // tests read the Send tooltip.
         m_send->setToolTip(chatTr("Send"));
-        clear->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/eraser.svg"));
+        clear->setProperty("annotationIcon", "eraser");
         clear->installEventFilter(this);
         connect(m_input, &QTextEdit::textChanged, this, [this]() {
             resizeInput();
@@ -2253,7 +2274,7 @@ public:
             m_service->client->cancel();
             m_history = {};
             m_partial.clear();
-            persist();
+            m_write(m_source(), m_history);
             updateSendState();
             render();
         });
@@ -2292,6 +2313,7 @@ public:
             }
             m_service->client->cancel();
             m_partial.clear();
+            m_current = m_source();
             m_history = json.array();
             persist();
             updateSendState();
@@ -2305,7 +2327,8 @@ public:
         m_ready = true;
         applyChatStyles();
         resizeInput();
-        sourceChanged();
+        m_service->status->setText(
+                m_service->status->property("configurationError").toString());
     }
     void sourceChanged() {
         cancelBatch();
@@ -2430,12 +2453,25 @@ private:
             tabs->setStyleSheet(chatStyle("tab_widget", dark));
             tabs->tabBar()->setStyleSheet(chatStyle("settings_tabs", dark));
         }
-        for (auto* button : findChildren<QPushButton*>())
+        for (auto* button : findChildren<QPushButton*>()) {
             button->setStyleSheet(chatStyle(
                     button->objectName().startsWith("ChatProviderButton_")
                             ? "provider_button"
                             : "button",
                     dark));
+            const QString name = button->property("annotationIcon").toString();
+            if (!name.isEmpty()) {
+                auto icon = annotationIcon(
+                        name, dark,
+                        name == "help-circle"
+                                ? "pointcloud_theme_text_secondary"
+                                : "pointcloud_theme_text");
+                if (name == "help-circle" ||
+                    button->objectName() == "ChatApiKeyVisibility")
+                    icon.addPixmap(icon.pixmap(32, 32), QIcon::Disabled);
+                button->setIcon(icon);
+            }
+        }
         for (const char* name :
              {"api_help_btn", "api_key_help_btn", "model_help_btn"})
             if (auto* help = findChild<QPushButton*>(name))
@@ -2445,6 +2481,7 @@ private:
         apply("ChatClear", "send_button");
         for (auto* message : m_messageViews)
             if (message) message->applyStyles(dark);
+        updateSendState();
         m_styling = false;
     }
     void resizeInput() {
@@ -2462,9 +2499,10 @@ private:
         m_send->setEnabled(
                 !m_batchActive &&
                 (streaming || !m_input->toPlainText().trimmed().isEmpty()));
-        m_send->setIcon(
-                QIcon(streaming ? ":/CC/plugin/qAnyLabeling/images/stop.svg"
-                                : ":/CC/plugin/qAnyLabeling/images/send.svg"));
+        const bool dark =
+                parentWidget()->palette().color(QPalette::Window).lightness() <
+                128;
+        m_send->setIcon(annotationIcon(streaming ? "stop" : "send", dark));
         m_send->setToolTip(chatTr(streaming ? "Stop" : "Send"));
     }
     void stopGeneration() {
@@ -3005,8 +3043,7 @@ public:
         };
         auto* refreshButton = new QPushButton(left);
         refreshButton->setObjectName("VQARefresh");
-        refreshButton->setIcon(
-                QIcon(":/CC/plugin/qAnyLabeling/images/refresh.svg"));
+        refreshButton->setIcon(panelIcon("refresh.svg"));
         refreshButton->setIconSize(QSize(16, 16));
         refreshButton->setFixedSize(28, 28);
         refreshButton->setToolTip(chatTr("Refresh Data"));
@@ -3014,7 +3051,7 @@ public:
         header->addWidget(refreshButton);
         auto* toggle = new QPushButton(left);
         toggle->setObjectName("VQAToggleSidebar");
-        toggle->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/sidebar.svg"));
+        toggle->setIcon(panelIcon("sidebar.svg"));
         toggle->setIconSize(QSize(16, 16));
         toggle->setFixedSize(28, 28);
         toggle->setToolTip(chatTr("Toggle Sidebar"));
@@ -3194,7 +3231,9 @@ public:
         scroll->setWidget(components);
         layout->addWidget(scroll, 1);
         layout->addLayout(navigation);
-        splitter->setSizes({600, 600});
+        splitter->setSizes({580, 580});
+        splitter->setStretchFactor(0, 1);
+        splitter->setStretchFactor(1, 1);
         QSettings saved;
         m_config = QJsonDocument::fromJson(
                            saved.value("qAnyLabeling/vqa/components")
@@ -3305,6 +3344,18 @@ protected:
             });
         }
     }
+    void resizeEvent(QResizeEvent* event) override {
+        QDialog::resizeEvent(event);
+        const QSize defaults(1200, 700);
+        if (event->size().width() > defaults.width() ||
+            event->size().height() > defaults.height()) {
+            m_enlarged = true;
+        } else {
+            if (m_enlarged) resize(defaults);
+            m_enlarged = false;
+        }
+        if (m_preview) updatePreview();
+    }
     bool eventFilter(QObject* object, QEvent* event) override {
         if (object == m_preview && event->type() == QEvent::Resize)
             updatePreview();
@@ -3331,6 +3382,23 @@ protected:
     }
 
 private:
+    QIcon panelIcon(const QString& name) const {
+        QPixmap pixmap =
+                QIcon(QStringLiteral(":/CC/plugin/qAnyLabeling/images/") + name)
+                        .pixmap(QSize(32, 32));
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        painter.fillRect(
+                pixmap.rect(),
+                QColor(chatStyle("pointcloud_theme_text_secondary", dark)));
+        painter.end();
+        QIcon icon;
+        icon.addPixmap(pixmap, QIcon::Normal);
+        icon.addPixmap(pixmap, QIcon::Disabled);
+        return icon;
+    }
+
     void applyStyles() {
         if (!m_ready || m_styling) return;
         m_styling = true;
@@ -3567,13 +3635,12 @@ private:
     void refreshSource() {
         const auto source = m_source();
         if (source.path == m_current.path &&
-            source.generation == m_current.generation)
+            source.generation == m_current.generation) {
+            updateNavigation();
             return;
+        }
         cancelRequest();
         m_current = source;
-        m_filename->setText(source.path.isEmpty()
-                                    ? chatTr("No image loaded")
-                                    : QFileInfo(source.path).fileName());
         updatePreview();
         updateNavigation();
         loadValues();
@@ -3591,11 +3658,21 @@ private:
     void updateNavigation() {
         const auto files = m_files();
         const int index = files.indexOf(m_current.path);
+        QString title = m_current.path.isEmpty()
+                                ? chatTr("No image loaded")
+                                : QFileInfo(m_current.path).fileName();
+        if (!m_current.path.isEmpty() && !files.isEmpty())
+            title += QStringLiteral(" (%1/%2)")
+                             .arg(index >= 0 ? index + 1 : 1)
+                             .arg(index >= 0 ? files.size() : 1);
+        m_filename->setText(title);
         m_previous->setEnabled(index > 0);
         m_next->setEnabled(index >= 0 && index + 1 < files.size());
         m_pageValidator->setRange(1,
                                   std::max(1, static_cast<int>(files.size())));
-        m_page->setText(QString::number(index >= 0 ? index + 1 : 1));
+        m_page->setText(m_current.path.isEmpty()
+                                ? QStringLiteral("0")
+                                : QString::number(index >= 0 ? index + 1 : 1));
     }
     void loadValues() {
         const auto values = m_current.document.value("vqaData").toObject();
@@ -3642,11 +3719,9 @@ private:
             title->setObjectName("VQAComponentHeading");
             heading->addWidget(title);
             heading->addStretch();
-            const auto panelButton = [group](const char* icon) {
+            const auto panelButton = [this, group](const char* icon) {
                 auto* button = new QPushButton(group);
-                button->setIcon(QIcon(
-                        QStringLiteral(":/CC/plugin/qAnyLabeling/images/") +
-                        icon));
+                button->setIcon(panelIcon(QString::fromLatin1(icon)));
                 button->setIconSize(QSize(16, 16));
                 button->setFixedSize(28, 28);
                 return button;
@@ -4111,6 +4186,7 @@ private:
     QVector<Component> m_components;
     QString m_pendingTitle;
     bool m_updating = false;
+    bool m_enlarged = false;
     bool m_ready = false;
     bool m_styling = false;
     bool m_stylePending = false;

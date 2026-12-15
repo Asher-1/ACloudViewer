@@ -32,6 +32,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLineF>
+#include <QLinearGradient>
 #include <QListView>
 #include <QListWidget>
 #include <QMenu>
@@ -117,9 +118,11 @@ bool classifierIsPoint(const AnnotationShape& shape) {
 // dragging, focuses the selected object and can mask its background.
 class ClassifierPreview final : public QLabel {
 public:
-    explicit ClassifierPreview(QWidget* parent) : QLabel(parent) {
+    explicit ClassifierPreview(QWidget* parent, bool dark)
+        : QLabel(parent), m_dark(dark) {
         setAlignment(Qt::AlignCenter);
-        setMinimumSize(400, 400);
+        setMinimumSize(1, 1);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     }
 
     void setImage(const QImage& image) {
@@ -187,7 +190,22 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QLinearGradient background(frame.topLeft(), frame.bottomRight());
+        QColor top(chatStyle("cls_theme_background_secondary", m_dark));
+        top.setAlpha(220);
+        QColor bottom(chatStyle("cls_theme_surface", m_dark));
+        bottom.setAlpha(180);
+        background.setColorAt(0, top);
+        background.setColorAt(1, bottom);
+        painter.setBrush(background);
+        painter.setPen(QPen(QColor(chatStyle("cls_theme_border", m_dark)), 1));
+        painter.drawRoundedRect(frame, 24, 24);
+        if (m_image.isNull()) return;
         const QRectF target = imageRect();
+        QPainterPath clip;
+        clip.addRoundedRect(m_multitask ? viewportRect() : target, 18, 18);
+        painter.setClipPath(clip);
         const QTransform transform = objectTransform();
         const QPainterPath mask = maskPath(transform);
         if (mask.isEmpty()) {
@@ -201,7 +219,6 @@ protected:
             painter.restore();
         }
         if (m_shapes.isEmpty() || target.isEmpty()) return;
-        painter.setClipRect(target, Qt::IntersectClip);
         for (int index = 0; index < m_shapes.size(); ++index) {
             const AnnotationShape& shape = m_shapes.at(index);
             if (!shape.visible || (m_selected >= 0 && index != m_selected))
@@ -226,6 +243,7 @@ protected:
                 painter.drawEllipse(transform.map(point), 3, 3);
         }
         if (!m_multitask || !m_showLabels || m_selected >= 0) return;
+        painter.setClipping(false);
         // Upstream paint_object_labels: the category tag of every object
         // while "All objects" is selected.
         const QFontMetrics metrics = fontMetrics();
@@ -332,6 +350,7 @@ protected:
     }
 
 private:
+    const bool m_dark;
     // The 10.5 px viewport margin of the upstream image area.
     QRectF viewportRect() const {
         return QRectF(rect()).adjusted(10.5, 10.5, -10.5, -10.5);
@@ -577,7 +596,7 @@ void AnnotationWindow::openImageClassifier() {
     imageContainer->setStyleSheet(style("cls_image_container"));
     auto* imageContainerLayout = new QVBoxLayout(imageContainer);
     imageContainerLayout->setContentsMargins(8, 8, 8, 8);
-    auto* preview = new ClassifierPreview(imageContainer);
+    auto* preview = new ClassifierPreview(imageContainer, dark);
     preview->setObjectName(QStringLiteral("ClassifierPreview"));
     imageContainerLayout->addWidget(preview, 1);
     // Selected categories below the preview; hidden while none is selected.
@@ -687,6 +706,7 @@ void AnnotationWindow::openImageClassifier() {
     search->setObjectName(QStringLiteral("ClassifierSearch"));
     search->setPlaceholderText(tr("Search categories..."));
     search->setClearButtonEnabled(true);
+    search->setStyleSheet(style("workspace_dock"));
     categoryRowLayout->addWidget(categoryTitle);
     categoryRowLayout->addWidget(search, 1);
     controls->addWidget(categoryRow, 2, 0, 1, 3);
@@ -935,6 +955,30 @@ void AnnotationWindow::openImageClassifier() {
         }
     };
     std::function<void()> refresh;
+    auto updateFilename = [&]() {
+        if (m_imagePath.isEmpty()) {
+            filename->setText(tr("No image loaded"));
+            return;
+        }
+        QString title = QFileInfo(m_imagePath).fileName();
+        const int row = m_files->currentRow();
+        if (row >= 0 &&
+            m_files->item(row)->data(Qt::UserRole).toString() == m_imagePath)
+            title += QStringLiteral(" (%1/%2)")
+                             .arg(row + 1)
+                             .arg(m_files->count());
+        if (!multitask) {
+            const auto flags =
+                    m_document.value(QStringLiteral("flags")).toObject();
+            const bool labeled = std::any_of(
+                    labels.cbegin(), labels.cend(), [&](const QString& label) {
+                        return flags.value(label).toBool();
+                    });
+            title += labeled ? QStringLiteral(" \u2705")
+                             : QStringLiteral(" \u274c");
+        }
+        filename->setText(title);
+    };
     auto writeFlags = [&]() {
         if (updating || m_imagePath.isEmpty() || m_sidecarBlocked) return;
         QJsonObject flags;
@@ -951,6 +995,7 @@ void AnnotationWindow::openImageClassifier() {
                 selected.append(box->property("category").toString());
         overlay->setText(selected.join(QStringLiteral(", ")));
         overlay->setVisible(!selected.isEmpty());
+        updateFilename();
     };
     auto rebuild = [&]() {
         for (QCheckBox* box : boxes) delete box;
@@ -1287,9 +1332,7 @@ void AnnotationWindow::openImageClassifier() {
         for (QCheckBox* box : boxes)
             box->setChecked(
                     flags.value(box->property("category").toString()).toBool());
-        filename->setText(m_imagePath.isEmpty()
-                                  ? tr("No image loaded")
-                                  : QFileInfo(m_imagePath).fileName());
+        updateFilename();
         preview->setImage(m_image);
         QStringList selected;
         for (const QString& label : labels)
@@ -1492,6 +1535,7 @@ void AnnotationWindow::openImageClassifier() {
     connect(multitaskButton, &QPushButton::toggled, &dialog, [&](bool on) {
         multitask = on;
         applyMode();
+        updateFilename();
         if (on) refreshObjects();
     });
     connect(loadAttributes, &QPushButton::clicked, &dialog, [&]() {

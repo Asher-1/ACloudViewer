@@ -414,8 +414,8 @@ void HashClearInt3(benchmark::State& state,
 
         hashmap.Clear();
 
-        state.PauseTiming();
         cuda::Synchronize(device);
+        state.PauseTiming();
 
         s = hashmap.Size();
         if (s != 0) {

@@ -239,7 +239,7 @@ void MeasureLayout(benchmark::State& state, Operation operation) {
             info.selectedIds = ids;
             selection.addActorInfo(info);
         }
-        std::vector<double> samples;
+        SampleRecorder samples;
         for (auto _ : state) {
             const auto start = Clock::now();
             if (operation == Operation::Split) {
@@ -296,12 +296,12 @@ void MeasureLayout(benchmark::State& state, Operation operation) {
                     }
                 }
             }
-            samples.push_back(Milliseconds(start));
+            samples.Add(Milliseconds(start));
         }
         for (auto& highlighter : highlighters)
             highlighter->prepareForShutdown();
         state.counters["views"] = count;
-        RecordSamples(state, samples, count);
+        samples.Record(state, count);
     } catch (const std::exception& error) {
         state.SkipWithError(error.what());
     }

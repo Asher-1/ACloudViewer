@@ -354,6 +354,7 @@ ggml_tensor *Attention(ggml_context *context,
     ggml_tensor *value_transposed =
             ggml_cont(context, ggml_permute(context, value, 1, 0, 2, 3));
     ggml_tensor *output = ggml_mul_mat(context, value_transposed, scores);
+    ggml_mul_mat_set_prec(output, GGML_PREC_F32);
     return ggml_cont(context, ggml_permute(context, output, 0, 2, 1, 3));
 }
 
@@ -741,10 +742,11 @@ public:
             ggml_build_forward_expand(graph, device_mutual1);
             ggml_build_forward_expand(graph, device_best_score0);
         }
-        if (backend_.is_vulkan()) {
-            // RealizeWeights supplies F32 operands on Vulkan. F32 accumulation
-            // alone still permits F16 operand conversion, perturbing matching
-            // assignment scores even when the matched indices agree.
+        if (!backend_.is_cpu()) {
+            // RealizeWeights supplies F32 operands on accelerator backends. F32
+            // accumulation alone still permits F16 operand conversion,
+            // perturbing matching assignment scores even when the matched
+            // indices agree.
             for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
                 ggml_tensor *node = ggml_graph_node(graph, i);
                 if (node->op == GGML_OP_MUL_MAT) {
@@ -993,26 +995,22 @@ private:
     }
 
     bool RealizeWeights() {
-        // Widen F16 weights on CPU/Vulkan and dequantize Q8 on GPU backends.
-        // The Vulkan graph's strict F32 matmuls then retain F32 operands as
+        // Widen F16 and dequantize Q8 once on every backend.
+        // The graph's strict F32 matmuls then retain F32 operands as
         // well as accumulators. This cannot recover precision lost when the
         // model weights were quantized; original-model accuracy is a separate
         // validation gate for each asset and backend.
         bool expand_f16_for_backend = false;
         bool dequant_q8_for_backend = false;
-        const bool is_cpu = backend_.is_cpu();
-        const std::string &dev = backend_.device;
-        const bool is_vulkan = dev.find("Vulkan") != std::string::npos ||
-                               dev.find("vulkan") != std::string::npos;
         for (int64_t i = 0; i < file_.TensorCount(); ++i) {
             const ggml_tensor *tensor =
                     ggml_get_tensor(file_.Context(), file_.TensorName(i));
             const bool is_f16 = tensor->type == GGML_TYPE_F16;
             const bool is_q8 = tensor->type == GGML_TYPE_Q8_0;
-            if (is_f16 && (is_cpu || is_vulkan)) {
+            if (is_f16) {
                 expand_f16_for_backend = true;
             }
-            if (is_q8 && !is_cpu) {
+            if (is_q8) {
                 dequant_q8_for_backend = true;
             }
         }

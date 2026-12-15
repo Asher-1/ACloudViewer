@@ -1,0 +1,360 @@
+diff --git a/include/ggml.h b/include/ggml.h
+index 42022a5..b60f6ff 100644
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -461,6 +461,16 @@ extern "C" {
+         GGML_HINT_STRICT_F32       = 3,
+         // CUDA dot product in increasing K order, one rounded FMA per term.
+         GGML_HINT_SERIAL_F32       = 4,
++        // F32-compute cuBLAS GEMM keeps strict F32 operands (no TF32 input
++        // rounding) without changing kernel routing; backends without TF32
++        // ignore the hint.
++        GGML_HINT_F32_NO_TF32      = 5,
++        // CPU F32 operands: use the existing vector-dot reduction, not SGEMM.
++        GGML_HINT_CPU_F32_VEC_DOT  = 6,
++        // Original ONNX F32 arithmetic; only explicitly supported CUDA nodes.
++        GGML_HINT_ONNX_F32         = 7,
++        // ONNX CUDA SkipLayerNorm reduction and affine order, 1024-wide F32 rows.
++        GGML_HINT_ONNX_SKIP_F32    = 8,
+     };
+ 
+     // model file types
+@@ -628,6 +638,8 @@ extern "C" {
+         GGML_OP_SPARSE_GATHER,
+         GGML_OP_SPARSE_SCATTER_ADD,
+ 
++        GGML_OP_BATCH_NORM,
++
+         GGML_OP_COUNT,
+     };
+ 
+@@ -1084,7 +1096,7 @@ extern "C" {
+             struct ggml_context * ctx,
+             struct ggml_tensor  * a);
+ 
+-    // Select arithmetic policy explicitly for SIN, COS, LOG and the SILU/TANH
++    // Select arithmetic policy explicitly for SIN, COS, LOG, DIV, SQRT and SILU/TANH
+     // unary ops. STRICT_F32 makes CUDA evaluate contiguous F32 data with the
+     // precise libdevice functions and IEEE division PyTorch's kernels use
+     // (sinf, cosf, logf, tanhf, x / (1 + expf(-x))), unfused; other
+@@ -1446,6 +1458,9 @@ GGML_API void ggml_sum_rows_set_hint(struct ggml_tensor * a, enum ggml_op_hint h
+     // STRICT_F32 uses the PyTorch vectorized Welford LayerNorm on CUDA and
+     // fuses a directly following MUL/ADD affine; other cases are unchanged.
+     GGML_API void ggml_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint);
++    // STRICT_F32 selects the pinned scalar RMS-norm accumulation order for
++    // llama LLM greedy parity; owner-scoped through the task eval callback.
++    GGML_API void ggml_rms_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint);
+ 
+     GGML_API struct ggml_tensor * ggml_rms_norm(
+             struct ggml_context * ctx,
+@@ -1471,6 +1486,9 @@ GGML_API void ggml_sum_rows_set_hint(struct ggml_tensor * a, enum ggml_op_hint h
+             int                   n_groups,
+             float                 eps);
+ 
++    // STRICT_F32 selects scalar CUDA Welford and its channel affine epilogue.
++    GGML_API void ggml_group_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint);
++
+     // l2 normalize along rows
+     // used in rwkv v7
+     GGML_API struct ggml_tensor * ggml_l2_norm(
+@@ -1563,6 +1581,11 @@ GGML_API void ggml_l2_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hi
+             enum ggml_op_hint    hint);
+     GGML_API enum ggml_op_hint ggml_mul_mat_get_hint(const struct ggml_tensor * a);
+ 
++    // Optimization hint only: preserve ADD semantics and separate GELU on unfused backends.
++    #define GGML_EPILOGUE_GELU 0x1
++    GGML_API void ggml_elementwise_set_epilogue_hint(struct ggml_tensor * a, int32_t epilogue);
++    GGML_API int32_t ggml_elementwise_get_epilogue_hint(const struct ggml_tensor * a);
++
+     // indirect matrix multiplication
+     //
+     // [TAG_MUL_MAT_ID_DUPLICATE_ID]
+@@ -1800,6 +1823,15 @@ GGML_API void ggml_l2_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hi
+             struct ggml_tensor  * a,  // data
+             struct ggml_tensor  * b); // row indices
+ 
++    // ggml_get_rows with an explicit result type (e.g. F16 to keep gathered
++    // activations half-width). Backend support varies: CUDA handles F32/F16/
++    // BF16/I32 results; the CPU path only supports the ggml_get_rows default.
++    GGML_API struct ggml_tensor * ggml_get_rows_typed(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * a,  // data
++            struct ggml_tensor  * b,  // row indices
++            enum ggml_type        type); // result type
++
+     // Sparse convolution lowering primitive (OpenPCDet-GGML AICore port).
+     //
+     // a     [n_channels, n_input]
+@@ -1872,6 +1904,19 @@ GGML_API void ggml_l2_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hi
+             struct ggml_tensor  * b,  // source
+             struct ggml_tensor  * c); // row indices
+ 
++    // Inference BatchNorm with original running statistics, without folding
++    // scale into a convolution: fma(gamma * (x - mean), rsqrt(var + eps), beta).
++    // All inputs are contiguous F32. x is [W,H,C,N]; the four parameter
++    // vectors have C elements and epsilon has one element. Result matches x.
++    GGML_API struct ggml_tensor * ggml_batch_norm(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * x,
++            struct ggml_tensor  * gamma,
++            struct ggml_tensor  * beta,
++            struct ggml_tensor  * mean,
++            struct ggml_tensor  * var,
++            struct ggml_tensor  * epsilon);
++
+     GGML_API struct ggml_tensor * ggml_diag(
+         struct ggml_context     * ctx,
+         struct ggml_tensor      * a);
+diff --git a/src/ggml-cpu/ggml-cpu.c b/src/ggml-cpu/ggml-cpu.c
+index 7b3dc2c..2250733 100644
+--- a/src/ggml-cpu/ggml-cpu.c
++++ b/src/ggml-cpu/ggml-cpu.c
+@@ -1304,6 +1304,8 @@ void ggml_compute_forward_mul_mat(
+     const int64_t r3 = ne13 / ne03;
+ 
+     const bool src1_cont = ggml_is_contiguous(src1);
++    const bool vector_f32 = hint == GGML_HINT_CPU_F32_VEC_DOT;
++    GGML_ASSERT(!vector_f32 || (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32));
+ 
+     /* rfdetr.cpp patch: merge per-broadcast llamafile_sgemm calls when src0
+      * is unbroadcasted along a dim and src1/dst pack that dim contiguously.
+@@ -1315,7 +1317,7 @@ void ggml_compute_forward_mul_mat(
+      * thread utilization on small N strictly dominate the actual FMA work.
+      * Folding the 16 windows into a single N=1616 call gives 4-5x speedup on
+      * those shapes (see git log for measurements). */
+-    if (!params->use_ref && src1_cont && strcmp(dst->name, "relateanything_matmul") != 0 &&
++    if (!params->use_ref && !vector_f32 && src1_cont && strcmp(dst->name, "relateanything_matmul") != 0 &&
+         strncmp(dst->name, "instantmesh_cpu_matmul_", sizeof("instantmesh_cpu_matmul_") - 1) != 0) {
+         const size_t ts_src0 = ggml_type_size(src0->type);
+         const size_t ts_src1 = ggml_type_size(src1->type);
+@@ -1455,7 +1457,7 @@ UseGgmlGemm1:;
+     ggml_barrier(params->threadpool);
+ 
+ #if GGML_USE_LLAMAFILE
+-    if (!params->use_ref && src1->type != vec_dot_type && strcmp(dst->name, "relateanything_matmul") != 0 &&
++    if (!params->use_ref && !vector_f32 && src1->type != vec_dot_type && strcmp(dst->name, "relateanything_matmul") != 0 &&
+         strncmp(dst->name, "instantmesh_cpu_matmul_", sizeof("instantmesh_cpu_matmul_") - 1) != 0) {
+         const void* wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+         const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+@@ -1978,6 +1980,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
+             {
+                 ggml_compute_forward_rms_norm_back(params, tensor);
+             } break;
++        case GGML_OP_BATCH_NORM:
++            {
++                ggml_compute_forward_batch_norm(params, tensor);
++            } break;
+         case GGML_OP_GROUP_NORM:
+             {
+                 ggml_compute_forward_group_norm(params, tensor);
+@@ -2501,6 +2507,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
+         case GGML_OP_DIV:
+         case GGML_OP_POW:
+         case GGML_OP_NORM:
++        case GGML_OP_BATCH_NORM:
+         case GGML_OP_RMS_NORM:
+         case GGML_OP_RMS_NORM_BACK:
+         case GGML_OP_L2_NORM:
+diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
+index 8804f01..bf0b099 100644
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -12845,3 +12845,22 @@ void ggml_compute_forward_lightning_indexer(
+         }
+     }
+ }
++
++void ggml_compute_forward_batch_norm(const ggml_compute_params * params, ggml_tensor * dst) {
++    const float * x = (const float *) dst->src[0]->data;
++    const float * gamma = (const float *) dst->src[1]->data;
++    const float * beta = (const float *) dst->src[2]->data;
++    const float * mean = (const float *) dst->src[3]->data;
++    const float * var = (const float *) dst->src[4]->data;
++    const float eps = *(const float *) dst->src[5]->data;
++    float * y = (float *) dst->data;
++    const int64_t spatial = dst->ne[0] * dst->ne[1];
++    const int64_t n = ggml_nelements(dst);
++    const int64_t block = (n + params->nth - 1) / params->nth;
++    const int64_t end = std::min(n, (params->ith + 1) * block);
++    for (int64_t i = params->ith * block; i < end; ++i) {
++        const int64_t c = (i / spatial) % dst->ne[2];
++        const float inv = 1.0f / sqrtf(var[c] + eps);
++        y[i] = fmaf(gamma[c] * (x[i] - mean[c]), inv, beta[c]);
++    }
++}
+diff --git a/src/ggml-cpu/ops.h b/src/ggml-cpu/ops.h
+index c3ac90a..74f0a68 100644
+--- a/src/ggml-cpu/ops.h
++++ b/src/ggml-cpu/ops.h
+@@ -45,6 +45,7 @@ void ggml_compute_forward_norm(const struct ggml_compute_params * params, struct
+ void ggml_compute_forward_rms_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_rms_norm_mul_fused(const struct ggml_compute_params * params, struct ggml_tensor * dst_rms_norm, struct ggml_tensor * dst_mul);
+ void ggml_compute_forward_rms_norm_back(const struct ggml_compute_params * params, struct ggml_tensor * dst);
++void ggml_compute_forward_batch_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_group_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_l2_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_out_prod(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+diff --git a/src/ggml.c b/src/ggml.c
+index cdb08d5..625680a 100644
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -1117,9 +1117,10 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
+     "GRID_SAMPLE",
+     "SPARSE_GATHER",
+     "SPARSE_SCATTER_ADD",
++    "BATCH_NORM",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 108, "GGML_OP_COUNT != 108");
++static_assert(GGML_OP_COUNT == 109, "GGML_OP_COUNT != 109");
+ 
+ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "none",
+@@ -1239,9 +1240,10 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "grid_sample(x,g)",
+     "sparse_gather(x)",
+     "sparse_scatter_add(x)",
++    "batch_norm(x, gamma, beta, mean, var, epsilon)",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 108, "GGML_OP_COUNT != 108");
++static_assert(GGML_OP_COUNT == 109, "GGML_OP_COUNT != 109");
+ 
+ static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
+ 
+@@ -2526,14 +2528,20 @@ struct ggml_tensor * ggml_cos_inplace(
+ }
+ 
+ void ggml_elementwise_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
++    if (hint == GGML_HINT_ONNX_F32) {
++        GGML_ASSERT(a->op == GGML_OP_UNARY && ggml_get_unary_op(a) == GGML_UNARY_OP_GELU_ERF);
++        ggml_set_op_params_i32(a, 1, (int32_t) hint);
++        return;
++    }
+     GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
+-    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG) {
++    if (a->op == GGML_OP_SIN || a->op == GGML_OP_COS || a->op == GGML_OP_LOG || a->op == GGML_OP_DIV || a->op == GGML_OP_SQRT) {
+         ggml_set_op_params_i32(a, 0, (int32_t) hint);
+         return;
+     }
+     GGML_ASSERT(a->op == GGML_OP_UNARY &&
+         (ggml_get_unary_op(a) == GGML_UNARY_OP_SILU || ggml_get_unary_op(a) == GGML_UNARY_OP_TANH ||
+-         ggml_get_unary_op(a) == GGML_UNARY_OP_EXP || ggml_get_unary_op(a) == GGML_UNARY_OP_GELU));
++         ggml_get_unary_op(a) == GGML_UNARY_OP_EXP || ggml_get_unary_op(a) == GGML_UNARY_OP_GELU ||
++         ggml_get_unary_op(a) == GGML_UNARY_OP_GELU_ERF));
+     ggml_set_op_params_i32(a, 1, (int32_t) hint); // after the unary op id
+ }
+ 
+@@ -3234,6 +3242,13 @@ struct ggml_tensor * ggml_norm_inplace(
+ 
+ void ggml_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
+     GGML_ASSERT(a->op == GGML_OP_NORM);
++    GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32 ||
++                hint == GGML_HINT_ONNX_F32 || hint == GGML_HINT_ONNX_SKIP_F32);
++    ggml_set_op_params_i32(a, 1, (int32_t) hint);
++}
++
++void ggml_rms_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
++    GGML_ASSERT(a->op == GGML_OP_RMS_NORM);
+     GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
+     ggml_set_op_params_i32(a, 1, (int32_t) hint);
+ }
+@@ -3322,6 +3337,12 @@ struct ggml_tensor * ggml_group_norm_inplace(
+     return ggml_group_norm_impl(ctx, a, n_groups, eps, true);
+ }
+ 
++void ggml_group_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
++    GGML_ASSERT(a->op == GGML_OP_GROUP_NORM);
++    GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
++    ggml_set_op_params_i32(a, 2, (int32_t) hint);
++}
++
+ // ggml_l2_norm
+ 
+ static struct ggml_tensor * ggml_l2_norm_impl(
+@@ -3470,6 +3491,17 @@ enum ggml_op_hint ggml_mul_mat_get_hint(const struct ggml_tensor * a) {
+     return (enum ggml_op_hint) ggml_get_op_params_i32(a, 1);
+ }
+ 
++void ggml_elementwise_set_epilogue_hint(struct ggml_tensor * a, int32_t epilogue) {
++    GGML_ASSERT(a && a->op == GGML_OP_ADD);
++    GGML_ASSERT(epilogue == 0 || epilogue == GGML_EPILOGUE_GELU);
++    ggml_set_op_params_i32(a, 2, epilogue);
++}
++
++int32_t ggml_elementwise_get_epilogue_hint(const struct ggml_tensor * a) {
++    GGML_ASSERT(a && a->op == GGML_OP_ADD);
++    return ggml_get_op_params_i32(a, 2);
++}
++
+ // ggml_mul_mat_id
+ 
+ /*
+@@ -4050,16 +4082,24 @@ struct ggml_tensor * ggml_get_rows(
+         struct ggml_context * ctx,
+         struct ggml_tensor  * a,
+         struct ggml_tensor  * b) {
+-    GGML_ASSERT(a->ne[2] == b->ne[1]);
+-    GGML_ASSERT(a->ne[3] == b->ne[2]);
+-    GGML_ASSERT(b->ne[3] == 1);
+-    GGML_ASSERT(b->type == GGML_TYPE_I32);
+-
+     // TODO: implement non F32 return
+     enum ggml_type type = GGML_TYPE_F32;
+     if (a->type == GGML_TYPE_I32) {
+         type = a->type;
+     }
++    return ggml_get_rows_typed(ctx, a, b, type);
++}
++
++struct ggml_tensor * ggml_get_rows_typed(
++        struct ggml_context * ctx,
++        struct ggml_tensor  * a,
++        struct ggml_tensor  * b,
++        enum ggml_type        type) {
++    GGML_ASSERT(a->ne[2] == b->ne[1]);
++    GGML_ASSERT(a->ne[3] == b->ne[2]);
++    GGML_ASSERT(b->ne[3] == 1);
++    GGML_ASSERT(b->type == GGML_TYPE_I32);
++
+     struct ggml_tensor * result = ggml_new_tensor_4d(ctx, type, a->ne[0], b->ne[0], b->ne[1], b->ne[2]);
+ 
+     result->op     = GGML_OP_GET_ROWS;
+@@ -4150,6 +4190,28 @@ struct ggml_tensor * ggml_sparse_scatter_add_n(
+ 
+ // ggml_get_rows_back
+ 
++// ggml_batch_norm
++
++struct ggml_tensor * ggml_batch_norm(
++        struct ggml_context * ctx,
++        struct ggml_tensor * x,
++        struct ggml_tensor * gamma,
++        struct ggml_tensor * beta,
++        struct ggml_tensor * mean,
++        struct ggml_tensor * var,
++        struct ggml_tensor * epsilon) {
++    struct ggml_tensor * inputs[] = { x, gamma, beta, mean, var, epsilon };
++    for (int i = 0; i < 6; ++i) {
++        GGML_ASSERT(inputs[i]->type == GGML_TYPE_F32 && ggml_is_contiguous(inputs[i]));
++        if (i > 0) GGML_ASSERT(ggml_nelements(inputs[i]) == (i == 5 ? 1 : x->ne[2]));
++    }
++    struct ggml_tensor * result = ggml_dup_tensor(ctx, x);
++    result->op = GGML_OP_BATCH_NORM;
++    for (int i = 0; i < 6; ++i) result->src[i] = inputs[i];
++    return result;
++}
++
++
+ struct ggml_tensor * ggml_get_rows_back(
+         struct ggml_context * ctx,
+         struct ggml_tensor  * a,
+@@ -4398,7 +4460,7 @@ void ggml_soft_max_add_sinks(
+ 
+ void ggml_soft_max_set_hint(struct ggml_tensor * a, enum ggml_op_hint hint) {
+     GGML_ASSERT(a->op == GGML_OP_SOFT_MAX);
+-    GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32);
++    GGML_ASSERT(hint == GGML_HINT_NONE || hint == GGML_HINT_STRICT_F32 || hint == GGML_HINT_ONNX_F32);
+     ggml_set_op_params_i32(a, 2, (int32_t) hint);
+ }
+ 

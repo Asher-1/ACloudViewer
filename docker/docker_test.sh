@@ -168,20 +168,30 @@ cpp_test_only() {
             "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
                 source util/ci_utils.sh
                 cp build/benchmarks/catalog-*.json build/benchmarks/runtime-*.json /opt/benchmark-results/
+                status=0
                 cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
                     -DSUITE=all -DMODE=micro -DJOBS=4 \
-                    -DOUTPUT=/opt/benchmark-results/smoke.json \
-                    "-DBENCH_ARGS=--preset;smoke;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;180" \
-                    -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/smoke.log
+                    -DOUTPUT=/opt/benchmark-results/pr-fast.json \
+                    "-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;240" \
+                    -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/pr-fast.log || status=$?
+                if [[ -f /opt/benchmark-results/pr-fast.json ]]; then
+                    python3 benchmarks/core/runner.py --trend /opt/benchmark-results/pr-fast.json --output /opt/benchmark-results/trend-entry.json || status=$?
+                fi
+                exit "$status"
             '
         if [[ "${docker_run}" == *"--gpus all"* ]]; then
             ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
                 "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                    status=0
                     cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
                         -DSUITE=cvviewer -DMODE=micro -DBACKEND=cuda -DJOBS=4 \
-                        -DOUTPUT=/opt/benchmark-results/cuda-smoke.json \
-                        "-DBENCH_ARGS=--preset;smoke;--threads;4;--lane-timeout;180" \
-                        -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/cuda-smoke.log
+                        -DOUTPUT=/opt/benchmark-results/cuda-pr-fast.json \
+                        "-DBENCH_ARGS=--preset;pr-fast;--threads;4;--lane-timeout;240" \
+                        -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/cuda-pr-fast.log || status=$?
+                    if [[ -f /opt/benchmark-results/cuda-pr-fast.json ]]; then
+                        python3 benchmarks/core/runner.py --trend /opt/benchmark-results/cuda-pr-fast.json --output /opt/benchmark-results/cuda-trend-entry.json || status=$?
+                    fi
+                    exit "$status"
                 '
         fi
     }

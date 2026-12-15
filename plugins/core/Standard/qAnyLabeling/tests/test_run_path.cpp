@@ -3584,6 +3584,11 @@ int runUPN(QMainWindow* window,
                    "Run loaded-plugin UPN on explicit CUDA0"))
             return 1;
         const auto saved = readJson(sidecar);
+        const QString capture =
+                fixture["capture_dir"].toString() + "/" + name + ".json";
+        QFile::remove(capture);
+        if (!check(QFile::copy(sidecar, capture), "Retain UPN plugin sidecar"))
+            return 1;
         const auto shapes = saved["shapes"].toArray();
         const auto boxes = test["boxes"].toArray();
         const auto scores = test["scores"].toArray();
@@ -3617,11 +3622,6 @@ int runUPN(QMainWindow* window,
                     return 1;
             }
         }
-        const QString capture =
-                fixture["capture_dir"].toString() + "/" + name + ".json";
-        QFile::remove(capture);
-        if (!check(QFile::copy(sidecar, capture), "Retain UPN plugin sidecar"))
-            return 1;
     }
     return 0;
 }

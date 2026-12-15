@@ -169,6 +169,68 @@ void source_grid_map(Tensor* dst, int ith, int nth, void* manual) {
                       image->ne[1], image->ne[2], dst->ne[0], dst->ne[1],
                       dst->ne[3], ith, nth, manual != nullptr);
 }
+// Multi-scale deformable attention from Deformable DETR, Copyright (c) 2020
+// SenseTime; based on Deformable ConvNets, Copyright (c) 2018 Microsoft.
+// Licensed under Apache-2.0.
+// Keep the source extension's normalized coordinates and serial level/point
+// reduction. GPU backends dispatch the same operator by its name tag.
+void deform_attention_map(Tensor* dst, int ith, int nth, void*) {
+    const auto* values = static_cast<const float*>(dst->src[0]->data);
+    const auto* locations = static_cast<const float*>(dst->src[1]->data);
+    const auto* weights = static_cast<const float*>(dst->src[2]->data);
+    const auto* shapes = static_cast<const int32_t*>(dst->src[3]->data);
+    const int channels = dst->ne[0], heads = dst->ne[1];
+    const int levels = dst->src[3]->ne[1];
+    const int points = dst->src[1]->ne[1] / levels;
+    auto* output = static_cast<float*>(dst->data);
+    for (int64_t index = ith; index < ggml_nelements(dst); index += nth) {
+        const int channel = index % channels;
+        const int sample = index / channels, head = sample % heads;
+        int offset = sample * levels * points, start = 0;
+        float sum = 0.f;
+        for (int level = 0; level < levels; ++level) {
+            const int width = shapes[2 * level], height = shapes[2 * level + 1];
+            const int pixel_stride = heads * channels;
+            const int row_stride = width * pixel_stride;
+            const float* value =
+                    values + start * pixel_stride + head * channels + channel;
+            for (int point = 0; point < points; ++point, ++offset) {
+                const float hm = locations[2 * offset + 1] * height;
+                const float wm = locations[2 * offset] * width;
+                const float h = hm - .5, w = wm - .5;
+                if (!(h > -1 && w > -1 && h < height && w < width)) continue;
+                const int h0 = std::floor(h), w0 = std::floor(w);
+                const int h1 = h0 + 1, w1 = w0 + 1;
+                const float lh = h - h0, lw = w - w0;
+                const float hh = 1 - lh, hw = 1 - lw;
+                const float v1 =
+                        h0 >= 0 && w0 >= 0
+                                ? value[h0 * row_stride + w0 * pixel_stride]
+                                : 0.f;
+                const float v2 =
+                        h0 >= 0 && w1 < width
+                                ? value[h0 * row_stride + w1 * pixel_stride]
+                                : 0.f;
+                const float v3 =
+                        h1 < height && w0 >= 0
+                                ? value[h1 * row_stride + w0 * pixel_stride]
+                                : 0.f;
+                const float v4 =
+                        h1 < height && w1 < width
+                                ? value[h1 * row_stride + w1 * pixel_stride]
+                                : 0.f;
+                const float a = hh * hw, b = hh * lw, c = lh * hw, d = lh * lw;
+                float val = a * v1;
+                val = std::fma(b, v2, val);
+                val = std::fma(c, v3, val);
+                val = std::fma(d, v4, val);
+                sum = std::fma(val, weights[offset], sum);
+            }
+            start += width * height;
+        }
+        output[index] = sum;
+    }
+}
 void source_sum_map(Tensor* dst, int ith, int nth, void*) {
     const Tensor* src = dst->src[0];
     const int rows = ggml_nrows(src), columns = src->ne[0];
@@ -664,7 +726,12 @@ struct Session::Impl {
                     length, length, 1, pw * ph / length);
         }
         Tensor* source_gelu_op(Tensor* x) {
-            if (!model.onnx_source) return ggml_gelu_erf(ctx, x);
+            if (!model.onnx_source) {
+                Tensor* result = ggml_gelu_erf(ctx, x);
+                if (model.upn && !model.quantized)
+                    ggml_elementwise_set_hint(result, GGML_HINT_STRICT_F32);
+                return result;
+            }
             return ggml_map_custom1(ctx, ggml_cont(ctx, x),
                                     ggml_common::source_gelu, GGML_N_TASKS_MAX,
                                     nullptr);
@@ -820,7 +887,7 @@ struct Session::Impl {
                     "folded grounding value projection shape mismatch");
             return linear(attention(linear(query, base + ".q_proj"),
                                     linear(key, base + ".k_proj"),
-                                    projected_value, count, mask, false),
+                                    projected_value, count, mask, model.upn),
                           base + ".out_proj");
         }
         Tensor* feed_forward(Tensor* x,
@@ -884,6 +951,11 @@ struct Session::Impl {
                              ggml_mul(ctx, dl, f32(weight(base + ".gamma_l"))));
         }
         using Shapes = std::vector<std::array<int, 2>>;
+        static float upn_valid_ratio(int extent) {
+            // PyTorch CUDA scalar division multiplies by a rounded reciprocal.
+            // Even an unpadded level can therefore have a ratio below one.
+            return float(extent) * (1.f / extent);
+        }
         Tensor* deformable(Tensor* query,
                            Tensor* memory,
                            Tensor* reference,
@@ -906,6 +978,60 @@ struct Session::Impl {
                                       ggml_cont(ctx, channels(reference, 2, 2)),
                                       2, 1, nq, 1)
                             : nullptr;
+            if (model.upn) {
+                std::vector<int32_t> dimensions;
+                std::vector<float> normalizer, ratios;
+                for (const auto& shape : shapes) {
+                    require(shape[0] > 0 && shape[1] > 0,
+                            "invalid UPN spatial shape");
+                    dimensions.insert(dimensions.end(), {shape[0], shape[1]});
+                    for (int point = 0; point < points; ++point) {
+                        normalizer.insert(normalizer.end(),
+                                          {float(shape[0]), float(shape[1])});
+                        ratios.insert(ratios.end(),
+                                      {upn_valid_ratio(shape[0]),
+                                       upn_valid_ratio(shape[1])});
+                    }
+                }
+                Tensor* ratio = floats(std::move(ratios), 2, points * levels);
+                xy = ggml_mul(
+                        ctx,
+                        ggml_repeat_4d(ctx,
+                                       ggml_reshape_4d(ctx, xy, 2, 1, 1, nq), 2,
+                                       points * levels, 1, nq),
+                        ratio);
+                if (wh)
+                    wh = ggml_mul(
+                            ctx,
+                            ggml_repeat_4d(
+                                    ctx, ggml_reshape_4d(ctx, wh, 2, 1, 1, nq),
+                                    2, points * levels, 1, nq),
+                            ratio);
+                Tensor* locations = ggml_reshape_4d(
+                        ctx, offsets, 2, points * levels, heads_count, nq);
+                if (wh) {
+                    // The source rounds each operation: offset / P * wh * 0.5.
+                    locations = ggml_scale(ctx, locations, 1.f / points);
+                    locations = ggml_mul(ctx, locations, wh);
+                    locations = ggml_scale(ctx, locations, .5f);
+                } else {
+                    locations = ggml_div(
+                            ctx, locations,
+                            floats(std::move(normalizer), 2, points * levels));
+                    ggml_elementwise_set_hint(locations, GGML_HINT_STRICT_F32);
+                }
+                locations = ggml_add(ctx, locations, xy);
+                Tensor* spatial_shapes = ggml_reshape_2d(
+                        ctx, indices(std::move(dimensions)), 2, levels);
+                Tensor* args[]{values, locations, weights, spatial_shapes};
+                Tensor* sampled = ggml_custom_4d(
+                        ctx, GGML_TYPE_F32, head_dim, heads_count, nq, 1, args,
+                        4, deform_attention_map, GGML_N_TASKS_MAX, nullptr);
+                ggml_set_name(sampled, "grounding_deform_attention");
+                return linear(ggml_reshape_2d(ctx, sampled,
+                                              head_dim * heads_count, nq),
+                              base + ".output_proj");
+            }
             Tensor* result = nullptr;
             Tensor* weighted_all = nullptr;
             int start = 0;
@@ -1046,6 +1172,16 @@ struct Session::Impl {
             return result;
         }
         Tensor* source_sigmoid(Tensor* x) {
+            if (model.upn) {
+                Tensor* exponent = ggml_exp(ctx, ggml_scale(ctx, x, -1.f));
+                ggml_elementwise_set_hint(exponent, GGML_HINT_STRICT_F32);
+                Tensor* denominator =
+                        ggml_add1(ctx, exponent, floats({1.f}, 1));
+                Tensor* one = ggml_repeat(ctx, floats({1.f}, 1), exponent);
+                Tensor* result = ggml_div(ctx, one, denominator);
+                ggml_elementwise_set_hint(result, GGML_HINT_STRICT_F32);
+                return result;
+            }
             return model.onnx_source
                            ? ggml_map_custom1(ctx, ggml_cont(ctx, x),
                                               source_nonlinear_map,
@@ -1059,11 +1195,17 @@ struct Session::Impl {
             Tensor* denominator = ggml_clamp(
                     ctx, ggml_scale_bias(ctx, x, -1.f, 1.f), epsilon, 1.f);
             Tensor* ratio = ggml_div(ctx, numerator, denominator);
-            return model.onnx_source
-                           ? ggml_map_custom1(ctx, ratio, source_nonlinear_map,
-                                              GGML_N_TASKS_MAX,
-                                              reinterpret_cast<void*>(1))
-                           : ggml_log(ctx, ratio);
+            Tensor* result =
+                    model.onnx_source
+                            ? ggml_map_custom1(ctx, ratio, source_nonlinear_map,
+                                               GGML_N_TASKS_MAX,
+                                               reinterpret_cast<void*>(1))
+                            : ggml_log(ctx, ratio);
+            if (model.upn) {
+                ggml_elementwise_set_hint(ratio, GGML_HINT_STRICT_F32);
+                ggml_elementwise_set_hint(result, GGML_HINT_STRICT_F32);
+            }
+            return result;
         }
         std::pair<Tensor*, Tensor*> detect(
                 Tensor* pixels,
@@ -1210,14 +1352,22 @@ struct Session::Impl {
                         coordinates.push_back((y + 1.f) / (height + 1e-6f));
                         const float cx = (x + .5f) / width,
                                     cy = (y + .5f) / height;
-                        centers.insert(centers.end(), {cx, cy});
+                        if (model.upn)
+                            centers.insert(
+                                    centers.end(),
+                                    {(x + .5f) /
+                                             (upn_valid_ratio(width) * width),
+                                     (y + .5f) / (upn_valid_ratio(height) *
+                                                  height)});
+                        else
+                            centers.insert(centers.end(), {cx, cy});
                         const float extent = .05f * (1 << level);
                         const bool ok = cx > .01f && cx < .99f && cy > .01f &&
                                         cy < .99f;
                         valid.push_back(ok ? 1.f : 0.f);
                         for (float v : {cx, cy, extent, extent}) {
                             const float ratio = v / (1.f - v);
-                            proposals.push_back(model.onnx_source
+                            proposals.push_back(model.onnx_source || model.upn
                                                         ? ratio
                                                         : std::log(ratio));
                         }
@@ -1321,10 +1471,17 @@ struct Session::Impl {
             // deliberately returns an unordered set; use descending argsort.
             Tensor* top = ggml_argsort_top_k(ctx, scores, 900);
             top = ggml_reshape_1d(ctx, ggml_cont(ctx, top), 900);
+            Tensor* proposal_coordinates =
+                    floats(std::move(proposals), 4, spatial);
+            if (model.upn) {
+                proposal_coordinates = ggml_log(ctx, proposal_coordinates);
+                ggml_elementwise_set_hint(proposal_coordinates,
+                                          GGML_HINT_STRICT_F32);
+            }
             Tensor* boxes = ggml_add(
                     ctx,
                     box_mlp(proposal_memory, "transformer.enc_out_bbox_embed"),
-                    floats(std::move(proposals), 4, spatial));
+                    proposal_coordinates);
             observe("proposal.boxes", boxes, trace);
             observe("proposal.top_indices", ggml_cast(ctx, top, GGML_TYPE_F32),
                     trace);
@@ -1334,7 +1491,15 @@ struct Session::Impl {
             Tensor* final_boxes = nullptr;
             Tensor* hidden = nullptr;
             for (int layer = 0; layer < 6; ++layer) {
-                Tensor* query_pos = sine(reference, 128, {1, 0, 2, 3}, 10000.f);
+                Tensor* position_reference = reference;
+                if (model.upn) {
+                    const float rw = upn_valid_ratio(shapes.front()[0]),
+                                rh = upn_valid_ratio(shapes.front()[1]);
+                    position_reference = ggml_mul(ctx, reference,
+                                                  floats({rw, rh, rw, rh}, 4));
+                }
+                Tensor* query_pos =
+                        sine(position_reference, 128, {1, 0, 2, 3}, 10000.f);
                 const bool floating = model.quantized && layer > 0;
                 query_pos =
                         linear(ggml_relu(ctx, linear(query_pos,

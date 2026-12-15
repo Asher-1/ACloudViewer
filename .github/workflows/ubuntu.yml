@@ -261,6 +261,14 @@ jobs:
           fi
           docker/docker_test.sh ${TEST_CONFIG}
 
+      - name: Summarize native benchmark trends
+        if: always()
+        run: |
+          for summary in .ci-evidence/benchmarks/docker/*trend-entry.md; do
+            if [[ -f "$summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: Upload native benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -268,6 +276,7 @@ jobs:
           name: ubuntu-native-benchmarks-${{ matrix.CI_CONFIG }}
           path: .ci-evidence/benchmarks/docker/
           if-no-files-found: ignore
+          retention-days: 90
 
       - name: Public CPU App Release
         uses: softprops/action-gh-release@v2
@@ -554,17 +563,25 @@ jobs:
       - name: Run unified headless test gate
         if: steps.gate.outputs.run == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -P tests/Run.cmake
-      - name: Run native benchmark smoke (CPU, no models)
+      - name: Run native benchmark pr-fast (CPU, no models)
         if: steps.gate.outputs.run == 'true'
         timeout-minutes: 10
         run: |
           set -e -o pipefail
           mkdir -p .ci-evidence/benchmarks/tiered
+          status=0
           cmake -DBUILD_DIR=build-aicore -DCONFIG=Release -DSUITE=aicore -DMODE=micro \
             -DJOBS=2 -DPYTHON_EXECUTABLE="$(command -v python3)" \
-            -DOUTPUT="$PWD/.ci-evidence/benchmarks/tiered/smoke.json" \
-            "-DBENCH_ARGS=--preset;smoke;--backend;cpu;--threads;2;--lane-timeout;180" \
-            -P benchmarks/Run.cmake 2>&1 | tee .ci-evidence/benchmarks/tiered/smoke.log
+            -DOUTPUT="$PWD/.ci-evidence/benchmarks/tiered/pr-fast.json" \
+            "-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--threads;2;--lane-timeout;240" \
+            -P benchmarks/Run.cmake 2>&1 | tee .ci-evidence/benchmarks/tiered/pr-fast.log || status=$?
+          if [[ -f .ci-evidence/benchmarks/tiered/pr-fast.json ]]; then
+            python3 benchmarks/core/runner.py --trend .ci-evidence/benchmarks/tiered/pr-fast.json --output .ci-evidence/benchmarks/tiered/trend-entry.json || status=$?
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat .ci-evidence/benchmarks/tiered/trend-entry.md >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          exit "$status"
       - name: Upload native benchmark evidence
         if: always() && steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -575,6 +592,7 @@ jobs:
             build-aicore/benchmarks/catalog-*.json
             build-aicore/benchmarks/runtime-*.json
           if-no-files-found: ignore
+          retention-days: 90
       - name: Run benchmark registration and boundary contracts
         if: steps.gate.outputs.run == 'true'
         run: |

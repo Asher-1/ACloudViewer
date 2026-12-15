@@ -14,6 +14,7 @@
 #include <QKeySequence>
 #include <QMainWindow>
 #include <QPair>
+#include <QPalette>
 #include <QPixmap>
 #include <QPointer>
 #include <QStringList>
@@ -384,6 +385,7 @@ private:
     int selectedRelateRectangles() const;
 
     AnnotationCanvas* m_canvas = nullptr;
+    QPalette m_workspacePalette;
     QWidget* m_workspace = nullptr;
     QWidget* m_toolbarHost = nullptr;
     QHBoxLayout* m_toolbarHostLayout = nullptr;

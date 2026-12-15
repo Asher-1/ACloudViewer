@@ -15,13 +15,21 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() +
-                "20220301-data/DemoCustomVisualization.zip",
-        "04cb716145c51d0119b59c7876249891"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "20220301-data/DemoCustomVisualization.zip",
+            "04cb716145c51d0119b59c7876249891"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 DemoCustomVisualization::DemoCustomVisualization(const std::string& data_root)
-    : DownloadDataset("DemoCustomVisualization", data_descriptor, data_root) {
+    : DownloadDataset(
+              "DemoCustomVisualization", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
     point_cloud_path_ = extract_dir + "/fragment.ply";
     camera_trajectory_path_ = extract_dir + "/camera_trajectory.json";

@@ -111,16 +111,16 @@ void MeasureAlgebra(benchmark::State& state, Algebra operation) {
     const int count = state.range(0);
     const auto a = MakeIdSelection(count);
     const auto b = MakeIdSelection(count, count / 2);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
             auto result = operation(a, b);
             benchmark::DoNotOptimize(result);
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Selection_Union(benchmark::State& state) {
     MeasureAlgebra(state, cvSelectionAlgebra::unionOf);
@@ -138,21 +138,21 @@ void BM_Selection_Complement(benchmark::State& state) {
     const int count = state.range(0);
     auto poly = MakePointCloudPoly(count);
     auto selection = MakeIdSelection(count / 4);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
             auto result = cvSelectionAlgebra::complementOf(poly, selection);
             benchmark::DoNotOptimize(result);
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Selection_GrowShrink(benchmark::State& state) {
     auto poly = MakeTriangleGrid(state.range(0));
     auto selection = MakeIdSelection(800, 800, cvSelectionData::CELLS);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
@@ -162,9 +162,9 @@ void BM_Selection_GrowShrink(benchmark::State& state) {
                                                               state.range(1));
             benchmark::DoNotOptimize(result);
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, poly->GetNumberOfCells());
+    samples.Record(state, poly->GetNumberOfCells());
 }
 enum class Filter { Attribute, Bounds, Distance, Extract, Export };
 void MeasureFilter(benchmark::State& state, Filter operation) {
@@ -178,7 +178,7 @@ void MeasureFilter(benchmark::State& state, Filter operation) {
             operation == Filter::Export ? MakeAttributedCloud(count) : nullptr;
     cvSelectionFilter filter;
     const double bounds[] = {20, 80, 20, 80, 0, 10};
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         switch (operation) {
@@ -217,9 +217,9 @@ void MeasureFilter(benchmark::State& state, Filter operation) {
                 break;
             }
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Selection_FilterAttributeRange(benchmark::State& state) {
     MeasureFilter(state, Filter::Attribute);
@@ -243,7 +243,7 @@ void BM_Selection_HighlightOverlayBuild(benchmark::State& state,
     vtkNew<vtkActor> actor;
     auto selection = Qualify(MakeIdSelection(count), actor, poly);
     cvSelectionHighlighter::buildSelectionOverlay(selection);
-    std::vector<double> samples;
+    SampleRecorder samples;
     int offset = 1;
     for (auto _ : state) {
         const auto start = Clock::now();
@@ -258,9 +258,9 @@ void BM_Selection_HighlightOverlayBuild(benchmark::State& state,
             if (!result || result->GetNumberOfPoints() == 0)
                 state.SkipWithError("Selection overlay is empty");
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
-    RecordSamples(state, samples, count);
+    samples.Record(state, count);
 }
 void BM_Selection_ResolveAcrossViews(benchmark::State& state) {
     const int count = state.range(0);
@@ -276,7 +276,7 @@ void BM_Selection_ResolveAcrossViews(benchmark::State& state) {
     vb.addPointCloud(pb, "benchmark-source");
     auto selection = Qualify(MakeIdSelection(count),
                              va.getActorById("benchmark-source"), pa);
-    std::vector<double> samples;
+    SampleRecorder samples;
     for (auto _ : state) {
         const auto start = Clock::now();
         {
@@ -289,10 +289,10 @@ void BM_Selection_ResolveAcrossViews(benchmark::State& state) {
             if (a.isEmpty() || b.isEmpty())
                 state.SkipWithError("Cross-view selection resolution failed");
         }
-        samples.push_back(Milliseconds(start));
+        samples.Add(Milliseconds(start));
     }
     state.counters["views"] = 2;
-    RecordSamples(state, samples, count * 2);
+    samples.Record(state, count * 2);
 }
 
 BENCHMARK(BM_Selection_Union)->Arg(10000)->Arg(100000)->UseRealTime();

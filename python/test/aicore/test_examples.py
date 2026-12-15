@@ -579,6 +579,67 @@ def test_sam_example_preserves_explicit_thresholds(monkeypatch, thresholds,
         assert calls[stage]["nms_threshold"] == thresholds[1]
 
 
+@pytest.mark.parametrize('mode', ['coarse', 'fine'])
+@pytest.mark.parametrize('thresholds', [None, (0.0, 0.0), (0.7, 0.3)])
+def test_grounding_example_routes_upn_proposals(monkeypatch, mode, thresholds):
+    import numpy as np
+
+    module = load_example('grounding_inference')
+    calls = {}
+
+    class Session:
+
+        def __init__(self, *args, **kwargs):
+            calls['session'] = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            calls['closed'] = True
+
+        def propose(self, image, **kwargs):
+            calls['propose'] = kwargs
+            return {}
+
+    monkeypatch.setattr(
+        module, 'select_recipe', lambda *args: {
+            'id': 'grounding-upn-' + mode + '/upn-large-source-f32.gguf',
+            'task': 'grounding',
+            'method': 'propose',
+            'models': {
+                'model_path': 'upn-model'
+            },
+            'call': {
+                'mode': mode
+            }
+        })
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: 'model')
+    monkeypatch.setattr(module.cv.aicore, 'GroundingSession', Session)
+    monkeypatch.setattr(module, 'input_paths', lambda *args: ['image'])
+    monkeypatch.setattr(module, 'read_image', lambda *args: np.zeros(
+        (2, 3, 3), np.uint8))
+    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+    args = ['--device', 'cuda', '--mode', mode]
+    expected = {'mode': mode}
+    if thresholds is not None:
+        args += [
+            '--score-threshold',
+            str(thresholds[0]), '--iou-threshold',
+            str(thresholds[1])
+        ]
+        expected.update(score_threshold=thresholds[0],
+                        iou_threshold=thresholds[1])
+    assert module.main(args) == 0
+    assert calls['propose'] == expected
+    assert calls['session']['device'] == 'cuda' and calls['closed']
+    for incompatible in (['--text', 'person'], ['--box-threshold', '0']):
+        with pytest.raises(SystemExit) as error:
+            module.main(args + incompatible)
+        assert error.value.code == 2
+
+
 @pytest.mark.parametrize("action", ["prepare", "run"])
 @pytest.mark.parametrize("failed", [False, True])
 def test_batch_task_preserves_selection_and_error_exit(monkeypatch, tmp_path,
