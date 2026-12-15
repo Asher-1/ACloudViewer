@@ -106,11 +106,11 @@ index 4eb21b1..b971221 100644
          case GGML_OP_UPSCALE:
              return op->src[0]->type == GGML_TYPE_F32;
          case GGML_OP_POOL_1D:
-@@ -1976,6 +1994,25 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
-                         return false;
-                 };
+@@ -1823,7 +1841,24 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_tensor * op) {
+                        ggml_is_contiguous(op->src[1]) &&
+                        ggml_is_contiguous(op);
              }
-+        case GGML_OP_CUSTOM:
+-            return false;
 +            if (strcmp(ggml_get_name(op), "grounding_deform_attention") != 0) return false;
 +            if (op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op) ||
 +                ggml_nbytes(op) > INT_MAX || op->ne[3] != 1) return false;
@@ -129,15 +129,14 @@ index 4eb21b1..b971221 100644
 +                    w->ne[2] == l->ne[3] && w->ne[3] == 1 &&
 +                    v->ne[0] == op->ne[0] * op->ne[1] && v->ne[2] == 1 && v->ne[3] == 1;
 +            }
-         case GGML_OP_DIAG:
-             return true;
-         case GGML_OP_OPT_STEP_ADAMW:
+         case GGML_OP_DSV4_HC_COMB:
+             return has_simdgroup_reduction &&
+                 op->src[0]->type == GGML_TYPE_F32 &&
 diff --git a/src/ggml-metal/ggml-metal-impl.h b/src/ggml-metal/ggml-metal-impl.h
 index 6eaa0ae..3d30333 100644
 --- a/src/ggml-metal/ggml-metal-impl.h
 +++ b/src/ggml-metal/ggml-metal-impl.h
-@@ -1167,6 +1167,15 @@ typedef struct {
-     int32_t  direct_coords;
+@@ -1167,5 +1167,14 @@ typedef struct {
  } ggml_metal_kargs_upscale;
  
 +typedef struct {
@@ -172,11 +171,20 @@ index 6eaa0ae..3d30333 100644
 +
  #endif // GGML_METAL_IMPL
 +
+
 diff --git a/src/ggml-metal/ggml-metal-ops.cpp b/src/ggml-metal/ggml-metal-ops.cpp
 index a78189c..0fd8945 100644
 --- a/src/ggml-metal/ggml-metal-ops.cpp
 +++ b/src/ggml-metal/ggml-metal-ops.cpp
-@@ -411,6 +411,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+@@ -365,5 +365,7 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+                 if (ggml_metal_op_is_rmbg_swin_qkv_layout(node)) {
+                     n_fuse = ggml_metal_op_rmbg_swin_qkv_layout(ctx, idx);
++                } else if (strcmp(ggml_get_name(node), "grounding_deform_attention") == 0) {
++                    n_fuse = ggml_metal_op_grounding_deform(ctx, idx);
+                 }
+             } break;
+         case GGML_OP_SSM_CONV:
+@@ -411,6 +413,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
              {
                  n_fuse = ggml_metal_op_l2_norm(ctx, idx);
              } break;
@@ -187,14 +195,10 @@ index a78189c..0fd8945 100644
          case GGML_OP_GROUP_NORM:
              {
                  n_fuse = ggml_metal_op_group_norm(ctx, idx);
-@@ -461,6 +465,14 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+@@ -461,6 +467,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
              {
                  n_fuse = ggml_metal_op_conv_3d(ctx, idx);
              } break;
-+        case GGML_OP_CUSTOM:
-+            {
-+                n_fuse = ggml_metal_op_grounding_deform(ctx, idx);
-+            } break;
 +        case GGML_OP_GRID_SAMPLE:
 +            {
 +                n_fuse = ggml_metal_op_grid_sample(ctx, idx);
@@ -202,7 +206,7 @@ index a78189c..0fd8945 100644
          case GGML_OP_UPSCALE:
              {
                  n_fuse = ggml_metal_op_upscale(ctx, idx);
-@@ -4480,6 +4492,22 @@ int ggml_metal_op_l2_norm(ggml_metal_op_t ctx, int idx) {
+@@ -4480,6 +4490,22 @@ int ggml_metal_op_l2_norm(ggml_metal_op_t ctx, int idx) {
      return 1;
  }
  
@@ -225,7 +229,7 @@ index a78189c..0fd8945 100644
  int ggml_metal_op_group_norm(ggml_metal_op_t ctx, int idx) {
      ggml_tensor * op = ctx->node(idx);
  
-@@ -5435,6 +5463,43 @@ int ggml_metal_op_conv_transpose_2d(ggml_metal_op_t ctx, int idx) {
+@@ -5435,6 +5461,43 @@ int ggml_metal_op_conv_transpose_2d(ggml_metal_op_t ctx, int idx) {
      return 1;
  }
  
