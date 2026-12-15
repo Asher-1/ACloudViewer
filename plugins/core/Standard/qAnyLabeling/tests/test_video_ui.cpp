@@ -116,6 +116,13 @@ TEST(VideoWorkspaceThemeTest, SecondaryDialogButtonTracksInteractionState) {
                         button->mapTo(button->window(), position.toPoint()),
                         button->mapToGlobal(position.toPoint()));
                 QApplication::sendEvent(button, &enter);
+                // QPushButton updates its hover hit-test on mouse movement.
+                QMouseEvent move(
+                        QEvent::MouseMove, position,
+                        button->mapTo(button->window(), position.toPoint()),
+                        button->mapToGlobal(position.toPoint()), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(button, &move);
                 EXPECT_EQ(background(), QColor(dark ? "#3a3a3c" : "#e5e5e5"))
                         << name.toStdString() << " hover";
                 button->setDown(true);
