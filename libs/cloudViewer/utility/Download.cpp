@@ -104,6 +104,11 @@ std::string DownloadFromURL(const std::string& url,
     // Resolve path.
     const std::string file_name =
             utility::filesystem::GetFileNameWithoutDirectory(url);
+    if (file_name.empty() || file_name == "." || file_name == ".." ||
+        file_name.find_first_of("/\\") != std::string::npos ||
+        file_name.find('\0') != std::string::npos) {
+        utility::LogError("Invalid download file name.");
+    }
     const std::string file_path = download_dir + "/" + file_name;
     if (!utility::filesystem::DirectoryExists(download_dir)) {
         utility::filesystem::MakeDirectoryHierarchy(download_dir);
@@ -121,7 +126,16 @@ std::string DownloadFromURL(const std::string& url,
     // knows the URL.
     utility::LogInfo("Downloading {}", url);
 
-    const std::string part_path = file_path + ".part";
+    // Resolve the configured cache root once. Partial downloads must remain
+    // direct children of it, including when a previous .part is a symlink.
+    const auto download_root = std::filesystem::canonical(download_dir);
+    const auto partial = download_root / (file_name + ".part");
+    if (std::filesystem::is_symlink(std::filesystem::symlink_status(partial)) ||
+        std::filesystem::weakly_canonical(partial).parent_path() !=
+                download_root) {
+        utility::LogError("Partial download escapes the download directory.");
+    }
+    const std::string part_path = partial.string();
     uintmax_t resume_offset = std::filesystem::exists(part_path)
                                       ? std::filesystem::file_size(part_path)
                                       : 0;

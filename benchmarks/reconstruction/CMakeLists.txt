@@ -1,3 +1,9 @@
+# Match ColmapLib's Eigen layout rather than the application's PCL override.
+get_directory_property(RECONSTRUCTION_BENCHMARK_DEFS COMPILE_DEFINITIONS)
+list(REMOVE_ITEM RECONSTRUCTION_BENCHMARK_DEFS "EIGEN_MAX_ALIGN_BYTES=0")
+set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS
+    "${RECONSTRUCTION_BENCHMARK_DEFS}")
+
 add_executable(benchmarks_reconstruction Main.cpp TriangulationBench.cpp
     CostFunctionBench.cpp BundleAdjustmentBench.cpp)
 target_include_directories(benchmarks_reconstruction PRIVATE
