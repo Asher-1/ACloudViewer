@@ -11,6 +11,7 @@
 //
 // Usage: test_multi_view_recon_capi_load <model.gguf> <image1> <image2>
 //        <backend> [iters] [warmups]
+// Monocular MoGe-2/MoGe-3 checkpoints consume only <image1>.
 // Env fallback: AICORE_TEST_MULTI_VIEW_RECON_GGUF /
 // AICORE_TEST_MULTI_VIEW_RECON_ IMAGE / AICORE_TEST_MULTI_VIEW_RECON_IMAGE2 /
 // AICORE_TEST_DEVICE (missing assets -> exit 77 skip).
@@ -69,6 +70,11 @@ uint64_t runHash(const aicore_multi_view_recon_ctx* ctx) {
                (size_t)views * pose_stride * sizeof(float));
     }
     append(aicore_multi_view_recon_result_mask(ctx), plane * sizeof(float));
+    append(aicore_multi_view_recon_result_scale(ctx), sizeof(float));
+    append(aicore_multi_view_recon_result_intrinsics(ctx),
+           (size_t)views * 4 * sizeof(float));
+    append(aicore_multi_view_recon_result_normal(ctx),
+           plane * 3 * sizeof(float));
     return hash;
 }
 
@@ -120,6 +126,12 @@ int main(int argc, char** argv) {
     aicore_multi_view_recon_options_free(opts);
     AICORE_CHECK(ctx != nullptr);
     if (!ctx) return 1;
+    if (aicore_multi_view_recon_is_ready(ctx) != 1) {
+        std::fprintf(stderr, "model load error: %s\n",
+                     aicore_multi_view_recon_last_error(ctx) != nullptr
+                             ? aicore_multi_view_recon_last_error(ctx)
+                             : "?");
+    }
     AICORE_CHECK(aicore_multi_view_recon_is_ready(ctx) == 1);
     AICORE_CHECK(aicore_multi_view_recon_last_error(ctx) == nullptr);
     AICORE_CHECK(aicore_multi_view_recon_context_patch_size(ctx) > 0);
@@ -130,6 +142,8 @@ int main(int argc, char** argv) {
                     ? std::string(
                               aicore_multi_view_recon_result_architecture(ctx))
                     : std::string();
+    const bool monocular = arch == "moge2" || arch == "moge3";
+    const int n_views = monocular ? 1 : 2;
 
     // ---- input validation (contract errors, no crash) -----------------------
     {
@@ -159,7 +173,7 @@ int main(int argc, char** argv) {
 
     uint64_t first_hash = 0;
     for (int iter = -warmups; iter < iters; ++iter) {
-        const int rc = aicore_multi_view_recon_run_images(ctx, views, 2);
+        const int rc = aicore_multi_view_recon_run_images(ctx, views, n_views);
         if (rc != 0) {
             std::fprintf(stderr, "run failed rc=%d: %s\n", rc,
                          aicore_multi_view_recon_last_error(ctx)
@@ -168,11 +182,11 @@ int main(int argc, char** argv) {
             failures++;
             break;
         }
-        AICORE_CHECK(aicore_multi_view_recon_result_view_count(ctx) == 2);
+        AICORE_CHECK(aicore_multi_view_recon_result_view_count(ctx) == n_views);
         const int32_t height = aicore_multi_view_recon_result_height(ctx);
         const int32_t width = aicore_multi_view_recon_result_width(ctx);
         AICORE_CHECK(height > 0 && width > 0);
-        const size_t plane = (size_t)2 * height * width;
+        const size_t plane = (size_t)n_views * height * width;
         const float* depth = aicore_multi_view_recon_result_depth(ctx);
         AICORE_CHECK(depth != nullptr);
         // Dense geometry must be finite and positive wherever the model is
@@ -183,16 +197,46 @@ int main(int argc, char** argv) {
         if (depth != nullptr) {
             for (size_t i = 0; i < plane; i += 97) {  // sparse finite sweep
                 AICORE_CHECK(std::isfinite(depth[i]));
-                AICORE_CHECK(depth[i] > 0.0f);
+                if (!monocular) AICORE_CHECK(depth[i] > 0.0f);
             }
         }
         const int32_t pose_stride =
                 aicore_multi_view_recon_result_pose_stride(ctx);
-        if (pose_stride == 9) {
+        if (monocular) {
+            AICORE_CHECK(pose_stride == 0);
+            AICORE_CHECK(aicore_multi_view_recon_result_pose(ctx) == nullptr);
+            const float* mask = aicore_multi_view_recon_result_mask(ctx);
+            AICORE_CHECK(mask != nullptr);
+            if (mask != nullptr) {
+                for (size_t i = 0; i < plane; i += 97)
+                    AICORE_CHECK(mask[i] == 0.0f || mask[i] == 1.0f);
+            }
+            const float* scale = aicore_multi_view_recon_result_scale(ctx);
+            AICORE_CHECK(scale != nullptr && std::isfinite(*scale) &&
+                         *scale > 0.0f);
+            const float* intr = aicore_multi_view_recon_result_intrinsics(ctx);
+            AICORE_CHECK(intr != nullptr);
+            if (intr != nullptr) {
+                for (int v = 0; v < n_views; ++v) {
+                    AICORE_CHECK(std::isfinite(intr[v * 4 + 0]) &&
+                                 intr[v * 4 + 0] > 0.0f);
+                    AICORE_CHECK(std::isfinite(intr[v * 4 + 1]) &&
+                                 intr[v * 4 + 1] > 0.0f);
+                    AICORE_CHECK(std::isfinite(intr[v * 4 + 2]) &&
+                                 std::isfinite(intr[v * 4 + 3]));
+                }
+            }
+            const float* normal = aicore_multi_view_recon_result_normal(ctx);
+            if (arch == "moge3") {
+                AICORE_CHECK(normal != nullptr);
+            } else {
+                AICORE_CHECK(normal == nullptr);
+            }
+        } else if (pose_stride == 9) {
             // vggt family: FoV rows survive the relu + 0.01 head floor.
             const float* pose = aicore_multi_view_recon_result_pose(ctx);
             AICORE_CHECK(pose != nullptr);
-            for (int v = 0; v < 2; ++v) {
+            for (int v = 0; v < n_views; ++v) {
                 AICORE_CHECK(pose[(size_t)v * 9 + 7] > 0.0f);
                 AICORE_CHECK(pose[(size_t)v * 9 + 8] > 0.0f);
             }
@@ -200,14 +244,14 @@ int main(int argc, char** argv) {
             const float* pose = aicore_multi_view_recon_result_pose(ctx);
             AICORE_CHECK(pose != nullptr);
             // c2w bottom row stays (0, 0, 0, 1).
-            for (int v = 0; v < 2; ++v) {
+            for (int v = 0; v < n_views; ++v) {
                 const float* m = pose + (size_t)v * 16;
                 AICORE_CHECK(m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f &&
                              m[15] == 1.0f);
             }
         }
         const float* conf = aicore_multi_view_recon_result_conf(ctx);
-        AICORE_CHECK(conf != nullptr);
+        if (!monocular) AICORE_CHECK(conf != nullptr);
         if (conf != nullptr) {
             for (size_t i = 0; i < plane; i += 97) {
                 AICORE_CHECK(std::isfinite(conf[i]));
@@ -271,7 +315,8 @@ int main(int argc, char** argv) {
             std::vector<uint8_t> b1, b2;
             const aicore_image_view v[2] = {pack(rgb1, w1, h1, pair[0], &b1),
                                             pack(rgb2, w2, h2, pair[1], &b2)};
-            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, v, 2) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, v, n_views) ==
+                         0);
             AICORE_CHECK(runHash(ctx) == first_hash);
         }
         // GRAY8 replicates the channel: equal to RGB8 of the replicated gray.
@@ -283,12 +328,14 @@ int main(int argc, char** argv) {
             const aicore_image_view gv[2] = {
                     pack(rgb1, w1, h1, {AICORE_IMAGE_GRAY8, 1, true}, &g1),
                     pack(rgb2, w2, h2, {AICORE_IMAGE_GRAY8, 1, false}, &g2)};
-            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, gv, 2) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, gv, n_views) ==
+                         0);
             const uint64_t gray_hash = runHash(ctx);
             const aicore_image_view rv[2] = {
                     {r1.data(), w1, h1, (size_t)w1 * 3, AICORE_IMAGE_RGB8},
                     {r2.data(), w2, h2, (size_t)w2 * 3, AICORE_IMAGE_RGB8}};
-            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, rv, 2) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, rv, n_views) ==
+                         0);
             AICORE_CHECK(runHash(ctx) == gray_hash);
         }
         // A stride below width * channels would read past the caller's
@@ -296,11 +343,13 @@ int main(int argc, char** argv) {
         aicore_image_view shortStride = views[0];
         shortStride.row_stride_bytes = (size_t)w1 * 3 - 1;
         const aicore_image_view sv[2] = {shortStride, views[1]};
-        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, sv, 2) == -1);
+        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, sv, n_views) ==
+                     -1);
         aicore_image_view badFormat = views[0];
         badFormat.format = (aicore_image_format)99;
         const aicore_image_view fv[2] = {badFormat, views[1]};
-        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, fv, 2) == -1);
+        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx, fv, n_views) ==
+                     -1);
         AICORE_CHECK(aicore_multi_view_recon_last_error(ctx) != nullptr);
     }
 
@@ -312,9 +361,9 @@ int main(int argc, char** argv) {
         // resampler; the parity anchor is the feed itself).
         const int32_t height = aicore_multi_view_recon_result_height(ctx);
         const int32_t width = aicore_multi_view_recon_result_width(ctx);
-        std::vector<float> frames((size_t)2 * 3 * height * width, 0.5f);
-        AICORE_CHECK(aicore_multi_view_recon_run_frames(ctx, frames.data(), 2,
-                                                        height, width) == 0);
+        std::vector<float> frames((size_t)n_views * 3 * height * width, 0.5f);
+        AICORE_CHECK(aicore_multi_view_recon_run_frames(
+                             ctx, frames.data(), n_views, height, width) == 0);
         AICORE_CHECK(aicore_multi_view_recon_result_height(ctx) == height);
         AICORE_CHECK(aicore_multi_view_recon_result_width(ctx) == width);
     }
@@ -344,7 +393,8 @@ int main(int argc, char** argv) {
     AICORE_CHECK(ctx2 != nullptr &&
                  aicore_multi_view_recon_is_ready(ctx2) == 1);
     if (ctx2 && aicore_multi_view_recon_is_ready(ctx2)) {
-        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx2, views, 2) == 0);
+        AICORE_CHECK(aicore_multi_view_recon_run_images(ctx2, views, n_views) ==
+                     0);
         // Same-model second context must reproduce the same output.
         AICORE_CHECK(runHash(ctx2) == first_hash);
     }
@@ -373,12 +423,13 @@ int main(int argc, char** argv) {
     aicore_multi_view_recon_options_free(opts);
     AICORE_CHECK(sq != nullptr && aicore_multi_view_recon_is_ready(sq) == 1);
     if (sq && aicore_multi_view_recon_is_ready(sq)) {
-        AICORE_CHECK(aicore_multi_view_recon_run_images(sq, views, 2) == 0);
+        AICORE_CHECK(aicore_multi_view_recon_run_images(sq, views, n_views) ==
+                     0);
         const int32_t H = aicore_multi_view_recon_result_height(sq);
         const int32_t W = aicore_multi_view_recon_result_width(sq);
         AICORE_CHECK(H > 0 && H == W);
         const int32_t sizes[2][2] = {{w1, h1}, {w2, h2}};
-        for (int v = 0; v < 2; ++v) {
+        for (int v = 0; v < n_views; ++v) {
             int32_t vw = 0, vh = 0;
             AICORE_CHECK(aicore_multi_view_recon_result_view_valid_size(
                                  sq, v, &vw, &vh) == 0);
@@ -421,7 +472,7 @@ int main(int argc, char** argv) {
             wv[v].row_stride_bytes = (size_t)nw * 3;
             wv[v].format = AICORE_IMAGE_RGB8;
         }
-        AICORE_CHECK(aicore_multi_view_recon_run_images(nc, wv, 2) == 0);
+        AICORE_CHECK(aicore_multi_view_recon_run_images(nc, wv, n_views) == 0);
         const int32_t R =
                 aicore_multi_view_recon_context_default_image_size(nc);
         const int32_t patch = aicore_multi_view_recon_context_patch_size(nc);
@@ -441,6 +492,51 @@ int main(int argc, char** argv) {
                      expectH, patch);
     }
     aicore_multi_view_recon_free(nc);
+
+    // ---- MoGe head-output resize contract (upstream --out-size H W) ------
+    // The raw heads are resampled to the requested grid and the result
+    // geometry, valid rect and intrinsics follow it; other architectures
+    // ignore the option.
+    if (monocular) {
+        opts = aicore_multi_view_recon_options_new();
+        AICORE_CHECK(opts != nullptr);
+        aicore_multi_view_recon_options_set_device(opts, device);
+        aicore_multi_view_recon_options_set_threads(opts, threads);
+        const int32_t out_h = std::max(16, h1 / 8 * 3);
+        const int32_t out_w = std::max(16, w1 / 8 * 3);
+        aicore_multi_view_recon_options_set_out_size(opts, out_h, out_w);
+        aicore_multi_view_recon_ctx* oc =
+                aicore_multi_view_recon_load_opts(gguf, opts);
+        aicore_multi_view_recon_options_free(opts);
+        AICORE_CHECK(oc != nullptr &&
+                     aicore_multi_view_recon_is_ready(oc) == 1);
+        if (oc && aicore_multi_view_recon_is_ready(oc)) {
+            AICORE_CHECK(aicore_multi_view_recon_run_images(oc, views,
+                                                            n_views) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_result_height(oc) == out_h);
+            AICORE_CHECK(aicore_multi_view_recon_result_width(oc) == out_w);
+            const float* depth = aicore_multi_view_recon_result_depth(oc);
+            const float* mask = aicore_multi_view_recon_result_mask(oc);
+            const float* local =
+                    aicore_multi_view_recon_result_local_points(oc);
+            const float* intr = aicore_multi_view_recon_result_intrinsics(oc);
+            const float* normal = aicore_multi_view_recon_result_normal(oc);
+            AICORE_CHECK(depth != nullptr && mask != nullptr &&
+                         local != nullptr && intr != nullptr);
+            AICORE_CHECK(std::isfinite(depth[0]) && std::isfinite(local[0]) &&
+                         std::isfinite(intr[0]) && std::isfinite(intr[1]) &&
+                         std::isfinite(intr[2]) && std::isfinite(intr[3]));
+            AICORE_CHECK(mask[0] == 0.0f || mask[0] == 1.0f);
+            if (arch == "moge3") AICORE_CHECK(normal != nullptr);
+            int32_t vw = 0, vh = 0;
+            AICORE_CHECK(aicore_multi_view_recon_result_view_valid_size(
+                                 oc, 0, &vw, &vh) == 0);
+            AICORE_CHECK(vw > 0 && vw <= out_w && vh > 0 && vh <= out_h);
+            std::fprintf(stderr, "moge out_size grid %dx%d (valid %dx%d)\n",
+                         out_w, out_h, vw, vh);
+        }
+        aicore_multi_view_recon_free(oc);
+    }
 
     aicore_multi_view_recon_shutdown();
 

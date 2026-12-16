@@ -58,6 +58,36 @@ class NewerSourceTest(unittest.TestCase):
             os.utime(bench, (3000, 3000))
             self.assertIsNone(PARITY.newer_source(Path(tmp), cli))
 
+    def test_patch_readme_is_not_a_compiled_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp, cli = self.make_tree(Path(tmp))
+            readme = cpp / "third_party" / "ggml-patches" / "README.md"
+            readme.write_text("later docs")
+            os.utime(readme, (3000, 3000))
+            self.assertIsNone(PARITY.newer_source(Path(tmp), cli))
+
+    def test_root_layout_checkout_resolves_the_promoted_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("src/vggt_graph.cpp", "CMakeLists.txt",
+                        "third_party/ggml/CMakeLists.txt",
+                        "third_party/ggml/src/ggml-cuda/conv2d-transpose.cu",
+                        "third_party/ggml-patches/0001-k.patch"):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(rel)
+                os.utime(path, (1000, 1000))
+            cli = root / "build-cuda" / "bin" / "vggt-cli"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("elf")
+            os.utime(cli, (2000, 2000))
+            self.assertEqual(PARITY.upstream_source_root(root), root)
+            self.assertEqual(PARITY.upstream_cli(root, "cuda"), cli)
+            self.assertIsNone(PARITY.newer_source(root, cli))
+            source = root / "src" / "vggt_graph.cpp"
+            os.utime(source, (3000, 3000))
+            self.assertEqual(PARITY.newer_source(root, cli), source)
+
 
 class ReferenceEnvTest(unittest.TestCase):
     def test_every_foreign_ggml_provider_is_dropped(self):
@@ -93,30 +123,33 @@ class ReferenceEnvTest(unittest.TestCase):
                              [str(toolkit), str(own)])
 
 
-class VendoredTwinTest(unittest.TestCase):
-    PATCH = (b"diff --git a/src/x.cu b/src/x.cu\n"
-             b"--- a/src/x.cu\n+++ b/src/x.cu\n@@ -1 +1,2 @@\n a\n+b\n"
-             b"diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh "
-             b"b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
-             b"new file mode 100644\n--- /dev/null\n"
-             b"+++ b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
-             b"@@ -0,0 +1,2 @@\n+#pragma once\n+int k;\n"
-             b"\\ No newline at end of file\n")
-
-    def test_only_new_twin_files_are_extracted_byte_exact(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            patch = Path(tmp) / "p.patch"
-            patch.write_bytes(self.PATCH)
-            self.assertEqual(PARITY.vendored_twin(patch),
-                             {"k.cuh": b"#pragma once\nint k;"})
-
-    @unittest.skipUnless(PARITY.PARITY_PATCH.is_file(),
-                         "generated MultiViewRecon twin has not been vendored")
-    def test_repository_twin_extracts_the_three_flash_attention_sources(self):
-        twin = PARITY.vendored_twin(PARITY.PARITY_PATCH)
-        self.assertEqual(sorted(twin), ["fattn-common.cuh", "fattn-mma-f16.cuh",
-                                        "fattn-swizzle.cuh"])
-        self.assertTrue(all(data.endswith(b"\n") for data in twin.values()))
+class CandidateEnvTest(unittest.TestCase):
+    def test_gpu_probes_mirror_upstream_defaults(self):
+        keys = ("GGML_CUDA_DISABLE_TF32", "GGML_VK_DISABLE_COOPMAT2")
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            for key in keys:
+                os.environ.pop(key, None)
+            cuda = PARITY.candidate_env("cuda")
+            self.assertEqual(cuda.get("GGML_CUDA_DISABLE_TF32"), "1")
+            self.assertNotIn("GGML_VK_DISABLE_COOPMAT2", cuda)
+            vulkan = PARITY.candidate_env("vulkan")
+            self.assertEqual(vulkan.get("GGML_VK_DISABLE_COOPMAT2"), "1")
+            self.assertNotIn("GGML_CUDA_DISABLE_TF32", vulkan)
+            self.assertNotIn("GGML_VK_DISABLE_COOPMAT2",
+                             PARITY.candidate_env("cpu"))
+            os.environ["GGML_VK_DISABLE_COOPMAT2"] = "0"
+            os.environ["GGML_CUDA_DISABLE_TF32"] = "0"
+            self.assertEqual(PARITY.candidate_env("vulkan").get(
+                "GGML_VK_DISABLE_COOPMAT2"), "0")
+            self.assertEqual(PARITY.candidate_env("cuda").get(
+                "GGML_CUDA_DISABLE_TF32"), "0")
+        finally:
+            for key in keys:
+                if saved[key] is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = saved[key]
 
 
 class BoundRatioTest(unittest.TestCase):
@@ -221,6 +254,29 @@ class BoundRatioTest(unittest.TestCase):
             "frames-pi4"]["raw_within"]["depth.bin"])
         self.assertAlmostEqual(stats["within_fraction"], 0.95)
         self.assertNotIn("within_fraction", module.tensor_stats(candidate, reference))
+
+
+class ReferenceIntrinsicsConversionTest(unittest.TestCase):
+    def test_normalized_matrix_converts_to_the_public_pixel_contract(self):
+        # A value whose float32 pixel -> normalized round trip is lossy:
+        # the runner must compare the reference in the candidate's pixel
+        # representation, not divide the candidate back.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "ref").mkdir()
+            values = [1.18968689, 0.0, 0.5, 0.0, 1.68493342, 0.5, 0.0, 0.0, 1.0]
+            (out / "ref" / "up.intrinsics.bin").write_bytes(
+                np.asarray(values, dtype="<f4").tobytes())
+            PARITY.convert_reference_intrinsics(
+                out, {"S": 1, "H": 364, "W": 518})
+            got = np.fromfile(out / "ref" / "up.intrinsics.bin", dtype="<f4")
+            expected = np.asarray([
+                np.float32(np.float32(values[0]) * np.float32(518)),
+                np.float32(np.float32(values[4]) * np.float32(364)),
+                np.float32(np.float32(values[2]) * np.float32(518)),
+                np.float32(np.float32(values[5]) * np.float32(364)),
+            ], dtype="<f4")
+            np.testing.assert_array_equal(got, expected)
 
 
 class ParityProfileTest(unittest.TestCase):

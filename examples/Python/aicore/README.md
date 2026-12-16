@@ -69,6 +69,7 @@ Optional native controls are available on the task scripts and in Python help:
 | Task | Example controls |
 |---|---|
 | Depth | `--multi-view`, `--force-joint-multiview`, `--no-fused-graph`, `--keep-graph-buffers`; multi-view returns depth, raw world-to-camera poses, inverse camera matrices and intrinsics for the shared reconstruction viewer/exporter |
+| MultiViewRecon | `--tracking`/`--no-tracking`, `--query-frame` (Pi4), `--out-size H W` and `--out-height`/`--out-width` (MoGe-2/MoGe-3 head resize), `--video`, `--example`, `--scene` |
 | OpenPCDet | `--score-threshold`, `--nms-threshold`, `--max-boxes`; omitted score/NMS thresholds preserve native per-model settings; a zero box limit preserves the model limit |
 | YOLO | `--top-k`, `--input-size WIDTH HEIGHT`; zero values preserve native defaults, and the selected architecture must support the requested canvas |
 | SAM | `--assoc-iou-threshold`, `--hotstart-delay`, `--max-keep-alive`, `--recondition-every`, `--fill-hole-area`; score/NMS thresholds also initialize tracking. `--original-sam-input-height` accepts 1..1024 for original SAM: default 684, or 682 for the YOLOv5-MobileSAM affine canvas; a nondefault value on another architecture is rejected |
@@ -263,8 +264,11 @@ Pi4 tracking by default; `--no-tracking` disables it and `--query-frame` chooses
 the query image. Pi4 uses `max_size_nocrop` resizing by default and the plugin's
 shared geometry-confidence filter. Its viewer supports progressive build,
 smooth camera following, dynamic/static visibility, point trajectories, track
-count/confidence and trail duration. Other reconstruction models retain their
-own output channels; absent pose or tracking heads are not synthesized.
+count/confidence and trail duration. MoGe-2/MoGe-3 are monocular (one image);
+`--out-size H W` (or `--out-height` plus `--out-width`) resamples the raw heads
+like upstream `vggt-cli --out-size H W`, while omitting it keeps the
+patch-aligned preprocessing grid. Other reconstruction models retain their own
+output channels; absent pose or tracking heads are not synthesized.
 Render point budget and opacity controls change the display without changing
 predictions; explicit exports retain the full valid reconstruction.
 

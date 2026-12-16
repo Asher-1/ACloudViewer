@@ -939,6 +939,24 @@ cuda_wheel_build focal py310 dev
                          plugin_sources), (
             f"{task}: {classes[0]} is not passed to registerCommand()")
 
+    def test_level1_multiviewrecon_moge_out_size_contract(self):
+        """MoGe-2/MoGe-3 single-image + out-size wiring stays in the CLI,
+        JSON-RPC bridge and docs (native command schema owns the defaults)."""
+        header = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/include/"
+                         "MultiViewReconReconstructCommand.h")
+        assert '"OUT_SIZE"' in header and '"OUT_HEIGHT"' in header and \
+               '"OUT_WIDTH"' in header
+        assert "aicore_multi_view_recon_options_set_out_size" in header
+        rpc_src = _rpc_plugin_sources()
+        assert '"out_size"' in rpc_src and '"OUT_SIZE"' in rpc_src
+        assert '"out_height"' in rpc_src and '"out_width"' in rpc_src
+        doc = _read_repo_text(REPO_ROOT / "agent-integration/docs/JSON-RPC-API.md")
+        assert "out_size" in doc and "MoGe-2/MoGe-3" in doc
+        cli_doc = _read_repo_text(
+            REPO_ROOT / "agent-integration/docs/CLI-QUICK-REFERENCE.md")
+        assert "OUT_SIZE 731 1024" in cli_doc and "MoGe-2/MoGe-3" in cli_doc
+
     def test_level1_documented_rpc_method_count(self):
         """Documented RPC method totals equal the registered method set."""
         methods = set(re.findall(r'reg\("([^"]+)"', _rpc_plugin_sources()))

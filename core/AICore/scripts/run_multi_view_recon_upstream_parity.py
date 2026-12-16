@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""One validate_all row: AICore MultiViewRecon vs upstream cpp_ggml, same bytes.
+"""One validate_all row: AICore MultiViewRecon vs upstream MultiViewRecon, same bytes.
 
-Truth is the upstream reference ``vggt-cli`` executed on the exact
+Truth is the upstream reference ``vggt-cli`` from the MultiViewRecon
+repository (https://github.com/Asher-1/MultiViewRecon) executed on the exact
 f32 (S,3,H,W) tensor AICore consumed.  The row is:
 
   1. test_multi_view_recon_upstream_frames writes frames.bin, runs
      aicore_multi_view_recon_run_frames on --backend and exports every typed
      output under the vggt-cli file names (candidate/).
-  2. ``<reference>/cpp_ggml/build-<backend>/bin/vggt-cli --bin frames.bin``
+  2. ``<reference>/build-<backend>/bin/vggt-cli --bin frames.bin`` (the
+     current root layout; legacy checkouts use ``<reference>/cpp_ggml/build-...``)
      runs the same tensor on the same backend kind (ref/).
   3. compare_multi_view_recon_parity.py requires every common typed output
      inside its comparator profile: ``frames`` (atol 0) wherever the two
@@ -41,6 +43,10 @@ Fail-closed contract:
 * reference source identity differs from the pinned revision / ggml revision
   / ggml working-tree diff -> exit 1 (a different program is not the truth
   this row was calibrated against);
+* CUDA/Vulkan probes mirror upstream vggt-cli's default runtime profile:
+  ``GGML_CUDA_DISABLE_TF32=1`` (exact F32 cuBLAS) and
+  ``GGML_VK_DISABLE_COOPMAT2=1`` unless the shell already sets those variables
+  (upstream's ``init_backend`` uses setenv overwrite=0);
 * reference resolved a different backend than requested -> exit 1;
 * candidate exports a tensor the reference does not, or the reference exports
   one outside UPSTREAM_ONLY_OUTPUTS -> exit 1 (an uncompared output is an
@@ -57,6 +63,7 @@ import json
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -104,7 +111,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 COMPARATOR = SCRIPT_DIR / "compare_multi_view_recon_parity.py"
 SKIP = 77
 
-# vggt-cli backend names (cpp_ggml src/backend.cpp init_backend).
+# vggt-cli backend names (upstream src/backend.cpp init_backend).
 UPSTREAM_BACKEND_NAMES = {"cpu": "CPU", "cuda": "CUDA0", "vulkan": "Vulkan0",
                           "metal": "Metal"}
 # Upstream debug exports with no public AICore result accessor:
@@ -116,15 +123,6 @@ UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin",
                          # pi4 --tracking motion-decoder tokens: an internal
                          # head input, not a public AICore result
                          "motion.bin"}
-# multi_view_recon_merged vendors the reference ggml's flash-attention sources
-# for parity_* nodes (src/ggml-cuda/parity/parity-fattn.cuh): CUDA stream-k
-# partitions by the compiled kernel's occupancy, so only the reference's own
-# kernel source reproduces its reduction order.
-PARITY_PATCH = (SCRIPT_DIR.parents[2] / "3rdparty" / "llama" /
-                "llama-patches" / "multi_view_recon_merged" /
-                "0001-multi-view-recon-ggml-parity.patch")
-FA_TWIN_DIR = "src/ggml-cuda/parity/ggml-v0.24.0/"
-
 # (catalog model stem, backend) rows measured NOT bit-exact against the
 # pinned reference (sacre_coeur 3 views / dust3r 2 views, 2026-11-28, every
 # catalog row on cpu/cuda/vulkan, 75 rows).  Bit-exactness is a per-row fact,
@@ -175,7 +173,7 @@ GGML_DRIFT_ROWS = frozenset({
 # checkpoint, so the measured ceilings of one row are not a contract for any
 # other -- the rows are listed, not derived, exactly like GGML_DRIFT_ROWS.
 IMAGES_CALIBRATED_ROWS = frozenset({("vggt-omega-1b-512-q8_0", "cuda")})
-# vggt-cli --resize-mode (cpp_ggml src/cli.cpp); AICore also knows
+# vggt-cli --resize-mode (upstream src/cli.cpp); AICore also knows
 # max_size_nocrop / square, which the reference cannot reproduce.
 UPSTREAM_RESIZE_MODES = ("balanced", "max_size")
 
@@ -257,6 +255,27 @@ def git(root: Path, *args: str) -> bytes:
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
 
+def upstream_source_root(root: Path) -> Path:
+    """Source tree of the upstream checkout.
+
+    MultiViewRecon promoted its former ``cpp_ggml/`` tree to the repository
+    root; legacy pinned checkouts still carry it under ``cpp_ggml/``.
+    """
+    if (root / "src").is_dir():
+        return root
+    legacy = root / "cpp_ggml"
+    return legacy if (legacy / "src").is_dir() else root
+
+
+def upstream_cli(root: Path, backend: str) -> Path:
+    """vggt-cli path for either the root or the legacy ``cpp_ggml/`` layout."""
+    for source in (upstream_source_root(root), root / "cpp_ggml"):
+        cli = source / f"build-{backend}" / "bin" / "vggt-cli"
+        if cli.is_file():
+            return cli
+    return upstream_source_root(root) / f"build-{backend}" / "bin" / "vggt-cli"
+
+
 def reference_identity(root: Path) -> dict:
     """Source identity of the reference program (not of its binaries).
 
@@ -264,7 +283,7 @@ def reference_identity(root: Path) -> dict:
     submodule is pinned by commit plus the sha256 of its full working-tree
     diff, because the calibrated reference carries an uncommitted kernel.
     """
-    ggml = root / "cpp_ggml" / "third_party" / "ggml"
+    ggml = upstream_source_root(root) / "third_party" / "ggml"
     return {
         "revision": git(root, "rev-parse", "HEAD").decode().strip(),
         "tree_diff_sha256": hashlib.sha256(git(
@@ -275,66 +294,81 @@ def reference_identity(root: Path) -> dict:
     }
 
 
-def vendored_twin(patch: Path) -> dict[str, bytes]:
-    """Files the patch creates under FA_TWIN_DIR, keyed by base name.
-
-    New-file hunks only ("@@ -0,0 +1,N @@"): the content is every '+' line
-    of the hunk. O(patch lines).
-    """
-    files: dict[str, bytes] = {}
-    current = None
-    for line in patch.read_bytes().splitlines(keepends=True):
-        if line.startswith(b"diff --git "):
-            current = None
-        elif line.startswith(b"+++ b/"):
-            path = line[6:].rstrip(b"\n").decode()
-            current = path[len(FA_TWIN_DIR):] \
-                if path.startswith(FA_TWIN_DIR) else None
-            if current is not None:
-                files[current] = b""
-        elif current is not None and line.startswith(b"+"):
-            files[current] += line[1:]
-        elif current is not None and line.startswith(b"\\ No newline"):
-            files[current] = files[current].removesuffix(b"\n")
-    return files
-
-
-def twin_drift(root: Path, patch: Path = PARITY_PATCH) -> list[str]:
-    """Vendored twin files that are not the reference ggml's own bytes."""
-    twin = vendored_twin(patch)
-    if not twin:
-        return [f"{patch} vendors no {FA_TWIN_DIR} sources"]
-    ggml = root / "cpp_ggml" / "third_party" / "ggml"
-    drift = []
-    for name, data in sorted(twin.items()):
-        try:
-            upstream = git(ggml, "show", f"HEAD:src/ggml-cuda/{name}")
-        except subprocess.CalledProcessError:
-            upstream = None
-        if upstream != data:
-            drift.append(name)
-    return drift
-
 
 def newer_source(root: Path, binary: Path) -> Path | None:
     """First reference source file modified after ``binary`` was linked.
 
-    Covers what vggt-cli is compiled from: cpp_ggml sources/headers/CMake,
-    the ggml submodule and the ggml-patches CMake applies to it. O(files)
+    Covers what vggt-cli is compiled from: upstream sources/headers/CMake,
+    the ggml submodule and the *.patch files CMake applies to it (the
+    ggml-patches README is documentation, not a compiled input). O(files)
     stat calls (a few thousand).
     """
     built = binary.stat().st_mtime
-    cpp = root / "cpp_ggml"
+    cpp = upstream_source_root(root)
     ggml = cpp / "third_party" / "ggml"
     files = [cpp / "CMakeLists.txt", ggml / "CMakeLists.txt"]
-    for tree in (cpp / "src", cpp / "include", ggml / "src", ggml / "include",
-                 cpp / "third_party" / "ggml-patches"):
+    for tree in (cpp / "src", cpp / "include", ggml / "src", ggml / "include"):
         files.extend(path for path in tree.rglob("*") if path.is_file())
+    files.extend((cpp / "third_party" / "ggml-patches").glob("*.patch"))
     for path in files:
         if path.is_file() and path.stat().st_mtime > built:
             return path
     return None
 
+
+def _f32(x: float) -> float:
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+def convert_reference_intrinsics(out_dir: Path, geometry: dict) -> None:
+    """Rewrite the reference MoGe normalized intrinsics to AICore's public
+    pixel contract (fx, fy, cx, cy) with the same float32 formula.
+
+    The candidate probe exports aicore_multi_view_recon_result_intrinsics
+    directly; converting it back to a normalized 3x3 in the probe would
+    introduce a 1-ULP multiply/divide round-trip error unrelated to model
+    numerics. The reference's normalized matrix is converted once here.
+    """
+    ref = out_dir / "ref" / "up.intrinsics.bin"
+    if not ref.is_file():
+        return
+    raw = ref.read_bytes()
+    if len(raw) % (9 * 4) != 0:
+        return
+    values = list(struct.unpack("<%df" % (len(raw) // 4), raw))
+    views = len(values) // 9
+    width = float(geometry["W"])
+    height = float(geometry["H"])
+    pixels = []
+    for v in range(views):
+        m = values[v * 9:(v + 1) * 9]
+        pixels.extend((
+            _f32(_f32(m[0]) * width),
+            _f32(_f32(m[4]) * height),
+            _f32(_f32(m[2]) * width),
+            _f32(_f32(m[5]) * height),
+        ))
+    ref.write_bytes(struct.pack("<%df" % len(pixels), *pixels))
+
+
+
+def candidate_env(backend: str) -> dict:
+    """Environment for the candidate probe.
+
+    Upstream MultiViewRecon v0.27.0's vggt-cli resolves BackendOptions defaults
+    before device init: CUDA exact-F32 cuBLAS (``GGML_CUDA_DISABLE_TF32=1``)
+    and Vulkan with NV_coopmat2 off (``GGML_VK_DISABLE_COOPMAT2=1``), each
+    using setenv overwrite=0 so an explicit shell value wins. The parity gate
+    mirrors those defaults on the candidate probe so both sides run the same
+    backend profile; ggml snapshots both knobs process-wide at device init, so
+    there is no task-local switch.
+    """
+    env = dict(os.environ)
+    if backend == "cuda" and "GGML_CUDA_DISABLE_TF32" not in env:
+        env["GGML_CUDA_DISABLE_TF32"] = "1"
+    if backend == "vulkan" and "GGML_VK_DISABLE_COOPMAT2" not in env:
+        env["GGML_VK_DISABLE_COOPMAT2"] = "1"
+    return env
 
 
 def reference_env(build: Path, root: Path) -> dict:
@@ -463,7 +497,7 @@ def main() -> int:
                     "(validate_all --reference "
                     "multi_view_recon_ggml=<checkout>)")
     root = Path(args.reference).expanduser().resolve()
-    cli = root / "cpp_ggml" / f"build-{backend}" / "bin" / "vggt-cli"
+    cli = upstream_cli(root, backend)
     if not cli.is_file():
         return skip(f"no upstream reference build for {backend}: {cli}")
     try:
@@ -479,13 +513,6 @@ def main() -> int:
     if drift:
         return fail("reference source differs from the pinned truth: " +
                     "; ".join(drift))
-    if backend == "cuda":
-        stale_twin = twin_drift(root)
-        if stale_twin:
-            # The pinned reference moved its ggml (or the twin was edited):
-            # re-vendor the reference's files into multi_view_recon_merged.
-            return fail("multi_view_recon_merged flash-attention twin is not "
-                        "the reference ggml source: " + ", ".join(stale_twin))
     stale = newer_source(root, cli)
     if stale is not None:
         # The identity above pins the SOURCE; a binary built before its last
@@ -522,7 +549,8 @@ def main() -> int:
                   backend, str(out), "2" if images else str(args.views),
                   "1", "0", str(threads), ""]
     probe_argv += ([str(args.image_size)] if images else []) + tracking
-    code, text = run(probe_argv, None, out / "candidate.log", args.timeout)
+    code, text = run(probe_argv, candidate_env(backend), out / "candidate.log",
+                     args.timeout)
     if code != 0:
         print(text[-4000:], file=sys.stderr)
         return code if code == SKIP else fail(f"candidate probe exit {code}")
@@ -559,7 +587,7 @@ def main() -> int:
     if images:
         # The preprocessing target is the contract, not a default: hand the
         # reference the candidate's own effective (patch-floored) size.  One
-        # --images per file: cpp_ggml's parser pushes exactly one value per
+        # --images per file: the reference parser pushes exactly one value per
         # occurrence (src/cli.cpp), so the usage string's "a.jpg [b.jpg ...]"
         # is not a variadic flag.
         reference_argv = [str(cli), "--model", str(args.model)]
@@ -586,6 +614,7 @@ def main() -> int:
     if [meta.get(key) for key in ("S", "H", "W")] != \
             [geometry[key] for key in ("S", "H", "W")]:
         return fail(f"reference geometry {meta} != candidate {geometry}")
+    convert_reference_intrinsics(out, geometry)
 
     candidate = {path.name for path in (out / "candidate").glob("*.bin")}
     reference = {path.name.removeprefix("up.")

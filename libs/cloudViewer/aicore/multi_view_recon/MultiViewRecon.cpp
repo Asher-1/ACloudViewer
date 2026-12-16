@@ -34,7 +34,9 @@ MultiViewReconSession::MultiViewReconSession(const std::string& model_path,
                                              int image_size,
                                              const std::string& resize_mode,
                                              bool tracking,
-                                             int query_frame)
+                                             int query_frame,
+                                             int out_height,
+                                             int out_width)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -50,6 +52,8 @@ MultiViewReconSession::MultiViewReconSession(const std::string& model_path,
                                                     resize_mode.c_str());
     aicore_multi_view_recon_options_set_tracking(options.get(), tracking,
                                                  query_frame);
+    aicore_multi_view_recon_options_set_out_size(options.get(), out_height,
+                                                 out_width);
     impl_->query_frame = std::max(0, query_frame);
     impl_->context.reset(aicore_multi_view_recon_load_opts(model_path.c_str(),
                                                            options.get()));
@@ -160,6 +164,11 @@ MultiViewResult MultiViewReconSession::Infer(
         }
     }
     r.mask = copyTensor(aicore_multi_view_recon_result_mask(ctx), n);
+    r.normal = copyTensor(aicore_multi_view_recon_result_normal(ctx), n * 3);
+    const float* intrinsics = aicore_multi_view_recon_result_intrinsics(ctx);
+    if (intrinsics != nullptr) {
+        r.intrinsics = copyTensor(intrinsics, static_cast<size_t>(r.views) * 4);
+    }
     r.scale = copyTensor(aicore_multi_view_recon_result_scale(ctx), 1);
     r.query_frame = impl_->query_frame;
     r.tracks = copyTensor(aicore_multi_view_recon_result_tracks(ctx), n * 2);

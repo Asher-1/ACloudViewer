@@ -172,13 +172,13 @@ TEST(QMultiViewReconCatalog, VariantMapping) {
     if (models.isEmpty()) {
         GTEST_SKIP() << "AICore catalog unavailable in this build";
     }
-    // Quantization layout mirrors the published HF repo (25 files): omega
+    // Quantization layout mirrors the published HF repo (29 files): omega
     // family f16/q8_0/q6_K; pi4 f16/q8_0; mapanything f16/q8_0/q5_K; pi3x
-    // and dust3r f16/q8_0/q6_K; pi3 f16/q8_0/q5_K; vggt-1b f16/q8_0. No
-    // f32 row is published any more.
-    EXPECT_EQ(models.size(), 25);
+    // and dust3r f16/q8_0/q6_K; pi3 f16/q8_0/q5_K; vggt-1b f16/q8_0; moge2
+    // and moge3 f16/q8_0. No f32 row is published any more.
+    EXPECT_EQ(models.size(), 29);
     const QStringList variants = MultiViewReconHelpers::catalogVariants();
-    EXPECT_EQ(variants.size(), 9);
+    EXPECT_EQ(variants.size(), 11);
     // The catalog contract: first variant = the vggt-omega 512 accuracy
     // pick; its rows carry the "(recommended)" quant marker.
     EXPECT_EQ(variants.first(), QStringLiteral("vggt-omega-1b-512"));
@@ -256,6 +256,10 @@ TEST(QMultiViewReconCatalog, DisplayLabelsDistinguishQuantizations) {
                 {QStringLiteral("dust3r"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
                   QStringLiteral("q6_K")}},
+                {QStringLiteral("moge2"),
+                 {QStringLiteral("f16"), QStringLiteral("q8_0")}},
+                {QStringLiteral("moge3"),
+                 {QStringLiteral("f16"), QStringLiteral("q8_0")}},
         };
         ASSERT_TRUE(expected.contains(variant))
                 << "unknown variant in test table: " << variant.toStdString();
@@ -314,6 +318,9 @@ TEST(QMultiViewReconCatalog, OfficialPipelineDefaults) {
             {"pi4-q8_0.gguf", "pi4", "balanced", "normalized", 0.05f},
             // DUSt3R: official pair-wise pipeline is strictly 2 views
             {"dust3r-q8_0.gguf", "dust3r", "balanced", "normalized", 0.5f},
+            // MoGe-2/MoGe-3: monocular metric depth/points, mask sigmoid 0.5
+            {"moge2-q8_0.gguf", "moge2", "balanced", "normalized", 0.5f},
+            {"moge3-q8_0.gguf", "moge3", "balanced", "normalized", 0.5f},
     };
     for (const auto& e : kExpected) {
         const auto* m = rowOf(QString::fromUtf8(e.filename));

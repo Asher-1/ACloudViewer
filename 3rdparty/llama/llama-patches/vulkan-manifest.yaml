@@ -8,9 +8,17 @@ patches:
     note: "Elementwise, RMSNorm, vector-dot, no-TF32, GroupNorm, SQRT, ONNX F32, GELU_ERF and SkipLayerNorm hints; typed F16 get-rows and BatchNorm vocabulary/API/CPU fallback. Preserve default arithmetic, original task-specific GPU truth, frames-pi4 upstream parity, all-backend bitwise regression and same-host A/B gates."
   - file: 0004-acv-openpcdet-bn-fold-relu.patch
     note: "OpenPCDet folded BatchNorm/ReLU API, CPU fallback and CUDA implementation, with BN_FOLD_RELU immediately before BATCH_NORM. Preserve original GPU enum IDs and task numerical gates; not registered for CPU-only or Metal chains."
+  - file: 0005-acv-moge-pad-replicate-cpu.patch
+    note: "MoGe support: ggml_pad_ext_replicate (GGML_OP_PAD mode 2) and the CPU replicate-pad path, plus CPU direct 3x3 replicate-padded conv with fused bias gated on op_params[6]==1. Preserve every non-MoGe CPU model's existing path and numerics."
+  - file: 0006-acv-cpu-moge-numerics.patch
+    note: "MoGe CPU parity with upstream MultiViewRecon: owner-scoped (moge_gelu_erf / parity_moge_convT node-name gated) AVX2 GELU_ERF polynomial and k==s==2 F32 conv_transpose tinyBLAS GEMM fast path with its graph-plan scratch, the explicit AVX2 4x3 F32 SGEMM microkernel (bit-exact), and narrowed conv_transpose scratch memset. Preserve every non-MoGe CPU model's existing arithmetic and paths."
   - file: 0020-acv-vulkan-operators.patch
     note: "Vulkan operators/ALIKED shaders, Q4_K copy, optimizer/fusion/dependency metadata, spatial im2col, ADD/GELU epilogue, DW bias/rounding/debug/DW7, pooling, SDDH origin and exit cleanup. Preserve independent operator truth, original ALIKED/RelateAnything task accuracy, repeated scheduler/lifecycle and original performance gates."
   - file: 0021-acv-vulkan-pi4-refiner-f16.patch
     note: "PI4 Vulkan precise LayerNorm, F16 norm/im2col, refiner conv0/bins/pool/pool-chain/fill, coopmat2 submconv, fused synchronization and procedure whitelist. Preserve frames-pi4 upstream parity, original non-refiner bitwise/numerical gates and same-host baseline-build A/B."
   - file: 0022-acv-vulkan-strict-ops.patch
     note: "Vulkan BatchNorm, zero-padded GridSample, POW, Grounding deformable attention and owner-scoped strict F32 LayerNorm/matmul/softmax/SQRT/DIV/GELU_ERF. Preserve independent CUDA original-source operator truth, bit-pattern/offset/broadcast and repeated scheduler gates, InternImage/image-family regression and frozen full UPN gates."
+  - file: 0023-acv-vulkan-moge-pad-replicate.patch
+    note: "MoGe support: Vulkan pad.comp mode 2 (replicate / edge clamp) selected by op_params[8]==2, used by the MoGe ConvStack. Mode 0 zero and mode 1 circular remain unchanged."
+  - file: 0024-acv-vulkan-moge-perf.patch
+    note: "MoGe Vulkan parity with upstream MultiViewRecon: adjacent-ow im2col tiling (s0==1, bit-exact with tile==1) and a pristine coopmat1 FMHA route for the MoGe flash-attention nodes while GEMMs keep the device coopmat2 path. Preserve existing non-MoGe dispatch and numerics."

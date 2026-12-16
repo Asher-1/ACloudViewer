@@ -855,12 +855,15 @@ RESULT_JSON manifest (also embedded in the RPC response).
 
 ### multiviewrecon.reconstruct
 
-Multi-view metric 3D reconstruction (MultiViewRecon family: VGGT-Omega / VGGT /
-Pi3 / Pi3X / MapAnything / DUSt3R) via a headless
+Multi-view or monocular metric 3D reconstruction (MultiViewRecon family:
+VGGT-Omega / VGGT / Pi3 / Pi3X / Pi4 / MapAnything / DUSt3R / MoGe-2 / MoGe-3;
+upstream reference <https://github.com/Asher-1/MultiViewRecon>) via a headless
 `-SILENT -MULTI_VIEW_RECONSTRUCT` child process (same offscreen pattern
 as `sam3d.generate`). One child process loads the model once and runs the
-AICore multi_view_recon pipeline over >= 2 input images, exporting the merged
-world-frame colored point cloud (binary PLY) plus a RESULT_JSON manifest
+AICore multi_view_recon pipeline over the required input images (exactly 1 for
+the monocular MoGe-2/MoGe-3 models, exactly 2 for pair-wise DUSt3R, >= 2 for
+the other multi-view families), exporting the merged world-frame colored
+point cloud (binary PLY) plus a RESULT_JSON manifest
 (also embedded in the RPC response). Batch inference on GPU-less machines:
 pass `?device=cpu`. Chunking is the shared GUI/headless driver: up to
 `max_frames_per_pass` views run as one forward; larger sets stream
@@ -869,10 +872,20 @@ pass (AICore `run_images` returns -3 before running), the driver halves the
 pass size and re-plans; `frames_per_pass` and `memory_downshifts` in the
 manifest record what actually ran.
 
-**Params:** `{images[>=2], output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device: auto|cpu|cuda|vulkan, ?image_size, ?resize_mode: balanced|max_size|square, ?min_conf, ?max_frames_per_pass, ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text "<image_name> X Y Z" per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}`
+**Params:** `{images[>=1], output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device: auto|cpu|cuda|vulkan, ?image_size, ?resize_mode: balanced|max_size|square, ?out_size: [height, width] or "H W" | "HxW" (MoGe-2/MoGe-3 head-output resize; default patch-aligned input grid; official model uses the original image size), ?out_height, ?out_width, ?min_conf, ?max_frames_per_pass, ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text "<image_name> X Y Z" per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}`
 
 - `images[]`: absolute input image paths (the child decodes them through
   Qt and feeds borrowed `aicore_image_view`s).
+- `out_size` / `out_height` + `out_width`: MoGe-2/MoGe-3 only. Resamples the
+  raw MoGe heads to `height x width` (upstream `vggt-cli --out-size H W`);
+  the focal/shift solve, dense outputs and intrinsics use that grid. The
+  official MoGe models resize to the original image size; omit it to keep
+  the patch-aligned preprocessing grid (matching the upstream C ABI
+  default). `out_height` and `out_width` must be given together as a
+  positive pair (or both 0); partial pairs and values conflicting with
+  `out_size` are rejected with `-32602`. Other architectures ignore these
+  keys. The response manifest reports the effective `height` / `width` and
+  requested `out_height` / `out_width`.
 - `resize_mode` / `min_conf` default to the catalog entry of the model
   (`square` + normalized 0.5 for `vggt-1b`; unknown modes fail the load).
 - `model` may be a GGUF path or a published catalog filename
@@ -881,7 +894,8 @@ manifest record what actually ran.
   never trigger downloads).
 - `min_conf`: per-architecture official rule (percentile per view for
   mapanything, sigmoid for the pi3 family raw logits, floor max(2, p20) +
-  normalized (c-1)/c for the 1+exp families).
+  normalized (c-1)/c for the 1+exp families, binary mask filtering for the
+  confidence-less MoGe-2/MoGe-3 models where the rule is `none`).
 
 **Returns:** `{exit_code, stdout, stderr, result_json, elapsed_ms, architecture, points, views, e2e_ms, ply, frames_per_pass}`.
 
@@ -891,6 +905,16 @@ manifest record what actually ran.
 {"jsonrpc": "2.0", "id": 1, "method": "multiviewrecon.reconstruct",
  "params": {"images": ["/data/sacre_coeur1.jpg", "/data/sacre_coeur2.jpg"],
             "output_dir": "/tmp/multi_view_recon_out", "device": "cuda"}}
+```
+
+Monocular MoGe-2/MoGe-3 with original-image output size (one image):
+
+```json
+{"jsonrpc": "2.0", "id": 2, "method": "multiviewrecon.reconstruct",
+ "params": {"images": ["/data/photo.jpg"],
+            "output_dir": "/tmp/moge_out",
+            "model": "moge3-q8_0.gguf", "device": "cuda",
+            "out_size": [731, 1024]}}
 ```
 
 ### methods.list

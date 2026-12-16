@@ -272,16 +272,31 @@ ACloudViewer change is pushed.
 
 ## Upstream Reference Checkout
 
-Every upstream-parity row needs a pinned reference checkout whose
-`cpp_ggml/build-<backend>/bin/vggt-cli` runs the SAME tensor. Building it
-wrong fails in two silent ways, both reported as
+Every upstream-parity row needs a pinned checkout of the upstream
+[MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) reference whose
+`vggt-cli` runs the SAME tensor. The current manifest pin (2026-12-15) is
+upstream main `4d95fea530aff7be0262a7d1a5325cfddfc1e0a8` with its
+`third_party/ggml` submodule at **v0.27.0**
+(`a05c9922613c6a2230dbb1d0de679519ecafb4f0`, "ggml : bump version to 0.27.0")
+and the four upstream patches `0001`–`0004` (working-tree diff sha256
+`80075fbd38f616ba93100704b359ff83e925c1ca3012d3738863dc437e969142`). The
+current repository promotes the former `cpp_ggml/` tree to the repository
+root; the parity scripts resolve both that root layout and the legacy
+`cpp_ggml/` layout carried by older pinned checkouts, and the remote
+repository address is the source of truth. The parity probe mirrors upstream
+`vggt-cli`'s default GPU runtime profile: CUDA exact-F32 cuBLAS
+(`GGML_CUDA_DISABLE_TF32=1`) and Vulkan with NV_coopmat2 off
+(`GGML_VK_DISABLE_COOPMAT2=1`), unless the shell overrides those variables.
+Upstream v0.27.0 also defaults to the occupancy-aware Vulkan matmul tile
+selector (`0020-acv-vulkan-operators`). Building it wrong
+fails in two silent ways, both reported as
 `reference resolved backend 'CPU', requested '<GPU>'`:
 
-1. The backend switch is cpp_ggml's own `MAP_GGML_CUDA` / `MAP_GGML_VULKAN`
-   (declared in `cpp_ggml/CMakeLists.txt`), not ggml's `GGML_CUDA` /
-   `GGML_VULKAN`. `-DGGML_CUDA=ON` alone builds `libggml-cuda.so` but leaves
-   `MAP_USE_CUDA` undefined, so `try_cuda()` is compiled out and every run
-   falls back to CPU.
+1. The backend switch is the upstream project's own `MAP_GGML_CUDA` /
+   `MAP_GGML_VULKAN` (declared in the upstream CMakeLists.txt), not ggml's
+   `GGML_CUDA` / `GGML_VULKAN`. `-DGGML_CUDA=ON` alone builds
+   `libggml-cuda.so` but leaves `MAP_USE_CUDA` undefined, so `try_cuda()` is
+   compiled out and every run falls back to CPU.
 2. ggml registers a backend through static initializers, so the default
    `--as-needed` drops `libggml-cuda.so` from `vggt-cli` when no symbol in
    it is referenced directly. Pass

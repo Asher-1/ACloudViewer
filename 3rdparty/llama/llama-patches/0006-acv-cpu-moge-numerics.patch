@@ -1,0 +1,325 @@
+diff --git a/src/ggml-cpu/ggml-cpu.c b/src/ggml-cpu/ggml-cpu.c
+index 58844b5..fe83750 100644
+--- a/src/ggml-cpu/ggml-cpu.c
++++ b/src/ggml-cpu/ggml-cpu.c
+@@ -3153,6 +3153,16 @@ struct ggml_cplan ggml_graph_plan(
+                         cur += ggml_type_size(node->src[0]->type) * ne00 * ne01 * ne02 * ne03;
+                         cur += ggml_type_size(node->src[0]->type) * ne10 * ne11 * ne12 * ne13;
+ 
++                        // MoGe parity: the k==s==2 F32 fast path (ops.cpp)
++                        // stages the GEMM output {4*Cout, NP} before its phase
++                        // scatter, so it needs one more buffer of exactly dst
++                        // size, owner-scoped to the parity_moge_convT node name.
++                        if (node->src[0]->type == GGML_TYPE_F32 && ne00 == 2 && ne01 == 2 &&
++                            ne13 == 1 && ggml_get_op_params_i32(node, 0) == 2 &&
++                            strncmp(node->name, "parity_moge_convT", 17) == 0) {
++                            cur += sizeof(float) * ne02 * 4 * ne10 * ne11;
++                        }
++
+                     } break;
+                 case GGML_OP_TOP_K:
+                     {
+diff --git a/src/ggml-cpu/llamafile/sgemm.cpp b/src/ggml-cpu/llamafile/sgemm.cpp
+index d28840a..d00e12d 100644
+--- a/src/ggml-cpu/llamafile/sgemm.cpp
++++ b/src/ggml-cpu/llamafile/sgemm.cpp
+@@ -623,6 +623,88 @@ class tinyBLAS {
+ 
+     template <int RM, int RN>
+     inline void gemm_bloc(int64_t ii, int64_t jj) {
++#if defined(__AVX2__) && defined(__FMA__)
++        // Explicit 4x3 F32 microkernel (bit-exact: same per-output lane
++        // ordering, same FMA sequence over l, same hsum) matching the
++        // upstream MultiViewRecon SGEMM.
++        if constexpr (std::is_same_v<TA, float> && std::is_same_v<TB, float> &&
++                      std::is_same_v<TC, float> && std::is_same_v<V, __m256> &&
++                      RM == 4 && RN == 3) {
++            __m256 c00 = _mm256_setzero_ps(), c01 = _mm256_setzero_ps();
++            __m256 c02 = _mm256_setzero_ps(), c03 = _mm256_setzero_ps();
++            __m256 c10 = _mm256_setzero_ps(), c11 = _mm256_setzero_ps();
++            __m256 c12 = _mm256_setzero_ps(), c13 = _mm256_setzero_ps();
++            __m256 c20 = _mm256_setzero_ps(), c21 = _mm256_setzero_ps();
++            __m256 c22 = _mm256_setzero_ps(), c23 = _mm256_setzero_ps();
++            const float * a0 = A + lda * (ii + 0);
++            const float * a1 = A + lda * (ii + 1);
++            const float * a2 = A + lda * (ii + 2);
++            const float * a3 = A + lda * (ii + 3);
++            const float * b0 = B + ldb * (jj + 0);
++            const float * b1 = B + ldb * (jj + 1);
++            const float * b2 = B + ldb * (jj + 2);
++            for (int64_t l = 0; l + 8 <= k; l += 8) {
++                const __m256 B0 = _mm256_loadu_ps(b0 + l);
++                const __m256 B1 = _mm256_loadu_ps(b1 + l);
++                const __m256 B2 = _mm256_loadu_ps(b2 + l);
++                __m256 av = _mm256_loadu_ps(a0 + l);
++                c00 = _mm256_fmadd_ps(av, B0, c00);
++                c10 = _mm256_fmadd_ps(av, B1, c10);
++                c20 = _mm256_fmadd_ps(av, B2, c20);
++                av = _mm256_loadu_ps(a1 + l);
++                c01 = _mm256_fmadd_ps(av, B0, c01);
++                c11 = _mm256_fmadd_ps(av, B1, c11);
++                c21 = _mm256_fmadd_ps(av, B2, c21);
++                av = _mm256_loadu_ps(a2 + l);
++                c02 = _mm256_fmadd_ps(av, B0, c02);
++                c12 = _mm256_fmadd_ps(av, B1, c12);
++                c22 = _mm256_fmadd_ps(av, B2, c22);
++                av = _mm256_loadu_ps(a3 + l);
++                c03 = _mm256_fmadd_ps(av, B0, c03);
++                c13 = _mm256_fmadd_ps(av, B1, c13);
++                c23 = _mm256_fmadd_ps(av, B2, c23);
++            }
++            const int64_t rem = k % 8;
++            if (rem != 0) {
++                const float * a0p = a0 + k - rem;
++                const float * a1p = a1 + k - rem;
++                const float * a2p = a2 + k - rem;
++                const float * a3p = a3 + k - rem;
++                const __m256 B0 = load_partial<__m256>(b0 + k - rem, (int) rem);
++                const __m256 B1 = load_partial<__m256>(b1 + k - rem, (int) rem);
++                const __m256 B2 = load_partial<__m256>(b2 + k - rem, (int) rem);
++                __m256 av = load_partial<__m256>(a0p, (int) rem);
++                c00 = _mm256_fmadd_ps(av, B0, c00);
++                c10 = _mm256_fmadd_ps(av, B1, c10);
++                c20 = _mm256_fmadd_ps(av, B2, c20);
++                av = load_partial<__m256>(a1p, (int) rem);
++                c01 = _mm256_fmadd_ps(av, B0, c01);
++                c11 = _mm256_fmadd_ps(av, B1, c11);
++                c21 = _mm256_fmadd_ps(av, B2, c21);
++                av = load_partial<__m256>(a2p, (int) rem);
++                c02 = _mm256_fmadd_ps(av, B0, c02);
++                c12 = _mm256_fmadd_ps(av, B1, c12);
++                c22 = _mm256_fmadd_ps(av, B2, c22);
++                av = load_partial<__m256>(a3p, (int) rem);
++                c03 = _mm256_fmadd_ps(av, B0, c03);
++                c13 = _mm256_fmadd_ps(av, B1, c13);
++                c23 = _mm256_fmadd_ps(av, B2, c23);
++            }
++            C[ldc * (jj + 0) + (ii + 0)] = hsum(c00);
++            C[ldc * (jj + 0) + (ii + 1)] = hsum(c01);
++            C[ldc * (jj + 0) + (ii + 2)] = hsum(c02);
++            C[ldc * (jj + 0) + (ii + 3)] = hsum(c03);
++            C[ldc * (jj + 1) + (ii + 0)] = hsum(c10);
++            C[ldc * (jj + 1) + (ii + 1)] = hsum(c11);
++            C[ldc * (jj + 1) + (ii + 2)] = hsum(c12);
++            C[ldc * (jj + 1) + (ii + 3)] = hsum(c13);
++            C[ldc * (jj + 2) + (ii + 0)] = hsum(c20);
++            C[ldc * (jj + 2) + (ii + 1)] = hsum(c21);
++            C[ldc * (jj + 2) + (ii + 2)] = hsum(c22);
++            C[ldc * (jj + 2) + (ii + 3)] = hsum(c23);
++            return;
++        }
++#endif
+         D Cv[RN][RM] = {};
+         for (int64_t l = 0; l + KN <= k; l += KN) {
+             // help compiler for op order.
+diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
+index 678b825..b4d15be 100644
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -13,6 +13,18 @@
+ #include <cstring>
+ #include <climits>
+ #include <cmath>
++#include <cstdlib>
++
++// MoGe parity: the k==s==2 conv_transpose fast path runs one tinyBLAS GEMM,
++// so it needs llamafile_sgemm here. Same guard as ggml-cpu.c, so the two
++// translation units agree on whether the path exists.
++#if defined(__ARM_FEATURE_SVE) || defined(__ARM_FEATURE_MATMUL_INT8)
++#undef GGML_USE_LLAMAFILE
++#endif
++
++#ifdef GGML_USE_LLAMAFILE
++#include "llamafile/sgemm.h"
++#endif
+ 
+ // ggml_compute_forward_dup
+ 
+@@ -2430,14 +2442,22 @@ static void ggml_compute_forward_gelu_erf_f32(
+     const int ir0 = dr*ith;
+     const int ir1 = MIN(ir0 + dr, nr);
+ 
++    const bool moge_simd = dst->name[0] == 'm' && strcmp(dst->name, "moge_gelu_erf") == 0;
++
+     for (int ir = ir0; ir < ir1; ++ir) {
+         const int i3 = ir/(ne02*ne01);
+         const int i2 = (ir - i3*ne02*ne01)/ne01;
+         const int i1 = (ir - i3*ne02*ne01 - i2*ne01);
+ 
+-        ggml_vec_gelu_erf_f32(nc,
+-                (float *) ((char *) dst->data  + i3*nb3  + i2*nb2  + i1*nb1),
+-                (float *) ((char *) src0->data + i3*nb03 + i2*nb02 + i1*nb01));
++        if (moge_simd) {
++            ggml_vec_gelu_erf_f32_moge(nc,
++                    (float *) ((char *) dst->data  + i3*nb3  + i2*nb2  + i1*nb1),
++                    (float *) ((char *) src0->data + i3*nb03 + i2*nb02 + i1*nb01));
++        } else {
++            ggml_vec_gelu_erf_f32(nc,
++                    (float *) ((char *) dst->data  + i3*nb3  + i2*nb2  + i1*nb1),
++                    (float *) ((char *) src0->data + i3*nb03 + i2*nb02 + i1*nb01));
++        }
+ 
+ #ifndef NDEBUG
+         for (int k = 0; k < nc; k++) {
+@@ -8405,8 +8425,82 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
+     GGML_ASSERT(nb00 == ggml_type_size(src0->type));
+     GGML_ASSERT(nb10 == sizeof(float));
+ 
++#if defined(GGML_USE_LLAMAFILE)
++    // MoGe parity (upstream MultiViewRecon CPU k==s==2 F32 fast path): with
++    // k == s == 2 every output pixel belongs to exactly one phase
++    // p = kh*2 + kw, so the op is four plain GEMMs sharing X. Owner-scoped by
++    // the parity_moge_convT name so every other model keeps the generic path.
++    if (src0->type == GGML_TYPE_F32 && ne13 == 1 && ne00 == 2 && ne01 == 2 &&
++        ggml_get_op_params_i32(dst, 0) == 2 &&
++        strncmp(dst->name, "parity_moge_convT", 17) == 0) {
++        const int64_t NP = ne10*ne11;
++        // wdata layout: [W_cat: 4*Cout*Cin][X: NP*Cin][O: 4*Cout*NP]
++        float * const w_cat = (float *) params->wdata;
++        float * const x_t   = w_cat + nk;
++        float * const o_buf = x_t   + ne12*ne10*ne11;
++
++        // 1) kernel repack: W_cat[(co*4 + p)*Cin + ci] = src0[ci][co][kh][kw]
++        for (int64_t co = ith; co < ne02; co += nth) {
++            for (int64_t ci = 0; ci < ne03; ci++) {
++                const char * s = (const char *) src0->data + ci*nb03 + co*nb02;
++                for (int64_t kh = 0; kh < 2; kh++) {
++                    for (int64_t kw = 0; kw < 2; kw++) {
++                        w_cat[(co*4 + kh*2 + kw)*ne03 + ci] =
++                            *(const float *) (s + kh*nb01 + kw*nb00);
++                    }
++                }
++            }
++        }
++
++        // 2) source transpose: x_t[pix*Cin + ci] = src1[ci][ih][iw]
++        for (int64_t ci = ith; ci < ne12; ci += nth) {
++            for (int64_t ih = 0; ih < ne11; ih++) {
++                const float * s = (const float *) ((const char *) src1->data + ci*nb12 + ih*nb11);
++                float * d = x_t + ih*ne10*ne12;
++                for (int64_t iw = 0; iw < ne10; iw++) {
++                    d[iw*ne12 + ci] = s[iw];
++                }
++            }
++        }
++        ggml_barrier(params->threadpool);
++
++        // 3) one GEMM: O[m][pix] = sum_ci W_cat[m][ci] * X[ci][pix]
++        const bool gemm_ok = llamafile_sgemm(params, ne02*4, NP, ne03,
++                                             w_cat, ne03,
++                                             x_t,   ne12,
++                                             o_buf, ne02*4,
++                                             GGML_TYPE_F32, GGML_TYPE_F32, GGML_TYPE_F32);
++        ggml_barrier(params->threadpool);
++
++        if (gemm_ok) {
++            // 4) phase scatter, one dst plane (Cout) per thread.
++            const int64_t ldc = ne02*4;
++            for (int64_t co = ith; co < ne02; co += nth) {
++                char * d = (char *) dst->data + co*nb2;
++                const float * o = o_buf + co*4;
++                for (int64_t ih = 0; ih < ne11; ih++) {
++                    float * r0 = (float *) (d + (2*ih + 0)*nb1);
++                    float * r1 = (float *) (d + (2*ih + 1)*nb1);
++                    for (int64_t iw = 0; iw < ne10; iw++) {
++                        r0[2*iw + 0] = o[0];
++                        r0[2*iw + 1] = o[1];
++                        r1[2*iw + 0] = o[2];
++                        r1[2*iw + 1] = o[3];
++                        o += ldc;
++                    }
++                }
++            }
++            return;
++        }
++    }
++#endif  // GGML_USE_LLAMAFILE
++
+     if (ith == 0) {
+-        memset(params->wdata, 0, params->wsize);
++        // Zero only the region the two permutes below actually write, not the
++        // whole graph-wide params->wsize (which now includes the fast-path
++        // staging buffer above).
++        memset(params->wdata, 0,
++               (size_t) (nk + ne13*ne10*ne11*ne12) * sizeof(kernel_t));
+ 
+         // permute kernel data (src0) from (Kw x Kh x Cout x Cin) to (Cin x Kw x Kh x Cout)
+         {
+diff --git a/src/ggml-cpu/vec.h b/src/ggml-cpu/vec.h
+index db9a38c..e94ec2b 100644
+--- a/src/ggml-cpu/vec.h
++++ b/src/ggml-cpu/vec.h
+@@ -1280,6 +1280,44 @@ inline static __m256 ggml_v_silu(__m256 x) {
+     return _mm256_div_ps(x, one_plus_exp_neg_x);
+ }
+ 
++// erf(x) in single precision vector (upstream MultiViewRecon AVX2 GELU_ERF):
++// erf(x)/x fitted on [0,4] by a degree-18 Chebyshev series in z = x^2,
++// evaluated in DOUBLE (__m256d, 4-wide x2).
++inline static __m256d ggml_v_erf_poly_d(__m256d z) {
++    static const double c[19] = {
++         1.12837916696481733e+00, -3.76126382833230688e-01,  1.12837867804107816e-01,
++        -2.68660172338103659e-02,  5.22372259036727946e-03, -8.54572987671116608e-04,
++         1.20376666136175165e-04, -1.48406842301566967e-05,  1.61614993064895910e-06,
++        -1.55605018755705228e-07,  1.31374219883334853e-08, -9.56397652076503133e-10,
++         5.86286032047853726e-11, -2.93908542882473890e-12,  1.16284926608258301e-13,
++        -3.46775711286869810e-15,  7.28472803769432795e-17, -9.56913037459698624e-19,
++         5.89451138282030349e-21 };
++    __m256d p = _mm256_set1_pd(c[18]);
++    for (int k = 17; k >= 0; --k) {
++        p = _mm256_fmadd_pd(p, z, _mm256_set1_pd(c[k]));
++    }
++    return p;
++}
++
++inline static __m256 ggml_v_erff(__m256 x) {
++    const __m256 sign = _mm256_and_ps(x, _mm256_set1_ps(-0.0f));
++    const __m256 axf  = _mm256_andnot_ps(_mm256_set1_ps(-0.0f), x);
++    const __m256 zf   = _mm256_min_ps(_mm256_mul_ps(axf, axf), _mm256_set1_ps(16.0f));
++
++    const __m256d lo = _mm256_cvtps_pd(_mm256_castps256_ps128(axf));
++    const __m256d lz = _mm256_cvtps_pd(_mm256_castps256_ps128(zf));
++    const __m256d hi = _mm256_cvtps_pd(_mm256_extractf128_ps(axf, 1));
++    const __m256d hz = _mm256_cvtps_pd(_mm256_extractf128_ps(zf, 1));
++
++    const __m256d rlo = _mm256_min_pd(_mm256_mul_pd(lo, ggml_v_erf_poly_d(lz)), _mm256_set1_pd(1.0));
++    const __m256d rhi = _mm256_min_pd(_mm256_mul_pd(hi, ggml_v_erf_poly_d(hz)), _mm256_set1_pd(1.0));
++
++    const __m128 flo = _mm256_cvtpd_ps(rlo);
++    const __m128 fhi = _mm256_cvtpd_ps(rhi);
++    const __m256 r = _mm256_insertf128_ps(_mm256_castps128_ps256(flo), fhi, 1);
++    return _mm256_or_ps(r, sign);
++}
++
+ #elif defined(__SSE2__) // __AVX2__ / __ARM_NEON
+ 
+ #if defined(__FMA__)
+@@ -1428,6 +1466,28 @@ inline static vfloat32m2_t ggml_v_silu_m2(vfloat32m2_t x, int vl) {
+ 
+ #endif // __ARM_NEON / __AVX2__ / __SSE2__ / __VXE__ / __riscv_v_intrinsic
+ 
++// MoGe owner-scoped AVX2 GELU_ERF (upstream MultiViewRecon MAPGGML_AVX2_GELU_ERF):
++// same polynomial and lane order as the upstream reference; selected by the
++// MoGe graph's node name so every other CPU model keeps the scalar loop.
++inline static void ggml_vec_gelu_erf_f32_moge(const int n, float * y, const float * x) {
++    int i = 0;
++#if defined(__AVX2__) && defined(__FMA__)
++    const __m256 v_inv  = _mm256_set1_ps(SQRT_2_INV);
++    const __m256 v_half = _mm256_set1_ps(0.5f);
++    const __m256 v_one  = _mm256_set1_ps(1.0f);
++    for (; i + 7 < n; i += 8) {
++        const __m256 vx = _mm256_loadu_ps(x + i);
++        const __m256 vr = ggml_v_erff(_mm256_mul_ps(vx, v_inv));
++        const __m256 vy = _mm256_mul_ps(_mm256_mul_ps(v_half, vx), _mm256_add_ps(v_one, vr));
++        _mm256_storeu_ps(y + i, vy);
++    }
++#endif
++    for (; i < n; ++i) {
++        const float xi = x[i];
++        y[i] = 0.5f*xi*(1.0f + erff(xi*SQRT_2_INV));
++    }
++}
++
+ inline static void ggml_vec_silu_f16(const int n, ggml_fp16_t * y, const ggml_fp16_t * x) {
+     for (int i = 0; i < n; ++i) {
+         y[i] = ggml_silu_f16(x[i]);

@@ -92,6 +92,17 @@ void pybind_aicore_common_MultiViewResult(pybind11::module& ai) {
                             a.resize({r.views, r.height, r.width, 3});
                         return a;
                     })
+            .def_property_readonly(
+                    "normal",
+                    [](const aicore::MultiViewResult& r) {
+                        auto a = planeArray(
+                                r.normal,
+                                static_cast<py::ssize_t>(r.views) * r.height,
+                                static_cast<py::ssize_t>(r.width) * 3);
+                        if (!r.normal.empty())
+                            a.resize({r.views, r.height, r.width, 3});
+                        return a;
+                    })
             .def_property_readonly("pose",
                                    [](const aicore::MultiViewResult& r) {
                                        auto a = planeArray(r.pose, r.views,

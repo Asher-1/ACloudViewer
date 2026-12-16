@@ -357,8 +357,16 @@ until M5), not a pending optimization.
 
 ### 3.9 Upstream-truth audit on the Metal host (measured)
 
-Method: clone the pinned upstream reference repos under `build_app/references/`
-(disposable), build their CLI for the backends this host can run, feed both
+> Historical note (2026-12-15): the §3.9/§3.10 measurements below were taken
+> against earlier pinned upstream reference snapshots and are kept as
+> historical evidence only. Current upstream
+> [MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) main (`4d95fea5`)
+> pins `third_party/ggml` at **v0.27.0** (`a05c9922`) with the four-patch stack
+> `0001-0004`; AICore's embedded llama.cpp ggml is also 0.27.0, so the CUDA
+> flash-attention twin has been retired.
+
+Method: clone the pinned upstream reference repos into disposable local
+checkouts, build their CLI for the backends this host can run, feed both
 engines the IDENTICAL preprocessed f32 tensor bytes, and compare every typed
 output with the official comparators. This upgrades the audit from "Metal vs
 CPU proxy" to "Metal vs upstream truth on the same backend kind".
@@ -366,22 +374,25 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 - qVLXSeek: Metal and CPU produce the BIT-EXACT same token_hash
   (2a9522e8...) and identical detection answer on the pinned demo image;
   Metal p50 1.60s vs CPU 27.3s (17.1x). Closed.
-- qMultiViewRecon (`multi_view_recon_ggml@774f3c8d`, ggml v0.24.0 + the two
-  published CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT
+- qMultiViewRecon ([MultiViewRecon](https://github.com/Asher-1/MultiViewRecon)
+  historical snapshot, then-pinned reference): AICore CPU vs
+  upstream CPU is BIT-EXACT
   (max_abs 0 on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore
   Metal vs upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs,
   pose
   1.2e-7 abs) — passes the official `images`-profile tolerances, fails the
   atol-0 `frames` profile. The residual is ggml-lineage kernel noise (AICore
-  carries the llama.cpp-embedded ggml, the reference v0.24.0); closing it to
-  bit-exact would need a Metal kernel twin vendored like the CUDA
-  `multi_view_recon_merged` one. Speed: AICore Metal e2e 1.25s vs upstream
+  carries the llama.cpp-embedded ggml, the then-pinned reference had a
+  different kernel lineage); closing it to bit-exact would need a Metal
+  kernel twin vendored like the former CUDA one. Speed: AICore Metal e2e
+  1.25s vs upstream
   Metal 45.9s. Note: the pinned ggml
   working-tree diff sha256 (8e87111a...) is not reproducible from the
   published patches on a fresh checkout (measured be4f9914...); both patches
   touch CUDA-only translation units and are inert
-  in the CPU/Metal reference builds, so the manifest row stays fail-closed
-  until re-calibration while this manual comparison remains valid evidence.
+  in the CPU/Metal reference builds, so the manifest row was fail-closed until
+  the current v0.27.0 re-pin while this manual comparison remains valid
+  historical evidence.
   The upstream-frames probe also needed a Metal family-name fix: ggml reports
   "MTL0", which the fail-closed fallback guard misclassified as a backend
   fallback (`device_matches` now accepts the mtl/metal spellings).
@@ -403,30 +414,31 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 
 ### 3.10 multi_view_recon Metal residual closed by same-lineage upstream rebuild
 
-The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the pinned v0.24.0-lineage
-upstream Metal reference) is now attributed and closed WITHOUT any AICore code
-change or kernel-twin vendoring:
+The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the then-pinned
+older-lineage upstream Metal reference) is now attributed and closed WITHOUT
+any AICore code change or kernel-twin vendoring:
 
-- Method: rebuild the upstream `multi_view_recon_ggml@774f3c8d` CLI against
-  the repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV
-  Metal patches included) under `build_app/references/parity-samelineage/`
-  (disposable). All 93 ggml API symbols the upstream uses exist unchanged in
-  the current headers — zero upstream source edits. The two published upstream
-  ggml patches touch CUDA-only translation units (inert on Metal), so omitting
+- Method: rebuild the then-pinned upstream MultiViewRecon CLI
+  (https://github.com/Asher-1/MultiViewRecon) against the repository's EXACT
+  ggml tree (the llama.cpp-embedded ggml, ACV Metal patches included) in a
+  disposable reference checkout/build. All 93 ggml API symbols the upstream
+  uses exist unchanged in the current headers — zero upstream source edits.
+  The two published upstream ggml patches touch CUDA-only translation units
+  (inert on Metal), so omitting
   them in the same-lineage build is numerically justified.
 - Gate: AICore Metal candidate vs same-lineage upstream Metal (identical
   frames.bin, q8_0, 3 views, courtyard pair) is BIT-EXACT — max_abs 0 on
   depth/depth_conf/pose, official `frames` profile (atol 0) PASS
   (`compare_multi_view_recon_parity.py --profile frames`).
 - Attribution: the two upstream Metal builds themselves (same-lineage vs
-  pinned v0.24.0 lineage, AICore not involved) differ by depth max_abs
+  then-pinned older lineage, AICore not involved) differ by depth max_abs
   1.448e-4, depth_conf 3.936e-3, pose 1.192e-7 — the entire §3.9 residual
   lives between the ggml lineages, not in the AICore graph or dtype path.
 - Conclusion: the AICore multi_view_recon Metal path is numerically exact against
-  same-lineage upstream truth; the atol-0 gap vs the pinned old-lineage
-  reference is pure ggml kernel-lineage drift. The manifest row stays
-  fail-closed against the pinned reference until re-calibration (unchanged);
-  no Metal kernel twin is needed.
+  same-lineage upstream truth; the atol-0 gap vs the then-pinned old-lineage
+  reference is pure ggml kernel-lineage drift. No Metal kernel twin is needed;
+  the manifest row has since been re-pinned to upstream main `4d95fea5` /
+  ggml v0.27.0 `a05c9922` (see the qMultiViewRecon README).
 
 ### 3.11 Post-fix Metal defect sweep (M2 Max, measured)
 

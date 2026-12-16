@@ -23,7 +23,7 @@ struct MultiViewResult {
     std::string architecture;
     std::vector<std::array<int32_t, 2>> valid_sizes;
     std::vector<float> depth, confidence, display_confidence, pose, points,
-            local_points, mask, scale, embedding;
+            local_points, mask, normal, scale, embedding;
     std::vector<float> w2c, cam2world, intrinsics, gaussians;
     int query_frame = 0;
     std::vector<float> tracks, visibility, track_confidence, dynamic_mask,

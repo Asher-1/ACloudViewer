@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Official MapAnything preprocessing for the in-memory (borrowed views)
+// Official MultiViewRecon preprocessing for the in-memory (borrowed views)
 // integration path. NO third-party image codecs: the resize runs through
 // the in-tree separable Catmull-Rom resampler below and every file decode
 // belongs to the caller (aicore_multi_view_recon_load_path_rgb uses Qt::Gui).

@@ -6,31 +6,37 @@
 // ----------------------------------------------------------------------------
 //
 // MultiViewRecon C API: universal feed-forward metric 3D reconstruction over
-// the in-tree ggml port in core/AICore/src/tasks/multi_view_recon/ (the
-// pinned upstream cpp_ggml reference). ONE context type serves seven model
-// architectures routed by the GGUF general.architecture key:
+// the in-tree ggml port in core/AICore/src/tasks/multi_view_recon/ (aligned
+// with the upstream MultiViewRecon reference:
+// https://github.com/Asher-1/MultiViewRecon). ONE context type serves nine
+// model architectures routed by the GGUF general.architecture key:
 //   vggt_omega (3 published variants) / vggt / pi3 / pi3x / pi4 / mapanything /
-//   dust3r.
+//   dust3r / moge2 / moge3.
 //
-// One multi-view inference yields per-view dense geometry (depth, confidence)
-// plus camera outputs whose layout is an architecture property:
+// One inference yields per-view dense geometry (depth plus architecture-
+// specific confidence/mask/normals) plus camera outputs whose layout is an
+// architecture property:
 //   vggt_omega / vggt : pose_stride = 9, pose = pose_enc [n*9]
 //                       (absT 3 + quaternion 4 scalar-last xyzw + FoV 2 =
 //                       vertical/horizontal radians, FoV = relu(x) + 0.01)
 //   pi3 / pi3x / pi4 / mapanything : pose_stride = 16, pose = camera-to-world
 //                       4x4 row-major [n*16]
-//   dust3r : pose_stride = 0, pose = NULL (no pose head)
+//   dust3r : pose_stride = 0, pose = NULL (no pose head, pair-wise)
+//   moge2 / moge3 : pose_stride = 0, pose = NULL (monocular, n == 1;
+//                       metric camera-frame points, binary mask, pixel
+//                       intrinsics (fx, fy, cx, cy) [n*4], metric scale;
+//                       moge3 adds normals)
 //
 // Thread-safety: a context is single-threaded. Use one context per consumer,
 // or serialize access externally.
 //
-// Naming boundary: the task serves seven architectures, so every symbol it
+// Naming boundary: the task serves nine architectures, so every symbol it
 // owns uses the multi_view_recon spelling. The tokens below that spell one
 // model are data, not leftovers: "mapanything" is the literal GGUF
 // general.architecture value and the published file-name prefix
 // (mapanything-{f16,q8_0,q5_K}.gguf) of one of those families and "MapAnything"
 // names that upstream project's own recipe. Renaming any of them would
-// de-sync the catalog from its 25 pinned assets.
+// de-sync the catalog from its 29 pinned assets.
 //
 // GGUF models: published pre-converted weights at
 //   https://huggingface.co/Asher-1/multi_view_recon
@@ -103,6 +109,14 @@ AICORE_CAPI void aicore_multi_view_recon_options_set_dump_dir(
  *  the switch. Disabled (enable=0, query 0) by default. */
 AICORE_CAPI void aicore_multi_view_recon_options_set_tracking(
         aicore_multi_view_recon_options* opts, int enable, int query_frame);
+/** moge2/moge3 only: resample the raw heads to output_width x output_height
+ *  (upstream vggt-cli --out-size H W; the official model uses the ORIGINAL
+ *  image size). The focal/shift solve and all dense outputs/intrinsics use
+ *  that output grid. Both values must be positive; 0 (or a non-positive
+ *  pair) resets to the patch-aligned preprocessing grid. Other
+ *  architectures ignore the option. */
+AICORE_CAPI void aicore_multi_view_recon_options_set_out_size(
+        aicore_multi_view_recon_options* opts, int out_height, int out_width);
 /** Debug: F16 activation-island A/B mask for upstream parity drift
  *  attribution (effective only in MULTI_VIEW_RECON_ENABLE_DUMP builds; a
  *  no-op elsewhere). bit0 disables the geometry-decoder island (dec16),
@@ -180,19 +194,22 @@ AICORE_CAPI int32_t aicore_multi_view_recon_result_view_count(
         const aicore_multi_view_recon_ctx* ctx);
 /** Dense-output geometry of the most recent run: vggt_omega resolves to the
  *  preprocessed input resolution; the other builders resolve to the
- *  patch-aligned grid. 0 before the first run. */
+ *  patch-aligned grid (moge2/moge3 instead resolve to the out-size option
+ *  when it is set). 0 before the first run. */
 AICORE_CAPI int32_t
 aicore_multi_view_recon_result_height(const aicore_multi_view_recon_ctx* ctx);
 AICORE_CAPI int32_t
 aicore_multi_view_recon_result_width(const aicore_multi_view_recon_ctx* ctx);
 /** Normalized general.architecture of the loaded GGUF ("vggt_omega",
- *  "vggt", "pi3", "pi3x", "pi4", "mapanything", "dust3r"; "" when not
- *  ready). */
+ *  "vggt", "pi3", "pi3x", "pi4", "mapanything", "dust3r", "moge2",
+ *  "moge3"; "" when not ready). */
 AICORE_CAPI const char* aicore_multi_view_recon_result_architecture(
         const aicore_multi_view_recon_ctx* ctx);
 
 /** Per-view RESIZED content size (w, h) BEFORE the centered pad to the
- *  common grid (white; black in "square" mode). Pixels outside the valid
+ *  common grid (white; black in "square" mode), expressed in PIXELS OF THE
+ *  RESULT GRID (scaled proportionally when the MoGe out-size option
+ *  differs from the preprocessing grid). Pixels outside the valid
  *  rect are padded filler — consumers must skip them when
  *  unprojecting/fusing (the model sees filler there and its predictions
  *  are not meaningful). Returns 0 on success; -1 on invalid arguments. */
@@ -205,18 +222,21 @@ AICORE_CAPI int aicore_multi_view_recon_result_view_valid_size(
 /** Dense depth [n*H*W] view-major. vggt family: the dedicated depth head
  *  (exp of logits). pi3 family and pi4: camera-frame z of the local points.
  *  dust3r: camera-frame z of the pointmaps. mapanything: metric distance
- *  ALONG the ray (not z). NULL until the first successful run. */
+ *  ALONG the ray (not z). moge2/moge3: metric camera-frame z. NULL until the
+ *  first successful run. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_depth(
         const aicore_multi_view_recon_ctx* ctx);
 /** Confidence [n*H*W]. vggt family: depth_conf = 1+exp(logits) (>= 1).
  *  pi3 family: RAW logits (apply sigmoid for probabilities). pi4: sigmoid
- *  probability (0..1). dust3r: 1+exp. NULL when the model has none. */
+ *  probability (0..1). dust3r: 1+exp. NULL when the model has none (moge2/
+ *  moge3 publish a binary mask through result_mask instead). */
 AICORE_CAPI const float* aicore_multi_view_recon_result_conf(
         const aicore_multi_view_recon_ctx* ctx);
 /** Per-view local pointmaps [n*H*W*3] (camera frame, xyz); dust3r views
  *  live in view1's frame. mapanything: UNIT camera-frame ray directions
  *  instead (upstream reuses the buffer; result_points = c2w applied to
- *  ray * result_depth). pi3/pi3x/pi4/mapanything/dust3r only. */
+ *  ray * result_depth). moge2/moge3: METRIC camera-frame points rebuilt from
+ *  depth + intrinsics and multiplied by result_scale. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_local_points(
         const aicore_multi_view_recon_ctx* ctx);
 /** World/common-frame pointmaps [n*H*W*3]. mapanything: the common-frame
@@ -224,16 +244,19 @@ AICORE_CAPI const float* aicore_multi_view_recon_result_local_points(
  *  pointmap in view1's frame. NULL when the model has no point head. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_points(
         const aicore_multi_view_recon_ctx* ctx);
-/** mapanything only: non-ambiguous mask [n*H*W] (sigmoid probability). */
+/** mapanything: non-ambiguous mask [n*H*W] (sigmoid probability).
+ *  moge2/moge3: binary validity mask [n*H*W] (0/1; includes the depth > 0
+ *  gate on moge3). */
 AICORE_CAPI const float* aicore_multi_view_recon_result_mask(
         const aicore_multi_view_recon_ctx* ctx);
-/** mapanything and pi4: metric scale (exp of the scale head, [1]); pi4
- *  already folds it into result_points and the pose translation. */
+/** mapanything, pi4 and moge2/moge3: metric scale (exp of the scale head,
+ *  [1]); pi4 and moge2/moge3 already fold it into result_local_points and
+ *  result_depth. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_scale(
         const aicore_multi_view_recon_ctx* ctx);
 /** Camera outputs of the most recent run; pose_stride is 9 (vggt family),
- *  16 (pi3 family) or 0 (dust3r, NULL pose). See the header comment for
- *  the per-family layout contract. */
+ *  16 (pi3 family) or 0 (dust3r, moge2/moge3: NULL pose). See the header
+ *  comment for the per-family layout contract. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_pose(
         const aicore_multi_view_recon_ctx* ctx);
 AICORE_CAPI int32_t aicore_multi_view_recon_result_pose_stride(
@@ -242,6 +265,15 @@ AICORE_CAPI int32_t aicore_multi_view_recon_result_pose_stride(
  *  embedding; *out_dim receives the dimension (2048), 0 otherwise. */
 AICORE_CAPI const float* aicore_multi_view_recon_result_text_embedding(
         const aicore_multi_view_recon_ctx* ctx, int32_t* out_dim);
+/** moge2/moge3 only: per-view pinhole intrinsics [n*4] as (fx, fy, cx, cy)
+ *  in PIXELS of the result grid (normalized fx * width, fy * height,
+ *  cx = width / 2, cy = height / 2). NULL for the other architectures. */
+AICORE_CAPI const float* aicore_multi_view_recon_result_intrinsics(
+        const aicore_multi_view_recon_ctx* ctx);
+/** moge3 only: L2-normalized per-pixel normals [n*H*W*3] (zero outside the
+ *  validity mask). NULL for moge2 and every other architecture. */
+AICORE_CAPI const float* aicore_multi_view_recon_result_normal(
+        const aicore_multi_view_recon_ctx* ctx);
 /** pi4 tracking only (options tracking enabled, >= 2 views); NULL otherwise.
  *  tracks [n*H*W*2]: (x, y) pixel coordinates in the full-resolution grid
  *  relative to the query frame; visibility / track_conf [n*H*W]: sigmoid
@@ -273,7 +305,7 @@ AICORE_CAPI int aicore_multi_view_recon_last_pipeline_timings(
 AICORE_CAPI int32_t
 aicore_multi_view_recon_context_patch_size(aicore_multi_view_recon_ctx* ctx);
 /** Checkpoint's nominal preprocessing resolution (512 for vggt-omega, pi4
- *  and dust3r, 518 for the others; 0 when not ready). */
+ *  and dust3r, 518 for the others including moge2/moge3; 0 when not ready). */
 AICORE_CAPI int32_t aicore_multi_view_recon_context_default_image_size(
         aicore_multi_view_recon_ctx* ctx);
 /** Backend-RESOLVED device name (surfaces silent CPU fallbacks). Owned by
@@ -326,8 +358,8 @@ typedef struct aicore_multi_view_recon_model_entry {
     float default_min_conf;
 } aicore_multi_view_recon_model_entry;
 
-/** Number of catalog entries (9 variants, 2-3 published quantizations each:
- *  25 rows). */
+/** Number of catalog entries (11 variants, 2-3 published quantizations each:
+ *  29 rows). */
 AICORE_CAPI int aicore_multi_view_recon_model_count(void);
 /** Catalog entry at `index` (NULL when out of range). Returned pointers are
  *  stable for the process lifetime. */

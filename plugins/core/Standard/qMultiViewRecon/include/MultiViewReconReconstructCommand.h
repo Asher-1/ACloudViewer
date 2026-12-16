@@ -7,9 +7,11 @@
 //
 // Headless multi-view reconstruction command (-MULTI_VIEW_RECONSTRUCT),
 // mirroring the SAM3D_GENERATE offscreen pattern: one child process loads
-// the model once and runs the AICore multi_view_recon pipeline over >= 2
-// input images, exporting a merged world-frame colored point cloud (binary
-// PLY) plus a RESULT_JSON manifest. Chunking, Sim3 alignment, assembly and
+// the model once and runs the AICore multi_view_recon pipeline over the
+// required input images (exactly 1 for monocular MoGe-2/MoGe-3, exactly 2
+// for pair-wise DUSt3R, >= 2 for the other multi-view architectures),
+// exporting a merged world-frame colored point cloud (binary PLY) plus a
+// RESULT_JSON manifest. Chunking, Sim3 alignment, assembly and
 // the scene filter are the shared MultiViewReconReconstruction driver - the
 // GUI worker runs the identical code, so MAX_FRAMES_PER_PASS K here equals
 // the dialog's "max frames per pass" K. Model resolution: an existing file
@@ -63,7 +65,9 @@ struct CommandMultiViewReconReconstruct
 
     static const ecvAICoreBatch::OptionTable& options() {
         static const ecvAICoreBatch::OptionTable table = {
-                {"IMAGE", "list", "", "Input image; repeat at least twice"},
+                {"IMAGE", "list", "",
+                 "Input image; one for MoGe-2/MoGe-3, exactly two for DUSt3R, "
+                 "repeat at least twice for multi-view models"},
                 {"OUT_DIR", "path", "", "Output directory (required)"},
                 {"MODEL", "string", "vggt-omega-1b-512-q8_0.gguf",
                  "GGUF path or published catalog filename"},
@@ -71,6 +75,14 @@ struct CommandMultiViewReconReconstruct
                 {"IMAGE_SIZE", "int", "0", "0 uses the catalog default"},
                 {"RESIZE_MODE", "choice:balanced|max_size|square", "",
                  "Empty uses the catalog default"},
+                {"OUT_SIZE", "int pair (H W)", "0 0",
+                 "MoGe-2/MoGe-3 only: resample the head outputs to H W "
+                 "(two tokens after OUT_SIZE; 0 0 = patch-aligned input "
+                 "grid; the official model uses the original image size)"},
+                {"OUT_HEIGHT", "int", "0",
+                 "MoGe-2/MoGe-3 only: head-output height (0 = input grid)"},
+                {"OUT_WIDTH", "int", "0",
+                 "MoGe-2/MoGe-3 only: head-output width (0 = input grid)"},
                 {"MIN_CONF", "float", "-1",
                  "Negative uses the catalog confidence default"},
                 {"CLOUD_PLY", "path", "multi_view_recon_cloud.ply",
@@ -129,6 +141,8 @@ struct CommandMultiViewReconReconstruct
         QString refImagesPath;  // REF_IMAGES_PATH: user model_aligner file
         QString refIsGpsToken;  // REF_IS_GPS: required with REF_IMAGES_PATH
         int threads = 0;
+        int outHeight = 0;  // MoGe head-output resize target (0 = input grid)
+        int outWidth = 0;
         int maxFramesPerPass = 64;  // same default as the GUI worker
         bool bundleAdjust = false;  // BA: optional post-processing stage
 
@@ -155,6 +169,57 @@ struct CommandMultiViewReconReconstruct
                 imageSize = take().toInt();
             } else if (token == QStringLiteral("RESIZE_MODE")) {
                 resizeMode = take();
+            } else if (token == QStringLiteral("OUT_SIZE")) {
+                // Upstream vggt-cli spelling: OUT_SIZE H W. Also accept the
+                // CLI-harness repeated-key form OUT_SIZE H OUT_SIZE W and a
+                // single HxW / H,W token.
+                const QString first = take();
+                QString second;
+                bool splitPair = false;
+                if (first.contains(QLatin1Char('x')) ||
+                    first.contains(QLatin1Char('X')) ||
+                    first.contains(QLatin1Char(','))) {
+                    QString normalized = first;
+                    normalized.replace(QLatin1Char('X'), QLatin1Char('x'))
+                            .replace(QLatin1Char(','), QLatin1Char('x'));
+                    QStringList parts = normalized.split(QLatin1Char('x'));
+                    parts.removeAll(QString());
+                    if (parts.size() == 2) {
+                        outHeight = parts[0].trimmed().toInt();
+                        outWidth = parts[1].trimmed().toInt();
+                        splitPair = true;
+                    }
+                } else if (!cmd.arguments().isEmpty() &&
+                           cmd.arguments().first().toUpper() ==
+                                   QStringLiteral("OUT_SIZE")) {
+                    take();  // repeated OUT_SIZE key
+                    second = take();
+                } else {
+                    second = take();
+                }
+                if (!splitPair) {
+                    bool okH = false, okW = false;
+                    outHeight = first.toInt(&okH);
+                    outWidth = second.toInt(&okW);
+                    if (!okH || !okW) {
+                        return cmd.error(
+                                QObject::tr("OUT_SIZE needs two integers H W"));
+                    }
+                }
+                if (outHeight < 0 || outWidth < 0) {
+                    return cmd.error(
+                            QObject::tr("OUT_SIZE values must be >= 0"));
+                }
+            } else if (token == QStringLiteral("OUT_HEIGHT")) {
+                outHeight = take().toInt();
+                if (outHeight < 0) {
+                    return cmd.error(QObject::tr("OUT_HEIGHT must be >= 0"));
+                }
+            } else if (token == QStringLiteral("OUT_WIDTH")) {
+                outWidth = take().toInt();
+                if (outWidth < 0) {
+                    return cmd.error(QObject::tr("OUT_WIDTH must be >= 0"));
+                }
             } else if (token == QStringLiteral("MIN_CONF")) {
                 minConf = take().toFloat();
             } else if (token == QStringLiteral("CLOUD_PLY")) {
@@ -189,11 +254,17 @@ struct CommandMultiViewReconReconstruct
                                 .arg(COMMAND_MULTI_VIEW_RECONSTRUCT, token));
             }
         }
+        if ((outHeight > 0) != (outWidth > 0)) {
+            return cmd.error(QObject::tr(
+                    "OUT_HEIGHT and OUT_WIDTH must both be positive (or use "
+                    "OUT_SIZE H W)"));
+        }
         // No upper view bound: past MAX_FRAMES_PER_PASS the shared driver
-        // streams overlapping chunks, exactly like the GUI worker.
-        if (images.size() < 2 || outputDir.isEmpty()) {
+        // streams overlapping chunks, exactly like the GUI worker. The
+        // per-architecture minimum is enforced once MODEL is resolved below.
+        if (images.isEmpty() || outputDir.isEmpty()) {
             return cmd.error(
-                    QObject::tr("MULTI_VIEW_RECONSTRUCT needs >= 2 IMAGE "
+                    QObject::tr("MULTI_VIEW_RECONSTRUCT needs IMAGE "
                                 "entries and an OUT_DIR (single-pass budget: "
                                 "~118 MiB/frame f16@512; larger sets stream "
                                 "in MAX_FRAMES_PER_PASS chunks)"));
@@ -297,13 +368,24 @@ struct CommandMultiViewReconReconstruct
 
         if (modelEntry.variant == QStringLiteral("dust3r") &&
             images.size() != 2) {
-            return cmd.error(QObject::tr(
-
-                                     "DUSt3R is a pair-wise model: exactly 2 "
-                                     "IMAGE tokens are "
-
-                                     "required (got %1).")
-                                     .arg(images.size()));
+            return cmd.error(
+                    QObject::tr("DUSt3R is a pair-wise model: exactly 2 "
+                                "IMAGE tokens are required (got %1).")
+                            .arg(images.size()));
+        }
+        if (MultiViewReconHelpers::isMonocularVariant(modelEntry.variant)) {
+            if (images.size() != 1) {
+                return cmd.error(
+                        QObject::tr("%1 is a monocular model: exactly 1 "
+                                    "IMAGE token is required (got %2).")
+                                .arg(modelEntry.displayName)
+                                .arg(images.size()));
+            }
+        } else if (images.size() < 2) {
+            return cmd.error(
+                    QObject::tr("Multi-view reconstruction needs at least 2 "
+                                "IMAGE tokens (got %1).")
+                            .arg(images.size()));
         }
         QString modelPath = modelToken;
         if (!QFileInfo::exists(modelPath)) {
@@ -374,6 +456,7 @@ struct CommandMultiViewReconReconstruct
         aicore_multi_view_recon_options_set_image_size(opts, imageSize);
         aicore_multi_view_recon_options_set_resize_mode(
                 opts, resizeMode.toUtf8().constData());
+        aicore_multi_view_recon_options_set_out_size(opts, outHeight, outWidth);
         if (!stageDumpDir.isEmpty()) {
             aicore_multi_view_recon_options_set_dump_dir(
                     opts, stageDumpDir.toUtf8().constData());
@@ -479,6 +562,21 @@ struct CommandMultiViewReconReconstruct
                             ctx, &rawTextEmbeddingDim);
             const float* rawMetricScale =
                     aicore_multi_view_recon_result_scale(ctx);
+            std::vector<float> rawIntrinsicsNorm;
+            if (const float* pixelIntr =
+                        aicore_multi_view_recon_result_intrinsics(ctx)) {
+                rawIntrinsicsNorm.assign(static_cast<size_t>(rec.views) * 9,
+                                         0.0f);
+                for (int v = 0; v < rec.views; ++v) {
+                    const float* k = pixelIntr + static_cast<size_t>(v) * 4;
+                    float* m = &rawIntrinsicsNorm[static_cast<size_t>(v) * 9];
+                    m[0] = k[0] / static_cast<float>(rec.width);
+                    m[2] = k[2] / static_cast<float>(rec.width);
+                    m[4] = k[1] / static_cast<float>(rec.height);
+                    m[5] = k[3] / static_cast<float>(rec.height);
+                    m[8] = 1.0f;
+                }
+            }
             // Export every typed family output under the exact vggt-cli file
             // names. Missing heads intentionally produce no file; parity must
             // therefore check presence per architecture rather than treating
@@ -504,6 +602,12 @@ struct CommandMultiViewReconReconstruct
                           denseCount * sizeof(float)) ||
                 !writeRaw(QStringLiteral("scale.bin"), rawMetricScale,
                           rawMetricScale != nullptr ? sizeof(float) : 0) ||
+                !writeRaw(QStringLiteral("intrinsics.bin"),
+                          rawIntrinsicsNorm.data(),
+                          rawIntrinsicsNorm.size() * sizeof(float)) ||
+                !writeRaw(QStringLiteral("normal.bin"),
+                          aicore_multi_view_recon_result_normal(ctx),
+                          denseCount * 3 * sizeof(float)) ||
                 !writeRaw(QStringLiteral("text_embedding.bin"),
                           rawTextEmbedding,
                           rawTextEmbedding != nullptr
@@ -594,6 +698,8 @@ struct CommandMultiViewReconReconstruct
         report["ply"] = plyPath;
         report["min_conf"] = minConf;
         report["resize_mode"] = resizeMode;
+        report["out_height"] = outHeight;
+        report["out_width"] = outWidth;
         report["max_frames_per_pass"] = maxFramesPerPass;
         report["frames_per_pass"] = rec.framesPerPass;
         if (!rec.memoryNotes.empty()) {

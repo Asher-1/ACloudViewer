@@ -62,12 +62,14 @@ int32_t pose_stride_for(const std::string& architecture) {
     // Layout contract (see aicore/multi_view_recon_capi.h):
     //   vggt_omega / vggt      -> pose_enc [n*9]
     //   pi3 / pi3x / pi4 / mapanything -> camera-to-world 4x4 [n*16]
-    //   dust3r                 -> no pose head
+    //   dust3r / moge2 / moge3 -> no pose head
     if (architecture == "pi3" || architecture == "pi3x" ||
         architecture == "pi4" || architecture == "mapanything") {
         return 16;
     }
-    if (architecture == "dust3r") return 0;
+    if (architecture == "dust3r" || architecture == "moge2" ||
+        architecture == "moge3")
+        return 0;
     return 9;
 }
 
@@ -85,6 +87,8 @@ struct aicore_multi_view_recon_options {
     int tracking = 0;     // pi4 dense motion tracking head
     int query_frame = 0;  // tracked (reference) sampled-frame index
     int island_off = 0;   // debug F16 island A/B mask (DUMP builds only)
+    int out_height = 0;   // MoGe head-output resize target (0 = input grid)
+    int out_width = 0;
 };
 
 struct aicore_multi_view_recon_ctx {
@@ -103,6 +107,8 @@ struct aicore_multi_view_recon_ctx {
     int tracking = 0;
     int query_frame = 0;
     int island_off = 0;
+    int out_height = 0;
+    int out_width = 0;
     std::string last_error;
 
     // Context-owned result store of the most recent successful run. The
@@ -111,6 +117,9 @@ struct aicore_multi_view_recon_ctx {
     bool has_result = false;
     int32_t r_views = 0, r_height = 0, r_width = 0;
     int32_t r_pose_stride = 0;
+    // MoGe pixel intrinsics [n*4] (fx, fy, cx, cy), converted from the
+    // runtime's normalized 3x3 using the result grid dimensions.
+    std::vector<float> r_intrinsics;
     std::string architecture;
     // Per-view RESIZED content size before the centered white pad (the
     // frames path fills the full grid: no pad there).
@@ -138,6 +147,8 @@ int ensure_runtime(aicore_multi_view_recon_ctx* ctx, int s, int h, int w) {
     opts.tracking = ctx->tracking != 0 && s >= 2;
     opts.query_frame = ctx->query_frame;
     opts.island_off = ctx->island_off;
+    opts.out_height = ctx->out_height;
+    opts.out_width = ctx->out_width;
     ctx->runtime.reset(new multi_view_recon::VGGTRuntime(
             *ctx->model, ctx->backend, s, h, w, opts));
     if (!ctx->runtime->valid()) {
@@ -193,6 +204,12 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
                int w,
                double preprocess_ms,
                double t_entry) {
+    const std::string& arch = ctx->model->meta.architecture;
+    if ((arch == "moge2" || arch == "moge3") && s != 1) {
+        ctx->last_error = arch + " is monocular: n_views must be 1 (got " +
+                          std::to_string(s) + ")";
+        return -1;
+    }
     if (aicore_cancel_requested()) {
         ctx->last_error = "cancelled";
         return -2;
@@ -216,10 +233,35 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
     ctx->r_height = ctx->out.out_h > 0 ? ctx->out.out_h : h;
     ctx->r_width = ctx->out.out_w > 0 ? ctx->out.out_w : w;
     ctx->r_pose_stride = pose_stride_for(ctx->architecture);
+    ctx->r_intrinsics.clear();
+    if (ctx->out.intrinsics.size() == (size_t)s * 9) {
+        ctx->r_intrinsics.resize((size_t)s * 4);
+        for (int v = 0; v < s; ++v) {
+            const float* k = &ctx->out.intrinsics[(size_t)v * 9];
+            float* d = &ctx->r_intrinsics[(size_t)v * 4];
+            d[0] = k[0] * (float)ctx->r_width;
+            d[1] = k[4] * (float)ctx->r_height;
+            d[2] = k[2] * (float)ctx->r_width;
+            d[3] = k[5] * (float)ctx->r_height;
+        }
+    }
     // Single choke point: keep per-view valid sizes consistent with the
     // result grid (run_images filled the pre-pad sizes; the frames/packed
-    // paths have no pad, so the valid rect is the full grid).
-    if ((int)ctx->r_valid.size() != s) ctx->r_valid.assign(s, {w, h});
+    // paths have no pad, so the valid rect is the full grid). When the MoGe
+    // out-size option changes the result grid, the content rect scales
+    // proportionally with it.
+    if ((int)ctx->r_valid.size() != s) {
+        ctx->r_valid.assign(s, {ctx->r_width, ctx->r_height});
+    } else if (ctx->r_height != h || ctx->r_width != w) {
+        for (auto& valid : ctx->r_valid) {
+            const int vw = (int)std::lround((double)valid.first *
+                                            (double)ctx->r_width / (double)w);
+            const int vh = (int)std::lround((double)valid.second *
+                                            (double)ctx->r_height / (double)h);
+            valid.first = std::max(1, std::min(ctx->r_width, vw));
+            valid.second = std::max(1, std::min(ctx->r_height, vh));
+        }
+    }
     ctx->has_result = true;
 
     const double e2e_ms = steady_ms() - t_entry;
@@ -293,6 +335,18 @@ AICORE_CAPI void aicore_multi_view_recon_options_set_tracking(
     opts->query_frame = query_frame > 0 ? query_frame : 0;
 }
 
+AICORE_CAPI void aicore_multi_view_recon_options_set_out_size(
+        aicore_multi_view_recon_options* opts, int out_height, int out_width) {
+    if (opts == nullptr) return;
+    if (out_height <= 0 || out_width <= 0) {
+        opts->out_height = 0;
+        opts->out_width = 0;
+        return;
+    }
+    opts->out_height = out_height;
+    opts->out_width = out_width;
+}
+
 AICORE_CAPI void aicore_multi_view_recon_options_set_island_off(
         aicore_multi_view_recon_options* opts, int mask) {
     if (opts == nullptr || mask < 0) return;
@@ -318,6 +372,8 @@ AICORE_CAPI aicore_multi_view_recon_ctx* aicore_multi_view_recon_load_opts(
     ctx->tracking = opts != nullptr ? opts->tracking : 0;
     ctx->query_frame = opts != nullptr ? opts->query_frame : 0;
     ctx->island_off = opts != nullptr ? opts->island_off : 0;
+    ctx->out_height = opts != nullptr ? opts->out_height : 0;
+    ctx->out_width = opts != nullptr ? opts->out_width : 0;
     multi_view_recon::set_log_level(
             log_level_from_int(opts != nullptr ? opts->log_level : 1));
     if (ctx->resize_mode != "balanced" && ctx->resize_mode != "max_size" &&
@@ -620,6 +676,20 @@ AICORE_CAPI const float* aicore_multi_view_recon_result_text_embedding(
     return ctx->out.text_embedding.data();
 }
 
+AICORE_CAPI const float* aicore_multi_view_recon_result_intrinsics(
+        const aicore_multi_view_recon_ctx* ctx) {
+    return ctx != nullptr && ctx->has_result && !ctx->r_intrinsics.empty()
+                   ? ctx->r_intrinsics.data()
+                   : nullptr;
+}
+
+AICORE_CAPI const float* aicore_multi_view_recon_result_normal(
+        const aicore_multi_view_recon_ctx* ctx) {
+    return ctx != nullptr && ctx->has_result && !ctx->out.normal.empty()
+                   ? ctx->out.normal.data()
+                   : nullptr;
+}
+
 // pi4 tracking outputs: NULL unless the last run produced them.
 AICORE_CAPI const float* aicore_multi_view_recon_result_tracks(
         const aicore_multi_view_recon_ctx* ctx) {
@@ -712,6 +782,8 @@ AICORE_CAPI char* aicore_multi_view_recon_info_json(
          << aicore_multi_view_recon_context_default_image_size(ctx);
     json << ",\"image_size\":" << ctx->image_size;
     json << ",\"resize_mode\":\"" << json_escape(ctx->resize_mode) << "\"";
+    json << ",\"out_height\":" << ctx->out_height;
+    json << ",\"out_width\":" << ctx->out_width;
     json << ",\"model_path\":\"" << json_escape(ctx->model_path) << "\"";
     json << ",\"result\":";
     if (ctx->has_result) {
@@ -724,6 +796,10 @@ AICORE_CAPI char* aicore_multi_view_recon_info_json(
         json << ",\"has_local_points\":"
              << (ctx->out.local_points.empty() ? "false" : "true");
         json << ",\"has_mask\":" << (ctx->out.mask.empty() ? "false" : "true");
+        json << ",\"has_intrinsics\":"
+             << (ctx->r_intrinsics.empty() ? "false" : "true");
+        json << ",\"has_normal\":"
+             << (ctx->out.normal.empty() ? "false" : "true");
         json << ",\"e2e_ms\":" << ctx->pipeline.e2e_ms;
         json << "}";
     } else {

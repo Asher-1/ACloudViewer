@@ -3,809 +3,282 @@ ACloudViewer Version History
 
 v3.9.5-Beta (Asher) - 08/04/2026
 --------------------------------
+- qMultiViewRecon / AICore `multi_view_recon`: add MoGe-2 (`moge2`) and
+  MoGe-3 (`moge3`) monocular metric reconstruction aligned with the upstream
+  [MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) graph and its
+  ggml patches (replicate padding on CPU/CUDA/Vulkan, CPU direct
+  replicate-padded 3x3 conv, AVX2 GELU_ERF, k==s==2 conv_transpose GEMM, CUDA
+  F16 GEMM FP32 accumulation and F16 conv_transpose phase GEMM). The C API and
+  Python result expose MoGe pixel intrinsics and MoGe-3 normal maps; plugin,
+  headless CLI and JSON-RPC enforce the monocular 1-image contract.
+- MoGe output size: C API `aicore_multi_view_recon_options_set_out_size`,
+  Python `MultiViewResult`, plugin GUI *Resize output to original image size*,
+  headless `OUT_SIZE H W` (`OUT_HEIGHT`/`OUT_WIDTH`) and JSON-RPC `out_size` /
+  `out_height` / `out_width`, matching upstream `vggt-cli --out-size H W`; the
+  CLI-Anything and agent-integration schema/docs/tests follow the same contract.
+- Model catalog: pinned `Asher-1/multi_view_recon` revision with 29 published
+  files over 11 variants (including MoGe-2/MoGe-3 F16 and Q8_0) and SHA-256
+  digests in `aicore/asset_digests.h`; MoGe weights are CC-BY-NC-SA 4.0.
+- Documentation: plugin upstream references use the canonical
+  [MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) remote URL instead
+  of local checkout paths; parity/check scripts support both the promoted root
+  layout (`build-<backend>/bin/vggt-cli`, `third_party/ggml`) and the legacy
+  `cpp_ggml/` layout.
+- Upstream parity alignment: validation reference pinned to MultiViewRecon main
+  `4d95fea5` with `third_party/ggml` v0.27.0 (`a05c9922`, four-patch stack
+  `0001`–`0004`, diff sha256 `80075fbd38...`); retired the obsolete pre-v0.27.0
+  CUDA flash-attention twin, kept `parity_*` pristine dispatch in
+  `0010-acv-cuda-operators`, ported the occupancy-aware matmul tile selector in
+  `0020-acv-vulkan-operators`, mirrored upstream's default GPU runtime profile
+  (`GGML_CUDA_DISABLE_TF32=1`, `GGML_VK_DISABLE_COOPMAT2=1`) in the parity
+  probe, and aligned the manifest pins and related docs.
+- MoGe upstream parity: `multi_view_recon-upstream-frames` now includes MoGe;
+  MoGe-2/MoGe-3 f16 and q8_0 are bit-exact (`max_diff 0.0`) on CPU/CUDA/Vulkan
+  against upstream `4d95fea5` (ggml patches `0006-acv-cpu-moge-numerics` and
+  `0026-acv-cuda-moge-numerics`; MoGe intrinsics compared in the public C API
+  pixel contract).
 - qMultiViewRecon naming (plugin, AICore task, C ABI, assets):
-    - Plugin `qMultiViewRecon`, CMake option
-      `PLUGIN_STANDARD_QMULTIVIEWRECON`, target `QMULTIVIEWRECON_PLUGIN`,
-      class prefix `MultiViewRecon*`, headless keyword
-      `-MULTI_VIEW_RECONSTRUCT`, JSON-RPC method `multiviewrecon.reconstruct`.
-    - AICore task `core/AICore/src/tasks/multi_view_recon/` and public header
+    - Plugin `qMultiViewRecon`, CMake `PLUGIN_STANDARD_QMULTIVIEWRECON`, target
+      `QMULTIVIEWRECON_PLUGIN`, class prefix `MultiViewRecon*`, headless
+      `-MULTI_VIEW_RECONSTRUCT`, JSON-RPC `multiviewrecon.reconstruct`; AICore
+      task `core/AICore/src/tasks/multi_view_recon/`, header
       `aicore/multi_view_recon_capi.h`.
-    - BREAKING C ABI: the symbols are `aicore_multi_view_recon_*` and
-      `aicore_multi_view_recon_abi_version()` returns 3. The Python session
-      class is `MultiViewReconSession`.
-    - Models: Hugging Face repository `Asher-1/multi_view_recon`. Every
-      catalog row publishes only its canonical URL (verified 2026-12-07: all
-      25 rows answer `200` at the pinned revision) and the pinned digest gates
-      the final bytes. The model cache is `extract/multi_view_recon_models/`.
-    - Test data: the GitHub release tag is `multi_view_recon_test_data` (the
-      same 13 scene zips, same names and digests) and the group directory is
+    - BREAKING C ABI: symbols `aicore_multi_view_recon_*`;
+      `aicore_multi_view_recon_abi_version()` returns 3; Python session class
+      `MultiViewReconSession`.
+    - Models: Hugging Face `Asher-1/multi_view_recon`; catalog rows publish
+      canonical URLs and pinned SHA-256 digests gate the bytes; cache
+      `extract/multi_view_recon_models/`. Test data: release tag
+      `multi_view_recon_test_data`, directory
       `extract/multi_view_recon_test_data/`.
-    - The ggml patch owner directory is now `multi_view_recon_merged/` and its
-      patch file is `0001-multi-view-recon-ggml-parity.patch`. Every `.patch`
-      under the owner directory is SHA-256'd into the ExternalProject patch
-      signature, so the move discards the fetched source tree and replays the
-      whole chain from pristine; all six manifests (CPU, CUDA, Vulkan,
-      CUDA+Vulkan, Metal, llama-root) replay clean.
-    - Upstream-parity identifiers renamed `mapany*` -> `parity*`: the
-      `ggml_cuda_parity` namespace, the `parity_*` flash-attention and refiner
-      node-name prefixes, the `parity/` CUDA twin directory and the `PARITY_*`
-      macros. They are a two-sided contract — the graph sets the name and the
-      patch gates on `strncmp(name, "parity_", 7)` — so the rename is one
-      synchronized edit across the AICore graph builder, the six ggml patches
-      that create or match those names (0002, 0005, 0015, 0026, 0038 and the
-      `multi_view_recon_merged` owner copy) and the CUDA + Vulkan kernels.
-      Both spellings are six characters, so no length constant moved; the
-      bit-exact CUDA and Vulkan upstream-frames gates re-run against the
-      renamed chain.
-    - Identifier pass over the plugin/task-owned names:
-      `ecvTestDataRepository::Dataset::MultiViewRecon*` (13 scene enums),
-      `getMultiViewReconSceneImages()`, the `MultiViewReconScene` /
-      `kMultiViewReconScenes` / `kMultiViewReconTestGroupDir` /
-      `kMultiViewReconDownloadBase` helpers and their scene display labels;
-      the plugin's own `multiViewReconPi4Examples()` and the
-      `multiViewReconModelList` / `multiViewReconRefImages` /
-      `multiViewReconPanel` Qt object names (QSS selector included); the
-      DB-image staging temp file is `multi-view-recon-<uuid>.png`. Strings
-      that name an EXTERNAL pinned asset keep their published bytes: the zip
-      file names, the `mapanything-*.gguf` files and their digests, and the
-      `multi_view_recon_ggml` reference token. The `mapanything` architecture
-      key is the GGUF `general.architecture` value — the model family name —
-      and is unchanged.
-    - Fix: `cloudViewer.aicore` example selection still matched a removed
-      session class, so `MultiViewReconSession` recipes fell through to
-      the strict input-count check and rejected a custom `input_paths` list
-      whose length differs from the recipe's declared inputs.
-    - Rebase onto `43b3bb652f` resolved four conflicts by taking the union of
-      upstream's additions and the rename (AICore tests CMakeLists, the pi4
-      capi-load probe, the pybind module and the Python examples README), and
-      fixed the residues that merge exposed: `test_querysplat_lpips` still
-      called the task's removed backend-init entry point, and the
-      `multi_view_recon` sample catalog entry still pointed `default_model`
-      at the old cache directory.
-    - Upstream parity: `multi_view_recon-upstream-frames` is bit-exact
-      (`max_diff 0.0`) on CUDA; `frames-pi4` passes on CPU (0.222) and on CUDA
-      (q8_0 0.597, f16 0.550); `frames-pi4-tracking` passes on CPU (0.668) and
-      on CUDA through its authoritative gate
-      (`tests/check_pi4_tracking_upstream.py` on the kart fixture the bounds
-      were calibrated on: 0.390 CUDA / 0.191 CPU, `failures` empty).
-      `is_island_weight` was aligned to upstream's exact list
-      (371 staged island weights, was 373). See the plugin README.
-    - Fix: the manifest row `multi_view_recon-upstream-frames-tracking`
-      reported 1.382 on CUDA because it applied the kart 8-frame `tracks_3d`
-      ceilings to the sacre_coeur 3-view pair. `tracks_3d` is a metric
-      world-space tensor, so its disagreement is a RELATIVE quantity — 0.65 %
-      of the reference magnitude on the calibration row and 0.77 % on
-      sacre_coeur — and an absolute ceiling therefore changes meaning with
-      the scene scale: the pair feed's median `|reference|` is 4.57x the
-      calibration row's 1.7886553. The comparator now scales the `tracks_3d`
-      mean-abs ceiling and within-tolerance `atol` by `median|reference|`
-      over that calibration magnitude, so the kart row keeps its bounds
-      byte-for-byte (scale 1.0) and both rows pass: 0.230 kart / 0.303
-      sacre_coeur on CUDA, `within_tolerance` 0.977 / 0.947. The one-sided-NaN
-      ceiling ran after the file loop and so read the last file's stats; it
-      is now applied per file.
-    - The `images` upstream-parity gate had thresholds but no driver: nothing in
-      the repository could execute it. Both halves exist now —
+    - ggml parity patch owner merged into the numbered backend patch files;
+      every `.patch` is SHA-256'd into the ExternalProject signature, so a
+      change replays the full chain from pristine (all six manifests replay
+      clean).
+    - Upstream-parity identifiers renamed `mapany*` -> `parity*` (namespace,
+      `parity_*` node-name prefixes, `parity/` CUDA twin directory, `PARITY_*`
+      macros) across the graph builder, the ggml patches and the CUDA/Vulkan
+      kernels; external asset names (`mapanything-*.gguf`,
+      `general.architecture` key `mapanything`) are unchanged.
+    - Identifier pass over plugin/task names
+      (`ecvTestDataRepository::Dataset::MultiViewRecon*` scenes and helpers,
+      `multiViewReconPi4Examples()`, `multiViewReconModelList` /
+      `multiViewReconRefImages` / `multiViewReconPanel` Qt names, DB staging
+      temp file `multi-view-recon-<uuid>.png`).
+    - Fixed `cloudViewer.aicore` example selection for `MultiViewReconSession`
+      and residues from the `43b3bb652f` rebase (`test_querysplat_lpips`,
+      `multi_view_recon` sample catalog `default_model`); aligned
+      `is_island_weight` to upstream's exact list (371 weights).
+    - Upstream parity: `multi_view_recon-upstream-frames` bit-exact on CUDA;
+      `frames-pi4` CPU 0.222, CUDA q8_0 0.597 / f16 0.550;
+      `frames-pi4-tracking` CPU 0.668, kart fixture authoritative gate 0.390
+      CUDA / 0.191 CPU. Fixed the `tracks_3d` comparator to scale its mean-abs
+      and within-tolerance bounds by `median|reference|` and apply the
+      one-sided-NaN ceiling per file.
+    - Added the `images` upstream-parity gate:
       `tests/test_multi_view_recon_upstream_images.cpp` (borrowed
-      `aicore_image_view` values through `aicore_multi_view_recon_run_images`,
-      the typed hot path) and
-      `run_multi_view_recon_upstream_parity.py --input-mode images`, which hands
-      `vggt-cli --images` the candidate's own effective patch-floored image size
-      and accepts only the calibrated (`vggt-omega-1b-512-q8_0`, `cuda`) row.
-      Measured on CUDA: a 512x512 lossless PNG pair is **bit-identical**
-      (`max_abs 0` on pose / depth / depth_conf), while the ETH3D courtyard pair
-      at native 6205x4135 lands 2.4x / 3.2x / 2.6x over the profile because that
-      profile bounds the stb-vs-Catmull-Rom resampler disagreement and the
-      disagreement grows with the downscale ratio. The bounds are deliberately
-      not widened.
-- Fix: the CUDA/Vulkan tier of qMultiViewRecon was silently disabled.
-  `aicore::runtime::canonical_device_id` normalizes the backend lease identity
-  to a lowercase family id (`cuda` / `vulkan` / `cpu`), but 17 gates in
-  `multi_view_recon_graph.cpp` still matched `be.name.rfind("CUDA", 0)` /
-  `rfind("Vulkan", 0)` and therefore matched nothing. On CUDA this turned off
-  the pi4 F16 activation islands (upstream lev8 `dec16` / lev9 `ph16` /
-  `enc16` and the lev22 load-time F16 weight staging), the device refiner
-  index build, the fused pool / submconv kernels and the quantized dequant
-  staging. Every gate now goes through `ggml_common::to_lower(be.name)`,
-  matching the 20 sites that were already correct. `frames` stays bit-exact
-  and the CPU rows are unchanged.
-- `validate_all.py` can now actually produce a verdict for `multi_view_recon`.
-  Two pre-existing properties kept the task from ever running: every scenario was
-  `for_each_model`, so `minimal_tier_narrow` had no default-tier candidate and the
-  task collapsed to zero scenarios (`selected validation scope expanded to zero
-  scenarios` under `--tasks`); and for a selected task the model-cache preflight
-  narrows only through that task's declared `light_globs`, so a default-tier run
-  would otherwise verify the whole family. The new bundle row
-  `multi_view_recon-upstream-frames-light` pins the task's own light checkpoint,
-  carries the same structured upstream contract
-  (`bound_ratio <= 1.0`, `raw_files_compared >= 3`) and declares `light_globs`,
-  which takes the preflight from 25 models to 1. `validate_all.py --build
-  build_app --backend cuda --tasks multi_view_recon --model-budget-mib 2048
-  --reference multi_view_recon_ggml=<checkout>` now selects, prefetches and
-  executes that row. Requiring a reference in the default tier is the
-  established pattern
-  (202 of the 250 default-tier candidates already do, and `querysplat` / `sam3` /
-  `florence2` / `grounding` have no other candidate). `--full --tasks
-  multi_view_recon` is still refused by
-  `release_manifest_accuracy_contract_failures` because the task's own probe row
-  is `probe_invariant`; that preflight was not relaxed and no numeric threshold
-  was invented for a structural-invariant row. The plugin README's release-matrix
-  invocation, which claimed otherwise, is corrected.
-- Fix: a manifest argument that addressed the model cache literally
-  (`{assets}/multi_view_recon_models/...`) bypassed the prefetch destination,
-  so the probe failed with `failed to open GGUF`. `resolve_token` gained
-  `{model_asset:REL}`, which resolves one catalog relative path exactly like
-  the prefetch destination; all five such arguments (the bundle row above plus
-  QuerySplat's four `--encoder` rows) now use it. `{assets}` stays literal on
-  purpose: it also addresses input fixtures, which are not catalog rows.
-  Measured: `validate_all.py --build build_app --backend cuda --tasks
-  multi_view_recon --model-budget-mib 2048 --reference
-  multi_view_recon_ggml=<pristine checkout>` now reports `verdict: PASS` with
-  `max_diff 0.0` / `bound_ratio 0.0` / `raw_files_compared 3` against a freshly
-  built pristine `multi_view_recon_ggml@aae92dc` (ggml `456172ec` plus the
-  pinned patch, `ggml_diff_sha256 46f0572b…`). That reference build must pass
-  `-DMAP_GGML_CUDA=ON`, not only `-DGGML_CUDA=ON`: without it `MAP_USE_CUDA`
-  stays undefined, `vggt-cli` silently resolves `CPU`, and the gate refuses the
-  row with `reference resolved backend 'CPU', requested 'CUDA0'` — the gate
-  working, not a candidate defect. It also needs
-  `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed`, because ggml registers a
-  backend through static initializers and the default `--as-needed` drops
-  `libggml-cuda.so` from the executable, with the same silent CPU fallback.
-  Check `ldd vggt-cli | grep ggml-cuda` before running a gate.
-- The canonical Hugging Face repository is verified rather than asserted: a
-  cold-cache `validate_all` run against an empty assets root downloads the
-  light checkpoint from `Asher-1/multi_view_recon`, verifies the pinned
-  SHA-256 and reaches `verdict: PASS` with `max_diff 0.0`. The catalog was
-  re-counted against the live repository instead of from memory: 25 rows over
-  9 variants (2-3 published quantizations each), all 25 answering `200` at the
-  pinned revision.
+      `aicore_image_view` values) and `--input-mode images` in
+      `run_multi_view_recon_upstream_parity.py` (calibrated row
+      `vggt-omega-1b-512-q8_0`, CUDA; 512x512 PNG pair bit-identical).
+- Fix: CUDA/Vulkan routing in `multi_view_recon_graph.cpp` matched
+  `be.name.rfind("CUDA"/"Vulkan", 0)` against the normalized lowercase device id
+  (`cuda`/`vulkan`/`cpu`), silently disabling F16 islands, refiner index build,
+  fused kernels and quantized dequant staging on GPU. All 17 gates now use
+  `ggml_common::to_lower(be.name)`.
+- `validate_all.py`: added the default-tier bundle row
+  `multi_view_recon-upstream-frames-light` (pins the light checkpoint via
+  `light_globs`, `bound_ratio <= 1.0`, `raw_files_compared >= 3`) so
+  `--tasks multi_view_recon` selects, prefetches and executes a row; `--full`
+  stays refused for the `probe_invariant` probe row. `resolve_token` gained
+  `{model_asset:REL}` for cached model paths (used by the bundle row and
+  QuerySplat encoder rows); `{assets}` remains literal. Verified cold-cache
+  download to `verdict: PASS`; reference builds need `-DMAP_GGML_CUDA=ON` and
+  `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed` or `vggt-cli` silently falls
+  back to CPU.
 - Optional bundle-adjustment post-processing for qMultiViewRecon (off by
-  default; dialog toggle "Bundle-adjust the result", headless `BA 1`, needs
+  default; GUI "Bundle-adjust the result", headless `BA 1`, requires
   `BUILD_RECONSTRUCTION=ON`):
-    - The stage reuses the repository's COLMAP adjuster
-      (`colmap::CreateDefaultBundleAdjuster`, Caspar-first with a Ceres
-      fallback) instead of adding an optimizer, and runs inside the shared
-      Qt-free scene driver, so the GUI worker and `-MULTI_VIEW_RECONSTRUCT`
-      execute the identical code.
-    - Intrinsics: published (vggt-family FoV) or fitted from each view's own
-      camera-frame points; a non-pinhole camera frame refuses the stage.
-      Tracks: geometric depth-consistency links over a confidence-gated grid,
-      or pi4's own tracking head. DUSt3R publishes no pose and fails closed.
-    - Poses and points are refined; the focal is NOT refined by default
-      (focal / depth coupling). The refined cameras are mapped back into the
-      scene's own frame and unit with one robust Horn Sim3 and every dense
-      output is re-lifted through them, so the reference anchor, the 2 cm
-      conf-priority voxel and the documented output frame are unchanged.
-    - Fails closed on a diverged solve (non-finite cameras, Sim3 scale outside
-      [0.5, 2], or a reprojection error that did not improve) and keeps the
-      model's own solution. The guards run per backend, so a refused or
-      rejected Caspar solution rebuilds the problem from the model's own
-      solution and retries on Ceres. RESULT_JSON gains a `ba` object.
-    - New hermetic ctest `test_qmultiviewrecon_ba` (synthetic ray-cast
-      pinhole scene; no model, images or GPU).
-- CUDA deployment: ggml-cuda backend uses FORCE_MMQ + cudart_static on Linux
-    - libAICore.so has zero dynamic dependency on libcudart.so.* / libcublas.so.*
-    - GPU inference works on any host with only the NVIDIA driver (no CUDA toolkit)
-    - qSIBR plugin follows the same cudart_static strategy (already established)
-    - Windows: falls back to dynamic CUDA::cudart (no static cudart in MSVC CRT model)
-    - CI: AICore_USE_CUDA=ON automatically when building with CUDA_MODULE flag
-- CI: add DT_NEEDED regression guard for libAICore.so (VerifyNoDynamicCuda.cmake)
-- CI: CodeQL keeps the existing build scope and security-extended queries,
-  stops on compilation failures, and uses O1 code generation with Release
-  macros retained; manual O3 runs provide a same-revision baseline. Preserve
-  build timing and compilation inventories, and skip disk cleanup when an
-  80 GiB free-space budget is already available. Vendored dependency targets
-  are compiled before tracer initialization, so extraction covers first-party
-  translation units only; the complete build and query suite are unchanged.
-- Fix VTK LOD compilation with system VTK: include vtkWeakPointer.h directly.
-- Fix complete CodeQL builds with VTK 9.1: only use chart matrix padding on
-  VTK 9.2+, preserving the existing gutter and borders on older versions.
-- Fix octree constant linkage at low optimization levels: use C++17 constexpr
-  storage for subdivision limits and the invalid-cell sentinel; add a regression
-  test that requires their addresses to resolve.
-- Fix pinned Filament libpng on modern Apple SDKs: select math.h instead of
-  the classic Mac fp.h without disabling floating-point PNG support.
-- CI: compiler cache storage overhaul — all pools moved off the GitHub
-  actions cache onto persistent release assets (cloudViewer_downloads,
-  tag ci-ccache, per-cell names overwritten in place with --clobber):
-    - ubuntu/ubuntu-cuda/ubuntu-wheel: ccache pools as per-cell assets
-      (public HTTPS restore, gh release upload save)
-    - macos: same pattern for the app and wheel pools (ccache -M 1500M)
-    - windows: sccache pools as per-cell assets (curl.exe restore,
-      tar + gh upload after --stop-server flush); removes the sccache
-      ghac per-object backend whose 12k+ entries flooded the 10 GB
-      actions-cache quota and stalled builds (6.03 h run incident)
-    - windows wheel job cross-pool restore: seeds its local pool from
-      both app pools so the cold double pass fits the 360 min runner cap
-    - actions/cache now has zero compiler-cache consumers (immune to the
-      10 GB quota, PR-merge scoping, and 7-day idle eviction)
-    - fix focal (ccache 3.7.7) export: its -p output is "(origin) key =
-      value" so the field-position awk matched nothing; read the dir via
-      ccache --get-config=cache_dir, version-proof on 3.7.x and 4.x
-    - windows: set SCCACHE_IDLE_TIMEOUT=36000 (the 600 s default
-      self-exited during the ~11 min packaging window, so every stats
-      observer reported a fresh 0-request server and the real hit/miss
-      tally was invisible) and start the daemon explicitly with a
-      location/size printout proving the restored pool is visible
-    - all save steps refuse uploads below 50 MB so a cancelled run can no
-      longer clobber a healthy pool with a near-empty tarball, and retry
-      one --clobber to soften the main-push vs PR-save race; pool names
-      stay branch-agnostic (content-addressed keys) and need no periodic
-      cleanup, matching Open3D's fixed-name GCS pools
-    - windows: sccache pools moved from release assets to
-      apache/infrastructure-actions/stash (Apache Arrow's Windows MSVC
-      cache backend, one artifact per cell and branch). The 2 GiB asset
-      limit forced SCCACHE_CACHE_SIZE=1900M below the ~4 GB working set,
-      so every pool sat at the cap and LRU thrashed (62.15% -> 5.89% hits
-      on the same image, MSVC and sources). Pools now trim to the entries
-      the job touched (DuckDB evict-old-files: job semantics) before save;
-      cached builds stop at 330 min and failed, timed-out or cancelled
-      builds save their partial pool, so a near-cold round can no longer
-      hit the 360 min cap without saving and stay cold forever
-    - windows: the sccache stats notice and job summary now come from the
-      live daemon before --stop-server. sccache-action's post step queried
-      a freshly spawned daemon after the stop and annotated every warm
-      round as "0% - 0 hits" while the builds hit 95.67-98.97%
-    - ubuntu/ubuntu-cuda focal: CCACHE_COMPRESS=1. ccache 3.7.7 stores
-      objects uncompressed by default, so the focal pools overflowed the
-      1500M cap (1.4/1.5 GB, 193 cleanups, 7.7-23% hits) while the zstd
-      pools of ccache 4.x on jammy/noble/wheel hold the same tree in
-      0.9-1.0 GB at 84%; focal compiled for 135 min instead of 27 and was
-      the 3 h critical path of both workflows. The focal shaderc (glslc)
-      source build now uses ccache as well
-- Fix reconstruction JobQueue::Stop lost wakeup (upstream COLMAP parity):
-  stop_ was set without the mutex, so a Pop()/Push() between its predicate
-  check and wait() missed the notify and blocked forever; it hung
-  controllers_feature_extraction_test for 4 h until the 360 min job cap.
-  The reconstruction ctest gates now pass --timeout 1200 so a hang fails
-  fast
-- Fix macOS wheel packaging: skip symlinked libraries in the codesign
-  set (a concurrent worker rewriting the link target transiently
-  dangles the link, failing remove-signature)
-- Remove dead duplicate qSIBR/cmake/VerifyNoDynamicCudart.cmake (superseded by common cmake/VerifyNoDynamicCuda.cmake)
-- Multi-window system (ref: ParaView multi-view architecture, CloudCompare ccGLWindow per-view state):
-    - Add multiple 3D windows support with independent per-view rendering state
-      (camera, interaction, picking, viewport parameters per window)
-    - Refactor ecvDisplayTools from static singleton to per-view architecture
-      (Phase 1-5 singleton migration, Phase M1-M6, Phase N1-N2b)
-      - Move global state from ecvDisplayTools singleton to ecvViewManager
-      - Per-view VTK widgets and ecvViewManager signal relay
-      - Per-view active items, message system, CaptureModeOptions
-      - Parameterize 27 effectiveCtx() functions with ecvViewContext&
-      - Python binding cleanup and representation audit
-      - Remove primary/secondary view distinction (ecvGLView as sole view type)
-    - Add vtkChartView with 7 chart types: line, bar, histogram, box, point,
-      parallel coordinates, scatter matrix (ref: ParaView pqChartView)
-    - Add OrthoSlice view with vtkCutter/vtkPlane slice geometry, 3D picking,
-      translucent RGB-colored plane indicators in perspective viewport,
-      display/lighting properties (ref: ParaView Orthographic Slice View)
-    - Add Comparative view with overlay compositing, display property sync,
-      chart comparative cue effect (ref: ParaView pqComparativeVisPanel)
-    - Add VtkCameraLink: ParaView-style pairwise named camera links with
-      Manage Links UI dialog (ref: ParaView pqLinksModel/vtkSMCameraLink)
-    - Align all view types with ParaView defaults:
-      - Chart selection via left click (ref: ParaView pqContextView pattern)
-      - Histogram color picker and log scale Y-axis
-      - Line Chart Series Parameters table (visibility, color, legend name)
-      - Parallel Coordinates per-axis log scale, axis titles, Arial font
-      - Plot Matrix scatter/diagonal display with distinct colors
-      - OrthoSlice scalar coloring with dynamic array selection
-    - Fix cc2DLabel performance and garbled number display
-      (ref: CloudCompare cc2DLabel rendering)
-    - Optimize ccCameraSensor/ccGBLSensor frustum rendering with dirty-flag
-      and transform caching, per-view mode for sensors
-    - Remove bubble-view mode overlay (hot zone point size/line width HUD)
-    - Fix: window management, crashes on exit/view open, Link 3D interactions
-    - Fix: point picking and octree tools in multi-window context
-    - CI: fix Windows, Ubuntu focal, and cross-platform link issues
+    - Reuses COLMAP's `colmap::CreateDefaultBundleAdjuster` (Caspar-first with
+      Ceres fallback) inside the shared Qt-free scene driver used by GUI and
+      `-MULTI_VIEW_RECONSTRUCT`.
+    - Uses published intrinsics or fits them from camera-frame points; tracks
+      via geometric depth consistency or pi4's tracking head; DUSt3R fails
+      closed. Refines poses/points (focal not refined by default), re-lifts
+      dense outputs through one robust Horn Sim3 while preserving the output
+      frame, fails closed on diverged fits and retries on Ceres. `RESULT_JSON`
+      gains a `ba` object; added hermetic ctest `test_qmultiviewrecon_ba`.
+- CUDA deployment: ggml-cuda uses `FORCE_MMQ` + `cudart_static` on Linux
+  (driver-only hosts work; `libAICore.so` has no dynamic `libcudart` /
+  `libcublas` dependency; qSIBR follows the same strategy, Windows keeps
+  dynamic `CUDA::cudart`); CI enables `AICore_USE_CUDA` with `CUDA_MODULE` and
+  adds the `VerifyNoDynamicCuda.cmake` DT_NEEDED guard.
+- CI: CodeQL keeps its scope and security-extended queries, fails on compilation
+  errors, uses O1 with Release macros (manual O3 baseline), preserves build
+  timing/inventories, skips disk cleanup when 80 GiB is free and traces only
+  first-party translation units. Compiler caches moved from GitHub actions
+  cache to release assets (`cloudViewer_downloads`, tag `ci-ccache`, per-cell
+  `--clobber`): ccache pools for ubuntu/ubuntu-cuda/ubuntu-wheel/macos
+  (`ccache -M 1500M`), sccache pools for Windows via Apache Arrow stash
+  (`SCCACHE_CACHE_SIZE=1900M` to stay under the 2 GiB asset limit, trim to
+  job-touched entries, `SCCACHE_IDLE_TIMEOUT=36000`, stats read before stop,
+  refuse saves below 50 MB, one `--clobber` retry), focal `CCACHE_COMPRESS=1`
+  and ccache for shaderc, fixed focal cache-dir detection via
+  `ccache --get-config=cache_dir`.
+- Fixes: VTK LOD system build (`vtkWeakPointer.h`), VTK 9.1 chart matrix padding
+  (9.2+ only), octree low-optimization constexpr linkage with regression test,
+  pinned Filament libpng `math.h` on modern Apple SDKs, reconstruction
+  `JobQueue::Stop` lost wakeup (ctest gates pass `--timeout 1200`), macOS wheel
+  codesign symlink skip, removed obsolete
+  `qSIBR/cmake/VerifyNoDynamicCudart.cmake`.
+- Multi-window system:
+    - Independent per-view 3D windows/rendering state (camera, interaction,
+      picking, viewport), migrating `ecvDisplayTools` from static singleton to
+      per-view `ecvViewManager`, per-view VTK widgets/active items/messages/
+      CaptureMode options, 27 `effectiveCtx()` functions parameterized, Python
+      binding cleanup, and `ecvGLView` as the sole view type.
+    - Added `vtkChartView` (line, bar, histogram, box, point, parallel
+      coordinates, scatter matrix), OrthoSlice (vtkCutter/vtkPlane, 3D picking,
+      translucent RGB plane indicators), Comparative view, `VtkCameraLink`
+      with Manage Links dialog, ParaView-aligned interaction defaults,
+      `cc2DLabel` performance/display fixes, sensor frustum caching, bubble-view
+      overlay removal, window-management/picking/octree fixes and cross-platform
+      link fixes.
 
 - Agent integration:
-    - Add agent-integration module for AI agent frameworks (OpenClaw, Cursor, Claude Code)
-    - JSON-RPC plugin: expand from 12 to 32 RPC methods
-      - Cloud colorization: paintUniform, paintByHeight, paintByScalarField
-      - Scene management: scene.list, scene.info, scene.remove, scene.setVisible, scene.select
-      - View control: screenshot, getCamera, setPerspective, setPointSize
-      - Entity: rename, setColor
-      - Mesh processing: simplify, smooth, subdivide, samplePoints
-      - Transform, scalar fields, and more
-    - MCP (Model Context Protocol) server: 23 tools for AI agent interaction
-      - Headless mode: calls ACloudViewer binary via subprocess (-SILENT CLI)
-      - GUI mode: controls running ACloudViewer via JSON-RPC WebSocket
-      - No dependency on cloudViewer Python package or open3d
-    - CLI harness: 15 processing commands (subsample, normals, ICP, SOR, C2C/C2M distance, etc.)
-    - OpenClaw skill configuration (openclaw-skill.json)
-    - Cursor IDE MCP configuration (.agents/mcp.json)
-    - Unified 5-level test suite (33 integration tests + 21 harness tests)
-    - GitHub Actions CI workflow for agent-integration tests (Level 1/2/5)
-    - Python package: cli-anything-acloudviewer (CLI: cli-anything-acloudviewer,
-      MCP: cli-anything-acloudviewer-mcp) under the standard cli_anything namespace
-    - Colmap-based 3D reconstruction: automatic pipeline, individual SfM/MVS steps,
-      meshing, model conversion (14 CLI commands, 8 MCP tools)
-    - Add SIBR viewer support for cli-anything-acloudviewer
-    - Expand integration tests for full CLI/RPC/MCP coverage
-    - Sync tests, simplify shell runner, expand format coverage
-    - Optimize RPC plugin logging format text
-    - Fix qSIBR command issues for agent-integration and reconstruction
-    - Fix: CVLog::Print arg() crash with QMap parameter (use qDebug instead)
-    - CLI harness: auto-install with progress bar, retry mechanism (3x exponential
-      backoff), and platform-specific silent installation (Linux .run, macOS DMG, Windows .exe)
-    - CLI harness: fix ASCII format conversion (use ASC keyword matching AsciiFilter default extension)
-    - CI: improve reliability, CLI usability, and packaging
-    - CI: fix macOS agent-integration to use Qt IFW silent install from DMG
-    - CI: add missing Qt XCB runtime dependencies for Ubuntu agent-integration jobs
-      (libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-render-util0, libxcb-xkb1, libxkbcommon-x11-0)
-    - CI: fix Windows, macOS, and Ubuntu-focal test issues
-    - Expand agent-integration docs: CLI-QUICK-REFERENCE with full command catalog,
-      COMMAND-MAPPING with CLI↔MCP↔RPC cross-reference tables (including PCV, Compass,
-      VoxFall, 3DMASC, SRA, TreeIso, IO settings), JSON-RPC-API with error semantics
-      and structured error.data diagnostics
+    - Added the `agent-integration` module (OpenClaw, Cursor, Claude Code):
+      JSON-RPC expanded from 12 to 32 methods (colorization, scene, view,
+      entity, mesh, transform, scalar-field operations), MCP server with 23
+      tools (headless `-SILENT` CLI or GUI JSON-RPC, no Python/open3d
+      dependency), CLI harness with 15 processing commands, OpenClaw skill
+      config, Cursor `.agents/mcp.json`, 5-level test suite (33 integration + 21
+      harness tests), GitHub Actions workflow, `cli-anything-acloudviewer`
+      Python package (`cli_anything` namespace, CLI + MCP), COLMAP
+      reconstruction (14 CLI commands, 8 MCP tools), SIBR viewer support,
+      auto-install with progress bar/retry and silent platform installers,
+      logging fixes and expanded CLI/MCP/RPC documentation.
 
-- Plugin CLI/MCP support:
-    - Add CLI command registration (`registerCommands`) for 24 plugins via new
-      `*Commands.h`/`*Commands.cpp` files:
-      - Standard: qCSF (`-CSF`), qCork (`-CORK`), qPCV (`-PCV`), qM3C2 (`-M3C2`),
-        qRANSAC_SD (`-RANSAC`), qCanupo (`-CANUPO`), qFacets (`-FACETS`),
-        qHoughNormals (`-HOUGH_NORMALS`), qPoissonRecon (`-POISSON_RECON`),
-        qAnimation (`-ANIMATION`), qCloudLayers (`-CLOUD_LAYERS`),
-        qColorimetricSegmenter (`-COLOR_SEG_*`), qMPlane (`-MPLANE`),
-        qMasonry (`-AUTO_SEG`, `-MANUAL_SEG`), qCompass (`-COMPASS_EXPORT`,
-        `-COMPASS_IMPORT_FOL`, `-COMPASS_REFIT`, `-COMPASS_P21`),
-        qSRA (`-SRA`), qVoxFall (`-VOXFALL`), qG3Point (`-G3POINT`),
-        qTreeIso (`-TREEISO`), q3DMASC (`-3DMASC_CLASSIFY`)
-      - IO: qLASIO, qE57IO, qDracoIO, qMeshIO, qCSVMatrixIO, qPhotoscanIO,
-        qCoreIO, qLASFWFIO
-    - qPCL: register all 18 PCL CLI commands via PclCommands::RegisterAll
-      (SOR, normal estimation, MLS, Euclidean cluster, SAC segmentation,
-      region growing, greedy triangulation, Poisson, marching cubes, hull,
-      DON, min-cut, FGR, SIFT, projection, generic filter, template align,
-      correspondence matching); add PCL_NO_PRECOMPILE + explicit OMP template
-      instantiation includes (fpfh_omp, normal_3d_omp, shot_omp)
+- Plugin CLI/MCP: `registerCommands` added for 24 plugins via
+  `*Commands.{h,cpp}` (qCSF `-CSF`, qCork `-CORK`, qPCV `-PCV`, qM3C2 `-M3C2`,
+  qRANSAC_SD `-RANSAC`, qCanupo `-CANUPO`, qFacets `-FACETS`, qHoughNormals
+  `-HOUGH_NORMALS`, qPoissonRecon `-POISSON_RECON`, qAnimation `-ANIMATION`,
+  qCloudLayers `-CLOUD_LAYERS`, qColorimetricSegmenter `-COLOR_SEG_*`, qMPlane
+  `-MPLANE`, qMasonry `-AUTO_SEG`/`-MANUAL_SEG`, qCompass, qSRA `-SRA`,
+  qVoxFall `-VOXFALL`, qG3Point `-G3POINT`, qTreeIso `-TREEISO`, q3DMASC
+  `-3DMASC_CLASSIFY`, IO qLASIO/qE57IO/qDracoIO/qMeshIO/qCSVMatrixIO/
+  qPhotoscanIO/qCoreIO/qLASFWFIO); qPCL registers all 18 PCL CLI commands via
+  `PclCommands::RegisterAll` with `PCL_NO_PRECOMPILE` template includes.
 
-- Plugin fixes (VTK adaptation):
-    - qBroom: VTK engine integration fixes
-      - Fix RemoveAllManipulators to clear CurrentManipulator (prevents stale
-        camera rotation after interaction mode switch)
-      - Fix duplicate itemPicked signal delivery in vtkViewManagerSetupRelay
-        (broke cc2DLabel Distance/Area multi-point picking)
-      - Add GL transform accumulation (ccGLMatrix stack emulation for VTK):
-        glTransAccum/hasGLTransAccum in CC_DRAW_CONTEXT, applyGLTransform/
-        clearGLTransform in VtkVis, accumulation logic in ccHObject::draw
-      - Add picking signal relay from ecvDisplayTools to per-view vtkGLView
-        (enables embedded view picking for plugins like qBroom)
-      - Sync viewportParams.viewMat from VTK camera in syncVtkCameraToContext
-        (fixes stale matrices for trianglePicking/unproject)
-      - Add VTK actor picking fallback in ecvDisplayTools::StartOpenGLPicking
-      - Normalize DEFAULT_PICKING → ENTITY_PICKING in vtkGLView::setPickingMode
-      - Suppress noisy "overlay INVALID" warnings for 3D-mode labels
-    - qColorimetricSegmenter: full CC→ACV API alignment (headers, namespaces,
-      UI files, hasColors() guard for safe color access)
-    - qFacets: fix kd-tree display (remove incorrect opacity/color defaults),
-      add display propagation in facetsClassifier.h, fix SHP export global
-      center fields, add facetsExportDlg.ui enhancements
-    - qCompass: fix plane fitting failure "Not enough points in input cloud"
-      - Add octree existence check and auto-computation before neighbourhood search
-      - Add radius/viewport validation (reject r≤0 with diagnostic message)
-      - Add camera-consistent plane normal orientation (flip toward viewer)
-      - Adapt all rendering from OpenGL to VTK: ccTrace (polyline rendering,
-        cost-path waypoint visualization), ccSNECloud (SNE attribute display),
-        ccPointPair (marker scale 5.0f→1.5f for VTK visual parity),
-        ccMouseCircle (overlay circle rendering), ccFitPlaneTool, ccLineationTool,
-        ccPinchNodeTool, ccThicknessTool
-      - Fix memory management and thread safety across measurement tools
-      - Export/import code uses QtCompat for cross-platform line endings
-    - qPCV: export Windows symbols (WINDOWS_EXPORT_ALL_SYMBOLS) so JSON-RPC
-      plugin can link PCV::Launch/GenerateRays; register PCVCommand for CLI
-    - qJSonRPCPlugin: add optional PCV integration (HAS_PCV_PLUGIN compile flag)
-      for ambient occlusion RPC methods when qPCV is available
-    - q3DMASC: fix ContextBasedFeature, PointFeature, q3DMASCClassifier, and
-      q3DMASCTools for VTK-based rendering and updated API signatures;
-      fix CMakeLists.txt broken source dir variable, pass m_app to
-      classifier.classify() for confusion matrix display, call show() on matrix
-    - qVoxFall: fix VoxFallProcess cluster labeling and parallel pipeline
-      for VTK compatibility (bool→int type fixes for OMP reduction)
-    - qTreeIso: fix CutPursuit_L2/CutPursuit_SPG Boost graph template
-      compilation issues
-    - qHoughNormals: fix Normals.h header compatibility (atomic, Eigen,
-      nanoflann includes, USE_OPENMP_FOR_NORMEST guards)
-    - qCanupo/qSRA/QCustomPlot: replace event->position()/posF() with
-      qtCompatWheelEventPos() for Qt5/Qt6 compatibility
+- Plugin fixes (VTK adaptation): qBroom manipulator/relay/GL-transform/picking
+  fixes; qColorimetricSegmenter CC→ACV API alignment; qFacets kd-tree/display/
+  SHP/UI fixes; qCompass plane-fit validation and full VTK rendering port;
+  qPCV Windows symbol export + CLI; qJSonRPC optional PCV integration; q3DMASC
+  VTK/API fixes; qVoxFall OMP type fixes; qTreeIso Boost templates;
+  qHoughNormals header compatibility; qCanupo/qSRA/QCustomPlot Qt5/Qt6
+  wheel-event shim.
 
-- Core library fixes (CV_db):
-    - Fix OpenMP multi-threading crash in point/triangle picking:
-      - ecvGenericPointCloud: per-thread local best candidate + omp critical
-        reduction (fixes race condition on shared nearestPointIndex)
-      - ecvGenericMesh: per-thread local best triangle + omp critical reduction
-        (fixes race condition on shared nearestTriIndex/nearestPoint)
-    - Fix OpenMP data race in FPFH feature computation (ecvFeature):
-      - Replace vector<bool> mask with vector<uint8_t> + omp atomic write
-        (vector<bool> is not thread-safe for concurrent writes)
-    - Fix ISS keypoint detector OMP crash (ISSKeypoint):
-      - Replace shared vector push_back with per-element boolean flag array
-        + sequential collection (fixes concurrent emplace_back race)
-    - Fix ecvPointCloud lazy alpha channel allocation:
-      - Only allocate/resize m_pointColorAlphas when alpha is actually used
-      - Fix out-of-bounds access when appending clouds without alpha
-    - Fix PointCloudFactory and ecvDisplayTools for VTK backend compatibility
-    - Fix setDisplay(nullptr) semantic mismatch: guard setDisplay_recursive
-      with null check in ecvFacet.cpp and facetsClassifier.h; change
-      setDisplay(nullptr) to setDisplayAll() in ecvTracePolylineTool.cpp
-    - Guard addChild display propagation against null parent display
-
-- Documentation:
-    - Comprehensive plugin documentation overhaul: rewrite 37 plugin READMEs
-      (24 Standard + 13 IO) with self-contained content, CLI usage, parameters,
-      build instructions, and references — faithfully aligned with CloudCompare wiki
-    - Download and embed 58 wiki images across plugin READMEs for offline reference
-    - Add Sphinx auto-sync hooks in conf.py (builder-inited / build-finished) to
-      integrate plugin READMEs into the documentation website without symlinks;
-      add docs/source/plugins/ to .gitignore (pure build artifact)
-    - Fix Sphinx C++ API sidebar hierarchy: Overview, Quick Start, and Plugin System
-      are now siblings of C++ Documentation under the C++ API section
-    - Achieve zero-warning Sphinx build:
-      - Fix RST title underlines (overview.rst, headless_rendering.rst)
-      - Fix malformed hyperlink target (tutorial/core/index.rst)
-      - Fix literalinclude line range out of bounds (integration.rst)
-      - Fix non-consecutive header levels in README.md
-      - Convert repo-relative links to GitHub URLs in README.md
-      - Add 3 notebooks to visualization toctree
-      - Suppress unreferenced citations, auto-generated python_api refs,
-        and MyST heading warnings
-    - Expand plugins.rst Plugin System page with categorized plugin toctrees
-    - Add CLI-Anything Hub link to README AI Agent Integration section
-
-- CLI & packaging:
-    - Add --version/-v flag to ACloudViewer binary for quick version queries
-    - Add --help/-h flag with comprehensive categorized command reference
-      (I/O, processing, filters, registration, mesh, scalar fields, plugins, Colmap)
-    - Enable headless texturing and macOS CLI for Colmap reconstruction
-    - Fix .desktop file version not updated during packaging
-      (add replace_version_in_file for deployed data files in PostInstall.cmake)
-    - Fix CMake cached version variables not refreshing after version.txt updates
-      (add FORCE to CLOUDVIEWER_VERSION_FULL and CLOUDVIEWER_ABI_VERSION)
+- Core fixes (CV_db): OpenMP picking races in `ecvGenericPointCloud`/
+  `ecvGenericMesh` (per-thread best + critical reduction), FPFH `vector<bool>`
+  race (`vector<uint8_t>` + atomic), ISS OMP `push_back` race (flag array +
+  sequential collection), lazy point alpha allocation, `PointCloudFactory`/
+  `ecvDisplayTools` VTK compatibility, `setDisplay(nullptr)` semantics and
+  null-parent display propagation guard.
+- Documentation: rewrote 37 plugin READMEs (24 Standard + 13 IO) with CLI,
+  parameters, build info and 58 embedded wiki images; added Sphinx auto-sync
+  hooks (builder-init/build-finished) and `.gitignore` entry; fixed C++ API
+  sidebar hierarchy and zero-warning Sphinx issues; expanded `plugins.rst`
+  toctrees; added the CLI-Anything Hub link.
+- CLI & packaging: `--version/-v` and categorized `--help/-h`; headless
+  texturing and macOS Colmap CLI; fixed `.desktop` version replacement in
+  packaging and forced CMake version cache refresh
+  (`CLOUDVIEWER_VERSION_FULL`, `CLOUDVIEWER_ABI_VERSION`).
 
 - New plugins:
-    - Add qBroom plugin: interactive point cloud cleaning tool (ported from CloudCompare)
-      - Movable broom rectangle for selective point removal with undo support
-      - Full VTK integration: embedded 3D view with dynamic interaction mode
-        switching (camera rotation ↔ signal-only for broom dragging/automation)
-      - Reposition (two-point picking), automation (area polyline), apply/validate
-      - Fix CC bug: bottomViewToolButton wired to CC_TOP_VIEW → CC_BOTTOM_VIEW
-    - Add qSIBR plugin: Full SIBR (System for Image Based Rendering) integration
-      - Embedded SIBR core engine (system, graphics, assets, raycaster, scene, video, view, renderer, imgproc)
-      - ULR Viewer, ULR v2/v3 Viewer, Textured Mesh Viewer, Point-Based Viewer
-      - 3D Gaussian Splatting Viewer with CudaRasterizer (CUDA required)
-      - Remote Gaussian Viewer for live training monitoring
-      - 10 dataset preprocessing tools (prepareColmap4Sibr, alignMeshes, textureMesh, etc.)
-      - Parameter configuration dialog for viewer settings (resolution, model path, CUDA device)
-      - Multi-threaded viewer architecture with GLFW windows in separate QThreads
-      - Reuses ACloudViewer 3rdparty targets (OpenGL, OpenMP, Boost, OpenCV, GLEW, GLFW, Assimp, Embree, Eigen, zlib, tinyfiledialogs)
-    - Add qDA3 plugin: Depth Anything V3 monocular depth + camera pose (based on
-      [depth-anything.cpp](https://github.com/mudler/depth-anything.cpp) / ggml)
-      - Shares unified `core/AICore` → `libAICore.so` (ggml linked once with qFreeSplatter and qLightGlue)
-      - Public C API: `aicore/depth_capi.h` (`aicore_depth_*`); Qt helper `aicore/depth_image.h`
-      - GUI plugin: single/multi-view depth, pose export, Gaussian reconstruction,
-        GLB/COLMAP export, GGUF quantization, model info; DB-tree image input
-      - `ccImage::estimateDepth` / `estimateDepthAndPose` (thin wrappers; link `AICore` via `CV_db` with `EXCLUDE_CUDA_STATIC` to avoid nv_fatbin bloat)
-      - Automatic Reconstruction integration via `DA3DepthController`:
-        sparse model mode **DA3 (depth+pose)** and stereo mode **DA3 depth inference**
-        (nested AnyView/Metric models; auto-download from HuggingFace)
-      - **COLMAP + DA3 hybrid dense (≥3 views):** COLMAP sparse poses, sequential
-        per-view DA3 metric depth as `.photometric.bin` priors (replaces COLMAP
-        photometric PatchMatch), fast geometric-only PatchMatch refine, then
-        COLMAP StereoFusion; auto-fallback to full PatchMatch if fusion is sparse
-        (`DA3_FULL_PATCHMATCH=1` forces full NCC re-optimization)
-      - Align DA3 metric depth to COLMAP sparse scale before export; skip aggressive
-        COLMAP-camera cleaning when exporting photometric priors for PatchMatch refine
-      - Sequential multiview inference: single ggml backend, O(1) VRAM vs view count;
-        `DA3_FORCE_JOINT_MV=1` optional joint multiview (OOM risk on large sets)
-      - Hybrid dense hardening: per-view `*Ready()` checks via `fusion.cfg`, dense-only
-        resume loads workspace sparse, CUDA-missing skips one dense model (not all),
-        PatchMatch photometric init uses DA3 depth+normal priors, UI tooltips for
-        automatic hybrid path (≥3 images + DA3 sparse/stereo)
-      - Hybrid dense perf/UX: VRAM cap warning (console + UI dialog), skip per-pixel
-        consistency-graph export on photometric-prior path (sparse co-visibility for
-        `vis.dat`/`patch-match.cfg` only), cap sparse scale-alignment samples at 2048
-      - `DA3_SKIP_GEOMETRIC_REFINE=1` / UI “Skip geometric refine”: fuse DA3 priors
-        via DA3 voxel fusion on `.photometric.bin` (auto-fallback to PatchMatch
-        geometric refine when point count is low); fast export path (low-res scale
-        align, bilinear upsample, fusion-resolution cap); direct-fusion quality gate
-        now requires ≥3% multi-view consensus acceptance (not just point count);
-        tighter direct-prior profile (`point_dist=0.07m`, `depth_err=0.06`); poor
-        consensus skips relaxed retry and falls back to PatchMatch geometric refine
-      - Runtime **Auto** backend fallback in `libAICore`: default **Vulkan → CPU**
-        (Linux/Windows) or **Metal → CPU** (macOS); with `-DAICore_USE_CUDA=ON`,
-        Auto becomes **CUDA → Vulkan → CPU**; SYCL/CUDA/OpenCL remain explicit device IDs
-      - All AICore CMake switches use `AICore_*` (`cmake/AICoreOptions.cmake`); internal
-        `GGML_*` synced automatically; stale `-DGGML_*` cache entries cleared with warning
-      - GGUF model cache: `~/cloudViewer_data/extract/da3_models`
-        ([mudler/depth-anything.cpp-gguf](https://huggingface.co/mudler/depth-anything.cpp-gguf))
-      - Python: `_build_config.AICore_ENABLED` + preload `libAICore.so` in `cloudViewer/__init__.py`
-    - Add qFreeSplatter plugin: [FreeSplatter](https://github.com/TencentARC/FreeSplatter)
-      3D Gaussian Splatting from plain photos — no camera poses, no Python runtime
-      - Inference in `libAICore` gaussian module via `aicore/gaussian_capi.h` (`aicore_gaussian_*`)
-      - GUI: **Plugins → FreeSplatter 3D Reconstruction** (`FreeSplatterDialog` + background worker)
-        - Scene model (2 views) and Object model (3+ views); six GGUF variants (F16/F32/Q8_0)
-        - Image input from files, folders, or DB tree multi-select; device `auto` / `cpu` / `vulkan` / `cuda`
-        - Optional PnP pose estimation, opacity threshold, Basic/Full PLY export fields
-        - Results registered to DB tree; progress and error reporting on worker thread
-      - SIBR-compatible PLY export (OpenGL coords, SH / opacity / scale / rotation)
-      - **Visualize** button: runtime launch of qSIBR Gaussian Viewer from in-memory PLY
-        (`PLUGIN_STANDARD_QSIBR=ON`; no static link to avoid CUDA/ggml conflicts)
-      - GGUF model auto-download from [cloudViewer_downloads/3dgs](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/3dgs);
-        cache dir `~/cloudViewer_data/extract/freesplatter_models`
-      - Optional CLI `free_splatter-cli` (`PLUGIN_STANDARD_QFREESPLATTER_TOOLS=ON`, OpenCV decode)
-      - White-box tests under `core/AICore/tests/gaussian/` (`AICore_BUILD_TESTS=ON`);
-        depth implementation tests under `core/AICore/tests/depth/whitebox/`
-        (`AICore_BUILD_WHITEBOX_TESTS=ON`, requires `AICore_BUILD_TESTS=ON`):
-        loader, graph blocks, image ingest, pose math, optional GGUF parity tier
-      - CMake: `PLUGIN_STANDARD_QFREESPLATTER=ON` + `AICore_ENABLED=ON`
-    - Add qDeepLSD plugin: native DeepLSD wireframe extraction through `libAICore.so`
-      - GGUF distance/angle inference with AFM-guided LSD post-process and DB-tree overlays
-      - GUI device selection, model download/cache, and optional segment/polyline export
-      - CMake: `PLUGIN_STANDARD_QDEEPLSD=ON` + `AICore_ENABLED=ON`
-    - Add qFaceDetect plugin: native GGUF face detection and identity recognition
-      - SCRFD/YuNet detection, ArcFace/SFace embeddings, age/gender, verification, and anti-spoof support
-      - SQLite face registry, vectorized cosine-distance matching, and live camera/video recognition
-      - CMake: `PLUGIN_STANDARD_QFACEDETECT=ON` + `AICore_ENABLED=ON`
-    - Add qLightGlue plugin: sparse feature matching via GGML LightGlue
-      - Native C++ **SIFT** path: OpenCV RootSIFT → AICore LightGlue matcher — no Python,
-        no ONNX at runtime (COLMAP-aligned two-stage pipeline)
-      - Inference in `libAICore` lightglue module via `aicore/lightglue_capi.h`
-        (`aicore_lightglue_*`)
-      - GUI: **Plugins → LightGlue Feature Matching** — dual image preview, built-in GGUF
-        download/cache (SIFT / ALIKED matcher weights), match visualization in DB tree,
-        JSON export, Model Info mode
-      - CMake: `PLUGIN_STANDARD_QLIGHTGLUE=ON` + `AICore_ENABLED=ON` + `BUILD_OPENCV=ON`
-    - Add qManualCalib plugin: manual multi-sensor extrinsic calibration
-      (sensor / AVM / LiDAR-camera fusion)
-      - **Manual Sensor Calibration** dialog: Load Config (cameras/lidars/ground `.cfg`)
-        → Load Bag → 6-DOF per-sensor extrinsic fine-tune → Save Config / export
-      - Bird's Eye View (BEV) stitching with distance-weighted alpha fusion;
-        CUDA / OpenCL / CPU remap backends
-      - LiDAR-Camera fusion with depth coloring; BEV / LiDAR Projection / Single Frame modes
-      - Native ROS Bag v2.0 reader (BZ2/LZ4), multi-bag Flat / Nested / SingleFile layout
-        auto-discovery, topic-group time sync, HEVC/H.264 online camera decode (FFmpeg)
-      - **“use test data”** button (Sensor Calibration & AVM Adjust dialogs):
-        one-click download/cache/extract of sample bag + configs from
-        `cloudViewer_downloads` into `~/cloudViewer_data/extract/qcalib_test_data/`
-        with a live Qt download/extract progress bar; custom user data still
-        supported via Load Config / Load Bag
-      - Optional CLI tools (`MCALIB_BUILD_TOOLS`) and `test_bag_reader` (`MCALIB_BUILD_TESTS`)
-      - CMake: `PLUGIN_STANDARD_QMANUAL_CALIB=ON` + `BUILD_OPENCV=ON`
-    - Add qGKD plugin: general (open-world) keypoint detection with the GKDT-L
-      transformer (ECCV 2026) running natively on ggml — no Python at runtime
-      - Four prompt modes: Text, Visual (1-shot), Multimodal (official fusion
-        semantics), and Multi-object (YOLO-World boxes → GKD per box;
-        class-aware NMS IoU 0.6, calibrated defaults l-world + conf 0.25)
-      - Model catalog via `aicore_gkd_model_*`; missing GGUFs auto-download
-        from Hugging Face with SHA-256 verification; custom paths accepted
-      - One-click sample data per mode panel; DB results (`GKD_` prefix) with
-        labeled keypoints/boxes, metadata timings, and PNG export
-      - Multi-object presets aligned with the upstream predefined_keypoints
-        schemas (statues: coco full-body 17 texts; dish washing: `human_hand`
-        + onehand10k 21 texts; car: carfusion `car keypoint 1..14`); scene
-        conf override for the fish school (0.10, 25 → 46 real-fish boxes)
-        and plural `pigs` class prompt (2 → 4 boxes) — all measured via the
-        public C ABI on the bundled scenes
-      - Official-demo skeleton rendering: preset scenarios carry the upstream
-        `--skeleton` / predefined_keypoints.py bone topology (coco,
-        animal_pose, carfusion, onehand10k, keypoint5, face demos) and draw
-        the bone connections between shown keypoints; x-ray/awa_pose (empty
-        upstream) and scenarios without an official schema render points only
-      - Official pipeline parity: batched multi-ROI GKD forward (new
-        `aicore_gkd_detect_*_multi` C API + per-ROI accessors; the multi-object
-        mode and multi-box ROI rows run one N-box batch like the official
-        top-down pipeline, byte-identical to the upstream gkd-cli on CPU),
-        preset scenarios for tiger/penguin/fish/birds aligned with the
-        official predefined_keypoints retrieval (awa_pose 39 / animalweb 9 +
-        skeleton / CUB 15 / NABird 11 — all measured on the bundled scenes),
-        and an official-style COCO prediction JSON export (categories with
-        keypoint names + skeleton, xywh boxes with detector scores)
-      - CMake: `PLUGIN_STANDARD_QGKD=ON` + `AICore_ENABLED=ON`
-    - AICore VRAM admission guard on the yolo/gkd model loads: when free
-      device memory cannot hold the GGUF plus a fixed compute headroom, the
-      load fails with an actionable message instead of a fatal backend
-      abort under memory pressure (the reported x-world "CUDA crash" was
-      exactly this — cuBLAS hitting GGML_ABORT while an unrelated process
-      held most of the VRAM; the model itself measures clean end-to-end).
-      qGKD retries such loads once on CPU
-    - Add qLingbotMap plugin: LingBot-Map (GCT) streaming RGB-D 3D reconstruction
-      from an ordered image folder or video, native on ggml (CPU / CUDA / Vulkan / Metal)
-      - Per-frame colored point clouds + camera trajectory polyline in the DB tree
-        (`LingbotMap_*` groups; visibility-confidence and optional sky filtering)
-      - Video input via the shared `video_base` module (optional `BUILD_OPENCV=ON`),
-        native sky-segmentation GGUF, official demo test-data scenes
-      - Upstream-parity advanced KV-cache/sampling options with VRAM auto-tiering
-        (f16 default; GGUF auto-download from Hugging Face with pinned SHA-256)
-      - CMake: `PLUGIN_STANDARD_QLINGBOTMAP=ON` + `AICore_ENABLED=ON`
-    - Add qOCR plugin: PP-OCRv4 text detection + recognition natively on ggml
-      - First-party Paddle inference → GGUF conversion
-        (`core/AICore/tools/convert_paddle_ocr_gguf.py`); recognition
-        dictionaries embedded in the rec GGUFs, published with pinned SHA-256
-        in `asset_digests.h`
-      - **OCR Workspace** dialog: recognition language / quantization (det+rec
-        GGUF pairs from the published catalog), device / threads, one-click
-        sample data, and the unified model downloader with SHA-256 verification
-      - Background `OCRWorker` runs on the shared AICore device task queue with
-        cooperative cancellation, stage-based progress, and a console heartbeat
-      - **Add result to DB** exports an annotated image (boxes + transcriptions
-        drawn over the source) with metadata, named via `ecvPluginDbNaming`
-      - CMake: `PLUGIN_STANDARD_QOCR=ON` + `AICore_ENABLED=ON`
-    - Add qSAM3D plugin: SAM 3D Objects single-image → 3D reconstruction on the
-      in-tree ggml runtime (`libAICore` task `sam3d`)
-      - Gaussian splat PLY (full neural pipeline) + optional FlexiCubes mesh
-        (101-channel sparse mesh decoder) registered to the DB tree
-      - Multi-object scene mode: SAM3 text-prompt segmentation builds per-object
-        masks, with a masks-over-image preview to tune the prompt set before the
-        per-object reconstruction; official per-object mask directories also supported
-      - Object isolation via the shared RMBG model, image alpha channels, or
-        mask images (binary alpha contract)
-      - Optional official PBR texture bake (xatlas UV unwrap → PBR → Y-up GLB;
-        CUDA, build-capability gated) replacing the projection bake
-      - Device / quantization / steps / seed controls following the official
-        trajectory gate (q4_k, 25 steps, seed 42); GGUF auto-download with
-        pinned SHA-256 from Asher-1/SAM_3D_OBJECTS_GGUF
-      - CMake: `PLUGIN_STANDARD_QSAM3D=ON` + `AICore_ENABLED=ON`
-    - Add qAnyLabeling plugin: native Qt image / video / point-cloud annotation
-      workspace inspired by X-AnyLabeling (upstream images under GPL-3.0;
-      independent C++ implementation on Qt + AICore)
-      - Image workspace: X-AnyLabeling JSON sidecars, polygon / rectangle /
-        rotation / quadrilateral / circle / line / point / line-strip / cuboid
-        shapes, brush + magic-wand editing, exact-alpha semantic masks,
-        undo/redo, label / shape / tag managers, Navigator + Compare View,
-        canvas display panel (opacity / brightness / contrast), and i18n
-        (en / zh_CN / ja_JP / ko_KR)
-      - Import / export: YOLO (boxes, segments, OBB, pose), COCO (det / seg /
-        keypoints incl. RLE masks), VOC, DOTA, MOT / MOTS, ODVG, VLM-R1 OVD,
-        PP-OCR Rec / KIE, image-flag templates, and video classification sidecars
-      - AI model panel over the AICore catalogs: DA3 depth, DeepLSD, ALIKED,
-        YOLO / YOLO-World / YOLOE (text, prompt-free, SAVPE visual prompts),
-        RF-DETR, SAM 2.1 / SAM 3 (point / box / text prompts), RMBG, GKD
-        keypoints, FaceDetect (+ dense landmarks), and the LoMa bridge;
-        Auto Run batch inference with atomic per-image saves
-      - SAM3 video tracking: text / box / point prompts, per-instance masks
-        with track IDs, archive export / import (`manifest.json` + PNG masks),
-        video classifier segments, clip export, and per-label dataset export
-      - Point-cloud annotation: `.bin` XYZI + PLY with `.label` semantic /
-        instance streams (16-bit semantic + 16-bit instance), orbit / top /
-        front / side views, brush and polygon assignment, and class definition JSON
-      - CMake: `PLUGIN_STANDARD_QANYLABELING=ON` + `AICore_ENABLED=ON`
+    - qBroom: interactive point-cloud cleaning with movable broom rectangle,
+      undo, VTK embedded 3D view/interaction modes, reposition/automation;
+      fixed bottom-view toolbar wiring.
+    - qSIBR: full SIBR integration (ULR viewer, ULR v2/v3, textured mesh,
+      point-based and 3D Gaussian splatting viewers with CudaRasterizer, remote
+      Gaussian viewer, 10 dataset preprocessing tools, parameter dialog, GLFW
+      threads, shared 3rdparty deps).
+    - qDA3: Depth Anything V3 monocular depth + pose via `libAICore`
+      (`aicore_depth_*`; GUI, DB-tree image input, `ccImage` wrappers,
+      `DA3DepthController` automatic reconstruction, COLMAP+DA3 hybrid dense
+      photometric priors with PatchMatch refine/fallback, sequential multiview
+      inference with O(1) VRAM, hybrid hardening/perf/UX controls, Auto backend
+      fallback, `AICore_*` CMake options, GGUF cache
+      `~/cloudViewer_data/extract/da3_models`, Python preload).
+    - qFreeSplatter: FreeSplatter 3D Gaussian splatting from photos via
+      `aicore_gaussian_*` (scene 2-view / object 3+-view models, six GGUF
+      variants, DB-tree image input, optional PnP pose, opacity/Basic/Full PLY
+      export, SIBR visualizer launch, model auto-download, optional
+      `free_splatter-cli`, white-box and parity tests).
+    - qDeepLSD: DeepLSD wireframe extraction via `libAICore` (GGUF
+      distance/angle inference with AFM-guided LSD post-process, DB overlays,
+      device selection, model download, optional segment/polyline export).
+    - qFaceDetect: SCRFD/YuNet face detection with ArcFace/SFace embeddings,
+      age/gender, verification and anti-spoof; SQLite registry, vectorized
+      cosine matching and live camera/video recognition.
+    - qLightGlue: native SIFT → AICore LightGlue feature matching (dual image
+      preview, GGUF download/cache, DB-tree match visualization, JSON export,
+      Model Info).
+    - qManualCalib: manual multi-sensor extrinsic calibration (Load Config/Load
+      Bag, 6-DOF per-sensor tuning, BEV stitching with CUDA/OpenCL/CPU remap,
+      LiDAR-camera fusion, ROS bag v2 reader, HEVC/H.264 camera decode,
+      one-click sample data with progress, optional CLI tools and tests).
+    - qGKD: GKDT-L open-world keypoint detection on ggml (text/visual/
+      multimodal/multi-object prompts, model catalog + auto-download, sample
+      data, DB results/PNG export, aligned presets and skeleton rendering,
+      batched multi-ROI C API byte-identical to upstream gkd-cli on CPU, COCO
+      JSON export).
+    - AICore VRAM admission guard for yolo/gkd model loads: actionable failure
+      instead of backend abort under memory pressure; qGKD retries on CPU.
+    - qLingbotMap: LingBot-Map GCT streaming RGB-D reconstruction (point
+      clouds, trajectory, video input, native sky segmentation, parity
+      KV-cache/sampling options, VRAM auto-tiering, auto-download).
+    - qOCR: PP-OCRv4 detection + recognition on ggml (Paddle inference → GGUF
+      converter, embedded dictionaries, OCR Workspace dialog with sample data,
+      model downloader, background worker with cancellation/progress,
+      annotated-image DB export).
+    - qSAM3D: SAM 3D Objects single-image → 3D splat/mesh on `libAICore`
+      (multi-object text-prompt segmentation, isolation via RMBG/alpha/mask,
+      optional PBR bake via xatlas, trajectory defaults, GGUF auto-download).
+    - qAnyLabeling: native Qt image/video/point-cloud annotation workspace
+      (X-AnyLabeling JSON sidecars, shape/brush/magic-wand tools, masks,
+      undo/redo, managers, Compare View, i18n; YOLO/COCO/VOC/DOTA/MOT/ODVG/OCR
+      import/export; AICore model panel and auto-run; SAM3 video tracking;
+      point-cloud `.bin`/PLY with `.label` annotation).
 - New features:
-    - Unified AICore inference core (`core/AICore` → `libAICore.so`)
-      - Single ggml link for depth (DA3), gaussian (FreeSplatter), and lightglue modules
-      - Public C APIs: `depth_capi.h`, `gaussian_capi.h`, `lightglue_capi.h`
-      - User CMake switches consolidated in `cmake/AICoreOptions.cmake` (`AICore_ENABLED`,
-        tests, backends, packaging); `-DGGML_*` no longer user-facing
-      - Dynamic ggml backend modules with runtime Auto fallback; optional CUDA runtime
-        redist for driver-only installers (`AICore_BUNDLE_CUDA_RUNTIME`)
-      - Intel SYCL tuning: `AICore_SYCL_USE_DNN` (oneDNN kernels, default ON when SYCL enabled)
-      - Contract + whitebox test tiers: `AICore_BUILD_TESTS` / `AICore_BUILD_WHITEBOX_TESTS`
-    - Add Point Gaussian rendering support for point clouds and meshes
-      - 6 shader presets: Gaussian Blur, Sphere, Black-edged Circle, Plain Circle, Triangle, Square Outline
-      - Configurable Gaussian Radius with Slider + SpinBox UI (like Light Intensity)
-      - Emissive mode toggle
-      - Properties available for both point clouds and meshes via ccDrawableObject base class
-    - Add mesh stippling rendering support
-      - Approximated via reduced opacity + edge visibility (VTK OpenGL2 backend)
+    - Unified AICore inference core (`core/AICore` → `libAICore.so`): single
+      ggml link, public `depth_capi.h` / `gaussian_capi.h` / `lightglue_capi.h`,
+      `cmake/AICoreOptions.cmake`, dynamic backend modules with runtime Auto
+      fallback, optional `AICore_BUNDLE_CUDA_RUNTIME`, `AICore_SYCL_USE_DNN`,
+      contract + whitebox test tiers.
+    - Point Gaussian rendering (6 shader presets, radius slider/spinbox,
+      emissive toggle, properties via `ccDrawableObject`) and mesh stippling
+      (approximated with opacity + edge visibility).
 
-- Bug fixes:
-    - Fix thread safety of UniformTSDFVolume::ExtractVoxelGrid
-        - Create per-thread std::vector<geometry::Voxel> in parallel with OpenMP
-        - Insert data into std::unordered_map outside of parallel section to avoid race conditions
-        - Improve performance by eliminating #pragma omp critical bottleneck
-        - Based on Open3D commit 1e1e4ec
-    - Fix PyTorch installation failures in Docker builds due to network issues
-        - Add retry mechanism (3 attempts with 30s delay) for PyTorch installation
-        - Add CUDA PyTorch verification to ensure correct variant is installed
-        - Fail immediately if CUDA PyTorch installation fails to prevent "undefined symbol" errors at link time
-        - Clear pip cache before retry to avoid corrupted downloads
-    - Fix setup.py create_cmdclass NameError when jupyter_packaging import fails
-        - Add proper error handling with _jupyter_packaging_available flag
-        - Fallback to empty cmdclass dict when jupyter dependencies are not available
-    - Fix Python 3.11 + CUDA build restrictions
-        - Remove outdated BUILD_PYTORCH_OPS=OFF workaround for Python 3.11
-        - Verified that PyTorch 2.7.x has fixed the previous Python 3.11 compatibility issues
-    - Fix Docker build configuration inconsistencies
-        - Update docker_build_local.sh to use Ubuntu 22.04 (was 20.04) to match GitHub CI
-        - Update CUDA version to 12.6.3-cudnn (was 11.8.0-cudnn8) to match GitHub CI
-        - Ensure consistent build environment between local and CI builds
-    - Fix Docker test_wheel_runtime.sh network connectivity issues
-        - Add --network host flag to docker run command
-        - Add network connectivity check before running tests
-        - Skip tests gracefully if network is unavailable (wheel is already built successfully)
-    - Fix View properties Opacity and Light Intensity slider responsiveness (ParaView-style)
-        - Drag preview updates VTK actors only with 1 ms coalesced `renderScene()`; full DB/rep
-          sync and multi-view refresh on slider release or spinbox `editingFinished`
-        - Fix group detection: only `HIERARCHY_OBJECT` folders recurse; point clouds with
-          metadata children (e.g. octree) no longer enter folder recursive path
-        - Light Intensity: recursive apply to all renderable descendants in groups (aligned
-          with Opacity); `setObjectLightIntensity(..., triggerRender=false)` during drag
-    - Fix light intensity adjustment issues (legacy per-object/global path)
-    - Fix image slice display orientation in 2D viewer
-        - Reset camera ViewUp to (0,1,0) so image is always upright regardless of 3D scene rotation
-        - Use ResetCameraClippingRange() instead of ResetCamera() to preserve configured camera parameters
-    - Fix bbox selection block issues
-    - Fix interactor style shortcuts conflicts issues 
-    - Fix interactor Usertimer issues with mouse
-    - Fix select points/cells through tools issues
-    - Fix select block through or on surface tools issues
-    - Fix camera clipping range for elongated 3D point clouds (ParaView BUG #13534 alignment)
-        - Add ResetCameraClippingRangeEvent observer on renderer to override VTK default clipping with GeometryBounds
-        - Add StartEvent observer on render window to reset clipping before every render frame
-        - Remove ScaleAboutCenter(2,2,2) hack, use VTK's built-in ExpandBounds + ClippingRangeExpansion
-        - Add cached bounds mechanism to avoid expensive ComputeVisiblePropBounds per frame
-        - GeometryBoundsDirty flag tracks when bounds need recomputation (on actor add/remove)
-    - Fix Freeze Selection behavior to align with ParaView
-        - Freeze now stores a snapshot of current selection IDs (was incorrectly creating new objects)
-        - Remove extraction logic from MainWindow freeze handler (Extract button handles object creation)
-    - Fix Point Gaussian sub-properties not greyed out when disabled
-        - Shader Preset, Gaussian Radius, and Emissive are now disabled when Point Gaussian is unchecked
-        - Sub-properties dynamically enable/disable when checkbox state changes
-    - Fix Selection Editor tool issues
-        - Fix Create selection issues
-    - Fix Selection Tools "Create Data" panel bugs
-        - Fix double extractSelectionRequested signal emission causing duplicate handlers
-        - Fix updateSelection using singleton instead of injected m_selectionManager
-        - Fix button layout: Freeze/Extract/PlotOverTime buttons were duplicated in two layouts
-        - Fix "containing" operator to use vtkCellLocator for accurate point-in-cell tests (was bounding box only)
-        - Fix Find Data / Clear Selection not notifying selection manager
-    - Fix Eigen3 configuration file compatibility issues
-    - Fix DB tree and properties panel default width too narrow
-        - Increase minimum width from 180px to 240px for both panels
-        - Increase default width range to 250-380px (18% of screen width)
-        - Properties tree value column now stretches to fill available space
-    - Fix Create Selection "is in range" operator using wrong comparison (ParaView alignment)
-        - Change from closed interval (>=, <=) to open interval (>, <) to match ParaView expression: ({term} > {value_min}) & ({term} < {value_max})
-        - Fix filterByAttributeRange to use same open interval semantics
-        - Fix mean value calculation to exclude NaN elements from denominator
-    - Fix Create Selection querying wrong dataset when Data Producer is selected
-        - Add getPolyDataForDataProducer() to resolve polyData from the selected Data Producer combo
-        - executeFindDataQuery and performFindData now prioritize Data Producer's polyData
-        - Fixes intensity-based selection returning more points than ParaView
-    - Fix Selection Pipeline extractSelectionIds only using first selection node
-        - Merge IDs from all matching selection nodes (ParaView vtkSelection::Union behavior)
-        - Properly filter nodes by field type (CELL vs POINT)
-    - Fix Create Selection not clearing selection when query is empty (ParaView alignment)
-    - Fix Selection Editor bugs to align with ParaView pqSelectionEditor behavior
-        - Fix removing selection not updating expression (renumber remaining names, clean dangling operators, handle negated !sN)
-        - Add element type compatibility check when adding selection (warn on Point vs Cell mismatch; on confirm, clear existing selections and replace with new type — matches ParaView CombineSelection behavior)
-        - Clear saved selections when data producer changes (prevents stale IDs from previous source)
-        - Add clearInteractiveSelection() matching ParaView's behavior (clear table selection + PRESELECTED 3D highlight)
-        - Call clearInteractiveSelection on Add, Remove, Remove All, and Activate Combined
-        - Add clearHighlight(HighlightMode) API to cvSelectionHighlighter for per-mode clearing
-        - Change table selection mode from ExtendedSelection to SingleSelection to match ParaView
-        - Fix Remove All not re-enabling Add button and not disabling Expression/ElementType
-        - Fix table columns not stretching (add QHeaderView::Stretch, remove resizeColumnsToContents)
-        - Add Element Type icon display (pqPointData.svg / pqCellData.svg) matching ParaView's setElementType
-        - Fix onTableSelectionChanged to hide PRESELECTED highlight when no row is selected (ParaView hideInteractiveSelection)
-        - Apply saved selection color to SELECTED highlight when Activate Combined is clicked
-    - Fix Selection Editor per-selection coloring not applied on Activate Combined (ParaView alignment)
-        - Each sub-selection now renders with its own Color column color via per-cell/point scalar coloring
-        - Previously only used the first saved selection's color for all highlights
-        - Add highlightMultiColorSelections() to cvSelectionHighlighter: extracts geometry per sub-selection, assigns vtkSelectionColor array, merges with vtkAppendFilter, renders with ScalarVisibilityOn + DirectScalars
-        - Activate Combined now intersects each saved selection's IDs with the expression result and passes per-selection colors
-    - Fix Selection Editor Add Selection element type mismatch not replacing properly
-        - Deep-copy m_selectionData before showing QMessageBox to prevent nested event loop race condition
-        - Fix dialog return value check: use != Ok instead of == Cancel to handle non-standard close
-        - Block expression edit signals during clear to prevent cascading state changes
-        - Always update element type display when adding selections
+- Bug fixes: `UniformTSDFVolume::ExtractVoxelGrid` thread safety; Docker
+  PyTorch install retry/verification/cache cleanup; optional `setup.py`
+  `jupyter_packaging` cmdclass; Python 3.11 CUDA build restriction; Docker
+  build configs (Ubuntu 22.04, CUDA 12.6.3-cudnn); Docker wheel test
+  `--network host` + connectivity skip; view-properties opacity/light slider
+  responsiveness and legacy light path; image-slice 2D viewer orientation;
+  bbox selection; interactor shortcuts/usertimer; point/cell and block
+  selection tools; camera clipping range for elongated clouds (ParaView
+  alignment); Freeze Selection snapshot semantics; Point Gaussian sub-property
+  enable state; Selection Editor / Selection Tools panel fixes (duplicate
+  extract signal, injected manager, layout, cell locator, Find/Clear
+  notifications, ParaView-aligned add/remove/coloring/table/icon behavior,
+  per-selection coloring, element-type replacement); Eigen3 config
+  compatibility; DB tree/properties panel widths; Create Selection open
+  interval, NaN-excluded mean, Data Producer dataset resolution, multi-node
+  selection merge and empty-query clear.
 
-- Enhancements:
-    - Add GetThreadNum() utility function to Parallel.h/cpp for thread-safe operations
-    - Apply EXIF orientation when loading images
-        - Use QImageReader::setAutoTransform(true) in ccImage::load and ImageFileFilter::loadFile
-        - Images taken with a rotated camera (e.g. portrait mode) are now displayed upright
-    - Upgrade to pybind11 3.0 for python plugins
-    - Add CodeQL CI support for security scanning
-    - Update translations
-    - Clean up OpenGL surface format initialization order in ecvApplicationBase
-    - Rename PCLUtils to Visualization
-    - Remove pcl data structure dependency to speedup loading data and rendering
-    - Rename PCLEngine to VTKEngine and remove pcl dependency with VTKEngine
-    - Set PLUGIN_STANDARD_QPCL=OFF as default
-    - Align Freeze/Extract Selection with ParaView behavior
-        - Freeze: converts dynamic selection to persistent index-based snapshot
-        - Extract: creates new ccHObject from selected elements and adds to scene
+- Enhancements: `GetThreadNum()`, EXIF orientation on image load, pybind11 3.0,
+  CodeQL CI, translation updates, OpenGL surface format init order,
+  `PCLUtils` → `Visualization`, removed PCL data-structure dependency,
+  `PCLEngine` → `VTKEngine`, `PLUGIN_STANDARD_QPCL=OFF` default,
+  ParaView-aligned Freeze/Extract selection.
 
 ### Supported Platforms:
 - Windows `x86/64`

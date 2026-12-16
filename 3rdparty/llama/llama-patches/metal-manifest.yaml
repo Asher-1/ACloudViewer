@@ -6,6 +6,10 @@ patches:
     note: "OpenPCDet sparse gather and scatter-add vocabulary, CPU fallback and CUDA lowering. Preserve unconditional shared-task compilation and original sparse-backbone accuracy gates."
   - file: 0003-acv-op-hints-and-batch-norm-api.patch
     note: "Elementwise, RMSNorm, vector-dot, no-TF32, GroupNorm, SQRT, ONNX F32, GELU_ERF and SkipLayerNorm hints; typed F16 get-rows and BatchNorm vocabulary/API/CPU fallback. Preserve default arithmetic, original task-specific GPU truth, frames-pi4 upstream parity, all-backend bitwise regression and same-host A/B gates."
+  - file: 0005-acv-moge-pad-replicate-cpu.patch
+    note: "MoGe support: ggml_pad_ext_replicate (GGML_OP_PAD mode 2) and the CPU replicate-pad path, plus CPU direct 3x3 replicate-padded conv with fused bias gated on op_params[6]==1. Preserve every non-MoGe CPU model's existing path and numerics."
+  - file: 0006-acv-cpu-moge-numerics.patch
+    note: "MoGe CPU parity with upstream MultiViewRecon: owner-scoped (moge_gelu_erf / parity_moge_convT node-name gated) AVX2 GELU_ERF polynomial and k==s==2 F32 conv_transpose tinyBLAS GEMM fast path with its graph-plan scratch, the explicit AVX2 4x3 F32 SGEMM microkernel (bit-exact), and narrowed conv_transpose scratch memset. Preserve every non-MoGe CPU model's existing arithmetic and paths."
   - file: 0030-acv-metal-operators.patch
     note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads and norm fusion operand ownership. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
   - file: 0031-acv-metal-vision-ops.patch

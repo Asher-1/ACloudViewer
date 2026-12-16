@@ -6,16 +6,16 @@ camera_to_world.bin.  Reference files may use the same names or the historical
 vggt-cli '<prefix>.<name>' layout.  This tool deliberately does not fit a new
 rigid/similarity transform: both exports must already use the benchmark frame.
 
-Two contracts exist against the pinned upstream cpp_ggml reference
-(select with --profile):
+Two contracts exist against the pinned upstream MultiViewRecon reference
+(https://github.com/Asher-1/MultiViewRecon; select with --profile):
 
 * ``frames`` -- both sides consume the same f32 CHW tensor
-  (aicore_multi_view_recon_run_frames / cpp_ggml ``--bin``).  The ggml graph,
+  (aicore_multi_view_recon_run_frames / vggt-cli ``--bin``).  The ggml graph,
   CUDA kernel selection (parity_ node gating) and post-processing are
   bit-identical, so every raw output and every stage tensor must match
   exactly (atol 0).
 * ``images`` -- both sides decode and resample the same lossless image files
-  (aicore_image_view / cpp_ggml ``--images``).  The reference uses stb_image +
+  (aicore_image_view / vggt-cli ``--images``).  The reference uses stb_image +
   stb_image_resize2, AICore uses Qt decoding + its own separable Catmull-Rom;
   the resamplers agree except for ~1e-4 of the samples that differ by one
   8-bit LSB (floating-point summation order / 0.5 ties).  Thresholds are the
@@ -28,7 +28,7 @@ Two contracts exist against the pinned upstream cpp_ggml reference
   courtyard 6205x4135 in, 624x416 out: 2.4x-3.2x over), and 518 is not
   reachable with this checkpoint at all -- its patch size is 16, so
   ``--image-size 518`` floors to 512 on both sides.  Upstream's own
-  cpp_ggml/src/image_io.hpp states the same reservation: "use --bin for parity
+  src/image_io.hpp states the same reservation: "use --bin for parity
   runs and --images only for smoke tests".
 * ``frames-pi4`` -- same f32 input tensor as ``frames`` for the Pi4 checkpoint.
   Pi4 feeds the camera/depth heads through a multi-level iterative depth
@@ -45,7 +45,7 @@ Two contracts exist against the pinned upstream cpp_ggml reference
   contract exists there.  Mechanisms behind the measured rows: on CPU every
   K-quant checkpoint (the decoder/head q5_K/q6_K weights keep the native
   vec_dot, whose Q8_K activation quantization differs between the pinned
-  AICore ggml and the reference ggml v0.24.0) plus pi3x / vggt-1b even in
+  AICore ggml and the reference ggml v0.27.0) plus pi3x / vggt-1b even in
   f16/q8_0 (F32 vectorized reduction order); pi3x on CUDA (the reference
   ggml-cuda is compiled -use_fast_math, so its approximate expf feeds
   pi3x's exp(z) point map); ULP-level residues (<= 1.5e-5 points, 1.9e-6

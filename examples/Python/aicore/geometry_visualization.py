@@ -261,7 +261,9 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
 
     Camera matrices are decoded by MultiViewReconSession. Depth is camera Z
     except for MapAnything's ray distance; DUSt3R pointmaps share view 0's
-    frame and do not provide camera poses.
+    frame and do not provide camera poses. MoGe-2/MoGe-3 are monocular
+    metric camera-frame pointmaps with binary validity masks and (MoGe-3)
+    normals.
     """
     if isinstance(result, (list, tuple)):
         frames = [
@@ -271,9 +273,9 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
         if not frames:
             raise ValueError('An empty reconstruction cannot be replayed')
         data = dict(frames[0])
-        for key in ('depth', 'confidence', 'points', 'local_points', 'pose',
-                    'cam2world', 'w2c', 'intrinsics', 'valid_sizes', 'mask',
-                    'world_points', 'display_valid', 'rgb'):
+        for key in ('depth', 'confidence', 'points', 'local_points', 'normal',
+                    'pose', 'cam2world', 'w2c', 'intrinsics', 'valid_sizes',
+                    'mask', 'world_points', 'display_valid', 'rgb'):
             arrays = [np.asarray(frame.get(key, ())) for frame in frames]
             data[key] = np.concatenate(arrays) if arrays[0].size else arrays[0]
         data['views'] = len(frames)
@@ -282,7 +284,7 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
     data = dict(result) if isinstance(result, dict) else {
         key: getattr(result, key)
         for key in ('architecture', 'views', 'height', 'width', 'depth',
-                    'confidence', 'points', 'local_points', 'pose',
+                    'confidence', 'points', 'local_points', 'normal', 'pose',
                     'pose_stride', 'cam2world', 'w2c', 'intrinsics',
                     'valid_sizes', 'mask', 'scale', 'embedding', 'timings',
                     'query_frame', 'tracks', 'visibility', 'track_confidence',
@@ -300,7 +302,7 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
             'This result has encoded poses but no camera matrices. '
             'Rebuild and reinstall the current AICore wheel.')
     if not points.size:
-        if data['architecture'] == 'dust3r' and local.size:
+        if data['architecture'] in ('dust3r', 'moge2', 'moge3') and local.size:
             points = local.copy()
         elif local.size and cameras.size:
             points = np.einsum('nij,nhwj->nhwi', cameras[:, :3, :3], local)
@@ -347,15 +349,18 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
                         (0, (ih - vh) // 2, vw, (ih - vh) // 2 + vh))
             colors[i, y0:y0 + vh, x0:x0 + vw] = np.asarray(
                 image.resize((vw, vh), Image.Resampling.BILINEAR))
+    monocular = data['architecture'] in ('moge2', 'moge3')
     data.update(
         world_points=points,
         display_valid=valid,
         rgb=colors,
         depth_kind='Ray distance' if data['architecture'] == 'mapanything' else
-        'Reference camera Z (view 1)'
-        if data['architecture'] == 'dust3r' else 'Camera Z',
-        coordinate_system=('View 1 reference frame; arbitrary scale. '
-                           if data['architecture'] == 'dust3r' else '') +
+        'Reference camera Z (view 1)' if data['architecture'] == 'dust3r' else
+        'Metric camera Z (monocular)' if monocular else 'Camera Z',
+        coordinate_system=(
+            'View 1 reference frame; arbitrary scale. '
+            if data['architecture'] == 'dust3r' else
+            'Metric camera frame; monocular view. ' if monocular else '') +
         'OpenCV: X right, Y down, Z forward')
     return data
 

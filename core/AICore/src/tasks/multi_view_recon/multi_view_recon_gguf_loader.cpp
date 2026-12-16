@@ -52,7 +52,32 @@ std::string get_str(const gguf_context* g, const char* key, const char* def) {
     return id >= 0 ? std::string(gguf_get_val_str(g, id)) : std::string(def);
 }
 
-void parse_meta(const gguf_context* g, VGGTMeta& m) {
+// Reads an INT32/UINT32 array key; false when the key is absent, not an
+// array, or empty (callers that require it fail instead of defaulting).
+bool get_i32_array(const gguf_context* g,
+                   const char* key,
+                   std::vector<int>& out) {
+    const int64_t id = gguf_find_key(g, key);
+    if (id < 0 || gguf_get_kv_type(g, id) != GGUF_TYPE_ARRAY) return false;
+    const gguf_type at = gguf_get_arr_type(g, id);
+    const size_t n = gguf_get_arr_n(g, id);
+    const void* p = gguf_get_arr_data(g, id);
+    if (n == 0 || p == nullptr) return false;
+    out.resize(n);
+    if (at == GGUF_TYPE_INT32) {
+        const int32_t* v = (const int32_t*)p;
+        for (size_t i = 0; i < n; i++) out[i] = v[i];
+        return true;
+    }
+    if (at == GGUF_TYPE_UINT32) {
+        const uint32_t* v = (const uint32_t*)p;
+        for (size_t i = 0; i < n; i++) out[i] = (int)v[i];
+        return true;
+    }
+    return false;
+}
+
+bool parse_meta(const gguf_context* g, VGGTMeta& m) {
     // Normalize the architecture key FIRST, then dispatch to a
     // self-contained per-architecture branch: each branch only reads its own
     // key space, so a new architecture cannot silently inherit another one's
@@ -158,6 +183,73 @@ void parse_meta(const gguf_context* g, VGGTMeta& m) {
         m.head_depth = get_i32(g, "pi4.head_depth", 2);
         m.motion_steps = get_i32(g, "pi4.motion_steps", 8);
         read_img_norm("pi4.img_mean", "pi4.img_std");
+    } else if (m.architecture == "moge2" || m.architecture == "moge3") {
+        // MoGe-2 / MoGe-3: single-view DINOv2 ViT-L/14 encoder plus
+        // ConvStack neck/heads. The two share one key space -- moge3 differs
+        // only by carrying the normal head (and, in a future stage, the
+        // refiner) -- so the prefix is taken from the architecture instead
+        // of being hard-coded. Self-contained: every structural constant
+        // comes from the GGUF and a missing key fails the load instead of
+        // inheriting another architecture's defaults.
+        const std::string P = m.architecture + ".";
+        const char* A = m.architecture.c_str();
+        m.dtype = get_str(g, (P + "dtype").c_str(), "?");
+        m.patch_size = get_i32(g, (P + "patch_size").c_str(), 0);
+        m.embed_dim = get_i32(g, (P + "embed_dim").c_str(), 0);
+        m.depth = get_i32(g, (P + "enc_depth").c_str(), 0);
+        m.num_heads = get_i32(g, (P + "num_heads").c_str(), 0);
+        m.num_register_tokens = 0;  // dinov2_vitl14 carries no registers
+        m.moge_dim_out = get_i32(g, (P + "dim_out").c_str(), 0);
+        m.moge_remap_output = get_str(g, (P + "remap_output").c_str(), "");
+        m.moge_has_normal_head =
+                get_bool(g, (P + "has_normal_head").c_str(), false);
+        m.moge_refine_steps = get_i32(g, (P + "refine_steps").c_str(), 0);
+
+        bool ok = get_i32_array(g, (P + "intermediate_layers").c_str(),
+                                m.moge_intermediate_layers);
+        ok = get_i32_array(g, (P + "scale_head.dims").c_str(),
+                           m.moge_scale_dims) &&
+             ok;
+        ok = get_i32_array(g, (P + "num_tokens_range").c_str(),
+                           m.moge_tokens_range) &&
+             ok;
+        auto read_stack = [&](const char* name, VGGTMeta::MoGeStack& s) {
+            const std::string p = P + name;
+            bool sok = get_i32_array(g, (p + ".dim_in").c_str(), s.dim_in);
+            sok = get_i32_array(g, (p + ".dim_out").c_str(), s.dim_out) && sok;
+            sok = get_i32_array(g, (p + ".dim_res_blocks").c_str(),
+                                s.dim_res_blocks) &&
+                  sok;
+            sok = get_i32_array(g, (p + ".num_res_blocks").c_str(),
+                                s.num_res_blocks) &&
+                  sok;
+            sok = get_i32_array(g, (p + ".resamplers").c_str(), s.resamplers) &&
+                  sok;
+            s.in_norm = get_i32(g, (p + ".in_norm").c_str(), -1);
+            s.hidden_norm = get_i32(g, (p + ".hidden_norm").c_str(), -1);
+            s.dim_times_hidden =
+                    get_i32(g, (p + ".dim_times_res_block_hidden").c_str(), -1);
+            s.activation = get_str(g, (p + ".activation").c_str(), "");
+            if (!sok || s.in_norm < 0 || s.hidden_norm < 0 ||
+                s.dim_times_hidden < 0 || s.activation.empty()) {
+                log_error("%s: incomplete ConvStack metadata for %s", A, name);
+                return false;
+            }
+            return true;
+        };
+        ok = read_stack("neck", m.moge_neck) && ok;
+        ok = read_stack("points_head", m.moge_points_head) && ok;
+        ok = read_stack("mask_head", m.moge_mask_head) && ok;
+        if (m.moge_has_normal_head)
+            ok = read_stack("normal_head", m.moge_normal_head) && ok;
+        if (!ok || m.patch_size <= 0 || m.embed_dim <= 0 || m.depth <= 0 ||
+            m.num_heads <= 0 || m.moge_dim_out <= 0 ||
+            m.moge_intermediate_layers.empty() || m.moge_remap_output.empty() ||
+            m.moge_tokens_range.size() != 2) {
+            log_error("%s: incomplete architecture metadata", A);
+            return false;
+        }
+        read_img_norm((P + "img_mean").c_str(), (P + "img_std").c_str());
     } else {
         // vggt-omega / original-VGGT (vggt.* key space; both keys were
         // written by convert_vggt_omega_to_gguf.py / convert_vggt_to_gguf.py
@@ -192,6 +284,7 @@ void parse_meta(const gguf_context* g, VGGTMeta& m) {
         }
         read_img_norm("vggt.img_mean", "vggt.img_std");
     }
+    return true;
 }
 
 }  // namespace
@@ -209,7 +302,11 @@ std::unique_ptr<GGUFModel> load_gguf(const std::string& path) {
     }
 
     auto model = std::make_unique<GGUFModel>();
-    parse_meta(g, model->meta);
+    if (!parse_meta(g, model->meta)) {
+        gguf_free(g);
+        ggml_free(weight_ctx);
+        return nullptr;
+    }
 
     const int64_t n_tensors = gguf_get_n_tensors(g);
     for (int64_t t = 0; t < n_tensors; t++) {

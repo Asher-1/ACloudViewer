@@ -68,6 +68,13 @@ struct RuntimeOptions {
     // all frames (official query_frame; the head's reference frame). The
     // head runs in rotated order (s+q)%S and outputs are restored.
     int query_frame = 0;
+    // MoGe-2/MoGe-3 head-output resize target (upstream vggt-cli --out-size
+    // H W): the raw heads are bilinearly resampled to out_width x
+    // out_height and the focal/shift solve and outputs live at that grid
+    // (the official model resizes to the ORIGINAL image size). 0 keeps the
+    // patch-aligned preprocessing grid. Ignored by the other builders.
+    int out_height = 0;
+    int out_width = 0;
 };
 
 struct VGGTOutputs {
@@ -93,8 +100,17 @@ struct VGGTOutputs {
     std::vector<float> conf;          // {S, H, W}
     // MapAnything outputs (empty for the other builders). mask is the
     // sigmoid probability; metric_scale = exp(scale-token head).
+    // MoGe-2/MoGe-3: mask is the binary validity map (0/1) and
+    // metric_scale = exp(scale head).
     std::vector<float> mask;  // {S, H, W}
     float metric_scale = 0.0f;
+    // MoGe-2/MoGe-3 monocular family (empty for every other builder).
+    // intrinsics are the NORMALIZED 3x3 row-major matrix (fx, fy relative to
+    // the image width / height, cx = cy = 0.5); normal is the L2-normalized
+    // normal map and stays empty when the GGUF carries no normal head
+    // (moge2).
+    std::vector<float> intrinsics;  // {S, 3, 3}
+    std::vector<float> normal;      // {S, H, W, 3}
     // vggt-omega text alignment (enable_alignment=True checkpoints): the
     // L2-normalized language-aligned embedding {2048} read out of the
     // final cached layer (empty when the GGUF carries no text head)
@@ -173,7 +189,8 @@ public:
     // "vggt_omega"); VGGTImpl is the original-VGGT builder ("vggt");
     // Pi3Impl is the Pi3 builder ("pi3"), Pi3XImpl Pi3-X ("pi3x"),
     // MultiViewReconImpl MapAnything ("mapanything"), Dust3rImpl DUSt3R
-    // ("dust3r"), Pi4Impl Pi4 ("pi4"). All implement IGraphBuilder
+    // ("dust3r"), Pi4Impl Pi4 ("pi4"), MoGe2Impl MoGe-2 ("moge2") and
+    // MoGe3Impl MoGe-3 ("moge3"). All implement IGraphBuilder
     // (see graph_builder.hpp).
     struct Impl;
     struct VGGTImpl;
@@ -182,6 +199,8 @@ public:
     struct MultiViewReconImpl;
     struct Dust3rImpl;
     struct Pi4Impl;
+    struct MoGe2Impl;
+    struct MoGe3Impl;
 
 private:
     std::unique_ptr<Impl> impl_;

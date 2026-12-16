@@ -237,7 +237,7 @@ Twenty-three GUI plugins share one native inference library — **`libAICore.so`
 | **[qInstantMesh](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qInstantMesh.md)** | Single image → textured 3D mesh | InstantMesh GGUF (14 files) | Zero123++ 6-view diffusion → FlexiCubes mesh + UV atlas | `PLUGIN_STANDARD_QINSTANTMESH` |
 | **[qSAM3D](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qSAM3D.md)** | Single image → 3D object | SAM 3D Objects GGUF | Gaussian splat PLY + FlexiCubes mesh | `PLUGIN_STANDARD_QSAM3D` |
 | **[qQuerySplat](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qQuerySplat.md)** | 2–16 unposed photos → 3DGS scene | QuerySplat + VGGT-Omega GGUF | 524 288 gaussians feed-forward, optional TTO | `PLUGIN_STANDARD_QQUERYSPLAT` |
-| **[qMultiViewRecon](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMultiViewRecon.md)** | Multi-view metric reconstruction + Pi4 video dense motion tracking | VGGT-Omega / MapAnything / Pi4 / Pi3 / Pi3X / VGGT-1B / DUSt3R GGUF | 7 model variants, ETH3D benchmark anchoring, Pi4 Scene Studio + `pi4_scene_v1` export | `PLUGIN_STANDARD_QMULTIVIEWRECON` |
+| **[qMultiViewRecon](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMultiViewRecon.md)** | Multi-view metric reconstruction + monocular MoGe depth + Pi4 video dense motion tracking | VGGT-Omega / MapAnything / Pi4 / Pi3 / Pi3X / VGGT-1B / DUSt3R / MoGe-2 / MoGe-3 GGUF | 11 model variants, ETH3D benchmark anchoring, Pi4 Scene Studio + `pi4_scene_v1` export (upstream <https://github.com/Asher-1/MultiViewRecon>) | `PLUGIN_STANDARD_QMULTIVIEWRECON` |
 | **[qLingbotMap](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qLingbotMap.md)** | Streaming RGB-D reconstruction | LingBot-Map GCT GGUF | Live per-frame map + camera frustums, native sky masking | `PLUGIN_STANDARD_QLINGBOTMAP` |
 | **[qOpenPCDet](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOpenPCDet.md)** | LiDAR 3D object detection | OpenPCDet GGUF (54 models) | PointPillars / SECOND / PV-RCNN on KITTI + nuScenes | `PLUGIN_STANDARD_QOPENPCDET` |
 
@@ -323,7 +323,7 @@ Twenty-three GUI plugins share one native inference library — **`libAICore.so`
 <tr>
 <td width="33%" align="center">
 <div style="display:flex;gap:6px;"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qMultiViewRecon/images/courtyard_reconstruction.png" width="49%"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qMultiViewRecon/images/relief_reconstruction.png" width="49%"></div>
-<br><sub><b>qMultiViewRecon</b> — multi-view feed-forward metric reconstruction (VGGT-Omega &amp; five more families)</sub>
+<br><sub><b>qMultiViewRecon</b> — multi-view and monocular feed-forward metric reconstruction (VGGT-Omega, MoGe-2/MoGe-3 &amp; more families)</sub>
 </td>
 <td width="33%" align="center">
 <div style="display:flex;gap:6px;"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qLingbotMap/images/courthouse_reconstruction.png" width="49%"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qLingbotMap/images/loop_reconstruction.png" width="49%"></div>

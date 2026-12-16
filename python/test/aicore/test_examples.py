@@ -763,9 +763,10 @@ def test_yolo_mode_selects_compatible_native_recipe(mode, method):
     assert args.device == 'auto' and args.visualize
 
 
-@pytest.mark.parametrize(
-    "family",
-    ["dust3r", "pi3", "pi3x", "pi4", "vggt", "vggt-omega", "mapanything"])
+@pytest.mark.parametrize("family", [
+    "dust3r", "pi3", "pi3x", "pi4", "vggt", "vggt-omega", "mapanything",
+    "moge2", "moge3"
+])
 def test_multiview_family_prefers_small_precision(family):
     common = load_example("_common")
     parser = common.parser_for("multi_view_recon", "example")
@@ -778,6 +779,7 @@ def test_multiview_family_prefers_small_precision(family):
 @pytest.mark.parametrize('task,mode,expected_model', [
     ('sam3', 'sam3-visual', 'sam3_models/sam3-visual-f16.gguf'),
     ('multi_view_recon', 'pi4', 'multi_view_recon_models/pi4-q8_0.gguf'),
+    ('multi_view_recon', 'moge3', 'multi_view_recon_models/moge3-q8_0.gguf'),
 ])
 def test_explicit_family_uses_catalog_recommendation(task, mode,
                                                      expected_model):
@@ -1451,6 +1453,52 @@ def test_multi_view_recon_lists_eth3d_scenes_without_loading_models(capsys):
     assert 'courtyard: querysplat-fixture-courtyard' in output
     assert 'terrains: multi-view-recon-eth3d-terrains' in output
     assert len(output.strip().splitlines()) == 13
+
+
+def test_multi_view_recon_moge_out_size_reaches_session(monkeypatch):
+    import numpy as np
+    module = load_example('multi_view_recon_inference')
+    seen = []
+
+    class FakeSession:
+
+        def __init__(self, model_path, **kwargs):
+            seen.append(dict(model_path=model_path, **kwargs))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def infer(self, images):
+            seen[-1]['views'] = len(images)
+            return object()
+
+    monkeypatch.setattr(module, 'input_paths',
+                        lambda args, recipe: ['photo.png'])
+    monkeypatch.setattr(module, 'read_image', lambda path: np.zeros(
+        (8, 8, 3), dtype=np.uint8))
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: 'moge3-q8_0.gguf')
+    monkeypatch.setattr(module.cv.aicore, 'MultiViewReconSession', FakeSession)
+    monkeypatch.setattr(module, 'multi_view_data',
+                        lambda result, images, resize_mode: {})
+    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+
+    base = ['--model', 'moge3', '--no-visualize']
+    assert module.main([*base, '--out-size', '364', '518']) == 0
+    assert seen[-1]['out_height'] == 364
+    assert seen[-1]['out_width'] == 518
+    assert seen[-1]['views'] == 1
+    assert module.main([*base, '--out-height', '364', '--out-width',
+                        '518']) == 0
+    assert seen[-1]['out_height'] == 364
+    assert seen[-1]['out_width'] == 518
+    with pytest.raises(SystemExit):
+        module.main([*base, '--out-height', '364'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--out-size', '364'])
 
 
 @pytest.mark.parametrize('script,flags', [

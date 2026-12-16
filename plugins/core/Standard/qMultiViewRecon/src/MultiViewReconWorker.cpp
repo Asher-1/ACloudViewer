@@ -27,6 +27,7 @@
 #endif
 
 #include <QFileInfo>
+#include <QImageReader>
 #include <QtConcurrent>
 #include <algorithm>
 #include <cmath>
@@ -134,6 +135,7 @@ void MultiViewReconWorker::appendViewRasters(aicore_multi_view_recon_ctx* ctx,
     if (depthArr == nullptr) return;
     const float* confArr = aicore_multi_view_recon_result_conf(ctx);
     const float* maskArr = aicore_multi_view_recon_result_mask(ctx);
+    const float* normalArr = aicore_multi_view_recon_result_normal(ctx);
     const int height = aicore_multi_view_recon_result_height(ctx);
     const int width = aicore_multi_view_recon_result_width(ctx);
     const size_t plane = (size_t)height * width;
@@ -194,6 +196,32 @@ void MultiViewReconWorker::appendViewRasters(aicore_multi_view_recon_ctx* ctx,
             }
         }
         view.maskImage = m;
+    }
+    if (normalArr != nullptr) {
+        // Camera-frame normals encoded as RGB (n * 0.5 + 0.5); invalid /
+        // masked-out pixels stay black so the raster mirrors mask.bin.
+        const float* vn = normalArr + (size_t)i * plane * 3;
+        QImage n(vw, vh, QImage::Format_RGB32);
+        for (int y = 0; y < vh; ++y) {
+            QRgb* line = reinterpret_cast<QRgb*>(n.scanLine(y));
+            for (int x = 0; x < vw; ++x) {
+                const size_t idx = (size_t)(oy + y) * width + (ox + x);
+                const float* nr = vn + idx * 3;
+                const float len2 =
+                        nr[0] * nr[0] + nr[1] * nr[1] + nr[2] * nr[2];
+                if (len2 > 1e-12f) {
+                    const auto enc = [](float v) -> int {
+                        const float t =
+                                std::min(1.0f, std::max(0.0f, v * 0.5f + 0.5f));
+                        return static_cast<int>(std::lround(t * 255.0f));
+                    };
+                    line[x] = qRgb(enc(nr[0]), enc(nr[1]), enc(nr[2]));
+                } else {
+                    line[x] = qRgb(0, 0, 0);
+                }
+            }
+        }
+        view.normalImage = n;
     }
     view.sourcePath = m_result.frameLabels.value(g);
     m_result.views.append(view);
@@ -276,21 +304,32 @@ bool MultiViewReconWorker::runInference() {
                                 .arg(viewCount - 1));
         return false;
     }
-    // Official DUSt3R semantics are pair-wise: the model consumes exactly
-    // 2 views and its heads live in view1's frame; >2 views would require
-    // the (unported) global alignment optimizer.
+    // Per-variant input count contracts. Official DUSt3R semantics are
+    // pair-wise (exactly 2 views); MoGe-2/MoGe-3 are monocular (exactly 1
+    // view). Other families accept >= 2 views.
     {
         MultiViewReconModelEntry entry;
         if (MultiViewReconHelpers::findModelByFilename(
-                    QFileInfo(m_settings.modelPath).fileName(), &entry) &&
-            entry.variant == QStringLiteral("dust3r") && viewCount != 2) {
-            emit logMessage(
-                    tr("[Error] DUSt3R is a pair-wise model: exactly 2 "
-                       "input views are required (got %1). Select 2 images "
-                       "or switch to an N-view architecture (VGGT-Omega / "
-                       "MapAnything / Pi3 / Pi4).")
-                            .arg(viewCount));
-            return false;
+                    QFileInfo(m_settings.modelPath).fileName(), &entry)) {
+            if (entry.variant == QStringLiteral("dust3r") && viewCount != 2) {
+                emit logMessage(
+                        tr("[Error] DUSt3R is a pair-wise model: exactly 2 "
+                           "input views are required (got %1). Select 2 "
+                           "images or switch to an N-view architecture "
+                           "(VGGT-Omega / MapAnything / Pi3 / Pi4).")
+                                .arg(viewCount));
+                return false;
+            }
+            if (MultiViewReconHelpers::isMonocularVariant(entry.variant) &&
+                viewCount != 1) {
+                emit logMessage(
+                        tr("[Error] %1 is a monocular model: exactly 1 input "
+                           "view is required (got %2). Select one image or "
+                           "switch to a multi-view architecture.")
+                                .arg(entry.displayName)
+                                .arg(viewCount));
+                return false;
+            }
         }
     }
     // Reference cameras are read BEFORE the model: a bad file must fail in
@@ -343,6 +382,27 @@ bool MultiViewReconWorker::runInference() {
             opts, resizeMode.toUtf8().constData());
     aicore_multi_view_recon_options_set_tracking(
             opts, m_settings.tracking ? 1 : 0, m_settings.queryFrame);
+    int outHeight = m_settings.outHeight;
+    int outWidth = m_settings.outWidth;
+    if (m_settings.outSizeOriginal) {
+        QSize original;
+        if (!videoFrames.isEmpty()) {
+            original = videoFrames.first().size();
+        } else if (!inputPaths.isEmpty()) {
+            original = QImageReader(inputPaths.first()).size();
+        }
+        if (original.isValid() && original.width() > 0 &&
+            original.height() > 0) {
+            outHeight = original.height();
+            outWidth = original.width();
+        } else {
+            emit logMessage(
+                    tr("[Warning] Cannot read the original image size; "
+                       "keeping the model input grid for the MoGe output."));
+            outHeight = outWidth = 0;
+        }
+    }
+    aicore_multi_view_recon_options_set_out_size(opts, outHeight, outWidth);
 
     emit progressUpdate(++step, totalSteps);
     m_pendingCtx = aicore_multi_view_recon_load_opts(
@@ -452,13 +512,18 @@ bool MultiViewReconWorker::runInference() {
             MultiViewReconGeometry::plan_chunk_starts(viewCount, K, ro.overlap)
                     .size();
     if (passes > 1) {
-        emit logMessage(tr("[Warning] %1 frames exceed the %2-frame "
-                           "single-pass budget; streaming %3 chunks "
-                           "(overlap 2, dense shared-frame Sim3 alignment; "
-                           "quality slightly below single-pass).")
-                                .arg(viewCount)
-                                .arg(K)
-                                .arg(passes));
+        emit logMessage(
+                tr("[MultiViewRecon] %1 frames stream in %2 chunks of up "
+                   "to %3 frames (overlap 2, dense shared-frame Sim3 "
+                   "alignment%4).")
+                        .arg(viewCount)
+                        .arg(passes)
+                        .arg(K)
+                        .arg(m_settings.responsiveStreaming
+                                     ? tr("; responsive streaming")
+                                     : tr("; above the single-pass budget, "
+                                          "quality slightly below "
+                                          "single-pass")));
     }
     emit logMessage(
             tr("[MultiViewRecon] Running %1 forward(s) over %2 frames - each "
@@ -534,61 +599,96 @@ bool MultiViewReconWorker::runInference() {
     // copied out, so every output shares it.
     bool anchored = false;
     if (!referencePath.isEmpty()) {
-        MultiViewReconReconstruction::ReferenceAnchor anchor;
-        std::string anchorError;
-        if (!MultiViewReconReconstruction::anchor_to_reference(
-                    rec, reference.centers, &anchor, &anchorError)) {
-            emit logMessage(tr("[Error] Reference-frame anchor (%1): %2")
-                                    .arg(referencePath,
-                                         QString::fromStdString(anchorError)));
-            return false;
+        bool hasPosedView = false;
+        for (int v = 0; v < rec.views && !hasPosedView; ++v) {
+            const size_t base = (size_t)v * 16;
+            if (base + 16 <= rec.c2w.size() &&
+                std::isfinite(rec.c2w[base + 3]) &&
+                std::isfinite(rec.c2w[base + 7]) &&
+                std::isfinite(rec.c2w[base + 11])) {
+                hasPosedView = true;
+            }
         }
-        anchored = true;
-        m_result.referenceFrame = referencePath;
-        m_result.referenceScale = anchor.sim3.s;
-        for (int k = 0; k < 3; ++k)
-            m_result.referenceOffset[k] = reference.offset[k];
-        emit logMessage(tr("[MultiViewRecon] Anchored to the reference frame "
-                           "(%1): Sim3 scale %2 from %3 cameras, median "
-                           "camera-center residual %4 (spread across the "
-                           "camera path %5).")
+        if (!hasPosedView) {
+            const QString arch = QString::fromStdString(rec.architecture);
+            if (m_settings.refImagesPath.isEmpty()) {
+                emit logMessage(
+                        tr("[MultiViewRecon] Reference-frame anchor skipped: "
+                           "%1 publishes no camera poses; keeping the "
+                           "model's camera frame.")
+                                .arg(arch));
+            } else {
+                emit logMessage(
+                        tr("[Error] Reference-frame anchor (%1): %2 "
+                           "publishes no camera poses and cannot be anchored "
+                           "with reference camera centers.")
                                 .arg(referencePath)
-                                .arg(anchor.sim3.s, 0, 'f', 4)
-                                .arg(anchor.pairs)
-                                .arg(anchor.residualMedian, 0, 'g', 4)
-                                .arg(anchor.crossSpread, 0, 'g', 4));
-        for (size_t ci = 0; ci < anchor.chunks.size(); ++ci) {
-            const auto& f = anchor.chunks[ci];
-            emit logMessage(tr("[MultiViewRecon]   chunk %1 anchored on its "
-                               "own: scale %2 from %3 cameras, residual %4.")
-                                    .arg(ci)
-                                    .arg(f.sim3.s, 0, 'f', 4)
-                                    .arg(f.pairs)
-                                    .arg(f.residualMedian, 0, 'g', 4));
-        }
-        if (!anchor.perChunkRefused.empty()) {
-            emit logMessage(tr("[MultiViewRecon]   whole chained scene "
-                               "anchored at once "
-                               "(a chunk cannot be anchored on its own: %1).")
-                                    .arg(QString::fromStdString(
-                                            anchor.perChunkRefused)));
-        }
-        if (reference.gps) {
-            emit logMessage(tr("[MultiViewRecon] GPS references -> local "
-                               "East-North-Up metres, origin lat %1 lon %2 "
-                               "alt %3 (the file's first line).")
-                                    .arg(reference.enuOrigin[0], 0, 'f', 8)
-                                    .arg(reference.enuOrigin[1], 0, 'f', 8)
-                                    .arg(reference.enuOrigin[2], 0, 'f', 3));
-        }
-        if (reference.offset[0] != 0.0 || reference.offset[1] != 0.0 ||
-            reference.offset[2] != 0.0) {
-            emit logMessage(tr("[MultiViewRecon] Large reference coordinates: "
-                               "stored relative to (%1, %2, %3), carried as "
-                               "the cloud's global shift.")
-                                    .arg(reference.offset[0], 0, 'f', 1)
-                                    .arg(reference.offset[1], 0, 'f', 1)
-                                    .arg(reference.offset[2], 0, 'f', 1));
+                                .arg(arch));
+                return false;
+            }
+        } else {
+            MultiViewReconReconstruction::ReferenceAnchor anchor;
+            std::string anchorError;
+            if (!MultiViewReconReconstruction::anchor_to_reference(
+                        rec, reference.centers, &anchor, &anchorError)) {
+                emit logMessage(
+                        tr("[Error] Reference-frame anchor (%1): %2")
+                                .arg(referencePath,
+                                     QString::fromStdString(anchorError)));
+                return false;
+            }
+            anchored = true;
+            m_result.referenceFrame = referencePath;
+            m_result.referenceScale = anchor.sim3.s;
+            for (int k = 0; k < 3; ++k)
+                m_result.referenceOffset[k] = reference.offset[k];
+            emit logMessage(
+                    tr("[MultiViewRecon] Anchored to the reference frame "
+                       "(%1): Sim3 scale %2 from %3 cameras, median "
+                       "camera-center residual %4 (spread across the "
+                       "camera path %5).")
+                            .arg(referencePath)
+                            .arg(anchor.sim3.s, 0, 'f', 4)
+                            .arg(anchor.pairs)
+                            .arg(anchor.residualMedian, 0, 'g', 4)
+                            .arg(anchor.crossSpread, 0, 'g', 4));
+            for (size_t ci = 0; ci < anchor.chunks.size(); ++ci) {
+                const auto& f = anchor.chunks[ci];
+                emit logMessage(
+                        tr("[MultiViewRecon]   chunk %1 anchored on its "
+                           "own: scale %2 from %3 cameras, residual %4.")
+                                .arg(ci)
+                                .arg(f.sim3.s, 0, 'f', 4)
+                                .arg(f.pairs)
+                                .arg(f.residualMedian, 0, 'g', 4));
+            }
+            if (!anchor.perChunkRefused.empty()) {
+                emit logMessage(
+                        tr("[MultiViewRecon]   whole chained scene "
+                           "anchored at once "
+                           "(a chunk cannot be anchored on its own: %1).")
+                                .arg(QString::fromStdString(
+                                        anchor.perChunkRefused)));
+            }
+            if (reference.gps) {
+                emit logMessage(
+                        tr("[MultiViewRecon] GPS references -> local "
+                           "East-North-Up metres, origin lat %1 lon %2 "
+                           "alt %3 (the file's first line).")
+                                .arg(reference.enuOrigin[0], 0, 'f', 8)
+                                .arg(reference.enuOrigin[1], 0, 'f', 8)
+                                .arg(reference.enuOrigin[2], 0, 'f', 3));
+            }
+            if (reference.offset[0] != 0.0 || reference.offset[1] != 0.0 ||
+                reference.offset[2] != 0.0) {
+                emit logMessage(
+                        tr("[MultiViewRecon] Large reference coordinates: "
+                           "stored relative to (%1, %2, %3), carried as "
+                           "the cloud's global shift.")
+                                .arg(reference.offset[0], 0, 'f', 1)
+                                .arg(reference.offset[1], 0, 'f', 1)
+                                .arg(reference.offset[2], 0, 'f', 1));
+            }
         }
     }
 
@@ -598,6 +698,17 @@ bool MultiViewReconWorker::runInference() {
     m_result.e2eMs = rec.e2eMs;
     m_result.hasMetricScale = rec.hasMetricScale;
     m_result.metricScale = rec.metricScale;
+    if (rec.intrinsics.size() == (size_t)viewCount * 4) {
+        for (float v : rec.intrinsics) {
+            if (!std::isfinite(v)) {
+                m_result.intrinsics.clear();
+                break;
+            }
+        }
+        if (m_result.intrinsics.isEmpty()) {
+            m_result.intrinsics = qtCompatQVectorFromStdVector(rec.intrinsics);
+        }
+    }
     if (!rec.textEmbedding.empty()) {
         m_result.textEmbedding = QByteArray(
                 reinterpret_cast<const char*>(rec.textEmbedding.data()),

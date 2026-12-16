@@ -602,6 +602,103 @@ JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
             argList << it.value() << value;
         }
     }
+    // MoGe-2/MoGe-3 head-output resize (upstream --out-size H W): accept
+    // out_size: [height, width] (or "H W" / "HxW" / "H,W") and/or the
+    // scalar out_height / out_width shorthands.
+    auto parseInt = [](const QVariant& v, int* out) -> bool {
+        if (!v.isValid() || v.isNull()) return false;
+        bool ok = false;
+        const int value = v.toInt(&ok);
+        if (!ok) return false;
+        *out = value;
+        return true;
+    };
+    auto parsePair = [&](const QVariant& value, int* h, int* w) -> bool {
+        *h = *w = 0;
+        if (qtCompatVariantIsList(value)) {
+            const QVariantList list = value.toList();
+            return list.size() == 2 && parseInt(list[0], h) &&
+                   parseInt(list[1], w);
+        }
+        if (qtCompatVariantIsMap(value)) {
+            const QVariantMap map = value.toMap();
+            return parseInt(map.value(QStringLiteral("height")), h) &&
+                   parseInt(map.value(QStringLiteral("width")), w);
+        }
+        QString text = value.toString().trimmed();
+        if (text.isEmpty()) return true;
+        text.replace(QLatin1Char('X'), QLatin1Char('x'))
+                .replace(QLatin1Char(','), QLatin1Char('x'))
+                .replace(QLatin1Char(' '), QLatin1Char('x'));
+        QStringList parts = text.split(QLatin1Char('x'));
+        parts.removeAll(QString());
+        if (parts.size() != 2) return false;
+        bool okH = false, okW = false;
+        *h = parts[0].toInt(&okH);
+        *w = parts[1].toInt(&okW);
+        return okH && okW;
+    };
+    int outH = 0, outW = 0;
+    bool haveOutSize = false;
+    if (params.contains(QStringLiteral("out_size"))) {
+        int h = 0, w = 0;
+        if (!parsePair(params.value(QStringLiteral("out_size")), &h, &w) ||
+            h < 0 || w < 0) {
+            return JsonRPCResult::error(
+                    -32602,
+                    "out_size must be [height, width] or 'H W' (both >= 0)");
+        }
+        if ((h > 0) != (w > 0)) {
+            return JsonRPCResult::error(
+                    -32602,
+                    "out_size must have both height and width > 0 (or 0 0 "
+                    "for the patch-aligned input grid)");
+        }
+        outH = h;
+        outW = w;
+        haveOutSize = true;
+    }
+    const bool hasHeight = params.contains(QStringLiteral("out_height"));
+    const bool hasWidth = params.contains(QStringLiteral("out_width"));
+    if (hasHeight) {
+        int h = 0;
+        if (!parseInt(params.value(QStringLiteral("out_height")), &h) ||
+            h < 0) {
+            return JsonRPCResult::error(-32602,
+                                        "out_height must be an integer >= 0");
+        }
+        if (haveOutSize && h != outH) {
+            return JsonRPCResult::error(-32602,
+                                        "out_height conflicts with out_size");
+        }
+        outH = h;
+    }
+    if (hasWidth) {
+        int w = 0;
+        if (!parseInt(params.value(QStringLiteral("out_width")), &w) || w < 0) {
+            return JsonRPCResult::error(-32602,
+                                        "out_width must be an integer >= 0");
+        }
+        if (haveOutSize && w != outW) {
+            return JsonRPCResult::error(-32602,
+                                        "out_width conflicts with out_size");
+        }
+        outW = w;
+    }
+    if (!haveOutSize && hasHeight != hasWidth) {
+        return JsonRPCResult::error(
+                -32602, "out_height and out_width must be given together");
+    }
+    if ((outH > 0) != (outW > 0)) {
+        return JsonRPCResult::error(
+                -32602,
+                "out_height and out_width must both be positive (or both 0 "
+                "for the patch-aligned input grid)");
+    }
+    if (outH > 0 && outW > 0) {
+        argList << QStringLiteral("OUT_SIZE") << QString::number(outH)
+                << QString::number(outW);
+    }
     argList << "RESULT_JSON" << resultJson;
 
     QElapsedTimer timer;

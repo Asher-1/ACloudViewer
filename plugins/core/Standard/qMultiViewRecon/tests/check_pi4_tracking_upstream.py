@@ -57,8 +57,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--backend", required=True, choices=sorted(
         upstream.UPSTREAM_BACKEND_NAMES))
     parser.add_argument("--reference", type=Path, required=True,
-                        help="upstream reference checkout "
-                             "(cpp_ggml/build-<backend>/bin/vggt-cli)")
+                        help="pinned upstream MultiViewRecon reference checkout "
+                             "(https://github.com/Asher-1/MultiViewRecon)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--stride", type=int, default=2)
     parser.add_argument("--frames", type=int, default=8,
@@ -137,8 +137,8 @@ def build_root(harness: Path) -> Path:
 def main() -> int:
     args = parse_args()
     harness = args.harness.resolve()
-    cli = (args.reference.expanduser().resolve() / "cpp_ggml" /
-           f"build-{args.backend}" / "bin" / "vggt-cli")
+    cli = upstream.upstream_cli(args.reference.expanduser().resolve(),
+                                args.backend)
     for path, what in ((harness, "plugin worker harness"), (args.model, "model"),
                        (args.video, "video"), (cli, "reference vggt-cli")):
         if not path.is_file():

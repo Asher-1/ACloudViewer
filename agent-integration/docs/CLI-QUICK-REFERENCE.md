@@ -434,8 +434,11 @@ cli-anything-acloudviewer reconstruct hierarchical-sparse --database db.db --ima
 ### Feed-Forward Multi-View Reconstruction (qMultiViewRecon, no GUI)
 
 Headless MultiViewRecon-family reconstruction (VGGT-Omega / VGGT / Pi3 / Pi3X /
-MapAnything / DUSt3R) — one child process, one model load, >= 2 views
-(single forward up to `MAX_FRAMES_PER_PASS`, default 64; larger sets stream
+MapAnything / Pi4 / DUSt3R / MoGe-2 / MoGe-3; upstream reference
+<https://github.com/Asher-1/MultiViewRecon>) — one child process, one model
+load, exactly 1 image for the monocular MoGe-2/MoGe-3 models, exactly 2 for
+pair-wise DUSt3R, and >= 2 for the other multi-view families (single forward
+up to `MAX_FRAMES_PER_PASS`, default 64; larger sets stream
 Sim3-aligned overlap-2 chunks through the same driver as the GUI, and a pass
 the device cannot hold is halved automatically — `frames_per_pass` in the
 RESULT_JSON records what ran), merged world-frame colored PLY + RESULT_JSON. `RAW_OUTPUT_DIR` exports the
@@ -454,11 +457,12 @@ line, `0` keeps cartesian X Y Z; large coordinates make the PLY xyz double). Bat
 
 ```bash
 ACloudViewer -SILENT -NO_TIMESTAMP -MULTI_VIEW_RECONSTRUCT \
-    IMAGE img1.jpg IMAGE img2.jpg \          # repeat IMAGE (>= 2)
+    IMAGE img1.jpg [IMAGE img2.jpg] \        # MoGe needs 1, DUSt3R 2, others >= 2
     OUT_DIR /tmp/map_out \                   # output directory
     MODEL vggt-omega-1b-512-q8_0.gguf \      # path OR published catalog name
     DEVICE cuda \                            # auto|cpu|cuda|vulkan
     IMAGE_SIZE 512 RESIZE_MODE balanced \    # balanced|max_size|square (default: catalog)
+    OUT_SIZE 731 1024 \                      # MoGe-2/MoGe-3 only: head output H W
     MAX_FRAMES_PER_PASS 64 \                 # views per forward (>= 2)
     BA 1 \                                  # optional COLMAP bundle adjustment
     MIN_CONF 0.5 \                           # default: catalog entry
@@ -471,6 +475,23 @@ ACloudViewer -SILENT -NO_TIMESTAMP -MULTI_VIEW_RECONSTRUCT \
 For your own images replace `GT_META` with, e.g.,
 `REF_IMAGES_PATH /data/site/cameras.txt REF_IS_GPS 1` (the two options are
 exclusive).
+
+MoGe-2/MoGe-3 are monocular (exactly one `IMAGE`). `OUT_SIZE H W` resamples
+the MoGe heads to that grid (upstream `vggt-cli --out-size H W`); the official
+model uses the original image dimensions, while omitting it keeps the
+patch-aligned preprocessing grid (the upstream C ABI default). The same
+option is available as `OUT_HEIGHT H` + `OUT_WIDTH W` (both positive, or
+both 0); `RAW_OUTPUT_DIR` then
+contains `depth.bin` / `local_points.bin` / `mask.bin` / `intrinsics.bin` /
+`scale.bin` (+ `normal.bin` for MoGe-3) sized to that output grid. Through
+`cli-anything-acloudviewer`:
+
+```bash
+cli-anything-acloudviewer --json --mode headless ai run multi-view-recon \
+  --image photo.jpg --out-dir ./moge-out --model moge3-q8_0.gguf \
+  --option OUT_SIZE=731 --option OUT_SIZE=1024 \
+  --option RAW_OUTPUT_DIR=raw
+```
 
 Headless runs do NOT trigger model downloads — pre-fetch through the GUI or
 place the GGUF in `~/cloudViewer_data/extract/multi_view_recon_models/`.

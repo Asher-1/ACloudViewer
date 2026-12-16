@@ -113,8 +113,8 @@ struct Result {
     /** views*16 row-major camera-to-world in the global frame; NaN rows
      *  when the architecture publishes no pose (dust3r). */
     std::vector<float> c2w;
-    /** views focal px over the dense grid; NaN when unknown (only the
-     *  vggt-family pose_enc carries intrinsics). */
+    /** views focal px over the dense grid; NaN when unknown (vggt-family
+     *  pose_enc and MoGe-2/MoGe-3 result intrinsics carry them). */
     std::vector<float> focalPx;
     /** views*4 fx, fy, cx, cy over the dense grid; all-NaN rows when the
      *  architecture publishes no intrinsics (the BA stage fits them). */

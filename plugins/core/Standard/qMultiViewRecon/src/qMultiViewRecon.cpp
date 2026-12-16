@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "MultiViewReconGeometry.h"
+#include "MultiViewReconModelCatalog.h"
 #include "MultiViewReconReconstructCommand.h"
 #include "MultiViewReconScene.h"
 #include "MultiViewReconSceneExport.h"
@@ -116,7 +117,12 @@ ccCameraSensor* buildMapCameraSensor(const float* rowMajorCam2world,
 /** Entities staged by this plugin. */
 bool isStagedReconName(const QString& name) {
     return name.startsWith(QStringLiteral("MultiViewRecon_")) ||
-           name.startsWith(QStringLiteral("MultiViewReconDepth_"));
+           name.startsWith(QStringLiteral("MultiViewReconDepth_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconConf_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconCameras_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconMasks_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconNormals_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconViews_"));
 }
 
 }  // namespace
@@ -421,6 +427,7 @@ void qMultiViewRecon::executeTask(
     ws.device = workerDevice;
     ws.imageSize = workerSettings.imageSize;
     ws.resizeMode = workerSettings.resizeMode;
+    ws.outSizeOriginal = workerSettings.outSizeOriginal;
     ws.addPointCloud = workerSettings.addPointCloud;
     ws.addDepthRasters = workerSettings.addDepthRasters;
     ws.addPerViewClouds = workerSettings.addPerViewClouds;
@@ -442,14 +449,26 @@ void qMultiViewRecon::executeTask(
         ws.refImagesPath = workerSettings.refImagesPath;
         ws.refIsGps = workerSettings.refIsGps;
     } else if (workerSettings.anchorToReferenceFrame && !pi4Video) {
-        // Resolved paths: DB-staged copies never sit in a benchmark scene.
-        ws.gtMetaPath = MultiViewReconSceneMeta::discover(ws.imagePaths);
-        if (ws.gtMetaPath.isEmpty()) {
+        MultiViewReconModelEntry modelEntry;
+        const bool knownModel = MultiViewReconHelpers::findModelByFilename(
+                QFileInfo(workerSettings.modelPath).fileName(), &modelEntry);
+        if (knownModel &&
+            !MultiViewReconHelpers::publishesCameraPoses(modelEntry.variant)) {
             m_dialog->appendLog(
-                    tr("[MultiViewRecon] Not a benchmark scene (no "
-                       "scene_meta.json beside images/) and no reference "
-                       "cameras file: the result keeps the model's official "
-                       "output frame and unit."));
+                    tr("[MultiViewRecon] %1 publishes no camera poses; the "
+                       "benchmark reference-frame anchor is not applicable "
+                       "and the result keeps the model's own camera frame.")
+                            .arg(modelEntry.displayName));
+        } else {
+            // Resolved paths: DB-staged copies never sit in a benchmark scene.
+            ws.gtMetaPath = MultiViewReconSceneMeta::discover(ws.imagePaths);
+            if (ws.gtMetaPath.isEmpty()) {
+                m_dialog->appendLog(tr(
+                        "[MultiViewRecon] Not a benchmark scene (no "
+                        "scene_meta.json beside images/) and no reference "
+                        "cameras file: the result keeps the model's official "
+                        "output frame and unit."));
+            }
         }
     }
 
@@ -531,17 +550,21 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                 QStringLiteral("MultiViewReconCameras_%1").arg(modelTag));
         auto* maskFolder = new ccHObject(
                 QStringLiteral("MultiViewReconMasks_%1").arg(modelTag));
+        auto* normalFolder = new ccHObject(
+                QStringLiteral("MultiViewReconNormals_%1").arg(modelTag));
         auto* perViewFolder = new ccHObject(
                 QStringLiteral("MultiViewReconViews_%1").arg(modelTag));
         depthFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
         confFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
         camFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
         maskFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
+        normalFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
         perViewFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
         rootGroup->addChild(depthFolder);
         rootGroup->addChild(confFolder);
         rootGroup->addChild(camFolder);
         rootGroup->addChild(maskFolder);
+        rootGroup->addChild(normalFolder);
         rootGroup->addChild(perViewFolder);
 
         dbStage = QStringLiteral("merged cloud");
@@ -604,6 +627,27 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                 if (!result.resolvedDevice.isEmpty()) {
                     cloud->setMetaData(QStringLiteral("Device"),
                                        result.resolvedDevice);
+                }
+                if (result.intrinsics.size() == result.viewCount * 4) {
+                    // Per-view pinhole calibration (pixels of the result
+                    // grid): vggt-family pose_enc and MoGe-2/MoGe-3 carry it
+                    // directly. Pose-less MoGe results have no camera folder,
+                    // so the cloud metadata is their intrinsics record.
+                    QString intrinsicsJson = QStringLiteral("[");
+                    for (int v = 0; v < result.viewCount; ++v) {
+                        const float* k =
+                                result.intrinsics.constData() + (size_t)v * 4;
+                        if (v > 0) intrinsicsJson += QLatin1Char(',');
+                        intrinsicsJson += QStringLiteral("[%1,%2,%3,%4]")
+                                                  .arg(k[0], 0, 'g', 9)
+                                                  .arg(k[1], 0, 'g', 9)
+                                                  .arg(k[2], 0, 'g', 9)
+                                                  .arg(k[3], 0, 'g', 9);
+                    }
+                    intrinsicsJson += QLatin1Char(']');
+                    cloud->setMetaData(
+                            QStringLiteral("MultiViewRecon/Intrinsics"),
+                            intrinsicsJson);
                 }
                 rootGroup->addChild(cloud);
                 mergedCloud = cloud;
@@ -672,8 +716,8 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
         }
 
         dbStage = QStringLiteral("mask rasters");
-        // Validity-mask rasters (mapanything architecture only; same crop as
-        // the depth/conf rasters; 255 = in-mask).
+        // Validity-mask rasters (mapanything / MoGe architectures; same crop
+        // as the depth/conf rasters; 255 = in-mask).
         for (int i = 0; i < result.views.size(); ++i) {
             const MultiViewReconViewResult& view = result.views[i];
             if (view.maskImage.isNull()) continue;
@@ -690,6 +734,29 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                 img->setMetaData(QStringLiteral("Source"), view.sourcePath);
             }
             maskFolder->addChild(img);
+        }
+
+        dbStage = QStringLiteral("normal rasters");
+        // Normal-map rasters (MoGe-3 only; same crop as the other rasters,
+        // RGB = n * 0.5 + 0.5, black outside the validity mask).
+        for (int i = 0; i < result.views.size(); ++i) {
+            const MultiViewReconViewResult& view = result.views[i];
+            if (view.normalImage.isNull()) continue;
+            const QString name = ecvPluginDbNaming::makeUnique(
+                    QStringLiteral("MultiViewReconNormal_%1_%2")
+                            .arg(i + 1)
+                            .arg(modelTag),
+                    m_app);
+            auto* img = new ccImage(view.normalImage, name);
+            img->setMetaData(QStringLiteral("MultiViewRecon"), true);
+            img->setMetaData(QStringLiteral("MultiViewRecon/View"),
+                             static_cast<qlonglong>(i + 1));
+            img->setMetaData(QStringLiteral("MultiViewRecon/Architecture"),
+                             result.architecture);
+            if (!view.sourcePath.isEmpty()) {
+                img->setMetaData(QStringLiteral("Source"), view.sourcePath);
+            }
+            normalFolder->addChild(img);
         }
 
         // Cameras (vggt family: FoV intrinsics are published by pose_enc).
@@ -835,6 +902,7 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
         depthFolder->setEnabled(false);
         confFolder->setEnabled(false);
         maskFolder->setEnabled(false);
+        normalFolder->setEnabled(false);
         // Camera frusta follow the same birth contract: the studio's
         // "Camera views" toggle (born unchecked) is their live owner.
         camFolder->setEnabled(false);
@@ -850,6 +918,8 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
         }
         if (maskFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(maskFolder);
+        if (normalFolder->getChildrenNumber() == 0)
+            rootGroup->removeChild(normalFolder);
         if (perViewFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(perViewFolder);
         if (rootGroup->getChildrenNumber() == 0) {

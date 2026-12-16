@@ -945,3 +945,42 @@ same cause. Receipt:
   `build_aicore_wheel_cpu/Testing/open3d-api-ci-r21/pack-origin-r53/receipt.json`
   and `current-cpu-r64/receipt.json`, `current-gates-r66/receipt.json`,
   `current-cuda-r68/receipt.json`.
+
+## 54. Qt 6.10 QObject::findChild static_assert rejects QObject subclasses without Q_OBJECT (2026-12-15)
+
+- **Symptom**: the Qt 6.10.2 build of `test_qanylabeling_pointcloud_ui` fails
+  at `window.findChild<PointCloudView*>()` with `static assertion failed: No
+  Q_OBJECT in the class passed to QObject::findChild`; the same source builds
+  on Qt 5.14.2 and Qt 6.4.2.
+- **Essence**: `PointCloudView` inherits `QOpenGLWidget` without declaring
+  `Q_OBJECT` (it exposes no signals/slots). Qt 6.10 added the
+  `HasQ_OBJECT_Macro` static assertion to `QObject::findChild`, while Qt 5 and
+  Qt 6.4 resolved the inherited `staticMetaObject`.
+- **Fix owner**: `plugins/core/Standard/qAnyLabeling/tests/test_pointcloud_ui.cpp`
+  looks up the uniquely named `PointCloudMainView` through its
+  `QOpenGLWidget` base (`findPointCloudView`) and casts to `PointCloudView` at
+  the call sites; no production class or Qt-version branch is added.
+- **Verification**: Qt 6.10.2 (`build_app_qt610`), Qt 6.4.2 (`build_app_qt64`)
+  and Qt 5.14.2 (`build_app`) build `test_qanylabeling_pointcloud_ui` and
+  `test_qanylabeling_pointcloud_ui` passes 158/158 under `xvfb-run -a` with
+  `CLOUDVIEWER_TEST_RUN_HEAVY=1` on all three trees.
+
+## 55. Qt 6.10 ExtendedSelection Shift-click toggles the range instead of extending it (2026-12-15)
+
+- **Symptom**: `PointCloudControlsTest.ModifierMultiselectionAndLastCtrlDeselection`
+  fails deterministically on Qt 6.10.2: after plain-click row 0, Ctrl-click
+  row 1 and Shift-click row 2, row 1 is deselected and row 2 is selected;
+  Qt 5.14.2 and Qt 6.4.2 keep rows 1 and 2 selected.
+- **Essence**: Qt 6.10's `QAbstractItemView` ExtendedSelection Shift-click
+  applies a toggle to the current..clicked range, removing already-selected
+  rows inside that range, instead of the additive range selection shipped in
+  Qt 5 and Qt 6.4 (a minimal `QListWidget` reproduces the difference).
+- **Fix owner**: `plugins/core/Standard/qAnyLabeling/src/PointCloudControls.cpp`
+  (`PointCloudListWidget::mousePressEvent`) handles plain Shift-click
+  explicitly with `QItemSelectionModel::Select | Rows` over the
+  current..clicked range before delegating to `QListWidget`; behavior is
+  identical on every Qt version (no `QT_VERSION` branch).
+- **Verification**: the focused test passes on Qt 5.14.2, Qt 6.4.2 and
+  Qt 6.10.2, and the full `test_qanylabeling_pointcloud_ui` suite passes
+  158/158 on all three builds under `xvfb-run -a` with
+  `CLOUDVIEWER_TEST_RUN_HEAVY=1`.

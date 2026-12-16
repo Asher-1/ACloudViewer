@@ -35,6 +35,24 @@ def main(argv=None):
         default=True,
         help="Enable Pi4 motion trajectories (ignored by other models)")
     parser.add_argument("--query-frame", type=int, default=0)
+    parser.add_argument(
+        "--out-size",
+        nargs=2,
+        type=int,
+        metavar=("HEIGHT", "WIDTH"),
+        help="MoGe-2/MoGe-3 only: resample the raw heads to H W "
+        "(upstream vggt-cli --out-size H W; 0 0 keeps the patch-aligned "
+        "input grid)")
+    parser.add_argument(
+        "--out-height",
+        type=int,
+        default=0,
+        help="MoGe-2/MoGe-3 only: head-output height (0 = input grid)")
+    parser.add_argument(
+        "--out-width",
+        type=int,
+        default=0,
+        help="MoGe-2/MoGe-3 only: head-output width (0 = input grid)")
     parser.add_argument('--video',
                         nargs='?',
                         const=True,
@@ -50,6 +68,18 @@ def main(argv=None):
     parser.add_argument('--list-scenes', action='store_true')
     parser.add_argument('--export-pi4-zip', type=Path)
     args = parser.parse_args(argv)
+    out_height, out_width = args.out_height, args.out_width
+    if args.out_size is not None:
+        if out_height or out_width:
+            parser.error('--out-size cannot be combined with '
+                         '--out-height/--out-width')
+        out_height, out_width = args.out_size
+    if out_height < 0 or out_width < 0:
+        parser.error('output size must be nonnegative')
+    if (out_height > 0) != (out_width > 0):
+        parser.error('--out-size needs both HEIGHT and WIDTH positive '
+                     '(or 0 0); --out-height and --out-width must be '
+                     'given together')
     scenes = {'courtyard': 'querysplat-fixture-courtyard'}
     scenes.update({
         name: f'multi-view-recon-eth3d-{name}'
@@ -136,14 +166,15 @@ def main(argv=None):
           f'{metadata["source_frame_indices"].tolist()}')
     model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
                                          args.data_root)
-    with cv.aicore.MultiViewReconSession(
-            model_path,
-            device=args.device,
-            threads=args.threads,
-            image_size=args.image_size,
-            resize_mode=resize_mode,
-            tracking=args.tracking,
-            query_frame=args.query_frame) as session:
+    with cv.aicore.MultiViewReconSession(model_path,
+                                         device=args.device,
+                                         threads=args.threads,
+                                         image_size=args.image_size,
+                                         resize_mode=resize_mode,
+                                         tracking=args.tracking,
+                                         query_frame=args.query_frame,
+                                         out_height=out_height,
+                                         out_width=out_width) as session:
         result = session.infer(images)
     data = multi_view_data(result, images, resize_mode)
     data.update(metadata)

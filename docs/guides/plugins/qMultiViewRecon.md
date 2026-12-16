@@ -5,13 +5,16 @@
   <img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qMultiViewRecon/images/relief_reconstruction.png" width="49%" alt="MultiViewRecon relief reconstruction">
 </p>
 
-Universal feed-forward metric 3D reconstruction from multi-view image sets,
-powered by the in-tree ggml port (`core/AICore/src/tasks/multi_view_recon/`,
-upstream reference `cpp_ggml`). One monolithic libAICore task serves
-**seven model architectures**, routed by the GGUF `general.architecture` key;
-each variant page offers its published quantizations (F16 and Q8_0 for
-every variant, plus Q5_K or Q6_K where the family publishes one — 25 files
-mirroring the HF repo file list; Q8_0 marked *recommended*).
+Universal feed-forward metric 3D reconstruction from multi-view image sets or
+single-image monocular depth, powered by the in-tree ggml port
+(`core/AICore/src/tasks/multi_view_recon/`, aligned with the upstream
+[MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) reference, whose
+main branch `4d95fea5` pins `third_party/ggml` at v0.27.0 `a05c9922`). One
+monolithic libAICore task serves **nine model architectures**, routed by the
+GGUF `general.architecture` key; each variant page offers its published
+quantizations (F16 and Q8_0 for every variant, plus Q5_K or Q6_K where the
+family publishes one — 29 files mirroring the HF repo file list; Q8_0 marked
+*recommended*).
 
 | Variant (tab order) | Architecture key | Camera outputs | Notes |
 |---|---|---|---|
@@ -24,6 +27,8 @@ mirroring the HF repo file list; Q8_0 marked *recommended*).
 | Pi3 | `pi3` | c2w 4x4 | camera-frame depth convention |
 | VGGT-1B | `vggt` | pose_enc 9 + view0-frame points | original VGGT point head |
 | DUSt3R | `dust3r` | none (pairwise view1 frame) | throughput / small devices |
+| MoGe-2 | `moge2` | none (monocular metric camera frame) | single image; metric depth/points, binary mask, pixel intrinsics, exp(scale) metric factor; patch 14, 518 px (CC-BY-NC-SA 4.0) |
+| MoGe-3 | `moge3` | none (monocular metric camera frame) | single image; as MoGe-2 plus L2-normalized normal map; patch 14, 518 px (CC-BY-NC-SA 4.0) |
 
 ## Requirements
 
@@ -53,11 +58,20 @@ mirroring the HF repo file list; Q8_0 marked *recommended*).
 1. **Plugins → MultiViewRecon Multi-View Reconstruction** and pick a model
    variant page (each with its checkpoint combo, custom-GGUF path, image
    size / resize mode and output toggles).
-2. Add 2–16 views (add files / import from DB / preview); all pages share
-   the multi-view input block, the Run/Cancel row, the *Use test data*
-   controls, the progress bar and the log.
+2. Add views (add files / import from DB / preview); all pages share the
+   input block, the Run/Cancel row, the *Use test data* controls, the
+   progress bar and the log. MoGe-2/MoGe-3 are monocular: the shared list
+   holds the whole scene/image set (up to 64 views; 300 on Pi4) so any
+   frame can be selected, and Run feeds only the selected image to the
+   model; DUSt3R requires exactly two; the other families accept
+   multi-view sets. The MoGe pages also expose
+   *Resize output to original image size* (upstream `vggt-cli --out-size H W`;
+   headless `OUT_SIZE H W` / `OUT_HEIGHT`+`OUT_WIDTH`, JSON-RPC `out_size`);
+   unchecked keeps the patch-aligned preprocessing grid.
 3. **Use test data** fills the multi-view input list from a cached ETH3D
-   scene (capped at 64 views). The scene combo follows the active page
+   scene (capped at 64 views); on the monocular MoGe pages the whole scene
+   is filled as the candidate list and the selected image is the one Run
+   reconstructs. The scene combo follows the active page
    (entering Pi4 selects the official example-video row; leaving restores
    the last image scene), and an image-scene fill on the Pi4 page switches
    its **Input type** to *Images* so Run consumes the filled views.
@@ -115,10 +129,18 @@ mirroring the HF repo file list; Q8_0 marked *recommended*).
   After export the view zooms to the cloud so the whole reconstruction is
   visible at once. Per-view depth rasters default **off on pi4** (up to 150
   sampled frames would dump hundreds of hidden entities); tick *Add per-view
-  depth rasters to DB* to opt back in. When a raster folder is ticked,
+  depth rasters to DB* to opt back in. Mask rasters (`MultiViewReconMasks_*`)
+  cover mapanything/MoGe; MoGe-3 also adds `MultiViewReconNormals_*` (RGB =
+  `n*0.5+0.5`, black outside the mask). Pose-less MoGe results have no camera
+  folder; intrinsics are written to the cloud metadata
+  `MultiViewRecon/Intrinsics` (`[[fx,fy,cx,cy],...]`). When a raster folder is ticked,
   ImageVis occlusion culling keeps only the topmost fully covering opaque
   slice render-visible, so a stack of same-size depth maps costs one layer
   per frame instead of one reslice/overdraw pass per image.
+- MoGe-2/MoGe-3 results are monocular metric camera-frame point clouds with
+  a binary validity mask, pixel intrinsics and (MoGe-3) per-pixel normals;
+  the same typed fields are exposed in the public C API (`result_intrinsics`,
+  `result_normal`), CLI raw export and Python `MultiViewResult`.
 - Placing the result in an external world (geodetic, site survey, benchmark
   GT) needs external correspondences, the same as COLMAP's `model_aligner`
   (≥ 3 known camera centers, Sim3) — the dialog reads the benchmark

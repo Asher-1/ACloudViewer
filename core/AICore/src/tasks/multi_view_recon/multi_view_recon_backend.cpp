@@ -22,9 +22,9 @@ Backend init_backend(const std::string& device_request,
                      int n_threads,
                      std::string* error) {
     Backend be;
-    // threads <= 0 means the backend default: the upstream cpp_ggml runtime
-    // sizes the CPU threadpool from hardware_concurrency() (the graphs are
-    // large ViT transformer stacks, so single-thread CPU inference is ~Nx
+    // threads <= 0 means the backend default: the upstream MultiViewRecon
+    // runtime sizes the CPU threadpool from hardware_concurrency() (the graphs
+    // are large ViT transformer stacks, so single-thread CPU inference is ~Nx
     // slower than the upstream reference). GPU leases ignore the count.
     be.n_threads =
             (n_threads > 0)

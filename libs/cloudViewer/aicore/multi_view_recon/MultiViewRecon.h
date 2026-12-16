@@ -26,7 +26,9 @@ public:
                           int image_size = 0,
                           const std::string& resize_mode = "balanced",
                           bool tracking = false,
-                          int query_frame = 0);
+                          int query_frame = 0,
+                          int out_height = 0,
+                          int out_width = 0);
     ~MultiViewReconSession();
     MultiViewResult Infer(const std::vector<aicore_image_view>& images);
     std::string GetDevice() const;

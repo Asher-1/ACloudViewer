@@ -3303,8 +3303,9 @@ def parse_args() -> argparse.Namespace:
                         metavar="NAME=PATH",
                         help="external truth program root consumed by "
                         "{reference:NAME} manifest tokens (repeatable), "
-                        "e.g. multi_view_recon_ggml=<upstream reference "
-                        "checkout>; rows whose reference is absent are "
+                        "e.g. multi_view_recon_ggml=<upstream MultiViewRecon "
+                        "reference checkout https://github.com/Asher-1/"
+                        "MultiViewRecon>; rows whose reference is absent are "
                         "skipped and fail the gate unless "
                         "--allow-incomplete")
     args = parser.parse_args()

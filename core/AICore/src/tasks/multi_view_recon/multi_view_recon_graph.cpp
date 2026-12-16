@@ -182,16 +182,27 @@ void build_dpt_uv_embed(int Hp, int Wp, int oc, std::vector<float>& out) {
 // cuBLAS fast path, the cuBLAS route for small-N F32 GEMMs, the sam3d
 // precise-math SiLU) that perturb every stage from the patch embed onward. The
 // CUDA backend keeps the pristine kernel selection for nodes whose name starts
-// with "parity_" (ggml_cuda_parity_pristine_node, multi_view_recon_merged/
-// 0001), so every mul_mat / conv_transpose / SiLU output built here must carry
-// that prefix. The Vulkan backend does the same for its flash-attention and
-// conv_transpose overrides (RMBG F32-K/V scalar FA, SAM3 2x2/s2 fast path,
-// lingbot F32 conv_transpose scalar routing; ggml_vk_parity_pristine_node,
-// same patch part D). The prefix is inert on CPU/Metal.
+// with "parity_" (ggml_cuda_parity_pristine_node in
+// 0010-acv-cuda-operators.patch), so every mul_mat / conv_transpose / SiLU
+// output built here must carry that prefix. The Vulkan backend does the same
+// for its flash-attention and conv_transpose overrides (RMBG F32-K/V scalar
+// FA, SAM3 2x2/s2 fast path, lingbot F32 conv_transpose scalar routing;
+// ggml_vk_parity_pristine_node in 0020-acv-vulkan-operators.patch). The
+// prefix is inert on CPU/Metal.
 constexpr const char* kMatmulName = "parity_mm";
 constexpr const char* kConvTransposeName = "parity_convT";
 constexpr const char* kSiluName = "parity_silu";
 constexpr const char* kFlashAttnName = "parity_fa";
+// Pristine Vulkan FMHA routed to coopmat1 (upstream runs with coopmat2 off).
+constexpr const char* kFlashAttnCm1Name = "parity_fa_cm1";
+// MoGe CUDA F16 GEMM: F16 operands + F32 accumulate + F16 intermediate output
+// (upstream MultiViewRecon MAPGGML_F16_GEMM_ACC32), owner-scoped by node name.
+constexpr const char* kMogeF16AccName = "parity_moge_f16acc";
+// MoGe CPU GELU_ERF: upstream AVX2 erf polynomial instead of scalar erff().
+constexpr const char* kMogeGeluErfName = "moge_gelu_erf";
+// MoGe conv_transpose: keeps the parity_ prefix (Vulkan pristine route) while
+// staying distinct from the shared kConvTransposeName used by other models.
+constexpr const char* kMogeConvTransposeName = "parity_moge_convT";
 
 // Exact (non-flash) attention over contiguous {dh, T, nh, B} q/k/v: identical
 // math to ggml_flash_attn_ext (scale -> softmax over keys -> weighted V sum)
@@ -242,11 +253,17 @@ ggml_tensor* flash_attn(ggml_context* ctx,
                         ggml_tensor* k,
                         ggml_tensor* v,
                         float scale,
-                        bool f32_accuracy = false) {
+                        bool f32_accuracy = false,
+                        bool parity_name = true,
+                        bool cm1_name = false) {
     ggml_tensor* r = f32_accuracy ? exact_attention_core(ctx, q, k, v, scale)
                                   : ggml_flash_attn_ext(ctx, q, k, v, nullptr,
                                                         scale, 0.0f, 0.0f);
-    ggml_set_name(r, kFlashAttnName);
+    if (cm1_name) {
+        ggml_set_name(r, kFlashAttnCm1Name);
+    } else if (parity_name) {
+        ggml_set_name(r, kFlashAttnName);
+    }
     return r;
 }
 
@@ -258,8 +275,8 @@ ggml_tensor* flash_attn(ggml_context* ctx,
 // patch tokens were amplified ~200x by near-cancellations in querysplat's
 // downstream layer fusion), and the name on the inner mul_mat, which
 // ggml_conv_2d does not expose — the parity_mm prefix drives the
-// pristine-node routing of multi_view_recon_merged/0001 parts B/D (upstream
-// needs no name because pristine ggml has no overrides). The CPU F16-weight
+// pristine-node routing of the CUDA/Vulkan operator patches (upstream needs
+// no name because pristine ggml has no overrides). The CPU F16-weight
 // cast the upstream helper keeps is dead here by construction:
 // stage_weights() stores every F16 tensor as F32 (upstream a759947), so `a`
 // is never F16.
@@ -481,7 +498,17 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                 ctx, w32, x2,
                 opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
                                              "vulkan", 0) == 0);  // {Cout, kn}
-        ggml_set_name(r, kMatmulName);
+        const std::string be_lower = ggml_common::to_lower(be.name);
+        const bool is_vulkan = be_lower.rfind("vulkan", 0) == 0;
+        const bool is_cuda = be_lower.rfind("cuda", 0) == 0;
+        if (parity_op_names()) {
+            ggml_set_name(r, kMatmulName);
+        } else if (vk_f16_acc32() && w32->type == GGML_TYPE_F16 && is_vulkan) {
+            ggml_prec_set_acc(r, GGML_PREC_F32);
+        }
+        if (f16_gemm_acc32() && w32->type == GGML_TYPE_F16 && is_cuda) {
+            ggml_set_name(r, kMogeF16AccName);
+        }
         ggml_tensor* out = ggml_reshape_4d(ctx, r, w32->ne[1], x->ne[1],
                                            x->ne[2], x->ne[3]);
         if (b) {
@@ -523,16 +550,11 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // 2D rope on {dh, nh, T, B} with per-token rows {dh, 1, T, 1}:
     // out = x*cos + rotate_half(x)*sin, pairs (i, i+dh/2), rows already
     // carry the axial [Ah|Aw|Ah|Aw] layout (identity rows for special tokens).
-    // Lean decomposition (upstream lev17 rope_lean, the reference DEFAULT):
-    // strided half views feed the elementwise ops directly — no cont on the
-    // halves and none after the concat (7 submitted nodes vs the old 28).
-    // The cont-heavy variant is NOT value-equivalent on CUDA: materialized
-    // halves let the binbcast pack path keep F32 intermediates, while the
-    // strided views round every mul/sub/add to F16 — the reference rounds
-    // per op, and the gap compounds through the 18-block encoder once the
-    // row count grows with S (S=8 stayed inside the F16 absorption budget;
-    // S=9 enc_blk0 already drifted 2 ulp on the register tokens, S=88
-    // tracks_3d 0.72). Mirroring the lean graph restores per-op rounding.
+    // Keep the reference graph's contiguous half views: materialized halves
+    // feed the elementwise ops (and the trailing cont materializes the
+    // rotation result), so CUDA/Vulkan round per op exactly like the
+    // upstream MultiViewRecon graph. The lean view-only variant drifts on
+    // Vulkan once the row count grows with S.
     ggml_tensor* rope_apply(ggml_context* ctx,
                             ggml_tensor* x,
                             int dh_l,
@@ -542,10 +564,25 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // cos_rows/sin_rows inputs are {dh, nh, T, S} (same trailing dims).
         // per-row layout in the flattened tail: row = (s*nh + t)*nh + h,
         // row content = [Ah(half/2)|Aw(half/2)] x2  (identity for specials).
+        const int64_t half = dh_l / 2;
         const int64_t R = x->ne[1] * x->ne[2] * x->ne[3];
         ggml_tensor* x2d = ggml_reshape_2d(ctx, x, dh_l, R);
         ggml_tensor* c2d = ggml_reshape_2d(ctx, cos_rows, dh_l, R);
         ggml_tensor* s2d = ggml_reshape_2d(ctx, sin_rows, dh_l, R);
+        ggml_tensor* x1 =
+                ggml_cont(ctx, ggml_view_2d(ctx, x2d, half, R, x2d->nb[1], 0));
+        ggml_tensor* x2 =
+                ggml_cont(ctx, ggml_view_2d(ctx, x2d, half, R, x2d->nb[1],
+                                            half * ggml_type_size(x->type)));
+        ggml_tensor* c1 =
+                ggml_cont(ctx, ggml_view_2d(ctx, c2d, half, R, c2d->nb[1], 0));
+        ggml_tensor* s1 =
+                ggml_cont(ctx, ggml_view_2d(ctx, s2d, half, R, s2d->nb[1], 0));
+        // out rows: [x1*c1 - x2*s1 | x2*c1 + x1*s1]
+        ggml_tensor* a =
+                ggml_sub(ctx, ggml_mul(ctx, x1, c1), ggml_mul(ctx, x2, s1));
+        ggml_tensor* b =
+                ggml_add(ctx, ggml_mul(ctx, x2, c1), ggml_mul(ctx, x1, s1));
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (MAP_DUMP_ACTIVE()) {
             const char* st = MAP_DUMP_DIR();
@@ -554,28 +591,18 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                 dbg_nodes.push_back(t);
                 dbg_names.push_back(std::string(st) + "/" + nm + ".bin");
             };
-            const int64_t half = dh_l / 2;
             dumpn(x, "cpp_rope_x");
-            // dump-only cont: the readback contract requires contiguous
-            // taps (the lean graph itself keeps the strided views).
-            dumpn(ggml_cont(ctx,
-                            ggml_view_2d(ctx, x2d, half, R, x2d->nb[1], 0)),
-                  "cpp_x1c");
-            dumpn(ggml_cont(ctx, ggml_view_2d(ctx, x2d, half, R, x2d->nb[1],
-                                              half * ggml_type_size(x->type))),
-                  "cpp_x2c");
-            dumpn(ggml_cont(ctx,
-                            ggml_view_2d(ctx, c2d, half, R, c2d->nb[1], 0)),
-                  "cpp_c1c");
-            dumpn(ggml_cont(ctx,
-                            ggml_view_2d(ctx, s2d, half, R, s2d->nb[1], 0)),
-                  "cpp_s1c");
+            dumpn(x1, "cpp_x1c");
+            dumpn(x2, "cpp_x2c");
+            dumpn(c1, "cpp_c1c");
+            dumpn(s1, "cpp_s1c");
+            dumpn(a, "cpp_a2d");
+            dumpn(b, "cpp_b2d");
         }
 #endif
-        // the concat output is already contiguous, so the trailing reshape
-        // is a free view (the old path cont()'d it again)
-        return ggml_reshape_4d(ctx, rope_half(ctx, x2d, dh_l, c2d, s2d), dh_l,
-                               x->ne[1], x->ne[2], x->ne[3]);
+        ggml_tensor* o = ggml_concat(ctx, a, b, 0);  // {dh, R}
+        return ggml_cont(ctx, ggml_reshape_4d(ctx, o, dh_l, x->ne[1], x->ne[2],
+                                              x->ne[3]));
     }
 
     // Attention core: x {C, T, B} -> proj out {C, T, B}.
@@ -624,7 +651,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         ggml_tensor* k_p = k;
 #endif
         ggml_tensor* o = flash_attn(ctx, q, k, v, 1.0f / std::sqrt((float)dh_l),
-                                    f32_attn());
+                                    f32_attn(), parity_op_names());
         // FA result ne is {dh, nh, T, B} (ggml returns it "permuted":
         // ne1=n_head, ne2=n_tokens, see ggml.c). Reshaping straight to {dim, T,
         // B} yields the head-major token vector (c = h*dh + d) — no extra
@@ -1302,6 +1329,22 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         return {"bb."};
     }
 
+    // F16 staging hooks (upstream MultiViewRecon MoGe-2/MoGe-3): prefixes
+    // whose F32 weights are stored as F16 on CUDA (the F16 im2col path),
+    // prefixes whose GGUF F16 linear weights stay F16 on CUDA/Vulkan, the
+    // Vulkan F16-accumulation override, and whether graph ops keep the
+    // parity_* pristine-node names. Defaults preserve every other model.
+    virtual std::vector<const char*> f16_weight_prefixes() const { return {}; }
+    virtual std::vector<const char*> f16_native_prefixes() const { return {}; }
+    virtual bool vk_f16_acc32() const { return false; }
+    virtual bool parity_op_names() const { return true; }
+    virtual bool vulkan_fa_cm1() const { return false; }
+    // MoGe owner-scoped parity hooks: CUDA F16 GEMMs keep F16
+    // operands/output and accumulate in F32 (upstream MAPGGML_F16_GEMM_ACC32),
+    // and the CPU GELU_ERF uses upstream's AVX2 erf polynomial.
+    virtual bool f16_gemm_acc32() const { return false; }
+    virtual bool gelu_erf_simd() const { return false; }
+
     bool stage_weights() {
         const size_t n = m->tensors.size();
         ggml_init_params wp{ggml_tensor_overhead() * n + (1u << 20), nullptr,
@@ -1314,9 +1357,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // otherwise quantize activations internally; the CPU lin() cast per
         // call already existed). K-quants keep their native type — the quant
         // IS the tier — except for the dequant staging hooks above.
-        const bool dq_cuda =
-                dequant_quant_on_cuda() &&
-                ggml_common::to_lower(be.name).rfind("cuda", 0) == 0;
+        const std::string be_lower = ggml_common::to_lower(be.name);
+        const bool is_cuda = be_lower.rfind("cuda", 0) == 0;
+        const bool is_vulkan = be_lower.rfind("vulkan", 0) == 0;
+        const bool dq_cuda = dequant_quant_on_cuda() && is_cuda;
         const bool dq_cpu = be.name == "CPU";
         const std::vector<const char*> dq_cpu_prefixes =
                 dq_cpu ? cpu_dequant_prefixes() : std::vector<const char*>();
@@ -1325,16 +1369,52 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                 if (name.rfind(p, 0) == 0) return true;
             return false;
         };
-        auto staged_type = [dq_cuda, &dq_cpu_hit](const std::string& name,
-                                                  ggml_type t) {
-            if (t == GGML_TYPE_F16) return GGML_TYPE_F32;
+        std::vector<std::string> f16w, f16n;
+        if (is_cuda)
+            for (const char* p : f16_weight_prefixes()) f16w.emplace_back(p);
+        if (is_cuda || is_vulkan)
+            for (const char* p : f16_native_prefixes()) f16n.emplace_back(p);
+        auto f16n_hit = [&f16n](const std::string& name) {
+            if (name.size() < 7 ||
+                name.compare(name.size() - 7, 7, ".weight") != 0)
+                return false;
+            for (const auto& p : f16n)
+                if (name.rfind(p, 0) == 0) return true;
+            return false;
+        };
+        auto f16w_hit = [&f16w](const std::string& name) {
+            if (name.size() < 7 ||
+                name.compare(name.size() - 7, 7, ".weight") != 0)
+                return false;
+            if (name.find(".resamplers.") != std::string::npos &&
+                name.size() >= 10 &&
+                name.compare(name.size() - 10, 10, ".0.weight") == 0)
+                return false;
+            for (const auto& p : f16w)
+                if (name.rfind(p, 0) == 0) return true;
+            return false;
+        };
+        size_t n_f16w = 0, n_f16n = 0;
+        auto staged_type = [&](const std::string& name, ggml_type t,
+                               int64_t ne0) {
+            if (t == GGML_TYPE_F16) {
+                if (ne0 >= 64 && f16n_hit(name)) {
+                    n_f16n++;
+                    return GGML_TYPE_F16;
+                }
+                return GGML_TYPE_F32;
+            }
+            if (t == GGML_TYPE_F32 && f16w_hit(name)) {
+                n_f16w++;
+                return GGML_TYPE_F16;
+            }
             if (ggml_is_quantized(t) && (dq_cuda || dq_cpu_hit(name)))
                 return GGML_TYPE_F32;
             return t;
         };
         for (const auto& [name, ht] : m->tensors) {
-            ggml_tensor* t =
-                    ggml_new_tensor(wctx, staged_type(name, ht.type), 4, ht.ne);
+            ggml_tensor* t = ggml_new_tensor(
+                    wctx, staged_type(name, ht.type, ht.ne[0]), 4, ht.ne);
             ggml_set_name(t, name.c_str());
             wt[name] = t;
         }
@@ -1348,6 +1428,11 @@ struct VGGTRuntime::Impl : IGraphBuilder {
             if (ggml_is_quantized(ht.type)) n_quant++;
             if (ht.type == GGML_TYPE_F16) {
                 const int64_t nels = ht.ne[0] * ht.ne[1] * ht.ne[2] * ht.ne[3];
+                if (wt[name]->type == GGML_TYPE_F16) {
+                    ggml_backend_tensor_set(wt[name], ht.data.data(), 0,
+                                            nels * sizeof(ggml_fp16_t));
+                    continue;
+                }
                 std::vector<float> f32((size_t)nels);
                 const auto* h16 =
                         reinterpret_cast<const ggml_fp16_t*>(ht.data.data());
@@ -1356,6 +1441,16 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                 }
                 ggml_backend_tensor_set(wt[name], f32.data(), 0,
                                         nels * sizeof(float));
+            } else if (ht.type == GGML_TYPE_F32 &&
+                       wt[name]->type == GGML_TYPE_F16) {
+                const int64_t nels = ht.ne[0] * ht.ne[1] * ht.ne[2] * ht.ne[3];
+                const float* f32 =
+                        reinterpret_cast<const float*>(ht.data.data());
+                std::vector<ggml_fp16_t> h16((size_t)nels);
+                for (int64_t i = 0; i < nels; i++)
+                    h16[(size_t)i] = ggml_fp32_to_fp16(f32[i]);
+                ggml_backend_tensor_set(wt[name], h16.data(), 0,
+                                        nels * sizeof(ggml_fp16_t));
             } else if (ggml_is_quantized(ht.type) &&
                        wt[name]->type == GGML_TYPE_F32) {
                 if (!dq_cuda) n_dq_cpu++;
@@ -1388,6 +1483,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         if (n_dq_cpu > 0)
             log_info("cpu dequant staging: %zu of %zu quantized tensors -> F32",
                      n_dq_cpu, n_quant);
+        if (n_f16w > 0)
+            log_info("f16 weight staging: %zu F32 weights -> F16", n_f16w);
+        if (n_f16n > 0)
+            log_info("f16 native staging: %zu F16 weights kept F16", n_f16n);
         return true;
     }
 
@@ -2059,8 +2158,13 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
             dump_node(k, "vg_" + dump_tag(p) + "_k_rope");
         }
 #endif
-        ggml_tensor* o = flash_attn(ctx, q, k, v, 1.0f / std::sqrt((float)dh_l),
-                                    f32_attn());
+        // Keep the pristine parity_ FA dispatch: a non-parity F32 K/V node is
+        // demoted to the slow scalar FMHA path by the RMBG override. MoGe
+        // additionally pins its FMHA node to coopmat1 (upstream runs with
+        // coopmat2 disabled) while its GEMMs stay on coopmat2.
+        ggml_tensor* o =
+                flash_attn(ctx, q, k, v, 1.0f / std::sqrt((float)dh_l),
+                           f32_attn(), parity_op_names(), vulkan_fa_cm1());
         o = ggml_reshape_3d(ctx, o, dim, T, B);
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (MAP_DUMP_ACTIVE() && is_dump_block(p)) {
@@ -2128,6 +2232,7 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
             f = lin(ctx, f, w((p + ".mlp.fc1.weight").c_str()),
                     w((p + ".mlp.fc1.bias").c_str()));
             f = ggml_gelu_erf(ctx, f);
+            if (gelu_erf_simd()) ggml_set_name(f, kMogeGeluErfName);
             f = lin(ctx, f, w((p + ".mlp.fc2.weight").c_str()),
                     w((p + ".mlp.fc2.bias").c_str()));
         }
@@ -5018,8 +5123,8 @@ static RegisterBuilder g_reg_pi3x("pi3x", [] {
 
 // -----------------------------------------------------------------
 // The Pi4 builder (yyfz233/Pi4, general.architecture="pi4"): port of the
-// upstream reference Pi4Impl generic host path (aae92dc, cpp_ggml/src/
-// vggt_graph.cpp). Three F32 graphs:
+// upstream MultiViewRecon Pi4Impl generic host path (current upstream main
+// 4d95fea5, src/vggt_graph.cpp). Three F32 graphs:
 //   main  encoder (18 blocks, periodic rope from the enc.periods buffer, block
 //         11/17 taps -> enc.projection) -> geometry decoder (16 steps of a
 //         frame block + a global block, TimeGates + grid rope) -> camera
@@ -9898,6 +10003,796 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         if (mmictx) ggml_free(mmictx);
     }
 };
+
+// -----------------------------------------------------------------
+// MoGe-2 (general.architecture="moge2") and MoGe-3 ("moge3"): monocular
+// (S == 1) DINOv2 ViT-L/14 encoder plus ConvStack neck/heads. MoGe-3 differs
+// from MoGe-2 only by the metadata-driven normal head (and refuses GGUFs that
+// request a Sparse3DUNet refiner, which is not implemented). Both produce a
+// metric camera-frame pointmap (force_projection), metric depth, a binary
+// validity mask, normalized 3x3 intrinsics, the exp(scale-head) metric factor
+// and (MoGe-3) L2-normalized normals. Host-side remap, LM focal/shift solve
+// and mask gates follow the upstream MultiViewRecon reference.
+struct VGGTRuntime::MoGe2Impl : VGGTRuntime::VGGTImpl {
+    ggml_tensor* in_uv[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    std::vector<float> host_uv[5];
+    ggml_tensor* out_points_raw = nullptr;  // {Wo, Ho, 3, 1} pre-remap
+    ggml_tensor* out_mask_raw = nullptr;    // {Wo, Ho, 1, 1} logits
+    ggml_tensor* out_normal_raw =
+            nullptr;                   // {Wo, Ho, 3, 1} raw, host normalizes
+    ggml_tensor* out_scale = nullptr;  // {1} raw, host applies exp
+    int Ho = 0, Wo = 0;
+    double ar_out = 1.0;  // Wo / Ho
+
+    virtual const char* arch_name() const { return "moge2"; }
+
+    // MoGe-3 folds the official `points[...,2] > 0` gate into the binary mask
+    // before deriving depth/mask/normal; MoGe-2 keeps its shipped sigmoid
+    // > 0.5 mask.
+    virtual bool strict_mask_gate() const { return false; }
+
+    // normalized_view_plane_uv: u varies along W (ggml ne0), v along H (ne1),
+    // on separate channel planes (flat index = x + w*(y + h*c)).
+    static void fill_uv(std::vector<float>& dst, int w, int h, double ar) {
+        const double span_x = ar / std::sqrt(1.0 + ar * ar);
+        const double span_y = 1.0 / std::sqrt(1.0 + ar * ar);
+        const size_t plane = (size_t)w * h;
+        dst.assign(plane * 2, 0.0f);
+        for (int y = 0; y < h; y++) {
+            const double v = h > 1 ? -span_y * (double)(h - 1) / h +
+                                             2.0 * span_y * (double)y / h
+                                   : 0.0;
+            for (int x = 0; x < w; x++) {
+                const double u = w > 1 ? -span_x * (double)(w - 1) / w +
+                                                 2.0 * span_x * (double)x / w
+                                       : 0.0;
+                const size_t i = (size_t)x + (size_t)w * y;
+                dst[i] = (float)u;
+                dst[plane + i] = (float)v;
+            }
+        }
+    }
+
+    bool has_pad_replicate() const {
+        const std::string lower = ggml_common::to_lower(be.name);
+        return be.name == "CPU" || lower.rfind("cuda", 0) == 0 ||
+               lower.rfind("vulkan", 0) == 0;
+    }
+
+    std::vector<const char*> f16_weight_prefixes() const override {
+        std::vector<const char*> p{"neck.", "phead.", "mhead."};
+        if (m != nullptr && m->meta.moge_has_normal_head) p.push_back("nhead.");
+        return p;
+    }
+    std::vector<const char*> f16_native_prefixes() const override {
+        return {"bb.", "shead."};
+    }
+    bool vk_f16_acc32() const override { return true; }
+    bool parity_op_names() const override { return false; }
+    bool vulkan_fa_cm1() const override { return true; }
+    bool f16_gemm_acc32() const override { return true; }
+    bool gelu_erf_simd() const override { return true; }
+
+    ggml_tensor* conv_2d_f32_moge(ggml_context* ctx,
+                                  ggml_tensor* k_,
+                                  ggml_tensor* in,
+                                  int s0,
+                                  int s1,
+                                  int p0,
+                                  int p1,
+                                  int d0 = 1,
+                                  int d1 = 1,
+                                  bool tail_reshape = false) const {
+        ggml_tensor* im2col = ggml_im2col(ctx, k_, in, s0, s1, p0, p1, d0, d1,
+                                          true, GGML_TYPE_F32);
+        ggml_tensor* r = ggml_mul_mat(
+                ctx,
+                ggml_reshape_2d(ctx, im2col, im2col->ne[0],
+                                im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
+                ggml_reshape_2d(ctx, k_, k_->ne[0] * k_->ne[1] * k_->ne[2],
+                                k_->ne[3]));
+        r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
+                            k_->ne[3]);
+        if (tail_reshape && im2col->ne[3] == 1) {
+            return ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2],
+                                   k_->ne[3], 1);
+        }
+        return ggml_cont(ctx, ggml_permute(ctx, r, 0, 1, 3, 2));
+    }
+
+    ggml_tensor* conv_2d_moge(ggml_context* ctx,
+                              ggml_tensor* k_,
+                              ggml_tensor* in,
+                              int s0,
+                              int s1,
+                              int p0,
+                              int p1,
+                              int d0 = 1,
+                              int d1 = 1) const {
+        const std::string lower = ggml_common::to_lower(be.name);
+        const bool vk_f16 = lower.rfind("vulkan", 0) == 0;
+        if (k_->type != GGML_TYPE_F16 && !vk_f16) {
+            return conv_2d_f32_moge(ctx, k_, in, s0, s1, p0, p1, d0, d1,
+                                    be.name == "CPU");
+        }
+        ggml_tensor* im2col = ggml_im2col(ctx, k_, in, s0, s1, p0, p1, d0, d1,
+                                          true, GGML_TYPE_F16);
+        ggml_tensor* r = ggml_mul_mat(
+                ctx,
+                ggml_reshape_2d(ctx, im2col, im2col->ne[0],
+                                im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
+                ggml_reshape_2d(ctx, k_, k_->ne[0] * k_->ne[1] * k_->ne[2],
+                                k_->ne[3]));
+        if (f16_gemm_acc32() && k_->type == GGML_TYPE_F16 &&
+            lower.rfind("cuda", 0) == 0) {
+            ggml_set_name(r, kMogeF16AccName);
+        }
+        r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
+                            k_->ne[3]);
+        if (im2col->ne[3] == 1) {
+            return ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2],
+                                   k_->ne[3], 1);
+        }
+        return ggml_cont(ctx, ggml_permute(ctx, r, 0, 1, 3, 2));
+    }
+
+    ggml_tensor* conv_transpose_moge(ggml_context* ctx,
+                                     ggml_tensor* k_,
+                                     ggml_tensor* in,
+                                     int stride) const {
+        // Upstream truth: CUDA stages the resampler conv_transpose weight F16
+        // (inside the neck/phead/mhead prefix set) and runs upstream's F16
+        // k==s==2 phase-GEMM path while CPU/Vulkan run the generic
+        // conv_transpose kernels. The MoGe-only parity name (still parity_* for
+        // Vulkan pristine routing) selects our owner-scoped CUDA F16 GEMM /
+        // CPU tinyBLAS routes and keeps CPU/Vulkan off the AICore-only 2x2
+        // fast paths without touching other models' parity_convT nodes.
+        ggml_tensor* r = ggml_conv_transpose_2d_p0(ctx, k_, in, stride);
+        ggml_set_name(r, kMogeConvTransposeName);
+        return r;
+    }
+
+    // Replicate (padding_mode='replicate') 1-pixel ring. Single kernel on
+    // CPU/CUDA/Vulkan (ggml_pad_ext_replicate); other backends fall back to
+    // views + concat (bit-identical values).
+    ggml_tensor* pad_replicate_moge(ggml_context* ctx, ggml_tensor* x) const {
+        const int64_t W4 = x->ne[0], H4 = x->ne[1];
+        if (has_pad_replicate())
+            return ggml_pad_ext_replicate(ctx, x, 1, 1, 1, 1, 0, 0, 0, 0);
+        ggml_tensor* left =
+                ggml_cont(ctx, ggml_view_4d(ctx, x, 1, H4, x->ne[2], x->ne[3],
+                                            x->nb[1], x->nb[2], x->nb[3], 0));
+        ggml_tensor* right = ggml_cont(
+                ctx, ggml_view_4d(ctx, x, 1, H4, x->ne[2], x->ne[3], x->nb[1],
+                                  x->nb[2], x->nb[3], (W4 - 1) * x->nb[0]));
+        ggml_tensor* mid =
+                ggml_concat(ctx, ggml_concat(ctx, left, x, 0), right, 0);
+        ggml_tensor* top = ggml_cont(
+                ctx, ggml_view_4d(ctx, mid, W4 + 2, 1, x->ne[2], x->ne[3],
+                                  mid->nb[1], mid->nb[2], mid->nb[3], 0));
+        ggml_tensor* bot = ggml_cont(
+                ctx, ggml_view_4d(ctx, mid, W4 + 2, 1, x->ne[2], x->ne[3],
+                                  mid->nb[1], mid->nb[2], mid->nb[3],
+                                  (size_t)(H4 - 1) * mid->nb[1]));
+        return ggml_concat(ctx, ggml_concat(ctx, top, mid, 1), bot, 1);
+    }
+
+    ggml_tensor* conv1x1_moge(ggml_context* ctx,
+                              const std::string& p,
+                              ggml_tensor* x) const {
+        ggml_tensor* r = conv_2d_moge(ctx, w((p + ".weight").c_str()), x, 1, 1,
+                                      0, 0, 1, 1);
+        return ggml_add(ctx, r, bias4(ctx, w((p + ".bias").c_str()), r->ne[2]));
+    }
+
+    // Upstream base conv1x1(): F32 im2col + mul_mat on every backend (the
+    // encoder output projections are not part of the F16 conv island).
+    ggml_tensor* conv1x1_f32_moge(ggml_context* ctx,
+                                  const std::string& p,
+                                  ggml_tensor* x) const {
+        ggml_tensor* r = conv_2d_f32_moge(ctx, w((p + ".weight").c_str()), x, 1,
+                                          1, 0, 0, 1, 1);
+        return ggml_add(ctx, r, bias4(ctx, w((p + ".bias").c_str()), r->ne[2]));
+    }
+
+    ggml_tensor* conv3x3_rep_moge(ggml_context* ctx,
+                                  const std::string& p,
+                                  ggml_tensor* x) const {
+        if (be.name == "CPU") {
+            ggml_tensor* r = ggml_conv_2d_direct(
+                    ctx, w((p + ".weight").c_str()), x, 1, 1, 1, 1, 1, 1);
+            r->op_params[6] = 1;  // fused replicate padding
+            r->src[2] = w((p + ".bias").c_str());
+            r->op_params[7] = 1;  // fused 1-D bias
+            return r;
+        }
+        ggml_tensor* xp = pad_replicate_moge(ctx, x);
+        ggml_tensor* r = conv_2d_moge(ctx, w((p + ".weight").c_str()), xp, 1, 1,
+                                      0, 0, 1, 1);
+        return ggml_add(ctx, r, bias4(ctx, w((p + ".bias").c_str()), r->ne[2]));
+    }
+
+    // ResidualConvBlock norm slot: 0 none, 1 GroupNorm(1, C),
+    // 2 GroupNorm(C / 32, C), 3 instance_norm (unsupported).
+    ggml_tensor* norm_moge(ggml_context* ctx,
+                           const std::string& p,
+                           ggml_tensor* x,
+                           int kind,
+                           int Cc) const {
+        if (kind == 0) return x;
+        if (kind == 3) {
+            log_error("%s: instance_norm is not implemented", arch_name());
+            return nullptr;
+        }
+        const int groups = (kind == 1) ? 1 : (Cc / 32);
+        ggml_tensor* n = ggml_group_norm(ctx, x, groups, 1e-5f);
+        n = ggml_mul(
+                ctx, n,
+                ggml_reshape_4d(ctx, w((p + ".weight").c_str()), 1, 1, Cc, 1));
+        return ggml_add(ctx, n, bias4(ctx, w((p + ".bias").c_str()), Cc));
+    }
+
+    static ggml_tensor* act_moge(ggml_context* ctx,
+                                 ggml_tensor* x,
+                                 const std::string& act) {
+        if (act == "relu") return ggml_relu(ctx, x);
+        if (act == "silu") return silu(ctx, x);
+        if (act == "elu") return ggml_elu(ctx, x);
+        if (act == "leaky_relu") return ggml_leaky_relu(ctx, x, 0.2f, false);
+        return ggml_relu(ctx, x);
+    }
+
+    ggml_tensor* res_block_moge(ggml_context* ctx,
+                                const std::string& p,
+                                ggml_tensor* x,
+                                const VGGTMeta::MoGeStack& st) const {
+        const int Cc = (int)x->ne[2];
+        const int hid = st.dim_times_hidden * Cc;
+        ggml_tensor* h = norm_moge(ctx, p + ".layers.0", x, st.in_norm, Cc);
+        if (!h) return nullptr;
+        h = act_moge(ctx, h, st.activation);
+        h = conv3x3_rep_moge(ctx, p + ".layers.2", h);
+        h = norm_moge(ctx, p + ".layers.3", h, st.hidden_norm, hid);
+        if (!h) return nullptr;
+        h = act_moge(ctx, h, st.activation);
+        h = conv3x3_rep_moge(ctx, p + ".layers.5", h);
+        return ggml_add(ctx, x, h);
+    }
+
+    // Resampler: 0 conv_transpose + 3x3 replicate conv, 1 bilinear + 3x3,
+    // 2 nearest + 3x3.
+    ggml_tensor* resampler_moge(ggml_context* ctx,
+                                const std::string& p,
+                                ggml_tensor* x,
+                                int kind) const {
+        if (kind == 0) {
+            ggml_tensor* r = conv_transpose_moge(
+                    ctx, w((p + ".0.weight").c_str()), x, 2);
+            r = ggml_add(ctx, r,
+                         bias4(ctx, w((p + ".0.bias").c_str()), r->ne[2]));
+            return conv3x3_rep_moge(ctx, p + ".1", r);
+        }
+        if (kind == 1 || kind == 2) {
+            ggml_tensor* up = ggml_interpolate(
+                    ctx, x, x->ne[0] * 2, x->ne[1] * 2, x->ne[2], x->ne[3],
+                    kind == 1 ? GGML_SCALE_MODE_BILINEAR
+                              : GGML_SCALE_MODE_NEAREST);
+            return conv3x3_rep_moge(ctx, p + ".1", up);
+        }
+        log_error("%s: resampler kind %d is not implemented", arch_name(),
+                  kind);
+        return nullptr;
+    }
+
+    bool conv_stack(ggml_context* ctx,
+                    const std::string& p,
+                    const VGGTMeta::MoGeStack& st,
+                    const std::vector<ggml_tensor*>& in,
+                    std::vector<ggml_tensor*>& out) {
+        const int n = (int)st.dim_res_blocks.size();
+        ggml_tensor* x = nullptr;
+        for (int i = 0; i < n; i++) {
+            ggml_tensor* f = in[i] ? conv1x1_moge(ctx,
+                                                  p + ".input_blocks." +
+                                                          std::to_string(i),
+                                                  in[i])
+                                   : nullptr;
+            if (i == 0) {
+                x = f;
+            } else if (f) {
+                x = ggml_add(ctx, x, f);
+            }
+            for (int j = 0; j < st.num_res_blocks[i]; j++) {
+                x = res_block_moge(ctx,
+                                   p + ".res_blocks." + std::to_string(i) +
+                                           "." + std::to_string(j),
+                                   x, st);
+                if (!x) return false;
+            }
+            if (st.dim_out[i] > 0) {
+                out.push_back(conv1x1_moge(
+                        ctx, p + ".output_blocks." + std::to_string(i), x));
+            } else {
+                out.push_back(x);
+            }
+            if (i < n - 1) {
+                x = resampler_moge(ctx, p + ".resamplers." + std::to_string(i),
+                                   x, st.resamplers[i]);
+                if (!x) return false;
+            }
+        }
+        return true;
+    }
+
+    // MLP head: Linear/ReLU pairs at indices 0,2,4,...
+    ggml_tensor* mlp_moge(ggml_context* ctx,
+                          const std::string& p,
+                          ggml_tensor* x,
+                          const std::vector<int>& dims) const {
+        ggml_tensor* h = x;
+        for (size_t i = 0; i + 1 < dims.size(); i++) {
+            const std::string lp = p + "." + std::to_string(2 * i);
+            h = lin(ctx, h, w((lp + ".weight").c_str()),
+                    w((lp + ".bias").c_str()));
+            if (i + 2 < dims.size()) h = ggml_relu(ctx, h);
+        }
+        return h;
+    }
+
+    // DINOv2 encoder with taps: each tap passes bb.norm and keeps the patch
+    // rows; the last tap's cls row is returned separately for shead.
+    bool encoder_moge(ggml_context* ctx,
+                      ggml_tensor* img,
+                      std::vector<ggml_tensor*>& taps,
+                      ggml_tensor** cls_out) {
+        const int ps = m->meta.patch_size;
+        ggml_tensor* x = conv_2d_f32_moge(ctx, w("bb.patch_embed.proj.weight"),
+                                          img, ps, ps, 0, 0, 1, 1);
+        x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
+        x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
+        x = ggml_reshape_3d(ctx, x, C, P, S);
+        ggml_tensor* cls =
+                ggml_repeat(ctx, w("bb.cls_token"),
+                            ggml_new_tensor_3d(ctx, GGML_TYPE_F32, C, 1, S));
+        ggml_tensor* pc = ggml_concat(ctx, cls, x, 1);  // {C, 1+P, S}
+        pc = ggml_add(ctx, pc, in_pos_embed);
+        const int Tbb = 1 + P;  // no encoder registers (dinov2_vitl14)
+        const auto& tap_idx = m->meta.moge_intermediate_layers;
+        const int last_tap = tap_idx.back();
+        for (int i = 0; i < m->meta.depth; i++) {
+            pc = block_v(ctx, pc, "bb.blocks." + std::to_string(i), C, false,
+                         nullptr, nullptr, Tbb, S, 1e-6f, true, false);
+            bool is_tap = false;
+            for (int t : tap_idx) is_tap = is_tap || (t == i);
+            if (!is_tap) continue;
+            ggml_tensor* n =
+                    ln(ctx, pc, w("bb.norm.weight"), w("bb.norm.bias"), 1e-6f);
+            ggml_tensor* pat =
+                    ggml_cont(ctx, ggml_view_3d(ctx, n, C, P, S, n->nb[1],
+                                                n->nb[2], C * sizeof(float)));
+            taps.push_back(pat);
+            if (i == last_tap) {
+                *cls_out = ggml_cont(ctx, ggml_view_3d(ctx, n, C, 1, S,
+                                                       n->nb[1], n->nb[2], 0));
+            }
+        }
+        return taps.size() == tap_idx.size();
+    }
+
+    bool build_graph() override {
+        if (S != 1) {
+            log_error("%s is monocular: S must be 1, got %d", arch_name(), S);
+            return false;
+        }
+        if (H % m->meta.patch_size != 0 || W % m->meta.patch_size != 0) {
+            log_error("%s needs patch-multiple H/W, got %dx%d", arch_name(), H,
+                      W);
+            return false;
+        }
+        // DINOv2 torch-hub interpolation defaults (antialias=false, offset
+        // 0.1); identity at the trained 37x37 grid (518x518 input).
+        if (!build_pos_embed_rows(host_pos_embed, false, 0.1f)) return false;
+        // Output geometry + the official aspect_ratio. forward() derives the
+        // uv pyramid from `aspect_ratio = img_w / img_h` of the ORIGINAL
+        // image, and run() reuses the same value for fx/fy — so both come
+        // from the OUTPUT size, not from the patch-grid input.
+        Ho = opts.out_height > 0 ? opts.out_height : H;
+        Wo = opts.out_width > 0 ? opts.out_width : W;
+        ar_out = (double)Wo / (double)Ho;
+        const double ar = ar_out;
+        for (int l = 0; l < 5; l++) fill_uv(host_uv[l], Wp << l, Hp << l, ar);
+
+        const size_t kNodes = 60000;
+        ggml_init_params gp{ggml_tensor_overhead() * kNodes +
+                                    ggml_graph_overhead_custom(kNodes, false),
+                            nullptr, true};
+        gctx = ggml_init(gp);
+        if (!gctx) return false;
+        ictx = ggml_init({ggml_tensor_overhead() * 64, nullptr, true});
+        if (!ictx) return false;
+
+        in_images = ggml_new_tensor_4d(ictx, GGML_TYPE_F32, W, H, 3, S);
+        ggml_set_input(in_images);
+        in_mean = ggml_new_tensor_4d(ictx, GGML_TYPE_F32, 1, 1, 3, 1);
+        in_std = ggml_new_tensor_4d(ictx, GGML_TYPE_F32, 1, 1, 3, 1);
+        in_pos_embed = ggml_new_tensor_3d(ictx, GGML_TYPE_F32, C, 1 + P, 1);
+        ggml_set_input(in_pos_embed);
+        for (int l = 0; l < 5; l++) {
+            in_uv[l] = ggml_new_tensor_4d(ictx, GGML_TYPE_F32, Wp << l, Hp << l,
+                                          2, 1);
+            ggml_set_input(in_uv[l]);
+        }
+
+        ggml_tensor* img =
+                ggml_div(gctx, ggml_sub(gctx, in_images, in_mean), in_std);
+        std::vector<ggml_tensor*> taps;
+        ggml_tensor* cls = nullptr;
+        if (!encoder_moge(gctx, img, taps, &cls)) {
+            log_error("%s: encoder taps mismatch", arch_name());
+            return false;
+        }
+        // output_projections: 1x1 per tap, SUMMED.
+        ggml_tensor* feat = nullptr;
+        for (size_t i = 0; i < taps.size(); i++) {
+            ggml_tensor* g = ggml_cont(
+                    gctx,
+                    ggml_permute(gctx,
+                                 ggml_reshape_4d(gctx, taps[i], C, Wp, Hp, 1),
+                                 2, 0, 1, 3));  // {Wp, Hp, C, 1}
+            ggml_tensor* pr =
+                    conv1x1_f32_moge(gctx, "encproj." + std::to_string(i), g);
+            feat = (i == 0) ? pr : ggml_add(gctx, feat, pr);
+        }
+        // pyramid: level 0 = [feat | uv0], levels 1..4 = uv only
+        std::vector<ggml_tensor*> neck_in(5);
+        neck_in[0] = ggml_concat(gctx, feat, in_uv[0], 2);
+        for (int l = 1; l < 5; l++) neck_in[l] = in_uv[l];
+
+        std::vector<ggml_tensor*> neck_out;
+        if (!conv_stack(gctx, "neck", m->meta.moge_neck, neck_in, neck_out))
+            return false;
+        std::vector<ggml_tensor*> phead_out, mhead_out, nhead_out;
+        if (!conv_stack(gctx, "phead", m->meta.moge_points_head, neck_out,
+                        phead_out))
+            return false;
+        if (!conv_stack(gctx, "mhead", m->meta.moge_mask_head, neck_out,
+                        mhead_out))
+            return false;
+        if (m->meta.moge_has_normal_head &&
+            !conv_stack(gctx, "nhead", m->meta.moge_normal_head, neck_out,
+                        nhead_out))
+            return false;
+        // The heads live at base*16; resize to the output grid (the input
+        // resolution here; upstream's optional --out-size targets the
+        // original image).
+        out_points_raw = ggml_interpolate(gctx, phead_out.back(), Wo, Ho,
+                                          phead_out.back()->ne[2], S,
+                                          GGML_SCALE_MODE_BILINEAR);
+        out_mask_raw = ggml_interpolate(gctx, mhead_out.back(), Wo, Ho,
+                                        mhead_out.back()->ne[2], S,
+                                        GGML_SCALE_MODE_BILINEAR);
+        if (m->meta.moge_has_normal_head)
+            out_normal_raw = ggml_interpolate(gctx, nhead_out.back(), Wo, Ho,
+                                              nhead_out.back()->ne[2], S,
+                                              GGML_SCALE_MODE_BILINEAR);
+        out_scale = mlp_moge(gctx, "shead", cls, m->meta.moge_scale_dims);
+        ggml_set_output(out_points_raw);
+        ggml_set_output(out_mask_raw);
+        if (out_normal_raw) ggml_set_output(out_normal_raw);
+        ggml_set_output(out_scale);
+
+        graph = ggml_new_graph_custom(gctx, kNodes, false);
+        ggml_build_forward_expand(graph, out_points_raw);
+        ggml_build_forward_expand(graph, out_mask_raw);
+        if (out_normal_raw) ggml_build_forward_expand(graph, out_normal_raw);
+        ggml_build_forward_expand(graph, out_scale);
+        tag_f32_no_tf32(graph);
+        galloc = ggml_gallocr_new(
+                ggml_backend_get_default_buffer_type(be.handle));
+        ibuf = ggml_backend_alloc_ctx_tensors(ictx, be.handle);
+        if (!ibuf) return false;
+        if (!alloc_graph(arch_name())) return false;
+        ggml_backend_tensor_set(in_mean, m->meta.img_mean, 0,
+                                3 * sizeof(float));
+        ggml_backend_tensor_set(in_std, m->meta.img_std, 0, 3 * sizeof(float));
+        ggml_backend_tensor_set(in_pos_embed, host_pos_embed.data(), 0,
+                                host_pos_embed.size() * sizeof(float));
+        for (int l = 0; l < 5; l++)
+            ggml_backend_tensor_set(in_uv[l], host_uv[l].data(), 0,
+                                    host_uv[l].size() * sizeof(float));
+        log_info("graph built: %d nodes (%s: encoder + neck + %d heads)",
+                 ggml_graph_n_nodes(graph), arch_name(),
+                 m->meta.moge_has_normal_head ? 3 : 2);
+        return true;
+    }
+
+    // {W, H, ch, S} -> torch (S, H, W, ch)
+    static void fetch_perm(ggml_tensor* t,
+                           int ch,
+                           int S_,
+                           int H_,
+                           int W_,
+                           std::vector<float>& dst) {
+        std::vector<float> tmp((size_t)W_ * H_ * ch * S_);
+        ggml_backend_tensor_get(t, tmp.data(), 0, tmp.size() * sizeof(float));
+        dst.resize((size_t)S_ * H_ * W_ * ch);
+        for (int s = 0; s < S_; s++)
+            for (int h = 0; h < H_; h++)
+                for (int w = 0; w < W_; w++) {
+                    const size_t src = (size_t)w + (size_t)W_ * h +
+                                       (size_t)W_ * H_ * ch * s;
+                    for (int c = 0; c < ch; c++)
+                        dst[(((size_t)s * H_ + h) * W_ + w) * ch + c] =
+                                tmp[src + (size_t)W_ * H_ * c];
+                }
+    }
+
+    // solve_optimal_focal_shift: damped LM over shift with the closed-form
+    // focal (minimize |f * xy/(z+shift) - uv|). Analytic gradient/Hessian as
+    // in the upstream MultiViewRecon reference.
+    static double lm_shift(const std::vector<double>& u,
+                           const std::vector<double>& v,
+                           const std::vector<double>& x,
+                           const std::vector<double>& y,
+                           const std::vector<double>& z) {
+        const size_t n = z.size();
+        if (n < 2) return 0.0;
+        auto cost = [&](double sh) {
+            double num = 0.0, den = 0.0;
+            for (size_t i = 0; i < n; i++) {
+                const double d = z[i] + sh;
+                const double px = x[i] / d, py = y[i] / d;
+                num += px * u[i] + py * v[i];
+                den += px * px + py * py;
+            }
+            const double f = den > 0.0 ? num / den : 0.0;
+            double c = 0.0;
+            for (size_t i = 0; i < n; i++) {
+                const double d = z[i] + sh;
+                const double ex = f * x[i] / d - u[i];
+                const double ey = f * y[i] / d - v[i];
+                c += ex * ex + ey * ey;
+            }
+            return 0.5 * c;
+        };
+        double sh = 0.0;
+        double c = cost(sh);
+        double lambda = 1e-3;
+        for (int it = 0; it < 200; it++) {
+            double num = 0.0, den = 0.0, dnum = 0.0, dden = 0.0;
+            for (size_t i = 0; i < n; i++) {
+                const double d = z[i] + sh;
+                const double px = x[i] / d, py = y[i] / d;
+                const double pu = px * u[i] + py * v[i];
+                const double pp = px * px + py * py;
+                num += pu;
+                den += pp;
+                dnum -= pu / d;
+                dden -= 2.0 * pp / d;
+            }
+            if (!(den > 0.0)) break;
+            const double f = num / den;
+            const double fp = (dnum * den - num * dden) / (den * den);
+            double g = 0.0, Hd = 0.0;
+            for (size_t i = 0; i < n; i++) {
+                const double d = z[i] + sh;
+                const double px = x[i] / d, py = y[i] / d;
+                const double k = fp - f / d;
+                const double rx = f * px - u[i];
+                const double ry = f * py - v[i];
+                g += k * (px * rx + py * ry);
+                Hd += (px * px + py * py) * k * k;
+            }
+            if (!(Hd > 0.0)) break;
+            const double step = -g / (Hd + lambda * Hd);
+            if (std::fabs(step) < 1e-14 * (1.0 + std::fabs(sh))) break;
+            const double cn = cost(sh + step);
+            if (cn < c) {
+                const double rel = (c - cn) / std::max(c, 1e-30);
+                sh += step;
+                c = cn;
+                lambda = std::max(lambda * 0.1, 1e-12);
+                if (rel < 1e-14) break;
+            } else {
+                lambda *= 10.0;
+                if (lambda > 1e12) break;
+            }
+        }
+        return sh;
+    }
+
+    bool run(const float* imgs, VGGTOutputs& out) override {
+        if (!graph) return false;
+        const auto t0 = std::chrono::steady_clock::now();
+        ggml_backend_tensor_set(in_images, imgs, 0,
+                                (size_t)S * 3 * H * W * sizeof(float));
+        const auto t1 = std::chrono::steady_clock::now();
+        ggml_backend_graph_compute(be.handle, graph);
+        const auto t2 = std::chrono::steady_clock::now();
+        out.timing_ms["build_graphs"] = build_ms;
+        out.timing_ms["input_upload"] =
+                std::chrono::duration<double, std::milli>(t1 - t0).count();
+        out.timing_ms["graph_compute"] =
+                std::chrono::duration<double, std::milli>(t2 - t1).count();
+        out.timing_ms["inference_total"] =
+                std::chrono::duration<double, std::milli>(t2 - t0).count();
+        std::vector<float> pts, msk, nrm;
+        fetch_perm(out_points_raw, 3, S, Ho, Wo, pts);  // (S,Ho,Wo,3) raw
+        fetch_perm(out_mask_raw, 1, S, Ho, Wo, msk);    // (S,Ho,Wo) logits
+        if (out_normal_raw) fetch_perm(out_normal_raw, 3, S, Ho, Wo, nrm);
+        float sc = 0.0f;
+        ggml_backend_tensor_get(out_scale, &sc, 0, sizeof(float));
+
+        const size_t np = (size_t)Ho * Wo;
+        std::vector<float> points(pts.size());
+        const std::string& remap = m->meta.moge_remap_output;
+        for (size_t i = 0; i < np; i++) {
+            const float rx = pts[3 * i + 0], ry = pts[3 * i + 1],
+                        rz = pts[3 * i + 2];
+            if (remap == "linear") {
+                points[3 * i + 0] = rx;
+                points[3 * i + 1] = ry;
+                points[3 * i + 2] = rz;
+            } else if (remap == "sinh") {
+                points[3 * i + 0] = std::sinh(rx);
+                points[3 * i + 1] = std::sinh(ry);
+                points[3 * i + 2] = std::sinh(rz);
+            } else if (remap == "exp") {
+                const float ez = std::exp(rz);
+                points[3 * i + 0] = rx * ez;
+                points[3 * i + 1] = ry * ez;
+                points[3 * i + 2] = ez;
+            } else {  // sinh_exp
+                const float ez = std::exp(rz);
+                points[3 * i + 0] = std::sinh(rx);
+                points[3 * i + 1] = std::sinh(ry);
+                points[3 * i + 2] = ez;
+            }
+        }
+        std::vector<uint8_t> mask_bin(np, 0);
+        for (size_t i = 0; i < np; i++) {
+            const float p = 1.0f / (1.0f + std::exp(-msk[i]));
+            mask_bin[i] = p > 0.5f ? 1 : 0;
+        }
+
+        // recover_focal_shift on a 64x64 nearest downsample (torch nearest:
+        // src = min(floor(dst * in/out), in-1)).
+        const int LW = 64, LH = 64;
+        const double ar = ar_out;
+        const double span_x = ar / std::sqrt(1.0 + ar * ar);
+        const double span_y = 1.0 / std::sqrt(1.0 + ar * ar);
+        std::vector<double> u, v, px, py, pz;
+        for (int dy = 0; dy < LH; dy++) {
+            const int sy =
+                    std::min((int)std::floor(dy * (double)Ho / LH), Ho - 1);
+            for (int dx = 0; dx < LW; dx++) {
+                const int sx =
+                        std::min((int)std::floor(dx * (double)Wo / LW), Wo - 1);
+                const size_t i = (size_t)sy * Wo + sx;
+                if (!mask_bin[i]) continue;
+                const double uu = -span_x * (double)(Wo - 1) / Wo +
+                                  2.0 * span_x * (double)sx / Wo;
+                const double vv = -span_y * (double)(Ho - 1) / Ho +
+                                  2.0 * span_y * (double)sy / Ho;
+                u.push_back(uu);
+                v.push_back(vv);
+                px.push_back(points[3 * i + 0]);
+                py.push_back(points[3 * i + 1]);
+                pz.push_back(points[3 * i + 2]);
+            }
+        }
+        double focal = 1.0, shift = 0.0;
+        if (u.size() >= 2) {
+            shift = lm_shift(u, v, px, py, pz);
+            double num = 0.0, den = 0.0;
+            for (size_t i = 0; i < u.size(); i++) {
+                const double d = pz[i] + shift;
+                const double qx = px[i] / d, qy = py[i] / d;
+                num += qx * u[i] + qy * v[i];
+                den += qx * qx + qy * qy;
+            }
+            focal = den > 0.0 ? num / den : 1.0;
+        }
+        const double fx = focal / 2.0 * std::sqrt(1.0 + ar * ar) / ar;
+        const double fy = focal / 2.0 * std::sqrt(1.0 + ar * ar);
+        const double cx = 0.5, cy = 0.5;
+
+        if (strict_mask_gate()) {
+            for (size_t i = 0; i < np; i++)
+                if (mask_bin[i] && !(points[3 * i + 2] + shift > 0.0f))
+                    mask_bin[i] = 0;
+        }
+
+        std::vector<float> depth(np);
+        for (size_t i = 0; i < np; i++)
+            depth[i] = (float)(points[3 * i + 2] + shift);
+        const float metric = std::exp(sc);
+        out.local_points.resize((size_t)S * np * 3);
+        out.depth.resize((size_t)S * np);
+        out.mask.resize((size_t)S * np);
+        for (int s = 0; s < S; s++) {
+            for (int y = 0; y < Ho; y++) {
+                const double vcoord = ((double)y + 0.5) / (double)Ho;
+                for (int x = 0; x < Wo; x++) {
+                    const double ucoord = ((double)x + 0.5) / (double)Wo;
+                    const size_t i = (size_t)s * np + (size_t)y * Wo + x;
+                    const double d = depth[i];
+                    const size_t o = i * 3;
+                    out.local_points[o + 0] =
+                            (float)((ucoord - cx) / fx * d * metric);
+                    out.local_points[o + 1] =
+                            (float)((vcoord - cy) / fy * d * metric);
+                    out.local_points[o + 2] = (float)(d * metric);
+                    out.depth[i] = (float)(d * metric);
+                    out.mask[i] = mask_bin[i] ? 1.0f : 0.0f;
+                }
+            }
+        }
+        out.intrinsics.assign(9, 0.0f);
+        out.intrinsics[0] = (float)fx;
+        out.intrinsics[4] = (float)fy;
+        out.intrinsics[2] = (float)cx;
+        out.intrinsics[5] = (float)cy;
+        out.intrinsics[8] = 1.0f;
+        out.metric_scale = metric;
+        if (out_normal_raw) {
+            out.normal.resize((size_t)S * np * 3);
+            for (size_t i = 0; i < (size_t)S * np; i++) {
+                const float nx = nrm[3 * i + 0], ny = nrm[3 * i + 1],
+                            nz = nrm[3 * i + 2];
+                const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (!mask_bin[i] || !(len > 1e-12f)) {
+                    out.normal[3 * i + 0] = 0.0f;
+                    out.normal[3 * i + 1] = 0.0f;
+                    out.normal[3 * i + 2] = 0.0f;
+                } else {
+                    out.normal[3 * i + 0] = nx / len;
+                    out.normal[3 * i + 1] = ny / len;
+                    out.normal[3 * i + 2] = nz / len;
+                }
+            }
+        }
+        out.out_h = Ho;
+        out.out_w = Wo;
+        return true;
+    }
+};
+
+// MoGe-3 shares MoGe-2's graph at refine_steps=0 and adds the normal head
+// through the GGUF metadata. A GGUF that asks for refine_steps > 0 needs the
+// Sparse3DUNet refiner (not implemented), so refuse it instead of silently
+// emitting the unrefined point map under refined metadata.
+struct VGGTRuntime::MoGe3Impl final : VGGTRuntime::MoGe2Impl {
+    const char* arch_name() const override { return "moge3"; }
+    bool strict_mask_gate() const override { return true; }
+
+    bool init(const GGUFModel& model,
+              Backend backend,
+              int n_views,
+              int height,
+              int width,
+              const RuntimeOptions& runtime_opts) override {
+        if (model.meta.moge_refine_steps > 0) {
+            log_error(
+                    "moge3: this GGUF asks for refine_steps=%d, but the "
+                    "Sparse3DUNet refiner is not implemented (Stage A only). "
+                    "Re-convert with --no-refiner, or run the refine_steps=0 "
+                    "tier.",
+                    model.meta.moge_refine_steps);
+            return false;
+        }
+        return MoGe2Impl::init(model, backend, n_views, height, width,
+                               runtime_opts);
+    }
+};
+
+static RegisterBuilder g_reg_moge2("moge2", [] {
+    return std::unique_ptr<IGraphBuilder>(new VGGTRuntime::MoGe2Impl());
+});
+
+static RegisterBuilder g_reg_moge3("moge3", [] {
+    return std::unique_ptr<IGraphBuilder>(new VGGTRuntime::MoGe3Impl());
+});
 
 static RegisterBuilder g_reg_pi4("pi4", [] {
     return std::unique_ptr<IGraphBuilder>(new VGGTRuntime::Pi4Impl());

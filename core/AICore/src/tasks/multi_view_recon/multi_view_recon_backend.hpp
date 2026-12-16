@@ -8,7 +8,7 @@
 // MultiViewRecon ggml runtime - backend facade over the shared AICore lease
 // registry (template: tasks/gkd/gkd_backend.cpp).
 //
-// The upstream cpp_ggml graph computes the WHOLE graph on one backend
+// The upstream MultiViewRecon graph computes the WHOLE graph on one backend
 // (verified gate matrix: f32/f16/q8_0/q5_K x CPU/CUDA/Vulkan), so unlike the
 // gkd scheduler bundle this facade keeps the upstream single-backend shape:
 // the lease supplies the physical handle, the graph allocates weights and

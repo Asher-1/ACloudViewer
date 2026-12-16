@@ -1,9 +1,11 @@
 # qMultiViewRecon — Multi-View Reconstruction
 
-Universal feed-forward metric 3D reconstruction from multi-view image sets,
-powered by the in-tree ggml port (`core/AICore/src/tasks/multi_view_recon/`,
-upstream reference `cpp_ggml`). One monolithic libAICore task serves
-**seven model architectures**, routed by the GGUF `general.architecture` key:
+Universal feed-forward metric 3D reconstruction from multi-view image sets or
+single-image monocular depth, powered by the in-tree ggml port
+(`core/AICore/src/tasks/multi_view_recon/`, aligned with the upstream
+[MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) reference). One
+monolithic libAICore task serves **nine model architectures**, routed by the
+GGUF `general.architecture` key:
 
 | Variant (tab order) | Architecture key | Camera outputs | Notes |
 |---|---|---|---|
@@ -16,10 +18,16 @@ upstream reference `cpp_ggml`). One monolithic libAICore task serves
 | Pi3 | `pi3` | c2w 4x4 | camera-frame depth convention |
 | VGGT-1B | `vggt` | pose_enc 9 + view0-frame points | original VGGT point head |
 | DUSt3R | `dust3r` | none (pairwise view1 frame) | throughput / small devices |
+| MoGe-2 | `moge2` | none (monocular metric camera frame) | single input image; metric depth/local points, binary mask, pixel intrinsics, exp(scale) metric factor; patch 14, 518 px (CC-BY-NC-SA 4.0) |
+| MoGe-3 | `moge3` | none (monocular metric camera frame) | single input image; as MoGe-2 plus L2-normalized normal map; patch 14, 518 px (CC-BY-NC-SA 4.0) |
 
 Each variant page offers its published quantizations (F16 and Q8_0 for
-every variant, plus Q5_K or Q6_K where the family publishes one — 25 files
-total; Q8_0 marked *recommended*) plus a custom-GGUF path. The catalog
+every variant, plus Q5_K or Q6_K where the family publishes one — 29 files
+total; Q8_0 marked *recommended*) plus a custom-GGUF path. MoGe-2/MoGe-3
+are monocular: the shared input list can hold the whole scene/image set
+(up to 64 views) so any frame can be selected, and *Run* feeds only the
+selected image to the model. DUSt3R requires exactly 2 images; the other
+families accept multi-view sets. The catalog
 mirrors the HF repo file list exactly: no row points at an unpublished file.
 Pi4 and VGGT-1B stop at Q8_0 by upstream decision: their Q6_K / Q5_K tiers
 were measured and retired (Pi4's gates failed 0/3 — metric-scale and
@@ -42,8 +50,9 @@ carries this note as a tooltip.
   checkpoint combo, custom path, image size / resize mode and output
   toggles.
 - All pages **share** the common components: the multi-view input block
-  (add files / import from DB / preview, ≤ 16 views), the Run/Cancel row,
-  the *Use test data* controls, the progress bar and the log.
+  (add files / import from DB / preview; capped per architecture — 64 views
+  including the monocular MoGe candidate lists, 300 on Pi4), the Run/Cancel
+  row, the *Use test data* controls, the progress bar and the log.
 
 ## Use test data
 
@@ -64,7 +73,9 @@ scenes and no download mirror is published.
 
 The first run downloads (scenes are 224 MB – 1.6 GB); later runs load the
 cached scene instantly. After loading, the dialog fills the multi-view
-input list (capped at 64 views) and `Run` starts the reconstruction.
+input list (capped at 64 views) and `Run` starts the reconstruction. On the
+monocular MoGe-2/MoGe-3 pages the whole scene is filled as the candidate
+list too; select any frame and `Run` reconstructs that selected image.
 
 The **Pi4** page has its own test-data row (*Official example* → `Load`):
 the seven `examples/` clips of the official Space
@@ -118,7 +129,8 @@ poses and the scene shape; they cannot determine where the world origin is
 or which way it faces. A scale-free model cannot determine the scale
 either (VGGT authors, facebookresearch/vggt#56: normalised training by
 design). Every family therefore outputs the frame its official release
-outputs, and AICore is bit-exact with upstream cpp_ggml there:
+outputs, and AICore is bit-exact with the upstream MultiViewRecon
+reference there:
 
 | Family | Origin / orientation (official) | Unit |
 |---|---|---|
@@ -128,6 +140,7 @@ outputs, and AICore is bit-exact with upstream cpp_ggml there:
 | pi3 | reference-free: poses in a learned frame, view 0 is NOT identity (official README; the first-view re-expression in `demo_gradio.py` is commented out) | scale-free |
 | pi3x | as pi3 | approximate metric (official README) |
 | pi4 | as pi3 (`visualization.py` re-expresses nothing) | metric (`metric_scale`, already folded into the points and pose translation) |
+| moge2, moge3 | metric camera frame (monocular single view; camera at origin) | metric (`exp(scale head)`, already folded into the local points and depth) |
 
 Chunked runs express every chunk in chunk 0's frame. Measured on the
 courtyard (38 views, CUDA, budget 64; mapanything / pi3x / vggt-1b ran as
@@ -235,7 +248,7 @@ offset keeps the grid aligned with your own frame.
 ## Model cache
 
 Published GGUFs: <https://huggingface.co/Asher-1/multi_view_recon>
-(25 checkpoints, SHA-256 pinned in `aicore/asset_digests.h`, catalog
+(29 checkpoints, SHA-256 pinned in `aicore/asset_digests.h`, catalog
 exposed through `test_catalog_dump_urls --json`). Cached under
 `~/cloudViewer_data/extract/multi_view_recon_models/`; the dialog downloads a
 missing checkpoint through the shared `ecvModelDownloader` on first Run.
@@ -250,9 +263,8 @@ compatibility path survives:
   cache location (`aicore::multi_view_recon_model_cache_dir()`, shared by
   QuerySplat's encoder lookup).
 - **Download URL**: every catalog row publishes only its canonical
-  `Asher-1/multi_view_recon` URL (re-checked 2026-12-07: all 25 rows answer
-  `200` at the pinned revision); the pinned SHA-256 still gates the finalized
-  file.
+  `Asher-1/multi_view_recon` URL (all 29 rows resolve at the pinned revision);
+  the pinned SHA-256 still gates the finalized file.
 - **Test-data group directory**: the 13 ETH3D scene bundles and the Pi4 archive
   land in `extract/multi_view_recon_test_data/`, which `ecvTestDataRepository`
   resolves directly. The release tag was renamed server-side and GitHub does
@@ -267,19 +279,17 @@ re-download) once.
 
 Verified on this tree (2026-12-07):
 
-- Patch-chain replay after the `multi_view_recon_merged/` move: configure
-  detects the changed signature (`ggml: patch inputs changed; refreshing
-  fetched source tree`), and all six manifests — `manifest`, `cuda-manifest`,
-  `vulkan-manifest`, `cuda-vulkan-manifest`, `metal-manifest` on the embedded
-  `ggml/` root and `llama-root-manifest` on the llama root — replay forward
-  from an extracted pristine `707616fe` archive with zero conflicts. The
-  vendored flash-attention twin is byte-clean against the pinned reference
-  checkout (`twin_drift()` reports no drift), so the edits to the merged patch
-  prose did not touch the bit-exact gate's inputs.
-- Catalog re-counted against the live repository: 25 rows over 9 variants
-  (2-3 published quantizations each). The header previously described 8
-  variants / 36 rows, which matched neither the array nor the upstream
-  publication.
+- Patch-chain replay: configure detects the changed signature (`ggml: patch
+  inputs changed; refreshing fetched source tree`), and all six manifests —
+  `manifest`, `cuda-manifest`, `vulkan-manifest`, `cuda-vulkan-manifest`,
+  `metal-manifest` on the embedded `ggml/` root and `llama-root-manifest` on
+  the llama root — replay forward from an extracted pristine `707616fe`
+  archive with zero conflicts (re-verified 2026-12-15 after the reference
+  alignment below retired the pre-v0.27.0 flash-attention twin).
+- Catalog re-counted against the live repository: 29 rows over 11 variants
+  (2-3 published quantizations each, including the MoGe-2/MoGe-3 additions at
+  the pinned revision). The header previously described 8 variants / 36 rows,
+  which matched neither the array nor the upstream publication.
 
 The headless keyword is `-MULTI_VIEW_RECONSTRUCT` and the JSON-RPC method is
 `multiviewrecon.reconstruct`. The C ABI symbols are
@@ -291,12 +301,31 @@ returns 3.
 - **Merged world-frame point cloud** (RGB colored, added to the DB tree,
   `MultiViewRecon_<model>_<device>`): composed per architecture from the typed
   inference results — world/common-frame points when the model publishes
-  them, local points lifted by the c2w pose (pi3 family), or depth
-  unprojected through the pose_enc FoV intrinsics (vggt family). After the
+  them, local points lifted by the c2w pose (pi3 family), depth unprojected
+  through the pose_enc FoV intrinsics (vggt family), or the metric
+  camera-frame local points filtered by the binary mask (moge2/moge3).
+  MoGe-2/MoGe-3 also publish pixel intrinsics (and MoGe-3 per-pixel normals)
+  through the typed result. After the
   export the plugin frames the cloud with `zoomOnEntities` so the whole
   reconstruction is visible at once (`addToDB`'s generic auto-zoom is
   suppressed whenever the subtree carries IMAGE children such as the
   depth/conf rasters).
+- **Raster folders**: `MultiViewReconDepth_*` (turbo depth), `MultiViewReconConf_*`
+  (normalized confidence; posed/conf-head families only), `MultiViewReconMasks_*`
+  (validity mask; mapanything/MoGe), `MultiViewReconNormals_*` (camera-frame
+  RGB normal map, `n*0.5+0.5`, black outside the mask; MoGe-3 only) and
+  `MultiViewReconCameras_*` (posed families). Pose-less MoGe results have no
+  camera folder; their per-view pixel intrinsics are stored on the merged
+  cloud as `MultiViewRecon/Intrinsics` JSON metadata (`[[fx,fy,cx,cy],...]`).
+- **MoGe output size**: the MoGe-2/MoGe-3 page exposes *Resize output to original
+  image size*; the headless command accepts `OUT_SIZE H W` (also
+  `OUT_HEIGHT H` + `OUT_WIDTH W`), JSON-RPC accepts `out_size: [H, W]` (or
+  `out_height`/`out_width`), and AICore exposes
+  `aicore_multi_view_recon_options_set_out_size`. This is the upstream
+  `vggt-cli --out-size H W` behavior: raw heads are bilinearly resampled and
+  the focal/shift solve, depth/points/mask/normal/intrinsics all live at that
+  grid. Omitted/0 keeps the patch-aligned preprocessing grid (the upstream
+  C ABI default); the official MoGe models use the original image size.
 - **Per-view depth rasters** (turbo colorized `ccImage`) when enabled. The
   toggle defaults on for the stacked-attention families and **off on pi4**:
   pi4 samples up to 150 frames, so per-view rasters would dump hundreds of
@@ -311,7 +340,9 @@ returns 3.
   probability (official `POINT_CONFIDENCE_THRESHOLD` 0.05); the 1+exp
   families (vggt-omega, vggt-1b, dust3r)
   keep `conf >= max(2, p20)` (upstream `e2e_full_scene.py`) and then the
-  normalized `(c-1)/c >= min_conf` gate. `vggt-1b` defaults to 0.5, i.e.
+  normalized `(c-1)/c >= min_conf` gate; moge2/moge3 publish no confidence
+  (the binary mask already filters invalid pixels in `view_points`, so the
+  filter keeps all remaining points, rule `none`). `vggt-1b` defaults to 0.5, i.e.
   exactly the `c >= 2` floor: its confidence range depends on the batch
   (torch VGGT-1B itself gives q50 = 1.02 on courtyard frames 8..15), so the
   old absolute `conf >= 5` (0.8) default emptied whole scenes.
@@ -625,32 +656,72 @@ Both reach the same final RMSE; Caspar is ~2.8x faster on a problem this size.
 
 ## Upstream parity contract
 
-The reference is the external upstream reference `cpp_ggml` CLI built on
-ggml v0.24.0 plus upstream's own committed
-`third_party/ggml-patches/0001-cuda-conv-transpose-ks-fast-path.patch` (CUDA
-only; part A of `multi_view_recon_merged/0001` is its port). The
-validation row pins the upstream revision, the ggml revision and the sha256 of
-the ggml working-tree diff, and fails when a reference build is older than any
-of its sources. Two gates, both run through
+The reference is the `vggt-cli` CLI from the upstream
+[MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) repository. As of
+upstream main `4d95fea5` (2026-12-15), its `third_party/ggml` submodule is
+pinned to **v0.27.0** (`a05c9922613c6a2230dbb1d0de679519ecafb4f0`, "ggml :
+bump version to 0.27.0 (#1659)") and built with the four-patch upstream
+stack `0001-ggml-generic` / `0002-ggml-cuda` / `0003-ggml-vulkan` /
+`0004-ggml-cpu` (the pinned ggml working-tree diff sha256 is
+`80075fbd38...`). The parity rows pin that upstream revision, ggml revision
+and diff sha256, and fail when a reference build is older than any of its
+sources. AICore's embedded llama.cpp ggml is also 0.27.0, so the former
+CUDA flash-attention twin is retired: the tree's own 0.27.0 flash-attention
+kernel is the reference, and `parity_*`
+nodes keep the pristine dispatch via `ggml_cuda_parity_pristine_node` (patch
+`0010-acv-cuda-operators`). Two gates, both run through
 `core/AICore/scripts/compare_multi_view_recon_parity.py`:
 
-| Profile | Shared input | Expectation | Measured (vggt-omega-1b-512 q8_0, CUDA, 2 views) |
+| Profile | Shared input | Expectation | Measured (vggt-omega-1b-512 q8_0, CUDA, 2 views; 2026-12-07 calibration on the earlier pinned reference, superseded by the v0.27.0 measurement below) |
 |---|---|---|---|
-| `--profile frames` | identical f32 CHW tensor (`aicore_multi_view_recon_run_frames` ↔ `cpp_ggml --bin`) | pose / depth / depth_conf and all 73 stage tensors **bit-identical** | 76/76 exact |
-| `--profile images` | identical **lossless** image files (`aicore_image_view` ↔ `cpp_ggml --images`) | pose ≤ 2e-3, depth ≤ 3e-2, conf ≤ 1.0, c2w center ≤ 5e-4, axes ≤ 0.02° | 1.95e-3 / 2.28e-2 / 0.844 / 2.4e-4 / 0.0102° |
+| `--profile frames` | identical f32 CHW tensor (`aicore_multi_view_recon_run_frames` ↔ upstream `vggt-cli --bin`) | pose / depth / depth_conf and all 73 stage tensors **bit-identical** | 76/76 exact |
+| `--profile images` | identical **lossless** image files (`aicore_image_view` ↔ upstream `vggt-cli --images`) | pose ≤ 2e-3, depth ≤ 3e-2, conf ≤ 1.0, c2w center ≤ 5e-4, axes ≤ 0.02° | 1.95e-3 / 2.28e-2 / 0.844 / 2.4e-4 / 0.0102° |
 
 The `frames` gate holds because the CUDA backend keeps pristine kernel
-selection for every node named `parity_*` (ggml patch
-`multi_view_recon_merged/0001`), opting this task out of the F32-direct F16
-GEMM, TF32 MMF and conv_transpose fast-path overrides other tasks rely on,
-and because `AICore_CUDA_FAST_MATH` defaults to ON like upstream. The Vulkan
-backend applies the same name gate to the three downstream overrides a
+selection for every node named `parity_*` (`ggml_cuda_parity_pristine_node`,
+patches `0010-acv-cuda-operators` and the CUDA strict/precision patches),
+opting this task out of the F32-direct F16 GEMM, TF32 MMF and
+conv_transpose fast-path overrides other tasks rely on, and because
+`AICore_CUDA_FAST_MATH` defaults to ON like upstream. The Vulkan backend
+applies the same name gate to the three downstream overrides a
 manifest-prefix bisect attributes the Vulkan gap to (RMBG F32-K/V
 flash-attention routing, SAM3 2x2/stride-2 conv_transpose fast path, lingbot
-F32-weight conv_transpose scalar routing). (The SAM 3D task,
-whose upstream is built without fast math, keeps its own numerics inside the same
-library through the per-translation-unit kernel twins of ggml patch
-`sam3d_merged/0005`, so neither contract forces the other's compiler flag.)
+F32-weight conv_transpose scalar routing), ports the v0.27.0
+occupancy-aware matmul tile selector (`0020-acv-vulkan-operators`), and the
+parity probe mirrors upstream `vggt-cli`'s default runtime profile on both GPU
+backends (`GGML_CUDA_DISABLE_TF32=1` exact-F32 cuBLAS, mapped through
+`ggml_cuda_parity_pristine_node` / `GGML_CUDA_DISABLE_TF32` in
+`0010-acv-cuda-operators`, and `GGML_VK_DISABLE_COOPMAT2=1`, unless the shell
+already sets that variable). (The SAM 3D task, whose upstream is built
+without fast math, keeps its own numerics inside the same library through the
+per-translation-unit kernel twins of its ggml patch, so neither contract
+forces the other's compiler flag.)
+
+Measured verdict against current upstream main (2026-12-15, upstream
+`4d95fea5`, ggml v0.27.0 `a05c9922`, four-patch stack `0001`-`0004`,
+`ggml_diff_sha256 80075fbd38...`): the default
+`multi_view_recon-upstream-frames-light` row (vggt-omega-1b-512-q8_0, 3 views,
+sacre_coeur pair, 32 threads) is **PASS** with `max_diff 0.0`,
+`bound_ratio 0.0` and `raw_files_compared 3` on CPU, CUDA and Vulkan — every
+one of pose / depth / depth_conf at `max_abs 0` against the same-backend
+reference, with the probe's upstream-mirrored GPU profile
+(`GGML_CUDA_DISABLE_TF32=1`, `GGML_VK_DISABLE_COOPMAT2=1`).
+
+MoGe-2/MoGe-3 are covered by the same `frames` (atol 0) gate: MoGe-2 and
+MoGe-3 f16 and q8_0 were measured at `max_diff 0.0` (`bound_ratio 0.0`) on
+CPU, CUDA and Vulkan against upstream main `4d95fea5` (2026-12-16,
+sacre_coeur pair, 518x364 result grid; `raw_files_compared 5` for MoGe-2 and
+6 for MoGe-3 including `normal.bin`). The candidate exports MoGe intrinsics in
+the public C API pixel contract and the parity runner converts the reference
+normalized 3x3 with the same float32 formula, avoiding a lossy
+pixel-to-normalized round trip. CPU/CUDA parity uses the ordered ggml patches
+`0006-acv-cpu-moge-numerics` (node-scoped AVX2 GELU_ERF, k==s==2 F32
+conv_transpose tinyBLAS GEMM with plan scratch and the bit-exact AVX2 4x3
+SGEMM microkernel) and `0026-acv-cuda-moge-numerics` (node-scoped F16 GEMM
+FP32 accumulation and the F16 k==s==2 conv_transpose phase GEMM); Vulkan uses
+the existing pristine routing with the encoder projection kept on the F32
+`conv1x1` path and the resampler conv_transpose node (`parity_moge_convT`, a
+`parity_`-prefixed MoGe-only name) on the generic shader.
 
 Release matrix: the `frames` gate (or `frames-pi4` for the pi4 rows: its refiner
 is numerically chaotic, so the upstream backends disagree with each other by more
@@ -662,14 +733,16 @@ backend. **The invocation this paragraph used to name —
 multi_view_recon_ggml=<checkout>` — no longer reaches a verdict on this tree;
 see "Running the task through `validate_all`" below for the measured reason and
 for the invocation that does.**
-Measured on RTX 4090
-(driver 580.95.05): CPU, CUDA and Vulkan each 36/36 with max |diff| 0 on every
-typed output (CUDA / Vulkan re-measured on revision 601806861b). Metal is not measured (no macOS host) and bit-parity is **not**
-claimed: statically, part C only adds the batch index to the downstream
-`metal_merged/0001` conv_transpose_2d kernel, whose IC-parallel tree reduction
-sums in a different order than pristine v0.24.0 (`kernels/conv.metal`: IC
-sequential per (kh, kw) thread, then serial across threads), and the Metal
-backend itself differs between v0.21.0 and v0.24.0. Latest full pass with
+Historical measurement (RTX 4090, driver 580.95.05, 2026-11-28/29, on the
+earlier pinned reference; superseded by the v0.27.0 measurement above): CPU,
+CUDA and Vulkan each 36/36 with max |diff| 0 on every typed output (CUDA /
+Vulkan re-measured on revision 601806861b). Metal is not measured (no macOS
+host) and bit-parity is **not** claimed: statically, part C only adds the
+batch index to the downstream `metal_merged/0001` conv_transpose_2d kernel,
+whose IC-parallel tree reduction sums in a different order than the
+then-pinned reference (`kernels/conv.metal`: IC sequential per (kh, kw)
+thread, then serial across threads), and the Metal backend itself differed
+between the older and newer ggml kernel lineages. Latest full pass with
 the pi4 rows (RTX 4090, 2026-11-29, one working tree for all three
 backends, 50 rows per backend): CPU / CUDA / Vulkan each 50/50 PASS; the
 pi4 `frames-pi4` bound ratio is 0.20 / 0.22 (CPU), 0.70 / 0.76 (CUDA) and
@@ -709,25 +782,24 @@ The invocation that reaches a verdict:
 ```bash
 python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda \
   --tasks multi_view_recon --model-budget-mib 2048 \
-  --reference multi_view_recon_ggml=<reference checkout>
+  --reference multi_view_recon_ggml=<pinned MultiViewRecon checkout (https://github.com/Asher-1/MultiViewRecon)>
 ```
 
-`--model-budget-mib` is required because the default-tier budget is **500 MiB per
-task** while this task's smallest checkpoint is `dust3r-q6_K` at 576 MiB (the
-pinned light checkpoint is 1255 MiB). Without `--reference` the row exits 77 and
-is reported as skipped — a gate failure, never a silent pass.
+`--model-budget-mib` gives the task headroom for its largest families (the
+pinned light checkpoint is 1255 MiB; the smallest published checkpoint is
+`moge2-q8_0` at 412 MB). Without `--reference` the upstream row exits 77 and is
+reported as skipped — a gate failure, never a silent pass.
 
-**Measured verdict.** Against a freshly built pristine reference
-(`multi_view_recon_ggml@aae92dc`, ggml `456172ec` plus the pinned patch,
-`ggml_diff_sha256 46f0572b…`, all seven
-identity gates green) the invocation above reports `verdict: PASS` with
+**Earlier measured verdict (2026-12-07; superseded by the v0.27.0 verdict
+above).** Against a freshly built pristine reference of that time (all seven
+identity gates green) the invocation above reported `verdict: PASS` with
 `max_diff 0.0`, `bound_ratio 0.0`, `raw_files_compared 3` — pose / depth /
 depth_conf bit-identical to `vggt-cli --bin` on the same CUDA device.
 
 One reference-build trap worth recording: the pristine checkout must be configured
 with `-DMAP_GGML_CUDA=ON`, not only `-DGGML_CUDA=ON`. `GGML_CUDA` builds
-`libggml-cuda.so`, but `cpp_ggml/src/backend.cpp` compiles its CUDA wiring only
-under `MAP_USE_CUDA`, so without `MAP_GGML_CUDA` `vggt-cli` silently resolves
+`libggml-cuda.so`, but the upstream `src/backend.cpp` compiles its CUDA wiring
+only under `MAP_USE_CUDA`, so without `MAP_GGML_CUDA` `vggt-cli` silently resolves
 `CPU` and the gate refuses the row with `reference resolved backend 'CPU',
 requested 'CUDA0'`. That refusal is the gate working as designed — a parity row
 must compare against the reference's own backend, not a fallback.
@@ -749,9 +821,8 @@ and the `--tasks`-implies-strict rule (`32d433e08a`) plus the preflight itself
 
 ### Re-measured on this tree (2026-12-06): the pi4 rows
 
-Driven end to end against the pinned reference
-(`multi_view_recon_ggml@aae92dc`, ggml `456172ec`, working-tree diff
-`46f0572b…`) with the fixture every
+Historical measurement (2026-12-06, on the earlier pinned reference):
+driven end to end against that reference with the fixture every
 comparator bound was calibrated on — `lightglue_test_images/sacre_coeur{1,2}.jpg`,
 3 views, 32 threads, RTX 4090 (driver 580.95.05):
 
@@ -848,8 +919,8 @@ exist now:
   reference the candidate's own **effective patch-floored** image size (the
   reference CLI defaults to `--image-size 512`, AICore to the checkpoint's
   nominal resolution, so a default on either side would compare two different
-  contracts) and runs `vggt-cli --images`. The cpp_ggml parser pushes exactly
-  one value per `--images` occurrence, so the usage string's
+  contracts) and runs `vggt-cli --images`. The upstream CLI parser pushes
+  exactly one value per `--images` occurrence, so the usage string's
   `a.jpg [b.jpg ...]` is not a variadic flag. Only the calibrated
   (`vggt-omega-1b-512-q8_0`, `cuda`) row is accepted; anything else fails
   closed, exactly like `GGML_DRIFT_ROWS`.
@@ -872,14 +943,14 @@ much smaller ratio. The bounds are deliberately **not** widened: a fixture whose
 resample ratio exceeds the calibration's must fail this profile. Two further
 facts worth recording: `518x518` (the profile's calibration note) is unreachable
 with this checkpoint, whose patch size is 16 floors `--image-size 518` to 512 on
-both sides; and upstream's own `cpp_ggml/src/image_io.hpp` reserves the same
+both sides; and upstream's own `src/image_io.hpp` reserves the same
 ground — "use `--bin` for parity runs and `--images` only for smoke tests".
 
-The first row reproduces against a freshly built **pristine** reference
-(2026-12-07, `multi_view_recon_ggml@aae92dc`, ggml `456172ec` + the pinned
-patch, `tree_diff_sha256` empty, `ggml_diff_sha256 46f0572b…`, reference backend
-`CUDA0`): `profile images`, `bound_ratio 0.0`, `max_diff 0.0`, `failures` empty,
-`raw_files_compared 3` — every one of pose / depth / depth_conf at `max_abs 0`.
+The first row reproduced against a freshly built **pristine** reference
+(2026-12-07, the then-pinned reference, `tree_diff_sha256` empty, reference
+backend `CUDA0`): `profile images`, `bound_ratio 0.0`,
+`max_diff 0.0`, `failures` empty, `raw_files_compared 3` — every one of
+pose / depth / depth_conf at `max_abs 0`.
 
 ### pi4: latency and accuracy against the reference default path
 
@@ -894,7 +965,7 @@ RTX 4090, 32 threads, 3 timed iterations after 1 warm-up, f16 / q8_0:
 | Backend | AICore | upstream default | upstream `--f32-accuracy` |
 |---|---|---|---|
 | CPU | 18.2 / 19.3 s | 19.1 / 19.3 s | - |
-| CUDA | 1.30 / 1.25 s | 0.22 / 0.23 s | 0.24 / 0.24 s |
+| CUDA | 1.30 / 1.25 s | 0.22 / 0.23 s | 240 / 240 ms |
 | Vulkan | 0.97 / 0.97 s | 0.31 / 0.31 s | 1.49 / 1.49 s |
 
 The CUDA gap is the refiner, not the backbone: inside `Pi4Impl::run` AICore
@@ -902,7 +973,7 @@ CUDA f16 spends 676 ms of 969 ms in stage 3 (upstream 119), 102 ms in stage 1
 (upstream 53) and 69 ms in stage 2 (upstream 44); the probe's reported 1.30 s
 additionally contains graph build and weight upload. Upstream's refiner runs
 its own fused CUDA kernels with a device-side index build (ggml patches
-against its pinned v0.24.0 tree); the shared ggml here had neither at
+against the then-pinned reference tree); the shared ggml here had neither at
 that measurement, so the
 refiner is a generic graph with host-built indices (44 ms host + 34 ms
 upload per run). The F16 islands were not ported at that measurement
@@ -987,9 +1058,8 @@ The remaining CUDA gap against the upstream default is the refiner
 phase (129.5 ms here vs the upstream ~113 ms stage) and smaller
 constants; the upstream-parity gate is re-run once the upstream
 checkout is pinned again after its parallel bf16 work. The
-full per-stage A/B logs live in the working-tree evidence file
-(`.qoder/tmp/pi4-ab/EVIDENCE.md`, local diagnostic, not a release
-artifact).
+full per-stage A/B logs live in a local working-tree diagnostic
+file and are not a release artifact.
 
 Against the torch F32 reference (same input, `spy_torch_pi4.py`; pose16
 median / max |diff|, local_points mean |diff|, metric scale with its
@@ -1052,25 +1122,28 @@ pi3 / pi3x / vggt-1b / vggt-omega):
   their hashes.
 
 The gate runs S = 3 views. At larger S (`--views 16`, 10 models) CUDA and
-Vulkan are bit-exact too. Before `multi_view_recon_merged/0001` part E, CUDA
-pi3x diverged from S = 7 on (S <= 6 exact; S = 8 max_diff 3.40e-3, S = 16
-4.37e-4: metric scale 0.3055448 vs 0.3055266, inherited by every depth /
-point / translation). Stage dumps put the first difference at
-`mtdec.blocks.0_sdpa` with bit-identical q / roped k inputs: the metric
-branch's single-query cross attention (`flash_attn_ext_f16<64,64,8,1>`,
-KV = 967*S), launched stream-k with grid `min(blocks_per_sm * nsm, ntiles)`.
-The v0.21 kernel compiles to 127 registers / 20608 B shared (4 blocks/SM),
-the v0.24 one (K/V smem swizzle) to 130 / 18560 B (3 blocks/SM), so the KV
-split and the fixup summation order differ (nsys, S = 7: grid 424 vs 384).
-That is a property of the kernel binary, so part E vendors the reference's
-own v0.24.0 flash-attention sources verbatim (namespace
-`ggml_cuda_parity`, `parity_*` FA nodes only, see the manifest note).
-Measured with it: twin instance 130 registers, pi3x S = 8 / 16 max_diff 0,
-CUDA full matrix 36/36 and S = 16 10/10 at 0; performance A/B (same host,
-interleaved, 3 rounds, p50) within +-1% at S = 2 and S = 16 for
-mapanything / pi3x / vggt-1b / vggt-omega. Upgrading ggml to 0.24.0 aborts
-configure until part E is dropped; a reference that moves its ggml fails the
-CUDA row until the twin is re-vendored (`docs/guides/ggml_upgrade_pipeline.md`).
+Vulkan are bit-exact too. Historically, when the upstream reference pinned a
+different ggml kernel lineage, CUDA pi3x diverged from S = 7 on (S <= 6
+exact; S = 8 max_diff 3.40e-3, S = 16 4.37e-4: metric scale 0.3055448 vs
+0.3055266, inherited by every depth / point / translation). Stage dumps put
+the first difference at `mtdec.blocks.0_sdpa` with bit-identical q / roped k
+inputs: the metric branch's single-query cross attention
+(`flash_attn_ext_f16<64,64,8,1>`, KV = 967*S), launched stream-k with grid
+`min(blocks_per_sm * nsm, ntiles)`. The earlier kernel compiled to 127
+registers / 20608 B shared (4 blocks/SM), the later swizzled kernel to
+130 / 18560 B (3 blocks/SM), so the KV split and the fixup summation order
+differed (nsys, S = 7: grid 424 vs 384). That was a property of the kernel
+binary, so that tree vendored the reference's flash-attention sources
+verbatim under namespace `ggml_cuda_parity` (the retired CUDA twin).
+Upstream MultiViewRecon main now pins ggml v0.27.0 (`a05c9922`) — the same
+embedded llama.cpp ggml generation AICore builds — so the twin is retired:
+the tree's own 0.27.0 flash-attention kernel is the reference, `parity_*` FA
+nodes keep the pristine dispatch (`ggml_cuda_parity_pristine_node` in
+`0010-acv-cuda-operators`), and the CUDA upstream-frames row stays at atol 0.
+If the reference and candidate ggml versions diverge again, reintroduce a
+versioned twin for the reference's ggml and re-vendor its flash-attention
+sources; `run_multi_view_recon_upstream_parity.py` fails on a drifted
+reference until then (`docs/guides/ggml_upgrade_pipeline.md`).
 
 The `images` residual is entirely pre-model: AICore decodes with Qt and
 resamples with its own separable Catmull-Rom, upstream uses stb_image +
@@ -1089,6 +1162,6 @@ Stage dumps need both `-DMULTI_VIEW_RECON_ENABLE_DUMP=ON` and a non-empty
   attention); see "Scene driver and device memory" for how large sets are
   split.
 - License notes per family live in the catalog rows (`quant_note` /
-  `license_note`): the MultiViewRecon/Pi3 lines are Apache-2.0, the VGGT and
-  DUSt3R lineages carry upstream non-commercial terms — verify before
-  commercial use.
+  `license_note`): the MultiViewRecon/Pi3 lines are Apache-2.0, the MoGe-2 /
+  MoGe-3 weights are CC-BY-NC-SA 4.0 and the VGGT, Pi4 and DUSt3R lineages
+  carry upstream non-commercial terms — verify before commercial use.

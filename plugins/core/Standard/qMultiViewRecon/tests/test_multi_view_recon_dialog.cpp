@@ -27,6 +27,7 @@
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -37,6 +38,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QNetworkProxy>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
@@ -48,6 +50,7 @@
 
 #include "CVLog.h"
 #include "MultiViewReconDialog.h"
+#include "ecvModelDownloader.h"
 
 class ConsoleCapture final : public CVLog {
 public:
@@ -107,6 +110,15 @@ bool writeMembers(const QString& dir, const QStringList& names) {
 QListWidget* modelList(const Dialog& dialog) {
     return dialog.findChild<QListWidget*>(
             QStringLiteral("multiViewReconModelList"));
+}
+
+QStackedWidget* modelStack(const Dialog& dialog) {
+    auto* list = modelList(dialog);
+    if (list == nullptr) return nullptr;
+    for (auto* stack : dialog.findChildren<QStackedWidget*>()) {
+        if (stack->count() == list->count()) return stack;
+    }
+    return nullptr;
 }
 
 // The pi4 page widgets carry per-panel objectName suffixes; the prefixes are
@@ -541,6 +553,81 @@ protected:
 QNetworkProxy MultiViewReconDialogPi4Test::savedProxy;
 bool MultiViewReconDialogPi4Test::proxySaved = false;
 
+TEST_F(MultiViewReconDialogPi4Test, ModelDownloadShowsImmediateProgressUi) {
+    blockTransport();  // no external connection is attempted
+    Dialog dialog;
+    dialog.refreshModelList();
+    dialog.show();
+    QApplication::processEvents();
+    auto* list = modelList(dialog);
+    ASSERT_NE(list, nullptr);
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text() == QStringLiteral("moge3")) {
+            list->setCurrentRow(i);
+            break;
+        }
+    }
+    ASSERT_EQ(list->currentItem()->text(), QStringLiteral("moge3"));
+    auto* progress = dialog.findChild<QProgressBar*>(
+            QStringLiteral("multiViewReconProgress"));
+    ASSERT_NE(progress, nullptr);
+    auto* downloadLabel = dialog.findChild<QLabel*>(
+            QStringLiteral("multiViewReconDownloadLabel"));
+    ASSERT_NE(downloadLabel, nullptr);
+    auto* run =
+            dialog.findChild<QPushButton*>(QStringLiteral("multiViewReconRun"));
+    ASSERT_NE(run, nullptr);
+    auto* cancel = dialog.findChild<QPushButton*>(
+            QStringLiteral("multiViewReconCancel"));
+    ASSERT_NE(cancel, nullptr);
+    auto* downloader = dialog.findChild<ecvModelDownloader*>();
+    ASSERT_NE(downloader, nullptr);
+
+    console.messages.clear();
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    ASSERT_TRUE(downloader->isBusy())
+            << "Clicking Run with an uncached checkpoint must start the "
+               "shared downloader";
+    EXPECT_FALSE(run->isEnabled());
+    EXPECT_TRUE(cancel->isEnabled());
+    EXPECT_TRUE(progress->isVisible());
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 0)
+            << "Busy state must be visible before Content-Length arrives";
+    EXPECT_TRUE(downloadLabel->isVisible());
+    EXPECT_TRUE(downloadLabel->text().contains(
+            QStringLiteral("Downloading moge3-q8_0.gguf")))
+            << downloadLabel->text().toStdString();
+    EXPECT_TRUE(console.messages.join(QStringLiteral("\n"))
+                        .contains(QStringLiteral("starting the download")));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+            downloader, "progress", Qt::DirectConnection,
+            Q_ARG(qint64, 1048576), Q_ARG(qint64, 4194304)));
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 25);
+    EXPECT_TRUE(downloadLabel->text().contains(QStringLiteral("25%")))
+            << "The download label and progress bar must track bytes";
+    cancel->click();
+    EXPECT_FALSE(downloader->isBusy());
+    EXPECT_TRUE(run->isEnabled());
+    EXPECT_FALSE(cancel->isEnabled());
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 0);
+    EXPECT_TRUE(downloadLabel->text().isEmpty());
+    const QString downloadLog = console.messages.join(QStringLiteral("\n"));
+    EXPECT_TRUE(
+            downloadLog.contains(QStringLiteral("Model download cancelled")))
+            << downloadLog.toStdString();
+    EXPECT_FALSE(hasError(console.messages))
+            << "A user cancel is not an Error: " << downloadLog.toStdString();
+    dialog.close();
+    QApplication::processEvents();
+}
+
 TEST_F(MultiViewReconDialogPi4Test,
        LoadExampleFillsCachedVideoAndCatalogPreset) {
     Dialog dialog;
@@ -717,6 +804,75 @@ TEST_F(MultiViewReconDialogPi4Test,
 }
 
 TEST_F(MultiViewReconDialogPi4Test,
+       TestDataPreparationShowsImmediateProgressAndCanCancel) {
+    auto& repo = Repository::instance();
+    ASSERT_TRUE(QFile::remove(extract + QStringLiteral("/kart.mp4")));
+    blockTransport();
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    dialog.show();
+    QApplication::processEvents();
+    exampleCombo(dialog)->setCurrentIndex(2);  // kart.mp4
+    auto* sample = sampleButton(dialog);
+    ASSERT_NE(sample, nullptr);
+    auto* progress = dialog.findChild<QProgressBar*>(
+            QStringLiteral("multiViewReconProgress"));
+    ASSERT_NE(progress, nullptr);
+    auto* status =
+            dialog.findChild<QLabel*>(QStringLiteral("multiViewReconStatus"));
+    ASSERT_NE(status, nullptr);
+    auto* run =
+            dialog.findChild<QPushButton*>(QStringLiteral("multiViewReconRun"));
+    ASSERT_NE(run, nullptr);
+    auto* cancel = dialog.findChild<QPushButton*>(
+            QStringLiteral("multiViewReconCancel"));
+    ASSERT_NE(cancel, nullptr);
+    console.messages.clear();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
+                                          Qt::DirectConnection));
+    ASSERT_TRUE(repo.isDownloadInProgress());
+    EXPECT_FALSE(sample->isEnabled());
+    EXPECT_FALSE(run->isEnabled());
+    EXPECT_TRUE(cancel->isEnabled());
+    EXPECT_TRUE(progress->isVisible());
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 0)
+            << "Test-data preparation must show busy state immediately";
+    EXPECT_TRUE(status->text().contains(QStringLiteral("Preparing")))
+            << status->text().toStdString();
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+            &repo, "downloadProgress", Qt::DirectConnection, Q_ARG(int, 37),
+            Q_ARG(QString, QStringLiteral("152 MB / 410 MB (37%)"))));
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 37);
+    EXPECT_EQ(status->text(), QStringLiteral("152 MB / 410 MB (37%)"));
+    ASSERT_TRUE(QMetaObject::invokeMethod(&repo, "extractionProgress",
+                                          Qt::DirectConnection, Q_ARG(int, 2),
+                                          Q_ARG(int, 4)));
+    EXPECT_EQ(progress->value(), 50);
+    EXPECT_TRUE(status->text().contains(QStringLiteral("Extracting")))
+            << status->text().toStdString();
+
+    cancel->click();
+    EXPECT_FALSE(repo.isDownloadInProgress());
+    EXPECT_TRUE(sample->isEnabled());
+    EXPECT_TRUE(run->isEnabled());
+    EXPECT_FALSE(cancel->isEnabled());
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 0);
+    EXPECT_TRUE(status->text().isEmpty());
+    EXPECT_TRUE(console.messages.join(QStringLiteral("\n"))
+                        .contains(QStringLiteral("cancelled")));
+    EXPECT_FALSE(hasError(console.messages))
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+    QNetworkProxy::setApplicationProxy(savedProxy);
+    dialog.close();
+}
+
+TEST_F(MultiViewReconDialogPi4Test,
        CacheMissStartsPreparationAndFailureReleasesConsumer) {
     auto& repo = Repository::instance();
     ASSERT_TRUE(QFile::remove(extract + QStringLiteral("/kart.mp4")));
@@ -813,6 +969,178 @@ TEST_F(MultiViewReconDialogPi4Test, ClosedWindowIgnoresLatePreparation) {
     ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onLoadPi4Example",
                                           Qt::DirectConnection));
     EXPECT_TRUE(presetMatches(state(dialog), 2, extract));
+    dialog.close();
+}
+
+// MoGe-2/MoGe-3 are monocular and publish no camera poses or confidence
+// map: the shared Use-test-data path must fill the whole ETH3D scene so the
+// user can pick any frame, Run feeds exactly the selected image, and
+// pose/anchor/BA/confidence controls are disabled for them.
+TEST_F(MultiViewReconDialogPi4Test,
+       MoGePageFillsAllTestImagesAndRunsSelectedImageView) {
+    const QString sceneExtract =
+            Repository::extractPath(Dataset::MultiViewReconCourtyard);
+    ASSERT_TRUE(writeMembers(sceneExtract + QStringLiteral("/courtyard/images"),
+                             {"DSC_0001.jpg", "DSC_0002.jpg", "DSC_0003.jpg"}));
+    Dialog dialog;
+    dialog.refreshModelList();
+    auto* list = modelList(dialog);
+    ASSERT_NE(list, nullptr);
+    int mogeRow = -1;
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text() == QStringLiteral("moge3")) {
+            mogeRow = i;
+            break;
+        }
+    }
+    ASSERT_GE(mogeRow, 0) << "catalog must expose a MoGe-3 page";
+    list->setCurrentRow(mogeRow);
+    auto* imageList = dialog.findChild<QListWidget*>(
+            QStringLiteral("multiViewReconImageList"));
+    ASSERT_NE(imageList, nullptr);
+    auto* anchor = dialog.findChild<QCheckBox*>(
+            QStringLiteral("multiViewReconAnchorRef"));
+    ASSERT_NE(anchor, nullptr);
+    EXPECT_FALSE(anchor->isEnabled());
+    EXPECT_TRUE(anchor->toolTip().contains(QStringLiteral("no camera poses")));
+    auto* ba = dialog.findChild<QCheckBox*>(
+            QStringLiteral("multiViewReconBundleAdjust"));
+    ASSERT_NE(ba, nullptr);
+    EXPECT_FALSE(ba->isEnabled());
+    auto* refEdit = dialog.findChild<QLineEdit*>(
+            QStringLiteral("multiViewReconRefImages"));
+    ASSERT_NE(refEdit, nullptr);
+    EXPECT_FALSE(refEdit->isEnabled());
+    bool disabledMinConf = false;
+    for (auto* spin : dialog.findChildren<QDoubleSpinBox*>()) {
+        if (!spin->isEnabled() &&
+            spin->toolTip().contains(QStringLiteral("no confidence map"))) {
+            disabledMinConf = true;
+        }
+    }
+    EXPECT_TRUE(disabledMinConf);
+    bool foundOutSizeOriginal = false;
+    for (auto* check : dialog.findChildren<QCheckBox*>()) {
+        if (check->objectName().startsWith(
+                    QStringLiteral("mapOutSizeOriginal")) &&
+            check->isEnabled() &&
+            check->toolTip().contains(QStringLiteral("--out-size"))) {
+            foundOutSizeOriginal = true;
+            EXPECT_FALSE(check->isChecked());
+        }
+    }
+    EXPECT_TRUE(foundOutSizeOriginal)
+            << "MoGe page must expose the original-image out-size toggle";
+
+    auto* scenes = sceneCombo(dialog);
+    ASSERT_NE(scenes, nullptr);
+    scenes->setCurrentIndex(0);  // courtyard ETH3D scene
+    console.messages.clear();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                          Qt::DirectConnection));
+    EXPECT_EQ(imageList->count(), 3)
+            << "Use test data must fill the whole scene for a monocular page "
+               "so the user can pick any frame";
+    EXPECT_EQ(imageList->item(0)->text(),
+              sceneExtract + QStringLiteral("/courtyard/images/DSC_0001.jpg"));
+    EXPECT_EQ(imageList->currentRow(), 0)
+            << "The first scene image is the default monocular selection";
+    const QString moGeLog = console.messages.join(QStringLiteral("\n"));
+    EXPECT_FALSE(moGeLog.contains(QStringLiteral("[Warning]")))
+            << moGeLog.toStdString();
+    EXPECT_TRUE(moGeLog.contains(QStringLiteral("select an image in the list")))
+            << moGeLog.toStdString();
+    EXPECT_FALSE(hasError(console.messages))
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+    EXPECT_FALSE(Repository::instance().isDownloadInProgress());
+    bool selectHint = false;
+    for (auto* label : dialog.findChildren<QLabel*>()) {
+        if (label->text().contains(QStringLiteral("monocular")) &&
+            label->text().contains(QStringLiteral("select one image"))) {
+            selectHint = true;
+        }
+    }
+    EXPECT_TRUE(selectHint)
+            << "The monocular input label must say the selected image is "
+               "what Run reconstructs";
+
+    // The offline run path needs a checkpoint: select Custom path... on the
+    // MoGe page with the placeholder file (nothing is inferred, the emitted
+    // Settings are captured).
+    auto* stack = modelStack(dialog);
+    ASSERT_NE(stack, nullptr);
+    QWidget* mogePage = stack->widget(mogeRow);
+    ASSERT_NE(mogePage, nullptr);
+    QComboBox* mogeModelCombo = nullptr;
+    for (auto* combo : mogePage->findChildren<QComboBox*>()) {
+        for (int i = 0; i < combo->count(); ++i) {
+            if (combo->itemData(i).toString().contains(
+                        QStringLiteral("moge3"))) {
+                mogeModelCombo = combo;
+                break;
+            }
+        }
+        if (mogeModelCombo != nullptr) break;
+    }
+    ASSERT_NE(mogeModelCombo, nullptr);
+    QLineEdit* mogeCustomPath = nullptr;
+    for (auto* edit : mogePage->findChildren<QLineEdit*>()) {
+        bool compoundChild = false;
+        for (QWidget* parent = edit->parentWidget();
+             parent != nullptr && parent != mogePage;
+             parent = parent->parentWidget()) {
+            if (qobject_cast<QSpinBox*>(parent) != nullptr ||
+                qobject_cast<QDoubleSpinBox*>(parent) != nullptr ||
+                qobject_cast<QComboBox*>(parent) != nullptr) {
+                compoundChild = true;
+                break;
+            }
+        }
+        if (!compoundChild) {
+            mogeCustomPath = edit;
+            break;
+        }
+    }
+    ASSERT_NE(mogeCustomPath, nullptr);
+    mogeModelCombo->setCurrentIndex(mogeModelCombo->count() - 1);
+    mogeCustomPath->setText(modelFile);
+
+    int runs = 0;
+    Settings requested;
+    QObject::connect(&dialog, &Dialog::runRequested, &dialog,
+                     [&](const Settings& settings) {
+                         ++runs;
+                         requested = settings;
+                     });
+    imageList->setCurrentRow(1);
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    ASSERT_EQ(runs, 1);
+    ASSERT_EQ(requested.imagePaths.size(), 1);
+    EXPECT_EQ(requested.imagePaths.first(),
+              sceneExtract + QStringLiteral("/courtyard/images/DSC_0002.jpg"))
+            << "Run must reconstruct the image selected in the candidate "
+               "list";
+    dialog.setRunning(true);
+    EXPECT_EQ(imageList->currentRow(), 1)
+            << "Starting a monocular run must not reset the selection to "
+               "frame 0";
+    dialog.setRunning(false);
+    imageList->setCurrentRow(2);
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    ASSERT_EQ(runs, 2);
+    ASSERT_EQ(requested.imagePaths.size(), 1);
+    EXPECT_EQ(requested.imagePaths.first(),
+              sceneExtract + QStringLiteral("/courtyard/images/DSC_0003.jpg"))
+            << "Changing the selection must change the monocular input";
+    EXPECT_FALSE(hasError(console.messages))
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+
+    list->setCurrentRow(0);
+    EXPECT_TRUE(anchor->isEnabled())
+            << "Posed pages must restore the reference-frame anchor";
+    EXPECT_TRUE(refEdit->isEnabled());
     dialog.close();
 }
 

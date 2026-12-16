@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Official MapAnything preprocessing over borrowed views. Zero third-party
+// Official MultiViewRecon preprocessing over borrowed views. Zero third-party
 // image dependencies: the resize is the in-tree separable Catmull-Rom
 // resampler below (same Keys a=-0.5 kernel family as the upstream stb
 // smoke path; the bit-exact parity anchor stays the --bin f32 feed).

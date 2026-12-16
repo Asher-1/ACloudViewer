@@ -24,8 +24,10 @@ struct MultiViewReconViewResult {
     QImage depthImage;  // colorized (turbo) depth raster, CROPPED to the
                         // view's valid (pre-pad) rect
     QImage confImage;   // colorized normalized-confidence raster, same crop
-    QImage maskImage;   // grayscale validity mask (255 = in-mask), mapanything
-                        // architecture only, same crop
+    QImage maskImage;  // grayscale validity mask (255 = in-mask), mapanything /
+                       // MoGe architecture only, same crop
+    QImage normalImage;  // camera-frame normal map (RGB, n*0.5+0.5 encoded;
+                         // black outside the mask), MoGe-3 only, same crop
     QVector<float> depthMap;
     int width = 0;
     int height = 0;
@@ -59,6 +61,12 @@ struct MultiViewReconResult {
     int camHeight = 0;
     QVector<float> camPoses16;  // viewCount * 16
     QVector<float> camFocalPx;  // viewCount
+
+    // Per-view pinhole intrinsics [viewCount * 4] = (fx, fy, cx, cy) in
+    // PIXELS of the dense result grid; empty when the architecture publishes
+    // none. Pose-less MoGe-2/MoGe-3 publish them directly (their camera
+    // folder is absent because there is no pose). Exported as cloud metadata.
+    QVector<float> intrinsics;
 
     // mapanything architecture: metric scale factor the predicted local
     // geometry must be multiplied by to become metric.
@@ -145,6 +153,13 @@ public:
         QString device = QStringLiteral("auto");
         int imageSize = 0;  // 0 = checkpoint default
         QString resizeMode = QStringLiteral("balanced");
+        // MoGe-2/MoGe-3 only: head-output resize target (0 = preprocessing
+        // grid; upstream vggt-cli --out-size H W). outSizeOriginal resolves the
+        // pair from the first input image's dimensions (the official model
+        // target).
+        int outHeight = 0;
+        int outWidth = 0;
+        bool outSizeOriginal = false;
         bool addPointCloud = true;
         bool addDepthRasters = true;
         bool addPerViewClouds = false;  // large: one entity per view

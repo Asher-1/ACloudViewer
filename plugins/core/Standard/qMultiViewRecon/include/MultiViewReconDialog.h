@@ -57,6 +57,9 @@ struct MultiViewReconPanel {
     QWidget* customModelRow = nullptr;
     QSpinBox* imageSizeSpin = nullptr;  // 0 = checkpoint default
     QComboBox* resizeModeCombo = nullptr;
+    // MoGe-2/MoGe-3 page only (nullptr otherwise): head-output resize to the
+    // original input image dimensions (upstream --out-size H W).
+    QCheckBox* outSizeOriginalCheck = nullptr;
     QCheckBox* addPointCloudCheck = nullptr;
     QCheckBox* addDepthCheck = nullptr;
     QCheckBox* addPerViewCheck = nullptr;
@@ -101,6 +104,8 @@ public:
         QString device = QStringLiteral("auto");
         int imageSize = 0;
         QString resizeMode = QStringLiteral("balanced");
+        bool outSizeOriginal =
+                false;  // MoGe head output -> original image size
         bool addPointCloud = true;
         bool addDepthRasters = true;
         bool addPerViewClouds = false;
@@ -211,6 +216,10 @@ private:
                             const QString& keepFilename = QString());
     /** Show/hide the custom-GGUF row of one panel (custom combo entry). */
     void applyModelRowVisibility(MultiViewReconPanel& panel);
+    /** Enable/disable camera-pose-dependent controls (anchor, bundle
+     *  adjustment, reference cameras) and confidence for the active
+     *  page. */
+    void syncArchitectureControls();
     void updatePreview();
     /** Show the shared video playback widget (scrubbable seek slider +
      *  playback) when the active page is pi4 in Video mode with an existing
@@ -230,6 +239,10 @@ private:
     QStringList resolveInputPaths() const;
     /** Fill the shared input list from a multi-view-recon test-data scene. */
     bool loadTestDataScene(ecvTestDataRepository::Dataset kind);
+    /** Enters the shared test-data download/extract state and shows the
+     *  busy progress UI immediately (pulsing bar, status text, Cancel). */
+    void beginTestDataPreparation(ecvTestDataRepository::Dataset kind,
+                                  const QString& logLine);
     /** pi4 example: apply the catalog preset (input Video, tracking on,
      *  query 0, stride, 150 frames) to the pi4 page and, when the official
      *  video is cached, fill its path + preview. Filling never runs the
@@ -239,9 +252,14 @@ private:
     /** Shows the pi4 page (model list row) so its fields are the ones the
      *  user sees being filled. */
     void showPi4Page();
-    /** View cap of the current page: 64 for the stacked-attention
-     *  families, 300 for pi4 (official Space image limit). */
+    /** Candidate-list cap of the current page: 64 for the stacked-attention
+     *  and monocular MoGe-2/MoGe-3 pages (the monocular pages keep the whole
+     *  scene so any frame can be selected; Run infers the selected image),
+     *  300 for pi4 (official Space image limit). */
     int viewCap() const;
+    /** True when the active page is a single-image (monocular) MoGe model:
+     *  Run feeds the list's selected image instead of the whole list. */
+    bool isMonocularPage() const;
 
     MultiViewReconPanel* currentPanel() const;
     /** The pi4 page (the only panel carrying the Pi4 Space controls). */
@@ -263,6 +281,7 @@ private:
     QVector<MultiViewReconPanel> m_panels;
 
     // Shared input block.
+    QLabel* m_inputLabel = nullptr;
     QListWidget* m_imageList = nullptr;
     QCheckBox* m_referenceFrameCheck = nullptr;
     QCheckBox* m_bundleAdjustCheck = nullptr;
@@ -303,6 +322,8 @@ private:
     ecvMainAppInterface* m_app = nullptr;
 
     bool m_downloadInProgress = false;
+    bool m_downloadCancelled = false;
+    QString m_downloadFilename;
     bool m_taskRunning = false;
     QString m_pendingAfterDownload;  // model path to run once downloaded
     QString m_lastTaskError;

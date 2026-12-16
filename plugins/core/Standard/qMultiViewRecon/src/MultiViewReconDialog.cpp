@@ -8,7 +8,9 @@
 #include "MultiViewReconDialog.h"
 
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -119,12 +121,31 @@ QString MultiViewReconDialog::modelCacheDir() {
 void MultiViewReconDialog::setupUi() {
     resize(1080, 720);
     m_downloader = new ecvModelDownloader(this);
+    // Wire the downloader once at construction (same contract as qDA3): a
+    // per-download connect/disconnect risks missing the first progress burst
+    // and left the dialog with no visible download state until the first
+    // callback.
+    connect(m_downloader, &ecvModelDownloader::progress, this,
+            &MultiViewReconDialog::onModelDownloadProgress);
+    connect(m_downloader, &ecvModelDownloader::logMessage, this,
+            &MultiViewReconDialog::onModelDownloadLog);
+    connect(m_downloader, &ecvModelDownloader::finished, this,
+            &MultiViewReconDialog::onModelDownloadFinished);
+    connect(this, &QDialog::finished, this, [this] {
+        if (m_downloadInProgress) m_downloadCancelled = true;
+        m_testDataBusy = false;
+        m_pendingPi4Example = -1;
+        m_testDataBtn->setEnabled(!m_taskRunning);
+        m_runBtn->setEnabled(!m_taskRunning);
+        m_cancelBtn->setEnabled(m_taskRunning);
+        if (!m_taskRunning) {
+            m_progress->setRange(0, 100);
+            m_progress->setValue(0);
+            m_taskStatusLabel->clear();
+        }
+    });
     connect(this, &QDialog::finished, m_downloader,
             &ecvModelDownloader::cancel);
-    connect(this, &QDialog::finished, this, [this] {
-        m_testDataBusy = false;
-        m_testDataBtn->setEnabled(true);
-    });
 
     auto* rootLayout = new QVBoxLayout(this);
 
@@ -142,6 +163,8 @@ void MultiViewReconDialog::setupUi() {
     globalRow->addWidget(m_threads);
     globalRow->addStretch(1);
     m_downloadLabel = new QLabel(this);
+    m_downloadLabel->setObjectName(
+            QStringLiteral("multiViewReconDownloadLabel"));
     globalRow->addWidget(m_downloadLabel);
     rootLayout->addLayout(globalRow);
 
@@ -164,9 +187,11 @@ void MultiViewReconDialog::setupUi() {
     auto* inputLayout = new QHBoxLayout(inputBox);
     inputLayout->setContentsMargins(0, 0, 0, 0);
     auto* listColumn = new QVBoxLayout();
-    listColumn->addWidget(new QLabel(
-            tr("Multi-view input (%1 views max):").arg(kMaxViews), inputBox));
+    m_inputLabel = new QLabel(
+            tr("Multi-view input (%1 views max):").arg(kMaxViews), inputBox);
+    listColumn->addWidget(m_inputLabel);
     m_imageList = new QListWidget(inputBox);
+    m_imageList->setObjectName(QStringLiteral("multiViewReconImageList"));
     m_imageList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_imageList->setMaximumHeight(140);
     listColumn->addWidget(m_imageList);
@@ -185,6 +210,8 @@ void MultiViewReconDialog::setupUi() {
             new QCheckBox(tr("Anchor to the benchmark frame (scene_meta.json "
                              "beside images/)"),
                           inputBox);
+    m_referenceFrameCheck->setObjectName(
+            QStringLiteral("multiViewReconAnchorRef"));
     m_referenceFrameCheck->setChecked(true);
     m_referenceFrameCheck->setToolTip(
             tr("Optional, for benchmark scenes only; ordinary image sets need "
@@ -208,6 +235,8 @@ void MultiViewReconDialog::setupUi() {
     // solution, and a GPU BA is not automatically faster on small problems.
     m_bundleAdjustCheck = new QCheckBox(
             tr("Bundle-adjust the result (optional, slower)"), inputBox);
+    m_bundleAdjustCheck->setObjectName(
+            QStringLiteral("multiViewReconBundleAdjust"));
     m_bundleAdjustCheck->setChecked(false);
     if (!MultiViewReconBundleAdjust::available()) {
         m_bundleAdjustCheck->setEnabled(false);
@@ -329,8 +358,10 @@ void MultiViewReconDialog::setupUi() {
     // Shared run row + Use-test-data controls.
     auto* runRow = new QHBoxLayout();
     m_runBtn = new QPushButton(tr("Run"), this);
+    m_runBtn->setObjectName(QStringLiteral("multiViewReconRun"));
     m_runBtn->setDefault(true);
     m_cancelBtn = new QPushButton(tr("Cancel"), this);
+    m_cancelBtn->setObjectName(QStringLiteral("multiViewReconCancel"));
     m_cancelBtn->setEnabled(false);
     m_testSceneCombo = new QComboBox(this);
     // No "Use test data:" prefix — the button next to the combo already
@@ -372,10 +403,12 @@ void MultiViewReconDialog::setupUi() {
     // (CVLog → main-window console + session log file); plugins must not
     // host their own log widgets.
     m_progress = new QProgressBar(this);
+    m_progress->setObjectName(QStringLiteral("multiViewReconProgress"));
     m_progress->setRange(0, 100);
     m_progress->setValue(0);
     rootLayout->addWidget(m_progress);
     m_taskStatusLabel = new QLabel(this);
+    m_taskStatusLabel->setObjectName(QStringLiteral("multiViewReconStatus"));
     rootLayout->addWidget(m_taskStatusLabel);
 
     // Repository signals: connected ONCE here — the repository is a
@@ -385,6 +418,27 @@ void MultiViewReconDialog::setupUi() {
     auto& testDataRepo = ecvTestDataRepository::instance();
     connect(&testDataRepo, &ecvTestDataRepository::downloadProgress, this,
             &MultiViewReconDialog::onTestDataProgress);
+    connect(&testDataRepo, &ecvTestDataRepository::extractionProgress, this,
+            [this](int current, int total) {
+                if (!m_testDataBusy || total <= 0) return;
+                if (m_progress->minimum() == m_progress->maximum()) {
+                    m_progress->setRange(0, 100);
+                }
+                const int pct = int(
+                        std::min<qint64>(100, qint64(current) * 100 / total));
+                if (m_progress->value() == pct) return;
+                setProgress(pct, 100);
+                const auto info =
+                        ecvTestDataRepository::getDatasetInfo(m_pendingScene);
+                m_taskStatusLabel->setText(tr("Extracting %1 ... (%2%)")
+                                                   .arg(info.displayName)
+                                                   .arg(pct));
+                // Extraction runs synchronously in the repository; flush paint
+                // events (no user input) so the slow unzip visibly advances
+                // instead of freezing at the last download percentage.
+                QCoreApplication::processEvents(
+                        QEventLoop::ExcludeUserInputEvents);
+            });
     connect(&testDataRepo, &ecvTestDataRepository::downloadLogMessage, this,
             &MultiViewReconDialog::onTestDataLog);
     connect(&testDataRepo, &ecvTestDataRepository::datasetReady, this,
@@ -433,6 +487,20 @@ void MultiViewReconDialog::populatePanels() {
             panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
             panel.resizeModeCombo->addItem(QStringLiteral("square"));
             form->addRow(tr("Resize mode:"), panel.resizeModeCombo);
+            if (MultiViewReconHelpers::isMonocularVariant(variant)) {
+                panel.outSizeOriginalCheck = new QCheckBox(
+                        tr("Resize output to original image size"), panel.page);
+                panel.outSizeOriginalCheck->setObjectName(
+                        QStringLiteral("mapOutSizeOriginal%1").arg(panelTag));
+                panel.outSizeOriginalCheck->setChecked(false);
+                panel.outSizeOriginalCheck->setToolTip(
+                        tr("MoGe-2/MoGe-3 only: resample the model heads "
+                           "to the original input image's width x height "
+                           "(upstream vggt-cli --out-size H W; the official "
+                           "MoGe models do this). Unchecked keeps the "
+                           "patch-aligned preprocessing grid."));
+                form->addRow(QString(), panel.outSizeOriginalCheck);
+            }
         }
 
         panel.addPointCloudCheck = new QCheckBox(
@@ -458,6 +526,8 @@ void MultiViewReconDialog::populatePanels() {
         form->addRow(QString(), panel.addPerViewCheck);
         form->addRow(QString(), panel.responsiveCheck);
         panel.minConfSpin = new QDoubleSpinBox(panel.page);
+        panel.minConfSpin->setObjectName(
+                QStringLiteral("mapMinConf%1").arg(panelTag));
         panel.minConfSpin->setRange(0.0, 0.99);
         panel.minConfSpin->setSingleStep(0.05);
         // 0.67 aligns with the upstream demo default (raw conf >= 3.0 on
@@ -678,10 +748,100 @@ void MultiViewReconDialog::applyModelRowVisibility(MultiViewReconPanel& panel) {
     panel.customModelRow->setVisible(custom);
 }
 
+void MultiViewReconDialog::syncArchitectureControls() {
+    auto* panel = currentPanel();
+    if (panel == nullptr) return;
+    const bool monocular =
+            MultiViewReconHelpers::isMonocularVariant(panel->variant);
+    const bool posed =
+            MultiViewReconHelpers::publishesCameraPoses(panel->variant);
+    auto syncControl = [](QWidget* widget, bool enabled,
+                          const QString& disabledTip) {
+        if (widget == nullptr) return;
+        const char* key = "cvFullToolTip";
+        QVariant full = widget->property(key);
+        if (!full.isValid()) {
+            widget->setProperty(key, widget->toolTip());
+            full = widget->toolTip();
+        }
+        widget->setEnabled(enabled);
+        widget->setToolTip(enabled ? full.toString() : disabledTip);
+    };
+    syncControl(m_referenceFrameCheck, posed,
+                tr("%1 publishes no camera poses, so the benchmark "
+                   "reference-frame anchor (and reference camera centers) does "
+                   "not apply; the result stays in the model's own camera "
+                   "frame.")
+                        .arg(panel->variant));
+    const bool baAvailable = MultiViewReconBundleAdjust::available();
+    syncControl(m_bundleAdjustCheck, baAvailable && posed,
+                baAvailable ? tr("%1 publishes no camera poses; bundle "
+                                 "adjustment needs posed cameras, so it is "
+                                 "unavailable for this model.")
+                                      .arg(panel->variant)
+                            : tr("Unavailable: %1")
+                                      .arg(QString::fromLatin1(
+                                              MultiViewReconBundleAdjust::
+                                                      unavailableReason())));
+    syncControl(m_refImagesEdit, posed,
+                tr("%1 publishes no camera poses; reference camera centers "
+                   "cannot anchor it.")
+                        .arg(panel->variant));
+    if (m_refCoordsCombo != nullptr) {
+        const char* key = "cvFullToolTip";
+        if (!m_refCoordsCombo->property(key).isValid()) {
+            m_refCoordsCombo->setProperty(key, m_refCoordsCombo->toolTip());
+        }
+        m_refCoordsCombo->setEnabled(posed);
+        m_refCoordsCombo->setToolTip(
+                posed ? m_refCoordsCombo->property(key).toString()
+                      : tr("%1 publishes no camera poses; reference camera "
+                           "centers cannot anchor it.")
+                                .arg(panel->variant));
+    }
+    if (panel->minConfSpin != nullptr) {
+        if (monocular) {
+            panel->minConfSpin->setEnabled(false);
+            panel->minConfSpin->setToolTip(
+                    tr("MoGe-2/MoGe-3 publish no confidence map; validity is "
+                       "the binary mask (sigmoid > 0.5, plus the depth > 0 "
+                       "gate on MoGe-3), so the confidence floor does not "
+                       "apply."));
+        } else {
+            panel->minConfSpin->setEnabled(true);
+            MultiViewReconModelEntry entry;
+            if (MultiViewReconHelpers::findModelByFilename(
+                        panel->modelCombo != nullptr
+                                ? panel->modelCombo->currentData().toString()
+                                : QString(),
+                        &entry) &&
+                entry.confFilter == QStringLiteral("percentile")) {
+                panel->minConfSpin->setToolTip(
+                        tr("Confidence percentile (official MapAnything "
+                           "semantics): drops the lowest N percent of "
+                           "confidences before fusion."));
+            } else {
+                panel->minConfSpin->setToolTip(
+                        tr("Normalized confidence floor in [0,1), "
+                           "family-unified: sigmoid(logit) for the pi3 "
+                           "family, the published probability for pi4, "
+                           "(conf-1)/conf for the 1+exp families."));
+            }
+        }
+    }
+}
+
 int MultiViewReconDialog::viewCap() const {
     auto* panel = currentPanel();
-    return panel != nullptr && panel->inputTypeCombo != nullptr ? kPi4ViewCap
-                                                                : kMaxViews;
+    if (panel == nullptr) return kMaxViews;
+    if (panel->inputTypeCombo != nullptr) return kPi4ViewCap;
+    return kMaxViews;
+}
+
+bool MultiViewReconDialog::isMonocularPage() const {
+    auto* panel = currentPanel();
+    return panel != nullptr &&
+           MultiViewReconHelpers::isMonocularVariant(panel->variant);
 }
 
 MultiViewReconPanel* MultiViewReconDialog::pi4Panel() const {
@@ -786,17 +946,13 @@ bool MultiViewReconDialog::applyPi4Example(int index) {
         // Shared preparation chain (download -> extract); datasetReady
         // settles it and the fill resumes there. A cache miss is not an
         // error, and filling never runs the model (Run is explicit).
-        if (m_testDataBusy) {
-            appendLog(
-                    tr("[Warning] A test-data download is already in "
-                       "progress."));
+        if (m_testDataBusy || m_downloadInProgress) {
+            appendLog(tr("[Warning] A download is already in progress."));
             return false;
         }
-        m_testDataBusy = true;
-        m_pendingScene = Dataset::Pi4Examples;
         m_pendingPi4Example = index;
-        m_testDataBtn->setEnabled(false);
-        appendLog(
+        beginTestDataPreparation(
+                Dataset::Pi4Examples,
                 tr("[MultiViewRecon] Preparing the official Pi4 example "
                    "videos (download/extract as needed)..."));
         ecvTestDataRepository::instance().ensureDatasetReady(
@@ -883,6 +1039,7 @@ void MultiViewReconDialog::onModelComboChanged(int index) {
                        "(conf-1)/conf for the 1+exp families."));
         }
     }
+    syncArchitectureControls();
 }
 
 void MultiViewReconDialog::onBrowseCustomModel() {
@@ -923,16 +1080,27 @@ QStringList MultiViewReconDialog::resolveInputPaths() const {
 }
 
 void MultiViewReconDialog::onRun() {
-    if (m_taskRunning) return;
+    if (m_taskRunning || m_testDataBusy || m_downloadInProgress) return;
     if (!ensureModelAvailable()) return;
     auto* panel = currentPanel();
     const bool pi4 = panel != nullptr && panel->inputTypeCombo != nullptr;
     const bool pi4Video = pi4 && panel->inputTypeCombo->currentIndex() == 0;
+    const bool monocular = isMonocularPage();
     if (pi4Video && panel->videoPath->text().trimmed().isEmpty()) {
         appendLog(tr("[Error] Upload a video or select an example first."));
         return;
     }
-    QStringList paths = resolveInputPaths();
+    // MoGe-2/MoGe-3 are single-image models: the list keeps the whole scene
+    // so any frame can be selected, and Run feeds exactly the selected one.
+    auto collectInputPaths = [this, monocular]() -> QStringList {
+        if (!monocular) return resolveInputPaths();
+        QListWidgetItem* item = m_imageList->currentItem();
+        if (item == nullptr && m_imageList->count() > 0) {
+            item = m_imageList->item(0);
+        }
+        return item != nullptr ? QStringList{item->text()} : QStringList();
+    };
+    QStringList paths = collectInputPaths();
     if (paths.isEmpty() && !pi4Video) {
         // Chain completion: a selected test scene that is already on disk
         // (downloaded + extracted) fills the view list automatically
@@ -943,7 +1111,7 @@ void MultiViewReconDialog::onRun() {
             ecvTestDataRepository::instance().isDatasetAvailable(
                     kSceneKinds[sceneIndex]) &&
             loadTestDataScene(kSceneKinds[sceneIndex])) {
-            paths = resolveInputPaths();
+            paths = collectInputPaths();
         }
     }
     if (!pi4Video && paths.isEmpty()) {
@@ -980,17 +1148,24 @@ void MultiViewReconDialog::onRun() {
             panel->resizeModeCombo != nullptr
                     ? panel->resizeModeCombo->currentText()
                     : QString::fromLatin1(MultiViewReconWorker::kPi4ResizeMode);
+    s.outSizeOriginal = panel->outSizeOriginalCheck != nullptr &&
+                        panel->outSizeOriginalCheck->isChecked();
     s.addPointCloud = panel->addPointCloudCheck->isChecked();
     s.addDepthRasters = panel->addDepthCheck->isChecked();
     s.addPerViewClouds = panel->addPerViewCheck->isChecked();
     s.responsiveStreaming = panel->responsiveCheck->isChecked();
     s.minConf = (float)panel->minConfSpin->value();
-    s.anchorToReferenceFrame = m_referenceFrameCheck->isChecked();
+    s.anchorToReferenceFrame = m_referenceFrameCheck != nullptr &&
+                               m_referenceFrameCheck->isEnabled() &&
+                               m_referenceFrameCheck->isChecked();
     s.bundleAdjust = m_bundleAdjustCheck != nullptr &&
                      m_bundleAdjustCheck->isEnabled() &&
                      m_bundleAdjustCheck->isChecked();
-    s.refImagesPath = m_refImagesEdit->text().trimmed();
-    s.refIsGps = m_refCoordsCombo->currentIndex() == 1;
+    const bool refEnabled =
+            m_refImagesEdit != nullptr && m_refImagesEdit->isEnabled();
+    s.refImagesPath =
+            refEnabled ? m_refImagesEdit->text().trimmed() : QString();
+    s.refIsGps = refEnabled && m_refCoordsCombo->currentIndex() == 1;
     if (!s.refImagesPath.isEmpty() && !QFileInfo::exists(s.refImagesPath)) {
         appendLog(tr("[Error] Reference cameras file not found: %1")
                           .arg(s.refImagesPath));
@@ -1023,8 +1198,19 @@ void MultiViewReconDialog::onRun() {
 }
 
 void MultiViewReconDialog::onCancel() {
-    m_testDataBusy = false;
-    m_testDataBtn->setEnabled(true);
+    if (m_testDataBusy) {
+        m_testDataBusy = false;
+        m_pendingPi4Example = -1;
+        m_testDataBtn->setEnabled(!m_taskRunning);
+        m_runBtn->setEnabled(!m_taskRunning);
+        m_cancelBtn->setEnabled(m_taskRunning);
+        m_progress->setRange(0, 100);
+        m_progress->setValue(0);
+        m_taskStatusLabel->clear();
+        ecvTestDataRepository::instance().cancelDownload();
+        appendLog(tr("[MultiViewRecon] Test-data preparation cancelled."));
+        return;
+    }
     if (m_downloadInProgress) {
         cancelDownload();
         return;
@@ -1200,7 +1386,21 @@ bool MultiViewReconDialog::ensureModelAvailable() {
 void MultiViewReconDialog::startDownload(
         const MultiViewReconModelEntry& model) {
     m_downloadInProgress = true;
+    m_downloadCancelled = false;
+    m_downloadFilename = model.filename;
     m_runBtn->setEnabled(false);
+    m_testDataBtn->setEnabled(false);
+    m_cancelBtn->setEnabled(true);
+    // Show an unmistakable download state immediately: the native transport
+    // reports its first usable byte count only after the HTTP headers arrive,
+    // so waiting for the first progress callback left the dialog looking
+    // idle while the checkpoint transfer was already running (pulsing bar +
+    // filename + enabled Cancel).
+    m_downloadLabel->setText(tr("Downloading %1 ...").arg(model.filename));
+    m_downloadLabel->setVisible(true);
+    m_progress->setRange(0, 0);  // busy indicator until Content-Length is known
+    m_progress->setTextVisible(true);
+    m_taskStatusLabel->setText(tr("Downloading %1 ...").arg(model.filename));
     ecvModelDownloader::Request request;
     request.url = model.downloadUrl;
     request.destPath = modelCacheDir() + QStringLiteral("/") + model.filename;
@@ -1210,16 +1410,11 @@ void MultiViewReconDialog::startDownload(
             ecvAssetIntegrity::PinnedDigest(model.filename)};
     request.ingestExactSize =
             request.contentAnchor.digestHex.isEmpty() ? model.sizeBytes : 0;
-    connect(m_downloader, &ecvModelDownloader::progress, this,
-            &MultiViewReconDialog::onModelDownloadProgress);
-    connect(m_downloader, &ecvModelDownloader::logMessage, this,
-            &MultiViewReconDialog::onModelDownloadLog);
-    connect(m_downloader, &ecvModelDownloader::finished, this,
-            &MultiViewReconDialog::onModelDownloadFinished);
     m_downloader->download(request);
 }
 
 void MultiViewReconDialog::cancelDownload() {
+    if (m_downloadInProgress) m_downloadCancelled = true;
     if (m_downloader != nullptr) m_downloader->cancel();
 }
 
@@ -1227,8 +1422,18 @@ void MultiViewReconDialog::onModelDownloadProgress(qint64 received,
                                                    qint64 total) {
     m_downloadLabel->setText(
             ecvModelDownloader::formatDownloadProgress(received, total));
-    const int percent = total > 0 ? int(received * 100 / total) : 0;
-    setProgress(percent, 100);
+    if (total > 0) {
+        if (m_progress->minimum() == m_progress->maximum()) {
+            m_progress->setRange(0, 100);
+        }
+        const int percent = int(std::min<qint64>(100, received * 100 / total));
+        setProgress(percent, 100);
+        if (!m_downloadFilename.isEmpty()) {
+            m_taskStatusLabel->setText(tr("Downloading %1 — %2%")
+                                               .arg(m_downloadFilename)
+                                               .arg(percent));
+        }
+    }
 }
 
 void MultiViewReconDialog::onModelDownloadLog(const QString& msg) {
@@ -1238,11 +1443,22 @@ void MultiViewReconDialog::onModelDownloadLog(const QString& msg) {
 void MultiViewReconDialog::onModelDownloadFinished(bool ok,
                                                    const QString& destPath) {
     m_downloadInProgress = false;
-    m_runBtn->setEnabled(true);
+    const bool cancelled = m_downloadCancelled;
+    m_downloadCancelled = false;
+    m_downloadFilename.clear();
+    m_runBtn->setEnabled(!m_taskRunning && !m_testDataBusy);
+    m_testDataBtn->setEnabled(!m_taskRunning && !m_testDataBusy);
+    m_cancelBtn->setEnabled(m_taskRunning || m_testDataBusy);
     m_downloadLabel->clear();
-    disconnect(m_downloader, nullptr, this, nullptr);
+    m_progress->setRange(0, 100);
+    m_progress->setValue(0);
+    m_taskStatusLabel->clear();
     if (!ok) {
-        appendLog(tr("[Error] Model download failed: %1").arg(destPath));
+        if (cancelled) {
+            appendLog(tr("[MultiViewRecon] Model download cancelled."));
+        } else {
+            appendLog(tr("[Error] Model download failed: %1").arg(destPath));
+        }
         m_pendingAfterDownload.clear();
         return;
     }
@@ -1258,6 +1474,16 @@ void MultiViewReconDialog::onModelPageChanged(int row) {
             (int)(sizeof(kSceneKinds) / sizeof(kSceneKinds[0])) - 1;
     const bool pi4 = row >= 0 && row < m_panels.size() &&
                      m_panels[row].inputTypeCombo != nullptr;
+    if (m_inputLabel != nullptr) {
+        const bool monocular = row >= 0 && row < m_panels.size() &&
+                               MultiViewReconHelpers::isMonocularVariant(
+                                       m_panels[row].variant);
+        m_inputLabel->setText(
+                monocular ? tr("Input image (select one image from the list; "
+                               "this monocular model runs the selected image):")
+                          : tr("Multi-view input (%1 views max):")
+                                    .arg(viewCap()));
+    }
     if (pi4) {
         if (m_testSceneCombo->currentIndex() != pi4SceneRow) {
             m_lastImageSceneIndex = m_testSceneCombo->currentIndex();
@@ -1266,14 +1492,13 @@ void MultiViewReconDialog::onModelPageChanged(int row) {
     } else if (m_testSceneCombo->currentIndex() == pi4SceneRow) {
         m_testSceneCombo->setCurrentIndex(m_lastImageSceneIndex);
     }
+    syncArchitectureControls();
     syncVideoPreview();
 }
 
 void MultiViewReconDialog::onUseTestData() {
-    if (m_testDataBusy) {
-        appendLog(
-                tr("[Warning] A test-data download is already in "
-                   "progress."));
+    if (m_testDataBusy || m_downloadInProgress) {
+        appendLog(tr("[Warning] A download is already in progress."));
         return;
     }
     const int index = m_testSceneCombo->currentIndex();
@@ -1297,14 +1522,29 @@ void MultiViewReconDialog::onUseTestData() {
     // Single-call chain: the shared repository owns the download→extract
     // state machine and settles through datasetReady (onTestDataReady then
     // fills the view list). No per-plugin ordering to get wrong.
+    m_pendingPi4Example = -1;
+    const auto info = ecvTestDataRepository::getDatasetInfo(kind);
+    beginTestDataPreparation(
+            kind, tr("[MultiViewRecon] Preparing the official test scene "
+                     "'%1' (download/extract as needed)...")
+                          .arg(info.displayName));
+    repo.ensureDatasetReady(kind);
+}
+
+void MultiViewReconDialog::beginTestDataPreparation(Dataset kind,
+                                                    const QString& logLine) {
     m_testDataBusy = true;
     m_pendingScene = kind;
     m_testDataBtn->setEnabled(false);
-    const auto info = ecvTestDataRepository::getDatasetInfo(kind);
-    appendLog(tr("[MultiViewRecon] Preparing the official test scene '%1' "
-                 "(download/extract as needed)...")
-                      .arg(info.displayName));
-    repo.ensureDatasetReady(kind);
+    m_runBtn->setEnabled(false);
+    m_cancelBtn->setEnabled(true);
+    m_progress->setRange(0, 0);  // busy indicator until byte progress arrives
+    m_progress->setTextVisible(true);
+    m_taskStatusLabel->setText(
+            tr("Preparing %1 ...")
+                    .arg(ecvTestDataRepository::getDatasetInfo(kind)
+                                 .displayName));
+    appendLog(logLine);
 }
 
 bool MultiViewReconDialog::loadTestDataScene(Dataset kind) {
@@ -1320,8 +1560,8 @@ bool MultiViewReconDialog::loadTestDataScene(Dataset kind) {
     int added = 0;
     for (const QString& image : images) {
         if (added >= viewCap()) {
-            appendLog(tr("[Warning] Scene has %1 views; keeping the first "
-                         "%2 (view cap).")
+            appendLog(tr("[MultiViewRecon] Test scene has %1 views; keeping "
+                         "the first %2 (view cap).")
                               .arg(images.size())
                               .arg(viewCap()));
             break;
@@ -1341,12 +1581,21 @@ bool MultiViewReconDialog::loadTestDataScene(Dataset kind) {
         panel->inputTypeCombo->setCurrentIndex(1);
     }
     updatePreview();
+    if (panel != nullptr &&
+        MultiViewReconHelpers::isMonocularVariant(panel->variant)) {
+        appendLog(tr("[MultiViewRecon] %1 is monocular: select an image in "
+                     "the list; Run reconstructs the selected image.")
+                          .arg(panel->variant));
+    }
     return true;
 }
 
 void MultiViewReconDialog::onTestDataProgress(int percent,
                                               const QString& statusText) {
     if (!m_testDataBusy) return;
+    if (m_progress->minimum() == m_progress->maximum()) {
+        m_progress->setRange(0, 100);
+    }
     setProgress(percent, 100);
     m_taskStatusLabel->setText(statusText);
 }
@@ -1361,7 +1610,10 @@ void MultiViewReconDialog::onTestDataReady(
     if (!m_testDataBusy || kind != m_pendingScene) return;
     m_testDataBusy = false;
     m_testDataBtn->setEnabled(!m_taskRunning);
-    setProgress(0, 100);
+    m_runBtn->setEnabled(!m_taskRunning);
+    m_cancelBtn->setEnabled(m_taskRunning);
+    m_progress->setRange(0, 100);
+    m_progress->setValue(0);
     m_taskStatusLabel->clear();
     if (!success) {
         appendLog(
@@ -1419,22 +1671,29 @@ void MultiViewReconDialog::setRunning(bool running) {
     // follow the run state). The pi4 video preview is an independent input
     // monitor with its own decode clock — the worker decodes its own frames,
     // so the preview keeps playing/seeking through a run; pausing it here
-    // froze the first frame black with no resume path.
-    m_reconstructionOwnsPreview = running;
+    // froze the first frame black with no resume path. The monocular MoGe
+    // pages run the list's selected image: never let the run takeover move
+    // that selection.
+    const bool monocular = isMonocularPage();
+    m_reconstructionOwnsPreview = running && !monocular;
     m_previewPlayBtn->setEnabled(!running);
     m_previewPauseBtn->setEnabled(true);
     m_previewPrevBtn->setEnabled(!running);
     m_previewResetBtn->setEnabled(true);
     if (running) {
         onPreviewPause();
-        showFrame(0);  // deterministic start: the run walks views in order
+        if (!monocular) {
+            showFrame(0);  // deterministic start: the run walks views in order
+        }
         // Busy indicator: the single forward is one blocking GPU call with
         // no per-frame progress - a pulsing bar reads as "working" instead
         // of a frozen percentage that invites killing the app.
         m_progress->setRange(0, 0);
+        m_taskStatusLabel->setText(tr("Loading GGUF model..."));
     } else {
         m_progress->setRange(0, 100);
         m_progress->setValue(0);
+        m_taskStatusLabel->clear();
     }
 }
 

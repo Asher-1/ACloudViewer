@@ -77,6 +77,19 @@ TEST(MultiViewReconCApiContract, TrackingOptionsClampQueryFrame) {
     aicore_multi_view_recon_options_free(opts);
 }
 
+// MoGe out-size option: null-tolerant; a non-positive pair resets to the
+// default (preprocessing grid) instead of leaving a half-set target.
+TEST(MultiViewReconCApiContract, OutSizeOptionsAreNullSafe) {
+    aicore_multi_view_recon_options_set_out_size(nullptr, 364, 518);
+    auto* opts = aicore_multi_view_recon_options_new();
+    EXPECT_NE(opts, nullptr);
+    aicore_multi_view_recon_options_set_out_size(opts, 0, 0);
+    aicore_multi_view_recon_options_set_out_size(opts, -4, 100);
+    aicore_multi_view_recon_options_set_out_size(opts, 100, 0);
+    aicore_multi_view_recon_options_set_out_size(opts, 364, 518);
+    aicore_multi_view_recon_options_free(opts);
+}
+
 // Tracking accessors are model-free null-safe: an absent context or a
 // context without a tracking result yields nullptr instead of a fault.
 TEST(MultiViewReconCApiContract, NullContextTrackingResults) {

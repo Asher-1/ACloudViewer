@@ -67,9 +67,10 @@ bool finite3(const float* p) {
 }
 
 // Chunk-frame world point of every pixel of one view (H*W*3, NaN = not a
-// cloud pixel: outside the valid rect, out of the mapanything mask, on a
+// cloud pixel: outside the valid rect, out of the model mask, on a
 // depth edge or non-finite). Source per architecture:
 //   dust3r                  -> local points (both views in view1's frame)
+//   moge2 / moge3           -> metric local points (mask filters invalid px)
 //   mapanything / vggt-1b   -> published world points
 //   pi3 / pi3x / pi4        -> local points lifted by the c2w pose (pi4
 //                              already metric: scale folded in upstream)
@@ -93,7 +94,10 @@ bool view_points(const aicore_multi_view_recon_ctx* ctx,
 
     enum { kCopy, kLift, kUnproject } mode;
     const float* src = nullptr;
-    if (arch == "dust3r" && local != nullptr) {
+    if ((arch == "moge2" || arch == "moge3") && local != nullptr) {
+        mode = kCopy;
+        src = local;
+    } else if (arch == "dust3r" && local != nullptr) {
         mode = kCopy;
         src = local;
     } else if (world != nullptr) {
@@ -635,6 +639,17 @@ int run(aicore_multi_view_recon_ctx* ctx,
                 out->focalPx[(size_t)g] = k[0];
                 for (int c = 0; c < 4; ++c)
                     out->intrinsics[(size_t)g * 4 + c] = k[c];
+            }
+            if (!posed) {
+                // Monocular MoGe-2/MoGe-3 publish pixel intrinsics directly.
+                const float* intr =
+                        aicore_multi_view_recon_result_intrinsics(ctx);
+                if (intr != nullptr) {
+                    const float* k = intr + (size_t)i * 4;
+                    out->focalPx[(size_t)g] = k[0];
+                    for (int c = 0; c < 4; ++c)
+                        out->intrinsics[(size_t)g * 4 + c] = k[c];
+                }
             }
             if (posed) {
                 MultiViewReconGeometry::sim3_apply_c2w(chunk.toGlobal, raw,
