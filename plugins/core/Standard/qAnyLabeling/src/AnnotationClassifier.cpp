@@ -22,14 +22,17 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QIcon>
 #include <QInputDialog>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLineF>
+#include <QLinearGradient>
 #include <QListView>
 #include <QListWidget>
 #include <QMenu>
@@ -40,6 +43,7 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPolygonF>
+#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QRadioButton>
@@ -52,6 +56,7 @@
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -113,9 +118,11 @@ bool classifierIsPoint(const AnnotationShape& shape) {
 // dragging, focuses the selected object and can mask its background.
 class ClassifierPreview final : public QLabel {
 public:
-    explicit ClassifierPreview(QWidget* parent) : QLabel(parent) {
+    explicit ClassifierPreview(QWidget* parent, bool dark)
+        : QLabel(parent), m_dark(dark) {
         setAlignment(Qt::AlignCenter);
-        setMinimumSize(400, 400);
+        setMinimumSize(1, 1);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     }
 
     void setImage(const QImage& image) {
@@ -183,7 +190,22 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QLinearGradient background(frame.topLeft(), frame.bottomRight());
+        QColor top(chatStyle("cls_theme_background_secondary", m_dark));
+        top.setAlpha(220);
+        QColor bottom(chatStyle("cls_theme_surface", m_dark));
+        bottom.setAlpha(180);
+        background.setColorAt(0, top);
+        background.setColorAt(1, bottom);
+        painter.setBrush(background);
+        painter.setPen(QPen(QColor(chatStyle("cls_theme_border", m_dark)), 1));
+        painter.drawRoundedRect(frame, 24, 24);
+        if (m_image.isNull()) return;
         const QRectF target = imageRect();
+        QPainterPath clip;
+        clip.addRoundedRect(m_multitask ? viewportRect() : target, 18, 18);
+        painter.setClipPath(clip);
         const QTransform transform = objectTransform();
         const QPainterPath mask = maskPath(transform);
         if (mask.isEmpty()) {
@@ -197,7 +219,6 @@ protected:
             painter.restore();
         }
         if (m_shapes.isEmpty() || target.isEmpty()) return;
-        painter.setClipRect(target, Qt::IntersectClip);
         for (int index = 0; index < m_shapes.size(); ++index) {
             const AnnotationShape& shape = m_shapes.at(index);
             if (!shape.visible || (m_selected >= 0 && index != m_selected))
@@ -222,6 +243,7 @@ protected:
                 painter.drawEllipse(transform.map(point), 3, 3);
         }
         if (!m_multitask || !m_showLabels || m_selected >= 0) return;
+        painter.setClipping(false);
         // Upstream paint_object_labels: the category tag of every object
         // while "All objects" is selected.
         const QFontMetrics metrics = fontMetrics();
@@ -328,6 +350,7 @@ protected:
     }
 
 private:
+    const bool m_dark;
     // The 10.5 px viewport margin of the upstream image area.
     QRectF viewportRect() const {
         return QRectF(rect()).adjusted(10.5, 10.5, -10.5, -10.5);
@@ -573,7 +596,7 @@ void AnnotationWindow::openImageClassifier() {
     imageContainer->setStyleSheet(style("cls_image_container"));
     auto* imageContainerLayout = new QVBoxLayout(imageContainer);
     imageContainerLayout->setContentsMargins(8, 8, 8, 8);
-    auto* preview = new ClassifierPreview(imageContainer);
+    auto* preview = new ClassifierPreview(imageContainer, dark);
     preview->setObjectName(QStringLiteral("ClassifierPreview"));
     imageContainerLayout->addWidget(preview, 1);
     // Selected categories below the preview; hidden while none is selected.
@@ -625,13 +648,13 @@ void AnnotationWindow::openImageClassifier() {
     // Upstream canvas_adjustment.status_buttons[status].toggled mirrors the
     // canvas-panel check controls onto these buttons.
     if (m_checkStatePass)
-        connect(m_checkStatePass, &QToolButton::toggled, &dialog,
+        connect(m_checkStatePass, &QRadioButton::toggled, &dialog,
                 [statusPassed](bool on) { statusPassed->setChecked(on); });
     if (m_checkStateFail)
-        connect(m_checkStateFail, &QToolButton::toggled, &dialog,
+        connect(m_checkStateFail, &QRadioButton::toggled, &dialog,
                 [statusFailed](bool on) { statusFailed->setChecked(on); });
     if (m_checkStatePending)
-        connect(m_checkStatePending, &QToolButton::toggled, &dialog,
+        connect(m_checkStatePending, &QRadioButton::toggled, &dialog,
                 [statusPending](bool on) { statusPending->setChecked(on); });
     auto* right = new QWidget(splitter);
     auto* layout = new QVBoxLayout(right);
@@ -683,6 +706,7 @@ void AnnotationWindow::openImageClassifier() {
     search->setObjectName(QStringLiteral("ClassifierSearch"));
     search->setPlaceholderText(tr("Search categories..."));
     search->setClearButtonEnabled(true);
+    search->setStyleSheet(style("workspace_dock"));
     categoryRowLayout->addWidget(categoryTitle);
     categoryRowLayout->addWidget(search, 1);
     controls->addWidget(categoryRow, 2, 0, 1, 3);
@@ -931,6 +955,30 @@ void AnnotationWindow::openImageClassifier() {
         }
     };
     std::function<void()> refresh;
+    auto updateFilename = [&]() {
+        if (m_imagePath.isEmpty()) {
+            filename->setText(tr("No image loaded"));
+            return;
+        }
+        QString title = QFileInfo(m_imagePath).fileName();
+        const int row = m_files->currentRow();
+        if (row >= 0 &&
+            m_files->item(row)->data(Qt::UserRole).toString() == m_imagePath)
+            title += QStringLiteral(" (%1/%2)")
+                             .arg(row + 1)
+                             .arg(m_files->count());
+        if (!multitask) {
+            const auto flags =
+                    m_document.value(QStringLiteral("flags")).toObject();
+            const bool labeled = std::any_of(
+                    labels.cbegin(), labels.cend(), [&](const QString& label) {
+                        return flags.value(label).toBool();
+                    });
+            title += labeled ? QStringLiteral(" \u2705")
+                             : QStringLiteral(" \u274c");
+        }
+        filename->setText(title);
+    };
     auto writeFlags = [&]() {
         if (updating || m_imagePath.isEmpty() || m_sidecarBlocked) return;
         QJsonObject flags;
@@ -947,6 +995,7 @@ void AnnotationWindow::openImageClassifier() {
                 selected.append(box->property("category").toString());
         overlay->setText(selected.join(QStringLiteral(", ")));
         overlay->setVisible(!selected.isEmpty());
+        updateFilename();
     };
     auto rebuild = [&]() {
         for (QCheckBox* box : boxes) delete box;
@@ -1283,9 +1332,7 @@ void AnnotationWindow::openImageClassifier() {
         for (QCheckBox* box : boxes)
             box->setChecked(
                     flags.value(box->property("category").toString()).toBool());
-        filename->setText(m_imagePath.isEmpty()
-                                  ? tr("No image loaded")
-                                  : QFileInfo(m_imagePath).fileName());
+        updateFilename();
         preview->setImage(m_image);
         QStringList selected;
         for (const QString& label : labels)
@@ -1488,6 +1535,7 @@ void AnnotationWindow::openImageClassifier() {
     connect(multitaskButton, &QPushButton::toggled, &dialog, [&](bool on) {
         multitask = on;
         applyMode();
+        updateFilename();
         if (on) refreshObjects();
     });
     connect(loadAttributes, &QPushButton::clicked, &dialog, [&]() {
@@ -1558,18 +1606,94 @@ void AnnotationWindow::openImageClassifier() {
     });
     connect(stats, &QPushButton::clicked, &dialog, [&]() {
         QMap<QString, int> counts;
+        for (const QString& label : labels) counts.insert(label, 0);
+        int labeled = 0;
         for (int i = 0; i < m_files->count(); ++i) {
             const QJsonObject flags =
                     readFlags(m_files->item(i)->data(Qt::UserRole).toString());
-            for (const QString& label : labels)
-                if (flags.value(label).toBool()) ++counts[label];
+            bool selected = false;
+            for (auto flag = flags.begin(); flag != flags.end(); ++flag) {
+                if (!flag.value().toBool()) continue;
+                ++counts[flag.key()];
+                selected = true;
+            }
+            if (selected) ++labeled;
         }
-        QStringList lines;
-        for (const QString& label : labels)
-            lines.append(QStringLiteral("%1: %2").arg(label).arg(
-                    counts.value(label)));
-        QMessageBox::information(&dialog, tr("View Statistics"),
-                                 lines.join(QLatin1Char('\n')));
+        const int total = m_files->count();
+        QDialog statistics(&dialog);
+        statistics.setObjectName(QStringLiteral("ClassifierStatisticsDialog"));
+        statistics.setWindowTitle(tr("Dataset Statistics"));
+        statistics.resize(680, 480);
+        auto* layout = new QVBoxLayout(&statistics);
+        auto* cards = new QHBoxLayout;
+        layout->addLayout(cards);
+        const auto card = [&](const QString& title, const QString& value,
+                              const QString& name) {
+            auto* panel = new QFrame(&statistics);
+            panel->setFrameShape(QFrame::StyledPanel);
+            panel->setAutoFillBackground(true);
+            panel->setBackgroundRole(QPalette::AlternateBase);
+            auto* box = new QVBoxLayout(panel);
+            auto* metric = new QLabel(value, panel);
+            metric->setObjectName(name);
+            QFont font = metric->font();
+            font.setBold(true);
+            font.setPointSize(font.pointSize() + 3);
+            metric->setFont(font);
+            metric->setAlignment(Qt::AlignCenter);
+            box->addWidget(metric);
+            auto* caption = new QLabel(title, panel);
+            caption->setAlignment(Qt::AlignCenter);
+            box->addWidget(caption);
+            cards->addWidget(panel);
+        };
+        card(tr("Total Images"), QString::number(total),
+             QStringLiteral("ClassifierStatisticsTotal"));
+        card(tr("Labeled Images"), QString::number(labeled),
+             QStringLiteral("ClassifierStatisticsLabeled"));
+        card(tr("Unlabeled Images"), QString::number(total - labeled),
+             QStringLiteral("ClassifierStatisticsUnlabeled"));
+        card(tr("Completion Rate"),
+             QStringLiteral("%1%").arg(total ? 100.0 * labeled / total : 0, 0,
+                                       'f', 1),
+             QStringLiteral("ClassifierStatisticsCompletion"));
+        auto* table = new QTableWidget(counts.size(), 4, &statistics);
+        table->setObjectName(
+                QStringLiteral("ClassifierStatisticsDistribution"));
+        table->setHorizontalHeaderLabels({tr("Label"), tr("Distribution"),
+                                          tr("Count"), tr("Percentage")});
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(
+                QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setSectionResizeMode(1,
+                                                        QHeaderView::Stretch);
+        QStringList names = counts.keys();
+        std::stable_sort(names.begin(), names.end(),
+                         [&](const QString& a, const QString& b) {
+                             return counts.value(a) > counts.value(b);
+                         });
+        const int maximum =
+                names.isEmpty() ? 1 : std::max(1, counts.value(names.first()));
+        for (int row = 0; row < names.size(); ++row) {
+            const QString& name = names.at(row);
+            const int count = counts.value(name);
+            table->setItem(row, 0, new QTableWidgetItem(name));
+            auto* bar = new QProgressBar(table);
+            bar->setObjectName(QStringLiteral("ClassifierStatisticsBar"));
+            bar->setRange(0, maximum);
+            bar->setValue(count);
+            bar->setTextVisible(false);
+            table->setCellWidget(row, 1, bar);
+            table->setItem(row, 2,
+                           new QTableWidgetItem(QString::number(count)));
+            table->setItem(
+                    row, 3,
+                    new QTableWidgetItem(QStringLiteral("%1%").arg(
+                            labeled ? 100.0 * count / labeled : 0, 0, 'f', 1)));
+        }
+        layout->addWidget(table);
+        statistics.exec();
     });
     connect(exportButton, &QPushButton::clicked, &dialog, [&]() {
         if (!singleLabel) {

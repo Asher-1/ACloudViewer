@@ -296,10 +296,13 @@ struct QuerySplatDecoder::Impl {
                     ggml_get_name(x) ? ggml_get_name(x) : "(anon)",
                     (int)x->ne[0], (int)x->ne[1], (int)x->ne[2], (int)x->ne[3]);
         }
+        // {Cout, kn}
         ggml_tensor* r = ggml_common::mul_mat(
                 ctx, w32, x2,
-                f32_accuracy && ggml_common::to_lower(be.name).rfind(
-                                        "vulkan", 0) == 0);  // {Cout, kn}
+                f32_accuracy &&
+                        (ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
+                                 0 ||
+                         ggml_common::to_lower(be.name).rfind("cuda", 0) == 0));
         ggml_tensor* out = ggml_reshape_4d(ctx, r, w32->ne[1], x->ne[1],
                                            x->ne[2], x->ne[3]);
         if (b) {
@@ -449,7 +452,9 @@ struct QuerySplatDecoder::Impl {
                 ggml_reshape_2d(ctx, w32, w32->ne[0] * w32->ne[1] * w32->ne[2],
                                 w32->ne[3]),
                 f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+                        (ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
+                                 0 ||
+                         ggml_common::to_lower(be.name).rfind("cuda", 0) == 0));
         r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
                             w32->ne[3]);
         return ggml_cont(ctx, ggml_permute(ctx, r, 0, 1, 3, 2));

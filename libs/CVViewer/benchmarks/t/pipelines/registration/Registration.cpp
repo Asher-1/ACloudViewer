@@ -124,25 +124,12 @@ static void BenchmarkICP(benchmark::State& state,
 }
 
 core::Tensor ComputeDirectionVectors(const core::Tensor& positions) {
-    core::Tensor directions = core::Tensor::Empty(
-            positions.GetShape(), positions.GetDtype(), positions.GetDevice());
-    for (int64_t i = 0; i < positions.GetLength(); ++i) {
-        // Compute the norm of the position vector.
-        core::Tensor norm = (positions[i][0] * positions[i][0] +
-                             positions[i][1] * positions[i][1] +
-                             positions[i][2] * positions[i][2])
-                                    .Sqrt();
-
-        // If the norm is zero, set the direction vector to zero.
-        if (norm.Item<float>() == 0.0) {
-            directions[i].Fill(0.0);
-        } else {
-            // Otherwise, compute the direction vector by dividing the position
-            // vector by its norm.
-            directions[i] = positions[i] / norm;
-        }
-    }
-    return directions;
+    core::Tensor norms = (positions * positions).Sum({1}, true).Sqrt();
+    core::Tensor safe_norms = norms.Clone();
+    safe_norms.SetItem(core::TensorKey::IndexTensor(norms.Eq(0.0)),
+                       core::Tensor::Ones({}, positions.GetDtype(),
+                                          positions.GetDevice()));
+    return positions / safe_norms;
 }
 
 static std::tuple<geometry::PointCloud, geometry::PointCloud>
@@ -181,7 +168,7 @@ LoadTensorDopplerPointCloudFromFile(
                         source.GetPointAttr("directions").To(dtype));
 
     target.SetPointPositions(target.GetPointPositions().To(dtype));
-    target.EstimateNormals(normals_search_radius, normals_max_neighbors);
+    target.EstimateNormals(normals_max_neighbors, normals_search_radius);
 
     return std::make_tuple(source, target);
 }

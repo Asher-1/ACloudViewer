@@ -98,15 +98,15 @@ include(CMakeDependentOption)
 # has no effect on compilation, linking or CI.
 option(CMAKE_EXPORT_COMPILE_COMMANDS "Generate compile_commands.json for clangd / language servers" OFF)
 # ACloudViewer build options
+option(BUILD_SPIRULA "Build the Spirula Studio executable (ext_spirula, consumed by the qSpirula plugin)" OFF)
 option(BUILD_SHARED_LIBS "Build shared libraries"                               OFF)
 option(BUILD_EXAMPLES "Build CloudViewer example programs"                      ON )
 option(BUILD_UNIT_TESTS "Build CloudViewer unit tests"                          OFF)
-option(BUILD_BENCHMARKS "Build the micro benchmarks"                            OFF)
+option(BUILD_BENCHMARKS "Build benchmark and acceptance suites"                 OFF)
 option(BUILD_OPENCV "Build the opencv"                                          OFF)
 option(BUILD_PYTHON_MODULE "Build the python module"                            ON )
 option(BUILD_CUDA_MODULE "Build the CUDA module"                                OFF)
 option(BUILD_WITH_CUDA_STATIC     "Build with static CUDA libraries"            ON )
-option(BUILD_SPIRULA "Build the Spirula Studio executable (ext_spirula, consumed by the qSpirula plugin)" OFF)
 option(BUILD_COMMON_CUDA_ARCHS "Build for common CUDA GPUs (for release)"       OFF)
 option(BUILD_CACHED_CUDA_MANAGER "Build the cached CUDA memory manager"         ON )
 option(BUILD_GUI "Builds CloudViewerApp GUI"                                    ON )
@@ -222,6 +222,7 @@ option(ENABLE_AVX512 "Enable AVX-512 instructions (requires compatible CPU)"    
 # AICore: all AICore_* options — see cmake/AICoreOptions.cmake
 include(cmake/AICoreOptions.cmake)
 include(tests/Testing.cmake)
+include(benchmarks/Benchmarks.cmake)
 # Foundation tests must also be discoverable when the AI runtime is disabled.
 if(BUILD_UNIT_TESTS OR AICore_BUILD_TESTS OR VTKENGINE_BUILD_TESTS)
     enable_testing()
@@ -1149,6 +1150,10 @@ install(CODE "MESSAGE(\"${MAIN_APP_NAME}\.${CLOUDVIEWER_VERSION} install success
 # Finalize first-party test build/run groups after every component is known.
 if(BUILD_UNIT_TESTS OR AICore_BUILD_TESTS OR VTKENGINE_BUILD_TESTS)
     add_subdirectory(tests)
+endif()
+
+if(BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
 endif()
 
 # Make compile_commands.json discoverable at the repo root so clangd (and

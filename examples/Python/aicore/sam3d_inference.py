@@ -6,6 +6,7 @@
 # ----------------------------------------------------------------------------
 """Prepare a compatible SAM3D model bundle plus MoGe, generate Gaussians and optionally mesh."""
 
+import argparse
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -22,7 +23,17 @@ def main(argv=None):
     parser = parser_for("sam3d", __doc__)
     parser.add_argument("--precision", choices=("f32", "f16", "q8_0", "q4_k"))
     parser.add_argument(
-        "--mask", help="Optional grayscale mask image; same size as input")
+        "--mask",
+        action="append",
+        help="Optional grayscale mask image; same size as input")
+    parser.add_argument(
+        '--remove-background',
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help='Build a binary foreground mask with the shared RMBG model')
+    parser.add_argument(
+        '--rmbg-model',
+        help='RMBG asset ID or filename; defaults to its recommended model')
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--ss-steps", type=int, default=25)
     parser.add_argument("--slat-steps", type=int, default=25)
@@ -46,9 +57,16 @@ def main(argv=None):
         help="Explicit cross-backend Philox sampling grid; 0 uses native default"
     )
     parser.add_argument("--disable-moge-cache", action="store_true")
+    parser.add_argument('--assemble-scene', action='store_true')
+    parser.add_argument('--no-normalize', action='store_true')
     args = parser.parse_args(argv)
+    if args.assemble_scene or (args.mask and len(args.mask) > 1):
+        args.assemble_scene = True
+        args.scene_attributes = True
     if args.philox_blocks < 0:
         parser.error("--philox-blocks must be nonnegative")
+    if args.pbr and args.assemble_scene:
+        parser.error("PBR export supports one object per run")
     if args.pbr and (not args.output_dir or args.no_mesh):
         parser.error("--pbr requires --output-dir and mesh decoding")
     recipe = select_recipe(parser, args, "sam3d")
@@ -66,9 +84,32 @@ def main(argv=None):
     precision = args.precision or recipe.get("options", {}).get(
         "precision", "f16")
     paths = input_paths(args, recipe)
-    mask = np.asarray(cv.io.read_image(args.mask)) if args.mask else None
-    if mask is not None:
-        mask = np.ascontiguousarray(mask.squeeze(), dtype=np.uint8)
+    if args.assemble_scene and len(paths) != 1:
+        parser.error('--assemble-scene requires one source image')
+    masks = [
+        np.ascontiguousarray(np.asarray(cv.io.read_image(path)).squeeze(),
+                             dtype=np.uint8) for path in (args.mask or [])
+    ]
+    masks = masks or [None]
+    foreground = {}
+    if args.remove_background and not args.mask:
+        rmbg_recipe = next(row for row in cv.aicore.example_catalog()
+                           if row['task'] == 'rmbg' and row['default'])
+        rmbg_model = cv.aicore.prepare_model(
+            args.rmbg_model or rmbg_recipe['models']['model_path'],
+            args.data_root)
+        # Release the matting session before loading the SAM3D bundle.
+        with cv.aicore.RmbgSession(rmbg_model,
+                                   device=args.device,
+                                   threads=args.threads) as matting:
+            for path in paths:
+                image = read_image(path)
+                alpha = np.asarray(matting.infer(image).alpha)
+                if alpha.shape != image.shape[:2]:
+                    raise ValueError(
+                        'RMBG alpha must match the source image size')
+                foreground[path] = np.ascontiguousarray(alpha > 0,
+                                                        dtype=np.uint8) * 255
     with cv.aicore.Sam3DSession(
             directories.pop(),
             device=args.device,
@@ -101,10 +142,16 @@ def main(argv=None):
                 output_ply = str(
                     Path(mkdtemp(prefix="sam3d-pbr-", dir=root)) /
                     "gaussians.ply")
-            result = session.generate(image,
-                                      mask=mask,
-                                      decode_mesh=not args.no_mesh,
-                                      output_ply=output_ply)
+            objects = [
+                session.generate(
+                    image,
+                    mask=foreground.get(path) if mask is None else mask,
+                    decode_mesh=not args.no_mesh,
+                    output_ply=output_ply) for mask in masks
+            ]
+            result = (cv.aicore.Sam3DSession.assemble_scene(
+                objects, normalize=not args.no_normalize)
+                      if args.assemble_scene else objects[0])
             show_result(args, recipe, result, [path], [image])
     return 0
 

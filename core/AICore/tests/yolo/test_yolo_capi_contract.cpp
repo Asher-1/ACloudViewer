@@ -8,7 +8,7 @@
 // YOLO C API contract test — fast, no GGUF assets required. Covers ABI,
 // options lifecycle (setters/getters), catalog queries, null guards and the
 // model-free introspection/error paths. Inference itself is exercised by
-// test_yolo_capi_performance (needs AICORE_TEST_YOLO_* assets).
+// bench_yolo_capi_performance (needs AICORE_TEST_YOLO_* assets).
 
 #include <gtest/gtest.h>
 
@@ -479,10 +479,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable), plus one hundred and forty-two pinned source
-    // conversion recipes.
+    // counts must be stable), plus pinned source conversion recipes
+    // (including four original YOLOE segmenters and their BLT text tower).
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    EXPECT_EQ(n_total, 372);
+    EXPECT_EQ(n_total, 377);
     EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
     EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
@@ -492,7 +492,7 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
                     e->download_url != nullptr && e->display_name != nullptr &&
                     e->license_note != nullptr && e->task != nullptr);
     }
-    // Per-role counts: 77 variants x 3 quants, partitioned by role.
+    // Per-role counts include the published variants and source conversions.
     struct RoleCount {
         enum aicore_yolo_model_role role;
         int expected;
@@ -510,8 +510,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
              40},  // Includes YOLOv5s and ResNet50 source F32/F16
             {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
             {AICORE_YOLO_ROLE_WORLD, 24},     // 4 published + 4 source x 3
-            {AICORE_YOLO_ROLE_YOLOE, 30},     // 10 yoloe (incl. -pf) x 3
-            {AICORE_YOLO_ROLE_TEXT, 8},  // 2 text towers x 3 + mclip f16+q8_0
+            {AICORE_YOLO_ROLE_YOLOE,
+             34},  // 10 YOLOE26 (incl. -pf) x 3 + 4 original YOLOE F32
+            {AICORE_YOLO_ROLE_TEXT,
+             9},  // 2 towers x 3 + mclip f16/q8_0 + BLT F32
     };
     int role_sum = 0;
     for (const RoleCount& rc : kRoleCounts) {
@@ -749,6 +751,27 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
             aicore_yolo_model_by_filename("yoloe-26n-seg-f16.gguf");
     EXPECT_TRUE(yoloe != nullptr && yoloe->text_input == 1 &&
                 std::strcmp(yoloe->task, "segment") == 0);
+    for (const char* filename :
+         {"yoloe-11s-seg-source-f32.gguf", "yoloe-11s-seg-pf-source-f32.gguf",
+          "yoloe-v8l-seg-source-f32.gguf",
+          "yoloe-v8l-seg-pf-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_STREQ(entry->filename, filename);
+        EXPECT_STREQ(entry->task, "segment");
+        EXPECT_EQ(entry->text_input, 1);
+        bool in_yoloe_role = false;
+        for (int i = 0; i < aicore_yolo_model_count(AICORE_YOLO_ROLE_YOLOE);
+             ++i)
+            in_yoloe_role |=
+                    aicore_yolo_model_at(i, AICORE_YOLO_ROLE_YOLOE) == entry;
+        EXPECT_TRUE(in_yoloe_role) << filename;
+    }
+    const auto* blt =
+            aicore_yolo_model_by_filename("mobileclip-blt-source-f32.gguf");
+    ASSERT_NE(blt, nullptr);
+    EXPECT_STREQ(blt->task, "text");
+    EXPECT_EQ(blt->text_input, 1);
     const aicore_yolo_model_entry* clip =
             aicore_yolo_model_by_filename("clip-ViT-B-32-f16.gguf");
     EXPECT_TRUE(clip != nullptr && std::strcmp(clip->task, "text") == 0);
@@ -817,6 +840,38 @@ TEST(YoloCApiContract,
     EXPECT_EQ(vr2.task_ok, 0);
 }
 
+TEST(YoloCApiContract, ModelVerificationChecksPinnedSourceConversionSize) {
+    const auto* entry =
+            aicore_yolo_model_by_filename("mobileclip-blt-source-f32.gguf");
+    ASSERT_NE(entry, nullptr);
+    ASSERT_GT(entry->size_bytes, 1u);
+    ASSERT_NE(entry->sha256, nullptr);
+    ASSERT_NE(entry->sha256[0], '\0');
+    const auto directory = std::filesystem::path(testing::TempDir()) /
+                           ("yolo-source-integrity-" +
+                            std::to_string(std::chrono::steady_clock::now()
+                                                   .time_since_epoch()
+                                                   .count()));
+    struct RemoveFixture {
+        std::filesystem::path path;
+        ~RemoveFixture() { std::filesystem::remove_all(path); }
+    } cleanup{directory};
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    const auto file = directory / entry->filename;
+    std::ofstream stream(file, std::ios::binary);
+    stream.put('G');
+    stream.close();
+    ASSERT_TRUE(stream);
+
+    aicore_yolo_verify_report report{};
+    EXPECT_EQ(aicore_yolo_verify_model(file.u8string().c_str(), &report), -1);
+    EXPECT_EQ(report.filename_ok, 1);
+    EXPECT_EQ(report.size_ok, 0);
+    EXPECT_EQ(report.hash_ok, 0);
+    EXPECT_EQ(report.magic_ok, 0);
+    EXPECT_EQ(report.task_ok, 0);
+}
+
 TEST(YoloCApiContract, OwnedCacheAndEmptyContextInfoRelease) {
     // Cache dir / info json.
     char* dir = aicore_yolo_model_cache_dir();
@@ -837,6 +892,9 @@ TEST(YoloCApiContract, VisualPromptsClearAndDropDegenerateBoxes) {
     // ---- YOLOE visual prompts (SAVPE) contract ----
     // Null guards first: every new entry point must tolerate NULL.
     aicore_yolo_options_set_visual_prompts(nullptr, nullptr, 0);
+    EXPECT_EQ(
+            aicore_yolo_options_set_visual_prompt_classes(nullptr, nullptr, 0),
+            0);
     EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(nullptr), 0);
     // A dedicated options struct: the shared one above was already freed.
     aicore_yolo_options* vopts = aicore_yolo_options_new();
@@ -850,6 +908,27 @@ TEST(YoloCApiContract, VisualPromptsClearAndDropDegenerateBoxes) {
                             300.f, 400.f, 500.f, 600.f};
     aicore_yolo_options_set_visual_prompts(vopts, kBoxes, 2);
     EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 2);
+    const int32_t kUnion[] = {0, 0};
+    const int32_t kSeparate[] = {1, 0};
+    const int32_t kMissingClass[] = {0, 2};
+    const int32_t kNegative[] = {-1, 0};
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts, kUnion, 2),
+              1);
+    EXPECT_EQ(
+            aicore_yolo_options_set_visual_prompt_classes(vopts, kSeparate, 2),
+            1);
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts, kUnion, 1),
+              0);
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts,
+                                                            kMissingClass, 2),
+              0);
+    EXPECT_EQ(
+            aicore_yolo_options_set_visual_prompt_classes(vopts, kNegative, 2),
+            0);
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts, nullptr, 2),
+              0);
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts, nullptr, 0),
+              1);
     aicore_yolo_options_set_visual_prompts(vopts, nullptr, 2);
     EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 0);
     aicore_yolo_options_set_visual_prompts(vopts, kBoxes, 2);
@@ -865,6 +944,8 @@ TEST(YoloCApiContract, VisualPromptsClearAndDropDegenerateBoxes) {
     EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 2);
     aicore_yolo_options_set_visual_prompts(vopts, nullptr, 0);
     EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 0);
+    EXPECT_EQ(aicore_yolo_options_set_visual_prompt_classes(vopts, kUnion, 2),
+              0);
 
     aicore_yolo_options_free(vopts);
 }

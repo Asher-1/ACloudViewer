@@ -47,6 +47,23 @@ bool pointCloudCuboidMesh(const QVector<PointCloudCuboid>& boxes,
     if (!output)
         return fail(error, QStringLiteral("Missing cuboid mesh output."));
     QVector<float> faces, edges;
+    const qint64 faceCount =
+            std::count_if(boxes.begin(), boxes.end(),
+                          [selected](const PointCloudCuboid& box) {
+                              return box.id == selected;
+                          }) +
+            (preview ? 1 : 0);
+    const qint64 faceFloats = faceCount * 36 * 7;
+    const qint64 edgeFloats =
+            (qint64(boxes.size()) + (preview ? 1 : 0)) * 24 * 7;
+    if (faceFloats + edgeFloats >
+        std::numeric_limits<int>::max() / sizeof(float))
+        return fail(error, QStringLiteral("Cuboid mesh exceeds the "
+                                          "renderer buffer limit."));
+    faces.reserve(int(faceFloats + edgeFloats));
+    edges.reserve(int(edgeFloats));
+    const QColor defaultColor(QStringLiteral("#64b5f6"));
+    const QColor previewColor(QStringLiteral("#ffd54f"));
     constexpr int faceIndices[6][4] = {{0, 1, 2, 3}, {4, 5, 6, 7},
                                        {0, 1, 5, 4}, {2, 3, 7, 6},
                                        {0, 3, 7, 4}, {1, 2, 6, 5}};
@@ -66,9 +83,9 @@ bool pointCloudCuboidMesh(const QVector<PointCloudCuboid>& boxes,
         const auto& box = creating ? *preview : boxes[n];
         if (!creating && !box.valid(error)) return false;
         const auto corners = box.corners();
-        const QColor color = creating ? QColor("#ffd54f")
-                                      : colors.value(quint16(box.classId),
-                                                     QColor("#64b5f6"));
+        const QColor color =
+                creating ? previewColor
+                         : colors.value(quint16(box.classId), defaultColor);
         const CuboidVector rgb{{color.redF(), color.greenF(), color.blueF()}};
         if (creating || box.id == selected) {
             for (const auto& indices : faceIndices) {
@@ -288,8 +305,11 @@ bool PointCloudCuboid::fromJson(const QJsonObject& j,
                                 PointCloudCuboid* result,
                                 QString* error) {
     if (!result) return false;
-    const QSet<QString> keys{"id",       "class_id", "center", "size",
-                             "rotation", "occluded", "locked"};
+    static const QSet<QString> keys{
+            QStringLiteral("id"),       QStringLiteral("class_id"),
+            QStringLiteral("center"),   QStringLiteral("size"),
+            QStringLiteral("rotation"), QStringLiteral("occluded"),
+            QStringLiteral("locked")};
     for (auto it = j.begin(); it != j.end(); ++it)
         if (!keys.contains(it.key()))
             return fail(error, QStringLiteral("Invalid cuboid fields."));
@@ -345,7 +365,10 @@ bool loadPointCloudCuboids(const QString& path,
                         "Expected version 1 cuboids for this point cloud."));
     QVector<PointCloudCuboid> loaded;
     QSet<int> ids;
-    for (const auto& value : j["cuboids"].toArray()) {
+    const auto entries = j["cuboids"].toArray();
+    loaded.reserve(entries.size());
+    ids.reserve(entries.size());
+    for (const auto& value : entries) {
         PointCloudCuboid b;
         if (!value.isObject() ||
             !PointCloudCuboid::fromJson(value.toObject(), &b, error))
@@ -368,6 +391,7 @@ bool savePointCloudCuboids(const QString& path,
         return fail(error, QStringLiteral("Invalid cuboid output path."));
     QJsonArray entries;
     QSet<int> ids;
+    ids.reserve(boxes.size());
     for (const auto& b : boxes) {
         if (!b.valid(error)) return false;
         if (ids.contains(b.id))

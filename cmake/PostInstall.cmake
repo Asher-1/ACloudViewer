@@ -59,6 +59,8 @@ function(copy_rename_files src_dir src_name dst_dir dst_name)
     )
 endfunction()
 
+include("${CMAKE_CURRENT_LIST_DIR}/GgmlRpathAnchor.cmake")
+
 # macOS: ggml backend MODULE libs (.so) are dlopen'd at runtime and may not
 # be inside the .app bundle after macdeployqt + lib_bundle_app.py runs.
 # Core shared libs (.dylib) may also be missing if lib_bundle_app.py
@@ -100,6 +102,33 @@ function(ensure_ggml_backends_in_app app_frameworks_dir install_lib_dir module_s
     endif()
 endfunction()
 
+# AICore resolves its ggml backend modules from the directory of the loaded
+# libggml (dladdr anchor in core/AICore/src/common/ggml_backend_utils.hpp), so
+# a payload that ships libAICore without libggml and at least one backend
+# module in the same directory starts with an empty device registry: every
+# AICore plugin dialog reports "Auto (CPU)" and no Metal/CUDA/Vulkan. Refuse
+# to build the installer instead of shipping such a bundle.
+function(verify_ggml_runtime_in_app app_frameworks_dir module_suffix)
+    if(NOT IS_DIRECTORY "${app_frameworks_dir}")
+        return()
+    endif()
+    file(GLOB _aicore_libs "${app_frameworks_dir}/libAICore*")
+    if(NOT _aicore_libs)
+        return()
+    endif()
+    file(GLOB _ggml_core "${app_frameworks_dir}/libggml*.dylib")
+    file(GLOB _ggml_modules "${app_frameworks_dir}/libggml-*${module_suffix}")
+    if(NOT _ggml_core OR NOT _ggml_modules)
+        message(FATAL_ERROR
+            "PostInstall: ${app_frameworks_dir} ships libAICore without a usable "
+            "ggml runtime (libggml*.dylib: ${_ggml_core}; "
+            "libggml-*${module_suffix}: ${_ggml_modules}). AICore loads its "
+            "backend modules from the directory of the loaded libggml, so the "
+            "app would start without any accelerator device.")
+    endif()
+    message(STATUS "PostInstall: verified ggml runtime in ${app_frameworks_dir}")
+endfunction()
+
 # 1. Config
 ## update ACloudViewer version and build time
 replace_version_in_file("${CONFIG_FILE_PATH}")
@@ -135,6 +164,12 @@ if (APPLE AND GGML_MODULE_SUFFIX)
     ensure_ggml_backends_in_app(
         "${SOURCE_BIN_PATH}/${MAIN_APP_NAME}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
         "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+    verify_ggml_runtime_in_app(
+        "${MAIN_DEPLOY_PATH}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+        "${GGML_MODULE_SUFFIX}")
+    verify_ggml_rpath_anchor(
+        "${MAIN_DEPLOY_PATH}/${MAIN_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${MAIN_APP_NAME}"
+        "${GGML_MODULE_SUFFIX}")
 endif()
 
 # Spirula Studio executable (BUILD_SPIRULA): on macOS the install step places
@@ -345,6 +380,12 @@ if (${BUILD_GUI} STREQUAL "ON")
         ensure_ggml_backends_in_app(
             "${SOURCE_BIN_PATH}/${CLOUDVIEWER_APP_NAME}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
             "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+        verify_ggml_runtime_in_app(
+            "${CLOUDVIEWER_DEPLOY_PATH}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+            "${GGML_MODULE_SUFFIX}")
+        verify_ggml_rpath_anchor(
+            "${CLOUDVIEWER_DEPLOY_PATH}/${CLOUDVIEWER_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${CLOUDVIEWER_APP_NAME}"
+            "${GGML_MODULE_SUFFIX}")
     endif()
     if ((WIN32 OR UNIX) AND NOT APPLE)
         file(COPY "${SOURCE_BIN_PATH}/${CLOUDVIEWER_APP_NAME}/resources"
@@ -364,6 +405,12 @@ if (${BUILD_RECONSTRUCTION} STREQUAL "ON")
         ensure_ggml_backends_in_app(
             "${SOURCE_BIN_PATH}/${COLMAP_APP_NAME}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
             "${_GGML_SRC_DIR}" "${GGML_MODULE_SUFFIX}")
+        verify_ggml_runtime_in_app(
+            "${COLMAP_DEPLOY_PATH}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/${LIBS_FOLDER_NAME}"
+            "${GGML_MODULE_SUFFIX}")
+        verify_ggml_rpath_anchor(
+            "${COLMAP_DEPLOY_PATH}/${COLMAP_APP_NAME}${APP_EXTENSION}/Contents/MacOS/${COLMAP_APP_NAME}"
+            "${GGML_MODULE_SUFFIX}")
     endif()
 
     if (UNIX AND NOT APPLE)

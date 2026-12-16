@@ -32,6 +32,7 @@
 #include <Logging.h>
 
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -103,6 +104,11 @@ std::string DownloadFromURL(const std::string& url,
     // Resolve path.
     const std::string file_name =
             utility::filesystem::GetFileNameWithoutDirectory(url);
+    if (file_name.empty() || file_name == "." || file_name == ".." ||
+        file_name.find_first_of("/\\") != std::string::npos ||
+        file_name.find('\0') != std::string::npos) {
+        utility::LogError("Invalid download file name.");
+    }
     const std::string file_path = download_dir + "/" + file_name;
     if (!utility::filesystem::DirectoryExists(download_dir)) {
         utility::filesystem::MakeDirectoryHierarchy(download_dir);
@@ -120,49 +126,80 @@ std::string DownloadFromURL(const std::string& url,
     // knows the URL.
     utility::LogInfo("Downloading {}", url);
 
-    // Download.
-    CURL* curl;
-    FILE* fp;
-    CURLcode res;
-    curl = curl_easy_init();
-    if (!curl) {
-        utility::LogError("Failed to initialize CURL.");
+    // Resolve the configured cache root once. Partial downloads must remain
+    // direct children of it, including when a previous .part is a symlink.
+    const auto download_root = std::filesystem::canonical(download_dir);
+    const auto partial = download_root / (file_name + ".part");
+    if (std::filesystem::is_symlink(std::filesystem::symlink_status(partial)) ||
+        std::filesystem::weakly_canonical(partial).parent_path() !=
+                download_root) {
+        utility::LogError("Partial download escapes the download directory.");
     }
-    fp = fopen(file_path.c_str(), "wb");
-    if (!fp) {
-        utility::LogError("Failed to open file {}.", file_path);
-    }
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);  // -L redirection.
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, false);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, false);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteDataCb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
-    res = curl_easy_perform(curl);
-    // Query the final response code (after redirects) before cleanup: an
-    // error page body is not the requested file, so fail fast with a clear
-    // status instead of reporting a confusing MD5 mismatch later.
-    long http_code = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-    curl_easy_cleanup(curl);
-    fclose(fp);
+    const std::string part_path = partial.string();
+    uintmax_t resume_offset = std::filesystem::exists(part_path)
+                                      ? std::filesystem::file_size(part_path)
+                                      : 0;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        CURL* curl = curl_easy_init();
+        if (!curl) {
+            utility::LogError("Failed to initialize CURL.");
+        }
+        FILE* fp = fopen(part_path.c_str(), resume_offset > 0 ? "ab" : "wb");
+        if (!fp) {
+            curl_easy_cleanup(curl);
+            utility::LogError("Failed to open file {}.", part_path);
+        }
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, false);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, false);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteDataCb);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
+        if (resume_offset > 0) {
+            curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE,
+                             static_cast<curl_off_t>(resume_offset));
+        }
+        const CURLcode res = curl_easy_perform(curl);
+        long http_code = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+        curl_easy_cleanup(curl);
+        const int close_status = fclose(fp);
 
-    if (res == CURLE_OK && http_code >= 400) {
-        utility::LogError("Download failed with HTTP status {}.", http_code);
-    }
-
-    if (res == CURLE_OK) {
-        const std::string actual_md5 = GetMD5(file_path);
-        if (actual_md5 == md5) {
-            utility::LogInfo("Downloaded to {}", file_path);
-        } else {
+        if (resume_offset > 0 && (http_code == 416 || http_code == 200)) {
+            std::filesystem::remove(part_path);
+            resume_offset = 0;
+            continue;
+        }
+        if (res == CURLE_OK && http_code >= 400) {
+            // An HTTP error body is not a resumable asset fragment.
+            std::filesystem::remove(part_path);
+            utility::LogError("Download failed with HTTP status {}.",
+                              http_code);
+        }
+        if (res != CURLE_OK) {
+            utility::LogError("Download failed with error code: {}.",
+                              curl_easy_strerror(res));
+        }
+        if (close_status != 0) {
+            utility::LogError("Failed to write file {}.", part_path);
+        }
+        const std::string actual_md5 = GetMD5(part_path);
+        if (actual_md5 != md5) {
+            std::filesystem::remove(part_path);
             utility::LogError(
                     "MD5 mismatch for {}.\n- Expected: {}\n- Actual  : {}",
                     file_path, md5, actual_md5);
         }
-    } else {
-        utility::LogError("Download failed with error code: {}.",
-                          curl_easy_strerror(res));
+#ifdef _WIN32
+        // Windows rename does not replace an existing destination.
+        std::filesystem::remove(file_path);
+#endif
+        std::filesystem::rename(part_path, file_path);
+        utility::LogInfo("Downloaded to {}", file_path);
+        return file_path;
     }
 
     return file_path;

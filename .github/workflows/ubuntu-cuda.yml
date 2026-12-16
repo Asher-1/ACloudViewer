@@ -8,6 +8,10 @@ on:
         description: 'Set to OFF for Release packages.'
         required: false
         default: 'ON'
+      gpu_benchmarks:
+        description: 'Run CUDA/Vulkan model gates on a self-hosted GPU runner.'
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -259,6 +263,23 @@ jobs:
           fi
           docker/docker_test.sh ${TEST_CONFIG}
 
+      - name: Summarize native benchmark trends
+        if: always()
+        run: |
+          for summary in .ci-evidence/benchmarks/docker/*trend-entry.md; do
+            if [[ -f "$summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Upload native benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-cuda-native-benchmarks-${{ matrix.CI_CONFIG }}
+          path: .ci-evidence/benchmarks/docker/
+          if-no-files-found: ignore
+          retention-days: 90
+
       - name: Public Cuda App Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
@@ -268,6 +289,57 @@ jobs:
           prerelease: false
           files: |
             ACloudViewer-*.run
+
+  gpu-benchmarks:
+    name: GPU benchmarks (${{ matrix.backend }})
+    if: github.event_name == 'workflow_dispatch' && inputs.gpu_benchmarks
+    runs-on: [self-hosted, linux, x64, gpu]
+    permissions:
+      contents: read
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        backend: [cuda, vulkan]
+    steps:
+      - uses: actions/checkout@v4
+      # This runner must provision the native build dependencies, CUDA toolkit,
+      # Vulkan SDK/driver and model-cache space. Hosted CUDA builds have no GPU.
+      - name: Configure and build native GPU benchmarks
+        shell: bash
+        run: |
+          cmake -S . -B build-gpu-benchmarks \
+            -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON \
+            -DBUILD_GUI=OFF -DUSE_VTK_BACKEND=OFF -DBUILD_PYTHON_MODULE=OFF \
+            -DBUILD_OPENCV=OFF -DBUILD_RECONSTRUCTION=OFF -DBUILD_EXAMPLES=OFF \
+            -DBUILD_BENCHMARKS=ON -DBUILD_WITH_CONDA=OFF \
+            -DAICore_ENABLED=ON -DAICore_BUILD_TESTS=ON \
+            -DAICore_USE_CUDA=${{ matrix.backend == 'cuda' && 'ON' || 'OFF' }} \
+            -DAICore_USE_VULKAN=${{ matrix.backend == 'vulkan' && 'ON' || 'OFF' }}
+          cmake --build build-gpu-benchmarks --target benchmarks-aicore-gate --parallel 4
+      - name: Run GPU model accuracy and timing gate
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p .ci-evidence/benchmarks/gpu
+          python3 benchmarks/core/runner.py --build build-gpu-benchmarks \
+            --suite aicore --mode gate --backend '${{ matrix.backend }}' \
+            --tasks yolo,rmbg,aliked,lightglue,tagging --jobs 1 --threads 4 \
+            --output .ci-evidence/benchmarks/gpu/${{ matrix.backend }}.json \
+            2>&1 | tee .ci-evidence/benchmarks/gpu/${{ matrix.backend }}.log
+      - name: Upload GPU benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-benchmarks-${{ matrix.backend }}
+          path: |
+            .ci-evidence/benchmarks/gpu/
+            build-gpu-benchmarks/Testing/
+            build-gpu-benchmarks/benchmarks/catalog-*.json
+            build-gpu-benchmarks/benchmarks/runtime-*.json
+          if-no-files-found: warn
+          retention-days: 90
 
   agent-integration:
     name: Agent Integration (${{ matrix.CI_CONFIG }})

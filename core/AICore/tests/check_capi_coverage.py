@@ -20,11 +20,13 @@ import re
 import sys
 
 # Root of the repository (script lives in core/AICore/tests/).
-REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..",
+                                    ".."))
 COVERAGE_TARGET = 95
 
 # Directories whose call sites count as "covered" (tests first).
 CONSUMER_DIRS = [
+    "benchmarks",
     "core/AICore/tests",
     "core/AICore/tools",
     "plugins/core/Standard",
@@ -35,8 +37,9 @@ CONSUMER_DIRS = [
 def code_only(text):
     # Keep token spacing and strip strings and comments; a type or example in
     # documentation is not a declaration or a call.
-    return re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
-                  ' ', text)
+    return re.sub(
+        r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', ' ',
+        text)
 
 
 def api_functions():
@@ -44,9 +47,8 @@ def api_functions():
     for h in glob.glob(f"{REPO}/core/AICore/include/aicore/*_capi.h"):
         with open(h, encoding="utf-8") as f:
             txt = f.read()
-        for m in re.finditer(
-                r"\bAICORE_CAPI\b[^;]*?\b(aicore_[a-z0-9_]+)\s*\(",
-                code_only(txt)):
+        for m in re.finditer(r"\bAICORE_CAPI\b[^;]*?\b(aicore_[a-z0-9_]+)\s*\(",
+                             code_only(txt)):
             funcs.add(m.group(1))
     return funcs
 

@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220301-data/AvocadoModel.glb",
-        "829f96a0a3a7d5556e0a263ea0699217"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220301-data/AvocadoModel.glb",
+            "829f96a0a3a7d5556e0a263ea0699217"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 AvocadoModel::AvocadoModel(const std::string& data_root)
-    : DownloadDataset("AvocadoModel", data_descriptor, data_root) {
+    : DownloadDataset("AvocadoModel", GetDataDescriptor(), data_root) {
     path_ = GetExtractDir() + "/AvocadoModel.glb";
 }
 

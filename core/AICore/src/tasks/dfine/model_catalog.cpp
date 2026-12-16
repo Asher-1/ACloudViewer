@@ -325,9 +325,42 @@ const aicore_dfine_model_entry kModels[] = {
          "RT-DETRv2-OBB-X (DOTA-v1.0)",
          "F32 - local source conversion; acceptance pending",
          "RT-DETR-OBB source; see model card", 0.40f, 0},
+        {"yolox_l-source-f32.gguf", nullptr,
+         "YOLOX-L + DWPose (134-point whole body)", "F32 - local conversion",
+         "Apache-2.0 (YOLOX)", 0.30f, 0},
+        {"dwpose_ll_ucoco_384-source-f32.gguf", nullptr,
+         "DWPose-LL UCOCO 384 (pose stage)", "F32 - local conversion",
+         "Apache-2.0 (DWPose)", 0.30f, 0},
+        {"rtmdet_m_coco_person-source-f32.gguf", nullptr,
+         "RTMDet-M + RTMO-M (COCO-17)", "F32 - local conversion",
+         "Apache-2.0 (RTMDet)", 0.45f, 0},
+        {"rtmo_m-source-f32.gguf", nullptr, "RTMO-M (COCO-17 pose stage)",
+         "F32 - local conversion", "Apache-2.0 (RTMO)", 0.30f, 0},
+        {"clrnet_tusimple_r18-source-f32.gguf", nullptr,
+         "CLRNet TuSimple ResNet-18 (lanes)", "F32 - local conversion",
+         "Apache-2.0 (CLRNet)", 0.40f, 0},
+        {"internimage_l_22kto1k_384-source-f32.gguf", nullptr,
+         "InternImage-L ImageNet-1K (classification)", "F32 - local conversion",
+         "MIT (InternImage)", 0.f, 0},
+        {"chinese_clip_vit_b16_image-source-f32.gguf", nullptr,
+         "Chinese-CLIP ViT-B/16 (image tower)", "F32 - lossless F16 promotion",
+         "MIT (Chinese-CLIP)", 0.f, 0},
+        {"chinese_clip_vit_b16_text-source-f32.gguf", nullptr,
+         "Chinese-CLIP ViT-B/16 (text tower)", "F32 - lossless F16 promotion",
+         "MIT (Chinese-CLIP)", 0.f, 0},
 };
 
 }  // namespace
+
+AICORE_CAPI int aicore_dfine_model_clip_role(const char* filename) {
+    if (!filename) return 0;
+    if (std::strcmp(filename, "chinese_clip_vit_b16_image-source-f32.gguf") ==
+        0)
+        return 1;
+    if (std::strcmp(filename, "chinese_clip_vit_b16_text-source-f32.gguf") == 0)
+        return 2;
+    return 0;
+}
 
 AICORE_CAPI int aicore_dfine_model_count(void) {
     return static_cast<int>(sizeof(kModels) / sizeof(kModels[0]));
@@ -363,4 +396,34 @@ AICORE_CAPI const char* aicore_dfine_model_download_base(void) {
 AICORE_CAPI int aicore_dfine_model_has_oriented_boxes(const char* filename) {
     return aicore_dfine_model_by_filename(filename) &&
            std::strncmp(filename, "rio_detr_", 9) == 0;
+}
+
+AICORE_CAPI const aicore_dfine_pose_pipeline_entry*
+aicore_dfine_pose_pipeline_by_detector(const char* filename) {
+    static const aicore_dfine_pose_pipeline_entry entry = {
+            "yolox_l_dwpose_ucoco-r20230820", "yolox_l-source-f32.gguf",
+            "dwpose_ll_ucoco_384-source-f32.gguf"};
+    static const aicore_dfine_pose_pipeline_entry rtmo = {
+            "rtmdet_m_coco_person_rtmo_m-r20240112",
+            "rtmdet_m_coco_person-source-f32.gguf", "rtmo_m-source-f32.gguf"};
+    if (!filename) return nullptr;
+    if (std::strcmp(filename, entry.detector_filename) == 0) return &entry;
+    return std::strcmp(filename, rtmo.detector_filename) == 0 ? &rtmo : nullptr;
+}
+
+AICORE_CAPI int aicore_dfine_model_is_pose(const char* filename) {
+    return filename &&
+           (std::strcmp(filename, "dwpose_ll_ucoco_384-source-f32.gguf") == 0 ||
+            std::strcmp(filename, "rtmo_m-source-f32.gguf") == 0);
+}
+
+AICORE_CAPI int aicore_dfine_model_is_lane(const char* filename) {
+    return filename &&
+           std::strcmp(filename, "clrnet_tusimple_r18-source-f32.gguf") == 0;
+}
+
+AICORE_CAPI int aicore_dfine_model_is_classification(const char* filename) {
+    return filename &&
+           std::strcmp(filename, "internimage_l_22kto1k_384-source-f32.gguf") ==
+                   0;
 }

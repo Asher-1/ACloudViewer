@@ -33,6 +33,16 @@ void pybind_aicore_lingbot_Lingbot(pybind11::module& ai) {
                 "starts an independent sequence.",
                 py::call_guard<py::gil_scoped_release>());
 
+    lingbot.def_property_readonly("device",
+                                  [](const aicore::LingbotSession& s) {
+                                      py::gil_scoped_release release;
+                                      return s.GetDevice();
+                                  });
+    lingbot.def_static(
+            "device_total_memory", &aicore::LingbotSession::DeviceTotalMemory,
+            "device"_a,
+            "Return total device memory in bytes, or zero if unknown.",
+            py::call_guard<py::gil_scoped_release>());
     bindSessionLifetime(lingbot);
 
     lingbot.def("reset", &aicore::LingbotSession::Reset,
@@ -53,7 +63,8 @@ void pybind_aicore_lingbot_Lingbot(pybind11::module& ai) {
     lingbot.def(
             "infer",
             [](aicore::LingbotSession& session,
-               const std::vector<py::array>& images, py::object sky_masks) {
+               const std::vector<py::array>& images, py::object sky_masks,
+               py::object callback) {
                 std::vector<BorrowedImage> owners;
                 std::vector<aicore_image_view> views;
                 for (auto image : images) {
@@ -80,18 +91,33 @@ void pybind_aicore_lingbot_Lingbot(pybind11::module& ai) {
                     height = static_cast<int>(array.shape(1));
                     width = static_cast<int>(array.shape(2));
                 }
+                std::function<void(const aicore::MultiViewResult&)> frame;
+                if (!callback.is_none()) {
+                    if (!PyCallable_Check(callback.ptr()))
+                        throw py::type_error("frame_callback must be callable");
+                    frame = [&callback](const aicore::MultiViewResult& value) {
+                        py::gil_scoped_acquire acquire;
+                        callback(
+                                py::cast(value, py::return_value_policy::copy));
+                    };
+                }
                 py::gil_scoped_release release;
-                return session.Infer(views, masks, width, height);
+                return session.Infer(views, masks, width, height, frame);
             },
             "images"_a, "sky_masks"_a = py::none(),
+            "frame_callback"_a = py::none(),
             "Continue the current stream with an ordered nonempty sequence "
             "of uint8 gray/RGB/RGBA frames. Frames must share dimensions "
             "after native preprocessing. "
-            "sky_masks optionally supplies processed uint8 keep masks "
-            "(255=keep, 0=sky), consumed once by the native stream. "
+            "sky_masks optionally supplies uint8 keep masks of shape "
+            "(N,H_mask,W_mask) at any positive resolution (nonzero=keep, "
+            "0=sky). AICore resizes and normalizes them, consuming them once. "
             "Return one owned MultiViewResult per frame, with depth, "
             "confidence, intrinsics and world-to-camera "
-            "matrices. Call reset() before an unrelated sequence.");
+            "matrices. frame_callback receives each owned frame result with "
+            "the "
+            "GIL held; exceptions stop inference and propagate to the caller. "
+            "Call reset() before an unrelated sequence.");
 }
 
 }  // namespace cloudViewer

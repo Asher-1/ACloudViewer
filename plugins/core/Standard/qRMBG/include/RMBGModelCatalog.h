@@ -17,7 +17,7 @@
 
 #include "aicore/image_view.h"
 
-/** Result envelope of one RMBG-2.0 background removal. */
+/** Result envelope of one background removal. */
 struct RMBGRunResult {
     QString imagePath;
     QString imageName;

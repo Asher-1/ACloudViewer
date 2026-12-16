@@ -19,6 +19,7 @@
 #include <limits>
 
 #include "PointCloudIcons.h"
+#include "PointCloudWindow.h"
 #include "QtCompat.h"
 
 namespace {
@@ -292,11 +293,17 @@ void PointCloudCuboidView::updateHandleHover(int index) {
 }
 void PointCloudCuboidView::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), QColor("#1d1d1f"));
+    p.fillRect(rect(), Qt::black);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QColor("#9ca6b4"));
     p.drawText(10, 20, m_title);
-    if (!m_document) return;
+    if (!m_document || m_document->frame().points.isEmpty()) {
+        p.setPen(QColor("#cbd2df"));
+        p.drawText(rect(), Qt::AlignCenter,
+                   PointCloudWindow::tr(
+                           "Open a BIN, PLY, or PCD point cloud to begin."));
+        return;
+    }
     const auto* b = selected();
     const auto viewRotation = cuboidRotationMatrix(m_orientation);
     const auto boxRotation =

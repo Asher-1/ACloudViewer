@@ -5166,11 +5166,9 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     std::vector<float> host_cos_qy, host_sin_qy, host_cos_qx, host_sin_qx;
     std::vector<float> host_uv[5];  // pyramid coords {Wl, Hl, 2}
 
-    // graph A: own context / buffer / galloc; inputs live in actx so the
-    // per-frame token upload is a plain tensor_set
+    // Graph A keeps its inputs in actx; compute shares the sequential arena.
     ggml_context* actx = nullptr;
     ggml_backend_buffer_t abuf = nullptr;
-    ggml_gallocr_t agalloc = nullptr;
     ggml_cgraph* graph_a = nullptr;
     ggml_tensor* a_tok = nullptr;    // {C, P, 1} frame tokens
     ggml_tensor* in_eps4 = nullptr;  // {1,1,1,1} 1e-5f for gn_vk (per graph)
@@ -5185,8 +5183,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // runs the static tracker, every spatial block, the decode and the convex
     // upsampling on 8-frame chunks and the cross-view blocks on 64-patch
     // chunks. Each stage below is ONE static graph over ONE chunk; every stage
-    // graph shares a single gallocr (every run re-plans the shared scratch so
-    // the device never holds more than one chunk's intermediates) and the host
+    // graph shares the sequential gallocr (each phase re-plans the scratch so
+    // the device never holds more than one phase's intermediates) and the host
     // loop in run_tracker slices the persistent host state per chunk.
     static constexpr int kTrkFrameChunk = 8;
     static constexpr int kTrkPatchChunk = 64;
@@ -5195,21 +5193,19 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_context* ctx = nullptr;
         ggml_cgraph* graph = nullptr;
         ggml_backend_buffer_t ibuf = nullptr;
-        std::vector<ggml_tensor*> in;     // chunk inputs (set_input)
-        std::vector<ggml_tensor*> out;    // chunk outputs (set_output)
-        std::vector<ggml_tensor*> owned;  // scratch tensors of the last run
-        std::string name;                 // stage tag (logs)
+        std::vector<ggml_tensor*> in;   // chunk inputs (set_input)
+        std::vector<ggml_tensor*> out;  // chunk outputs (set_output)
+        std::string name;               // stage tag (logs)
     };
-    ggml_gallocr_t trk_alloc = nullptr;  // shared by all stage graphs
-    ggml_context* t1ictx = nullptr;      // stage-shared static inputs
+    ggml_cgraph* active_graph = nullptr;
+    std::vector<ggml_tensor*> phase_owned;
+    ggml_context* t1ictx = nullptr;  // stage-shared static inputs
     ggml_backend_buffer_t t1ibuf = nullptr;
-    ggml_tensor* t1_feat = nullptr;   // {64, N+1} rotated features + zero row
+    ggml_tensor* t1_feat = nullptr;   // {64, chunk*Npix+1} features + zero row
     ggml_tensor* t1_ref = nullptr;    // {64, Npix} static reference frame
     ggml_tensor* t1_pos = nullptr;    // {384, Pt, 1} interpolated pos rows
     ggml_tensor* t1_zero2 = nullptr;  // {2, 1} convex sentinel row
-    // the token stream is one host array uploaded per block; every stage
-    // reading it shares these two device buffers instead of owning a copy
-    ggml_tensor* t1_tok = nullptr;   // {384, Pt, S} read by every TB stage
+    // Spatial blocks stage frame chunks from the host token stream.
     ggml_tensor* t1_tokc = nullptr;  // {384, Pt, 8} chunk read by FWk (k >= 1)
     // stage graphs; frame-chunk variant 0 = full 8-frame chunk, 1 = remainder
     TrkStage st_t0[2];  // in: mtok {C,P,Sc} -> out: feat {64, Sc*Npix}
@@ -5217,13 +5213,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // to the chunk's first frame before every T0 run (static offset 0 would
     // re-read frames 0..Sc-1 for every chunk c>0)
     ggml_tensor* trk_t0_img[2] = {nullptr, nullptr};
-    TrkStage st_h0[2];  // per-chunk hidden0 (official 8-frame hidden_conv)
-    // per-chunk feature view of t1_feat for H0; run_tracker re-binds the
-    // offset to the chunk's first slot column before every H0 run
-    ggml_tensor* trk_h0_feat[2] = {nullptr, nullptr};
+    TrkStage st_h0[2];     // per-chunk hidden0 (official 8-frame hidden_conv)
     TrkStage st_fw[6][2];  // FW0 in: hidden, flow, widx[4], wwgt[4]; FWk in:
                            // t1_tokc view -> out: tok (final, mid)
-    TrkStage st_tb[6];     // in: t1_tok -> out: 64-patch chunk parts
+    TrkStage st_tb[6][2];  // in/out: one patch chunk across all frames
     TrkStage st_dec[2];    // in: taps[4], hidden, flow, cidx[9] -> out: 4
     int h2 = 0, w2 = 0, Npix = 0, Ntot = 0, Pt = 0;  // tracking grid sizes
     // persistent host state (official CPU-resident features/hidden/flow),
@@ -5244,7 +5237,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     ggml_context* mmctx = nullptr;
     ggml_cgraph* graph_mm = nullptr;
     ggml_backend_buffer_t mmibuf = nullptr;
-    ggml_gallocr_t mmalloc = nullptr;
     ggml_tensor* mm_img = nullptr;   // {1024,1024,3,1} normalized RGB
     ggml_tensor* mm_mtok = nullptr;  // {1024,P,1} motion tokens per frame
     ggml_tensor* mm_pos = nullptr;   // {256,256,96,1} bicubic pos + tile
@@ -6233,12 +6225,18 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                     st_fw[4][1].graph,
                     st_fw[5][0].graph,
                     st_fw[5][1].graph,
-                    st_tb[0].graph,
-                    st_tb[1].graph,
-                    st_tb[2].graph,
-                    st_tb[3].graph,
-                    st_tb[4].graph,
-                    st_tb[5].graph,
+                    st_tb[0][0].graph,
+                    st_tb[0][1].graph,
+                    st_tb[1][0].graph,
+                    st_tb[1][1].graph,
+                    st_tb[2][0].graph,
+                    st_tb[2][1].graph,
+                    st_tb[3][0].graph,
+                    st_tb[3][1].graph,
+                    st_tb[4][0].graph,
+                    st_tb[4][1].graph,
+                    st_tb[5][0].graph,
+                    st_tb[5][1].graph,
                     st_dec[0].graph,
                     st_dec[1].graph,
             };
@@ -6405,12 +6403,9 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             }
         }
         if (!build_main()) return false;
-        // Tracking grids are FIXED by the input resolution: the static T0/H0/
-        // FW/TB/DEC graphs are built (and their shared scratch buffer sized)
-        // BEFORE the scratch admission, so the free-memory reading and the
-        // op-scratch bound both include the tracker and a device that cannot
-        // hold it is refused before the backbone runs. T0 reads graph A's
-        // coordinate tables (a_uv), so graph A is built first.
+        // All fixed phases execute sequentially and read outputs back before
+        // the next phase. Keep their inputs separate and reserve one shared
+        // compute arena after every graph has been measured.
         const auto build_ta = std::chrono::steady_clock::now();
         if (!build_graph_a()) return false;
         build_ms_a = std::chrono::duration<double, std::milli>(
@@ -6425,7 +6420,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             build_trk_static_tables();
             if (!build_trk_stages()) return false;
         }
-        if (!admit_device_scratch()) return false;
         build_ms = std::chrono::duration<double, std::milli>(
                            std::chrono::steady_clock::now() - build_t0)
                            .count();
@@ -6435,7 +6429,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             build_mm_static_tables();
             if (!build_graph_mm()) return false;
         }
-        return finalize_f16_weights();
+        return finalize_f16_weights() && reserve_phases();
     }
 
     // {W, H, C, N} -> {W+2, H+2, C, N}, edges and corners replicated.
@@ -7022,7 +7016,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                 ggml_backend_get_default_buffer_type(be.handle));
         ibuf = ggml_backend_alloc_ctx_tensors(ictx, be.handle);
         if (!ibuf) return false;
-        if (!alloc_graph("pi4")) return false;
         // static inputs are uploaded once; only in_images changes per run
         ggml_backend_tensor_set(in_mean, m->meta.img_mean, 0,
                                 3 * sizeof(float));
@@ -7142,21 +7135,11 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_build_forward_expand(graph_a, a_conf);
         ggml_build_forward_expand(graph_a, a_cond);
         tag_f32_no_tf32(graph_a);
-        agalloc = ggml_gallocr_new(
-                ggml_backend_get_default_buffer_type(be.handle));
         abuf = ggml_backend_alloc_ctx_tensors(actx, be.handle);
         a_ph16 = false;
         if (!abuf) {
             out_of_memory = true;
             init_error = "pi4: point head input buffer allocation failed";
-            log_error("%s", init_error.c_str());
-            return false;
-        }
-        if (!ggml_gallocr_alloc_graph(agalloc, graph_a)) {
-            out_of_memory = true;
-            init_error =
-                    "pi4: point head graph for the requested resolution does "
-                    "not fit in device memory";
             log_error("%s", init_error.c_str());
             return false;
         }
@@ -8292,118 +8275,94 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                  ggml_graph_n_nodes(st.graph));
         return true;
     }
-    // Size the shared buffer for one stage WITHOUT binding tensor pointers
-    // (alloc_graph does that per run). Called once per stage at init so the
-    // device-capacity verdict precedes every compute, like the main graph:
-    // the plan is measured first (no allocation) and refused against the free
-    // memory reading, so the user sees the stage and the sizes involved.
-    bool trk_stage_reserve(TrkStage& st) {
-        if (!trk_alloc)
-            trk_alloc = ggml_gallocr_new(
-                    ggml_backend_get_default_buffer_type(be.handle));
-        size_t need = 0;
-        ggml_gallocr_reserve_n_size(trk_alloc, st.graph, nullptr, nullptr,
-                                    &need);
-        // reserve_n_size frees the shared buffer when the plan outgrows it
-        // (ggml-alloc frees before allocating), so a buffer that survives
-        // the measurement means this stage fits entirely in what is already
-        // resident: only the op-scratch pool and the fixed slack are then
-        // additional device memory. Counting the full plan size here would
-        // double-count the resident buffer and refuse geometries that fit.
-        const size_t extra =
-                ggml_gallocr_get_buffer_size(trk_alloc, 0) != 0 ? 0 : need;
-        const size_t scratch = op_scratch_upper_bound(st.graph);
+    // Plan every fixed phase before compute, without binding tensor pointers.
+    // Only the largest arena and largest operator scratch can coexist: the
+    // backbone, tracker, point head and motion mask never execute concurrently.
+    bool reserve_phases() {
+        ggml_cgraph* largest = nullptr;
+        size_t peak = 0, sum = 0, scratch = 0;
+        const auto measure = [&](ggml_cgraph* g, const char* name) {
+            if (!g) return;
+            size_t bytes = 0;
+            ggml_gallocr_reserve_n_size(galloc, g, nullptr, nullptr, &bytes);
+            log_info("pi4: %s graph plan %zu MiB", name, bytes >> 20);
+            sum += bytes;
+            if (bytes > peak) {
+                peak = bytes;
+                largest = g;
+            }
+            scratch = std::max(scratch, op_scratch_upper_bound(g));
+        };
+        measure(graph, "backbone");
+        measure(graph_a, "point head");
+        measure(graph_mm, "motion mask");
+        for (int v = 0; v < 2; v++) {
+            measure(st_t0[v].graph, st_t0[v].name.c_str());
+            measure(st_dec[v].graph, st_dec[v].name.c_str());
+            measure(st_h0[v].graph, st_h0[v].name.c_str());
+        }
+        for (int k = 0; k < 6; k++) {
+            measure(st_fw[k][0].graph, st_fw[k][0].name.c_str());
+            measure(st_fw[k][1].graph, st_fw[k][1].name.c_str());
+            for (int v = 0; v < 2; v++)
+                measure(st_tb[k][v].graph, st_tb[k][v].name.c_str());
+        }
         size_t free_b = 0, total_b = 0;
         const bool know = gpu_memory_bytes(&free_b, &total_b);
-        if (know && extra + scratch + kGpuSlack > free_b) {
+        log_info(
+                "pi4: sequential graph plans total %zu MiB, shared peak %zu "
+                "MiB, op scratch <= %zu MiB, free %zu MiB",
+                sum >> 20, peak >> 20, scratch >> 20, free_b >> 20);
+        if ((know && peak + scratch + kGpuSlack > free_b) || !largest ||
+            !ggml_gallocr_reserve(galloc, largest)) {
             out_of_memory = true;
             char buf[320];
             std::snprintf(buf, sizeof buf,
-                          "pi4: dense motion tracking stage %s for %d frames "
-                          "at %dx%d needs ~%zu MiB of device memory beyond "
-                          "what is resident, %zu MiB free; lower the maximum "
-                          "sampled frames",
-                          st.name.c_str(), S, W, H, (extra + scratch) >> 20,
+                          "pi4: %d frames at %dx%d need %zu MiB shared graph "
+                          "memory plus %zu MiB operator scratch and %zu MiB "
+                          "safety margin, %zu MiB free",
+                          S, W, H, peak >> 20, scratch >> 20, kGpuSlack >> 20,
                           free_b >> 20);
             init_error = buf;
             log_error("%s", buf);
             return false;
         }
-        if (ggml_gallocr_reserve(trk_alloc, st.graph)) {
-            log_info("pi4: tracking stage %s scratch %zu MiB", st.name.c_str(),
-                     need >> 20);
-            return true;
-        }
-        out_of_memory = true;
-        char buf[256];
-        std::snprintf(buf, sizeof buf,
-                      "pi4: dense motion tracking stage %s for %d frames at "
-                      "%dx%d does not fit in device memory; lower the "
-                      "maximum sampled frames",
-                      st.name.c_str(), S, W, H);
-        init_error = buf;
-        log_error("%s", buf);
-        return false;
-    }
-    bool trk_reserve_all() {
-        extra_scratch = 0;
-        const auto one = [&](TrkStage& st) {
-            if (!st.graph) return true;  // absent remainder chunk
-            if (!trk_stage_reserve(st)) return false;
-            extra_scratch =
-                    std::max(extra_scratch, op_scratch_upper_bound(st.graph));
-            return true;
-        };
-        for (int v = 0; v < 2; v++)
-            if (!one(st_t0[v]) || !one(st_dec[v]) || !one(st_h0[v]))
-                return false;
-        for (int k = 0; k < 6; k++)
-            if (!one(st_fw[k][0]) || !one(st_fw[k][1]) || !one(st_tb[k]))
-                return false;
-        extra_graph_b = ggml_gallocr_get_buffer_size(trk_alloc, 0);
         return true;
     }
-    // All stage graphs share one gallocr so the device only holds the largest
-    // stage's scratch. The gallocr treats tensors that still carry a data
-    // pointer as pre-allocated and skips them in its plan, and it frees and
-    // re-creates the shared buffer whenever a larger stage shows up; static
-    // graphs therefore end up with dangling pointers unless every run re-plans
-    // the stage from scratch (explicit reserve over <= 3.6k nodes, negligible)
-    // and the caller releases the stage's tensors again after fetching its
-    // outputs (trk_stage_release).
-    bool trk_stage_run(TrkStage& st, const char* name) {
-        if (!trk_alloc)
-            trk_alloc = ggml_gallocr_new(
-                    ggml_backend_get_default_buffer_type(be.handle));
-        st.owned.clear();
-        auto take = [&](ggml_tensor* t) {
-            if (t && !t->data && !t->view_src) st.owned.push_back(t);
-        };
-        for (int i = 0; i < ggml_graph_n_nodes(st.graph); i++) {
-            ggml_tensor* node = ggml_graph_node(st.graph, i);
-            // EVERY node is allocator-derived: either owned scratch or a view
-            // whose data is a cached view_src->data + view_offs that
-            // init_tensor only re-derives while buffer == NULL. A view that is
-            // not released keeps its stale address once the shared buffer is
-            // re-created.
-            st.owned.push_back(node);
-            for (int j = 0; j < GGML_MAX_SRC; j++) take(node->src[j]);
-        }
-        if (!ggml_gallocr_reserve(trk_alloc, st.graph) ||
-            !ggml_gallocr_alloc_graph(trk_alloc, st.graph)) {
-            log_error("pi4: tracking stage %s allocation failed", name);
-            return false;
-        }
-        ggml_backend_graph_compute(be.handle, st.graph);
-        return true;
-    }
-    // drop the gallocr-owned pointers once the outputs have been read
-    void trk_stage_release(TrkStage& st) {
-        for (ggml_tensor* t : st.owned) {
+    void release_phase() {
+        // Views cache addresses too. Clear every derived pointer before a
+        // different plan can reuse/reallocate the arena; keep input/weight
+        // owners in their separate persistent buffers.
+        for (ggml_tensor* t : phase_owned) {
             t->data = nullptr;
             t->buffer = nullptr;
         }
-        st.owned.clear();
+        phase_owned.clear();
+        active_graph = nullptr;
+    }
+    bool bind_phase(ggml_cgraph* g, const char* name) {
+        if (active_graph == g) return true;
+        release_phase();
+        const auto take = [&](ggml_tensor* t) {
+            if (t && !t->data && !t->view_src) phase_owned.push_back(t);
+        };
+        for (int i = 0; i < ggml_graph_n_nodes(g); i++) {
+            ggml_tensor* node = ggml_graph_node(g, i);
+            phase_owned.push_back(node);
+            for (int j = 0; j < GGML_MAX_SRC; j++) take(node->src[j]);
+        }
+        if (!ggml_gallocr_reserve(galloc, g) ||
+            !ggml_gallocr_alloc_graph(galloc, g)) {
+            log_error("pi4: %s shared graph allocation failed", name);
+            return false;
+        }
+        active_graph = g;
+        return true;
+    }
+    bool trk_stage_run(TrkStage& st, const char* name) {
+        if (!bind_phase(st.graph, name)) return false;
+        ggml_backend_graph_compute(be.handle, st.graph);
+        return true;
     }
     void trk_stage_free(TrkStage& st) {
         if (st.ibuf) ggml_backend_buffer_free(st.ibuf);
@@ -8535,7 +8494,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                 gc, t1_ref, ggml_new_tensor_2d(gc, GGML_TYPE_F32, 64, Nc));
         ggml_tensor* feats =
                 ggml_view_2d(gc, t1_feat, 64, Nc, t1_feat->nb[1], 0);
-        trk_h0_feat[v] = feats;  // offset re-bound per chunk at run time
         ggml_tensor* h0 = ggml_mul_mat(
                 gc,
                 ggml_reshape_2d(gc, w("trk.head.hidden_conv.weight"), 128, 64),
@@ -8694,32 +8652,23 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // One cross-view block (official CrossViewBlock): {S, Pt, 384} -> {Pt, S,
     // 384}, self_attn_block framewise with chunk_size=64 patches, i.e. the
     // attention runs over ALL frames per patch. Every 64-patch chunk is
-    // inlined in this ONE graph so the shared gallocr recycles each chunk's
-    // scratch before the next one starts (device peak = one chunk); the
-    // chunk outputs are separate graph outputs scattered on the host.
-    bool build_trk_tb(int k) {
-        TrkStage& st = st_tb[k];
-        const int nchunks = (Pt + kTrkPatchChunk - 1) / kTrkPatchChunk;
-        const size_t kN = (size_t)nchunks * 128 + 64;
+    // staged separately from the host stream, avoiding a full-clip device
+    // copy and retaining only one chunk's output at a time.
+    bool build_trk_tb(int k, int v) {
+        const int Pc = v ? Pt % kTrkPatchChunk : std::min(Pt, kTrkPatchChunk);
+        if (!Pc) return true;
+        TrkStage& st = st_tb[k][v];
+        const size_t kN = 192;
         if (!trk_stage_begin(st, kN)) return false;
         ggml_context* gc = st.ctx;
-        ggml_tensor* tok = t1_tok;
-        for (int p0 = 0; p0 < Pt; p0 += kTrkPatchChunk) {
-            const int64_t Pc =
-                    Pt - p0 < kTrkPatchChunk ? Pt - p0 : kTrkPatchChunk;
-            ggml_tensor* c = ggml_cont(
-                    gc,
-                    ggml_view_3d(gc, tok, 384, Pc, S, tok->nb[1], tok->nb[2],
-                                 (size_t)p0 * 384 * sizeof(float)));
-            c = ggml_cont(gc, ggml_permute(gc, c, 0, 2, 1, 3));  // {384,S,Pc}
-            c = block4(
-                    gc, c,
-                    "trk.head.tblk." + std::to_string(k) + ".self_attn_block",
-                    384, 6, false, nullptr, nullptr, nullptr, nullptr, nullptr,
-                    nullptr, S, Pc, nullptr, false, nullptr, 1e-5f);
-            st.out.push_back(ggml_cont(gc, ggml_permute(gc, c, 0, 2, 1, 3)));
-        }
-        return trk_stage_end(st, kN, "TB" + std::to_string(k));
+        ggml_tensor* tok = trk_in(st, GGML_TYPE_F32, 384, Pc, S);
+        ggml_tensor* c = ggml_cont(gc, ggml_permute(gc, tok, 0, 2, 1, 3));
+        c = block4(gc, c,
+                   "trk.head.tblk." + std::to_string(k) + ".self_attn_block",
+                   384, 6, false, nullptr, nullptr, nullptr, nullptr, nullptr,
+                   nullptr, S, Pc, nullptr, false, nullptr, 1e-5f);
+        st.out.push_back(ggml_cont(gc, ggml_permute(gc, c, 0, 2, 1, 3)));
+        return trk_stage_end(st, kN, "TB" + std::to_string(k) + (v ? "r" : ""));
     }
 
     // Decode for ONE 8-frame chunk: TrackingPyramid (projects 1x1 -> resize ->
@@ -8865,21 +8814,20 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     bool build_trk_stages() {
         t1ictx = ggml_init({ggml_tensor_overhead() * 16, nullptr, true});
         if (!t1ictx) return false;
-        // the warp gather sentinel row (index Ntot) is the zero row appended
-        // to the feature matrix, so no per-chunk concat of the full matrix
+        // Warp never reads a different frame. Stage the current slot chunk
+        // from host state instead of duplicating the complete clip on device.
+        // The last row remains the shared zero sentinel for partial chunks.
         t1_feat = ggml_new_tensor_2d(t1ictx, GGML_TYPE_F32, 64,
-                                     (int64_t)Ntot + 1);
+                                     (int64_t)kTrkFrameChunk * Npix + 1);
         t1_ref = ggml_new_tensor_2d(t1ictx, GGML_TYPE_F32, 64, Npix);
         t1_pos = ggml_new_tensor_3d(t1ictx, GGML_TYPE_F32, 384, Pt, 1);
         t1_zero2 = ggml_new_tensor_2d(t1ictx, GGML_TYPE_F32, 2, 1);
-        t1_tok = ggml_new_tensor_3d(t1ictx, GGML_TYPE_F32, 384, Pt, S);
         t1_tokc = ggml_new_tensor_3d(t1ictx, GGML_TYPE_F32, 384, Pt,
                                      kTrkFrameChunk);
         ggml_set_input(t1_feat);
         ggml_set_input(t1_ref);
         ggml_set_input(t1_pos);
         ggml_set_input(t1_zero2);
-        ggml_set_input(t1_tok);
         ggml_set_input(t1_tokc);
         t1ibuf = ggml_backend_alloc_ctx_tensors(t1ictx, be.handle);
         if (!t1ibuf) {
@@ -8892,9 +8840,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             return false;
         }
         std::vector<float> z64(64, 0.0f), z2(2, 0.0f);
-        ggml_backend_tensor_set(t1_feat, z64.data(),
-                                (size_t)Ntot * 64 * sizeof(float),
-                                z64.size() * 4);
+        ggml_backend_tensor_set(
+                t1_feat, z64.data(),
+                (size_t)kTrkFrameChunk * Npix * 64 * sizeof(float),
+                z64.size() * 4);
         ggml_backend_tensor_set(t1_zero2, z2.data(), 0, z2.size() * 4);
         ggml_backend_tensor_set(t1_pos, pos_rows.data(), 0,
                                 pos_rows.size() * 4);
@@ -8905,11 +8854,12 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         for (int k = 0; k < 6; k++) {
             for (int v = 0; v < 2; v++)
                 if (!build_trk_fw(k, v)) return false;
-            if (!build_trk_tb(k)) return false;
+            for (int v = 0; v < 2; v++)
+                if (!build_trk_tb(k, v)) return false;
         }
         for (int v = 0; v < 2; v++)
             if (!build_trk_dec(v)) return false;
-        return trk_reserve_all();
+        return true;
     }
 
     // Drive the official chunked RAFT loop and assemble the track output
@@ -8972,6 +8922,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         std::vector<float> uf(rup * S), ui(rup * S);
 
         // T0: static features per frame chunk, rotated into slot order
+        log_info("pi4: tracking feature extraction starting (%d chunks)", nch);
         for (int c = 0; c < nch; c++) {
             const int s0 = trk_chunk_start(c), v = trk_chunk_variant(c);
             const int Sc = trk_chunk_frames(v);
@@ -8990,7 +8941,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             if (!trk_stage_run(st, "T0")) return false;
             ggml_backend_tensor_get(st.out[0], sc_f64.data(), 0,
                                     r64 * Sc * sizeof(float));
-            trk_stage_release(st);
+            release_phase();
             // T0 consumes FRAME-ordered tokens: rotate the chunk into slots
             for (int i = 0; i < Sc; i++)
                 std::memcpy(trk_feat.data() + (size_t)slot_of(s0 + i) * r64,
@@ -9000,37 +8951,39 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // slot 0 is the query frame
         std::memcpy(trk_ref.data(), trk_feat.data(),
                     trk_ref.size() * sizeof(float));
-        ggml_backend_tensor_set(t1_feat, trk_feat.data(), 0,
-                                trk_feat.size() * sizeof(float));
         ggml_backend_tensor_set(t1_ref, trk_ref.data(), 0,
                                 trk_ref.size() * sizeof(float));
-        // hidden0 per chunk (official 8-frame hidden_conv schedule); the
-        // feat view offset walks the slot-ordered t1_feat columns
+        // hidden0 per chunk (official 8-frame hidden_conv schedule).
         for (int c = 0; c < nch; c++) {
             const int s0 = trk_chunk_start(c), v = trk_chunk_variant(c);
             const int Sc = trk_chunk_frames(v);
             TrkStage& st = st_h0[v];
-            const size_t foff = (size_t)s0 * Npix * 64 * sizeof(float);
-            trk_h0_feat[v]->view_offs = foff;
-            trk_h0_feat[v]->data = (char*)t1_feat->data + foff;
+            ggml_backend_tensor_set(t1_feat, trk_feat.data() + (size_t)s0 * r64,
+                                    0, r64 * Sc * sizeof(float));
             if (!trk_stage_run(st, "H0")) return false;
             ggml_backend_tensor_get(st.out[0], sc_f64.data(), 0,
                                     r64 * Sc * sizeof(float));
-            trk_stage_release(st);
+            release_phase();
             std::memcpy(trk_hidden.data() + (size_t)s0 * r64, sc_f64.data(),
                         r64 * Sc * sizeof(float));
         }
 
         for (int it = 0; it < 5; it++) {
+            log_info("pi4: tracking iteration %d/5 starting", it + 1);
             fill_warp_indices();
             int cur = 0;
             for (int k = 0; k < 6; k++) {
+                log_info("pi4: tracking iteration %d/5 block %d/6 starting",
+                         it + 1, k + 1);
                 // spatial block pair 2k / 2k+1 per frame chunk -> trk_tok[cur]
                 for (int c = 0; c < nch; c++) {
                     const int s0 = trk_chunk_start(c), v = trk_chunk_variant(c);
                     const int Sc = trk_chunk_frames(v);
                     TrkStage& st = st_fw[k][v];
                     if (k == 0) {
+                        ggml_backend_tensor_set(
+                                t1_feat, trk_feat.data() + (size_t)s0 * r64, 0,
+                                r64 * Sc * sizeof(float));
                         gather_f(trk_hidden, r64, sc_f64.data(), s0, Sc);
                         ggml_backend_tensor_set(st.in[0], sc_f64.data(), 0,
                                                 r64 * Sc * sizeof(float));
@@ -9039,6 +8992,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                                 r2 * Sc * sizeof(float));
                         for (int i = 0; i < 4; i++) {
                             gather_i(widx[i], Npix, sc_i[i].data(), s0, Sc);
+                            for (size_t j = 0; j < (size_t)Npix * Sc; j++)
+                                sc_i[i][j] = sc_i[i][j] == Ntot
+                                                     ? kTrkFrameChunk * Npix
+                                                     : sc_i[i][j] - s0 * Npix;
                             ggml_backend_tensor_set(
                                     st.in[2 + 2 * i], sc_i[i].data(), 0,
                                     (size_t)Npix * Sc * sizeof(int32_t));
@@ -9063,29 +9020,31 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                         // official tap after blk 2 / blk 8 (before blk 3 / 9)
                         scatter_f(sc_tok.data(), rtok, trk_taps[k / 2], s0, Sc);
                     }
-                    trk_stage_release(st);
+                    release_phase();
                 }
                 // official taps: after blk 5 / blk 11 (after the cross-view
                 // block); the taps after blk 2 / blk 8 were taken above
-                TrkStage& tb = st_tb[k];
-                ggml_backend_tensor_set(t1_tok, trk_tok[cur].data(), 0,
-                                        rtok * S * sizeof(float));
-                if (!trk_stage_run(tb, "TB")) return false;
-                int p0 = 0;
-                for (size_t j = 0; j < tb.out.size(); j++) {
-                    const int64_t Pc =
-                            Pt - p0 < kTrkPatchChunk ? Pt - p0 : kTrkPatchChunk;
+                for (int p0 = 0; p0 < Pt; p0 += kTrkPatchChunk) {
+                    const int Pc = std::min(Pt - p0, kTrkPatchChunk);
+                    TrkStage& tb = st_tb[k][Pc < kTrkPatchChunk ? 1 : 0];
                     const size_t part = (size_t)384 * Pc * S;
-                    ggml_backend_tensor_get(tb.out[j], sc_tok.data(), 0,
+                    for (int s = 0; s < S; s++)
+                        std::memcpy(sc_tok.data() + (size_t)s * Pc * 384,
+                                    trk_tok[cur].data() +
+                                            ((size_t)s * Pt + p0) * 384,
+                                    (size_t)Pc * 384 * sizeof(float));
+                    ggml_backend_tensor_set(tb.in[0], sc_tok.data(), 0,
+                                            part * sizeof(float));
+                    if (!trk_stage_run(tb, "TB")) return false;
+                    ggml_backend_tensor_get(tb.out[0], sc_tok.data(), 0,
                                             part * sizeof(float));
                     for (int s = 0; s < S; s++)
                         std::memcpy(trk_tok[cur ^ 1].data() +
                                             ((size_t)s * Pt + p0) * 384,
                                     sc_tok.data() + (size_t)s * Pc * 384,
                                     (size_t)Pc * 384 * sizeof(float));
-                    p0 += (int)Pc;
+                    release_phase();
                 }
-                trk_stage_release(tb);
                 cur ^= 1;
                 // official tap mapping: after blk 5 -> taps[1], after
                 // blk 11 -> taps[3] (taps[0]/[2] are the mid-stage snapshots)
@@ -9093,6 +9052,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             }
             // decode per frame chunk: updated hidden/flow (+ up_flow/up_info on
             // the last iteration)
+            log_info("pi4: tracking iteration %d/5 decoding", it + 1);
             for (int c = 0; c < nch; c++) {
                 const int s0 = trk_chunk_start(c), v = trk_chunk_variant(c);
                 const int Sc = trk_chunk_frames(v);
@@ -9133,7 +9093,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                             rup * Sc * sizeof(float));
                     scatter_f(sc_up.data(), rup, ui, s0, Sc);
                 }
-                trk_stage_release(st);
+                release_phase();
             }
         }
         // official assembly: up_flow -= up_flow[rotated frame0] (slot 0 = query
@@ -9510,8 +9470,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         graph_mm = ggml_new_graph_custom(ctx, 2048, false);
         ggml_build_forward_expand(graph_mm, mm_out);
         tag_f32_no_tf32(graph_mm);
-        mmalloc = ggml_gallocr_new(
-                ggml_backend_get_default_buffer_type(be.handle));
         mmibuf = ggml_backend_alloc_ctx_tensors(mmictx, be.handle);
         if (!mmibuf) return false;
         std::vector<float> z768(768, 0.0f);
@@ -9524,10 +9482,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         for (int i = 0; i < 5; i++)
             ggml_backend_tensor_set(utab[i], mm_uidx[i].data(), 0,
                                     mm_uidx[i].size() * sizeof(int32_t));
-        if (!ggml_gallocr_alloc_graph(mmalloc, graph_mm)) {
-            log_error("pi4: motion-mask graph allocation failed");
-            return false;
-        }
         log_info("pi4: motion-mask graph built (%d nodes)",
                  ggml_graph_n_nodes(graph_mm));
         return true;
@@ -9539,6 +9493,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // (bilinear-sample the METRIC world points at the track coords; NaN
     // outside the frame).
     bool run_mmask(const float* imgs, VGGTOutputs& out) {
+        if (!bind_phase(graph_mm, "motion mask")) return false;
         if (H > 1024 || W > 1024) {
             log_error(
                     "pi4: motion mask needs H,W <= 1024 (antialias downsample "
@@ -9554,6 +9509,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         std::vector<float> rgb((size_t)R * R * 3);
         std::vector<float> logits((size_t)W * H);
         out.dynamic_mask.resize((size_t)S * H * W);
+        log_info("pi4: motion mask starting for %d frames", S);
         for (int s = 0; s < S; s++) {
             // imgs {W,H,3,S}: flat = x + W*(y + H*(c + 3*s)); official clamps
             // the un-normalized rgb to [0,1] before the resize
@@ -9597,6 +9553,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             for (size_t p = 0; p < logits.size(); p++)
                 out.dynamic_mask[(size_t)s * H * W + p] =
                         1.0f / (1.0f + std::exp(-logits[p]));
+            if ((s + 1) % 10 == 0 || s + 1 == S)
+                log_info("pi4: motion mask %d/%d frames complete", s + 1, S);
         }
         // lift_tracks: grid_sample(local_points, ...) unnormalizes to
         // src = tracks EXACTLY; world = the already-assembled metric
@@ -9658,11 +9616,15 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         free_graph_b();
         for (int l = 0; l < 5; l++) gb_caps[l] = -1;
         const auto t0 = now();
+        log_info("pi4: backbone starting for %d frames (%dx%d)", S, W, H);
+        if (!bind_phase(graph, "backbone")) return false;
         ggml_backend_tensor_set(in_images, imgs, 0,
                                 (size_t)S * 3 * H * W * sizeof(float));
         ggml_backend_graph_compute(be.handle, graph);
         const auto t1 = now();
         out.timing_ms["stage1_backbone"] = ms_between(t0, t1);
+        log_info("pi4: backbone complete (%.1f ms)",
+                 out.timing_ms["stage1_backbone"]);
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         // Type-aware read: under the F16 islands the taps are F16 nodes —
         // reading nelements*4 bytes from an F16 tensor trips the nbytes
@@ -9707,8 +9669,11 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         }
         if (opts.tracking && out_motion) {
             const auto tt = now();
+            log_info("pi4: tracking starting for %d frames", S);
             if (!run_tracker(out)) return false;
             out.timing_ms["stage4_tracking"] = ms_between(tt, now());
+            log_info("pi4: tracking complete (%.1f ms)",
+                     out.timing_ms["stage4_tracking"]);
         }
         // metric contract (mapanything precedent): translations and points
         // are emitted METRIC; metric_scale keeps the factor
@@ -9742,8 +9707,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         const bool vk_idx = !gpu_idx && vk_refiner() &&
                             ensure_vk_refiner_api() &&
                             vidx.ensure(be.handle, N0, vk_cells);
+        log_info("pi4: point reconstruction starting for %d frames", S);
         for (int s = 0; s < S; s++) {
             // graph A: point head pyramid + conf + condition
+            if (!bind_phase(graph_a, "point head")) return false;
             ggml_backend_tensor_set(a_tok, tok.data() + (size_t)s * C * P, 0,
                                     (size_t)C * P * sizeof(float));
             const auto ta = now();
@@ -9846,6 +9813,9 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                 out.local_points[o + 1] = ry[n] * dpt * scale;
                 out.local_points[o + 2] = dpt * scale;
             }
+            if ((s + 1) % 10 == 0 || s + 1 == S)
+                log_info("pi4: point reconstruction %d/%d frames complete",
+                         s + 1, S);
         }
         out.timing_ms["stage2_point_head"] = ms_a;
         out.timing_ms["stage3_refiner"] = ms_b;
@@ -9875,6 +9845,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                               R[r * 4 + 2] * z + R[r * 4 + 3];
             }
         }
+        free_graph_b();
         // motion mask + lift_tracks need the FINAL metric world points, so
         // they run after the geometry assembly (tracking-only)
         if (opts.tracking && graph_mm) {
@@ -9908,10 +9879,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         gidx.release(rapi.release_temp);
         vidx.release();
         free_graph_b();
-        if (agalloc) ggml_gallocr_free(agalloc);
         if (abuf) ggml_backend_buffer_free(abuf);
         if (actx) ggml_free(actx);
-        if (trk_alloc) ggml_gallocr_free(trk_alloc);
         for (int v = 0; v < 2; v++) {
             trk_stage_free(st_t0[v]);
             trk_stage_free(st_dec[v]);
@@ -9920,11 +9889,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         for (int k = 0; k < 6; k++) {
             trk_stage_free(st_fw[k][0]);
             trk_stage_free(st_fw[k][1]);
-            trk_stage_free(st_tb[k]);
+            for (int v = 0; v < 2; v++) trk_stage_free(st_tb[k][v]);
         }
         if (t1ibuf) ggml_backend_buffer_free(t1ibuf);
         if (t1ictx) ggml_free(t1ictx);
-        if (mmalloc) ggml_gallocr_free(mmalloc);
         if (mmibuf) ggml_backend_buffer_free(mmibuf);
         if (mmctx) ggml_free(mmctx);
         if (mmictx) ggml_free(mmictx);

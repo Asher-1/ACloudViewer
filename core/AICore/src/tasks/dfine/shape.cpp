@@ -97,7 +97,7 @@ std::vector<int64_t> broadcast(const std::vector<int64_t>& a,
     std::vector<int64_t> x(r, 1), y(r, 1), out(r);
     for (size_t i = 0; i < a.size(); ++i) x[r - a.size() + i] = a[i];
     for (size_t i = 0; i < b.size(); ++i) y[r - b.size() + i] = b[i];
-    for (size_t i = 0; i < r; ++i) out[i] = std::max(x[i], y[i]);
+    for (size_t i = 0; i < r; ++i) out[i] = x[i] == 1 ? y[i] : x[i];
     return out;
 }
 
@@ -128,14 +128,18 @@ bool infer_node(const Model& m,
         op == "Or" || op == "Equal" || op == "Greater" || op == "Less" ||
         op == "Mod")
         return eltwise();
-    if (op == "Relu" || op == "Sigmoid" || op == "Tanh" || op == "Erf" ||
-        op == "Exp" || op == "Log" || op == "Sqrt" || op == "Abs" ||
-        op == "Neg" || op == "Floor" || op == "Ceil" || op == "Clip" ||
-        op == "Cast" || op == "Identity" || op == "LeakyRelu" ||
-        op == "Softmax" || op == "LogSoftmax" || op == "LayerNormalization" ||
-        op == "InstanceNormalization" || op == "Sign" || op == "Not" ||
-        op == "Cos" || op == "Sin" || op == "Reciprocal")
+    if (op == "HardSigmoid" || op == "Relu" || op == "Sigmoid" ||
+        op == "Tanh" || op == "Erf" || op == "Exp" || op == "Log" ||
+        op == "Sqrt" || op == "Abs" || op == "Neg" || op == "Floor" ||
+        op == "Ceil" || op == "Clip" || op == "Cast" || op == "Identity" ||
+        op == "LeakyRelu" || op == "Softmax" || op == "LogSoftmax" ||
+        op == "LayerNormalization" || op == "InstanceNormalization" ||
+        op == "Sign" || op == "Not" || op == "Cos" || op == "Sin" ||
+        op == "Reciprocal" || op == "Tan" || op == "ScatterND")
         return unary();
+    if (op == "GlobalAveragePool")
+        return a0 && a0->size() == 4 ? single({(*a0)[0], (*a0)[1], 1, 1})
+                                     : false;
     if (op == "Einsum") {
         if (!a0 || !in(1) || attr_str(n, "equation", "") != "bqc,bchw->bqhw" ||
             a0->size() != 3 || in(1)->size() != 4 || (*a0)[0] != (*in(1))[0] ||
@@ -204,6 +208,11 @@ bool infer_node(const Model& m,
     if (op == "Conv") {
         const std::vector<int64_t>* w = in(1);
         if (a0 && w) {
+            if (a0->size() == 3 && w->size() == 3 && (*w)[2] == 1 &&
+                (*w)[1] == 1 && attr_int(n, "group", 1) == (*a0)[1] &&
+                (*w)[0] == (*a0)[1])
+                return single(*a0);
+            if (a0->size() != 4 || w->size() != 4) return false;
             auto st = attr_ints(n, "strides");
             auto pads = attr_ints(n, "pads");
             auto dil = attr_ints(n, "dilations");
@@ -384,6 +393,26 @@ bool infer_node(const Model& m,
         if (!a0) return false;
         return single({static_cast<int64_t>(a0->size())});
     }
+    if (op == "ConstantOfShape") {
+        if (n.inputs.empty()) return false;
+        const auto shape = const_ints(m, n.inputs[0]);
+        if (shape.empty() || std::any_of(shape.begin(), shape.end(),
+                                         [](int64_t dim) { return dim < 0; }))
+            return false;
+        return single(shape);
+    }
+    if (op == "Range") {
+        if (n.inputs.size() < 3) return false;
+        const auto start = const_vals(m, n.inputs[0]);
+        const auto limit = const_vals(m, n.inputs[1]);
+        const auto delta = const_vals(m, n.inputs[2]);
+        if (start.size() != 1 || limit.size() != 1 || delta.size() != 1 ||
+            delta[0] == 0.f)
+            return false;
+        const double length =
+                std::ceil((double(limit[0]) - double(start[0])) / delta[0]);
+        return single({std::max(int64_t(0), static_cast<int64_t>(length))});
+    }
     if (op == "ReduceMax" || op == "ReduceMean" || op == "ReduceSum") {
         if (!a0) return false;
         std::vector<int64_t> axes;
@@ -479,17 +508,69 @@ bool infer_node(const Model& m,
     if (op == "Expand") {
         if (!a0 || n.inputs.size() < 2) return false;
         auto tgt = weight_ints(m, n.inputs[1]);
+        if (tgt.empty()) {
+            std::string target = n.inputs[1];
+            for (size_t depth = 0; depth <= m.nodes.size(); ++depth) {
+                const Node* producer_ptr = nullptr;
+                for (const Node& candidate : m.nodes) {
+                    if (!candidate.outputs.empty() &&
+                        candidate.outputs[0] == target) {
+                        producer_ptr = &candidate;
+                        break;
+                    }
+                }
+                if (!producer_ptr) break;
+                const Node& producer = *producer_ptr;
+                if (producer.op == "Identity" && !producer.inputs.empty()) {
+                    target = producer.inputs[0];
+                    continue;
+                }
+                if (producer.op != "ConstantOfShape" ||
+                    producer.outputs.empty() || producer.inputs.empty())
+                    break;
+                const auto dims = const_ints(m, producer.inputs[0]);
+                const Json::Value& value = producer.attrs["value"];
+                if (dims.empty() ||
+                    std::any_of(dims.begin(), dims.end(),
+                                [](int64_t dim) { return dim < 0; }) ||
+                    (value.get("dtype", 7).asInt() != 7 &&
+                     value.get("dtype", 7).asInt() != 6))
+                    break;
+                int64_t count = 1;
+                for (int64_t dim : dims) count *= dim;
+                const int64_t fill = value["values"].empty()
+                                             ? 0
+                                             : value["values"][0].asInt64();
+                // Expand consumes ConstantOfShape's *shape*, not its filled
+                // tensor values. A zero-sized shape tensor has no elements,
+                // while its static shape may still establish the Expand rank.
+                if (count == 0 && dims.size() == 1 && dims[0] > 0)
+                    tgt.assign(dims[0], fill);
+                else
+                    tgt.assign(count, fill);
+                break;
+            }
+        }
+        if (tgt.empty() && !n.inputs[1].empty()) {
+            const auto shape = shp(m, n.inputs[1]);
+            if (shape && shape->size() == 1 && shape->front() > 0 &&
+                shape->front() <= 8)
+                tgt.assign(static_cast<size_t>(shape->front()), 0);
+        }
         if (tgt.empty()) return false;
         return single(broadcast(*a0, tgt));
     }
-    if (op == "Where") return in(1) ? single(*in(1)) : false;
+    if (op == "Where")
+        return in(0) && in(1) && in(2)
+                       ? single(broadcast(*in(0), broadcast(*in(1), *in(2))))
+                       : false;
     return false;
 }
 
 /* Evaluate one host node over load-time constants. Returns false when any
  * input is not a known constant (runtime host values are session-evaluated).
  * Covers the audited host op set: Shape/Slice/Concat/Gather/Mul/Unsqueeze/
- * Tile/Cast/Div/Sub plus the identity-like plumbing ops. */
+ * Tile/Cast/Div/Sub/ConstantOfShape plus the identity-like plumbing ops. */
 bool eval_host(const Model& m, const Node& n, HostConst* out) {
     const std::string& op = n.op;
     auto cv = [&](size_t i) {
@@ -528,7 +609,30 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
         const auto* s = shape_of(0);
         if (!s) return false;
         out->shape = {static_cast<int64_t>(s->size())};
+        out->is_int = true;
+        out->i = *s;
         for (int64_t d : *s) out->f.push_back(static_cast<float>(d));
+    } else if (op == "ConstantOfShape") {
+        if (n.inputs.empty()) return false;
+        const auto dimensions = ci(0);
+        if (dimensions.empty() ||
+            std::any_of(dimensions.begin(), dimensions.end(),
+                        [](int64_t dim) { return dim < 0; }))
+            return false;
+        out->shape = dimensions;
+        int64_t count = numel(out->shape);
+        const Json::Value& value = n.attrs["value"];
+        const int dtype = value.get("dtype", 1).asInt();
+        const float fill =
+                value["values"].empty() ? 0.f : value["values"][0].asFloat();
+        if (dtype == 7 || dtype == 6) {
+            out->is_int = true;
+            out->i.assign(count, static_cast<int64_t>(fill));
+        } else {
+            out->is_int = false;
+            out->f.assign(count, fill);
+        }
+        return true;
     } else if (op == "Cast" || op == "Identity") {
         out->f = cv(0);
         const auto* s = shape_of(0);
@@ -691,23 +795,31 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
             if (!drop) out->shape.push_back((*s0)[i]);
         }
         out->f = cv(0);
-    } else if (op == "Tile") {
+    } else if (op == "Tile" || op == "Expand") {
         const auto* s0 = shape_of(0);
         if (!s0) return false;
         auto rep = ci(1);
-        if (rep.size() != s0->size()) return false;
         auto data = cv(0);
-        out->shape.resize(s0->size());
-        for (size_t i = 0; i < s0->size(); ++i)
-            out->shape[i] = (*s0)[i] * rep[i];
+        std::vector<int64_t> source = *s0;
+        if (op == "Tile") {
+            if (rep.size() != source.size()) return false;
+            out->shape.resize(source.size());
+            for (size_t i = 0; i < source.size(); ++i)
+                out->shape[i] = source[i] * rep[i];
+        } else {
+            out->shape = broadcast(source, rep);
+            source.insert(source.begin(), out->shape.size() - source.size(), 1);
+            for (size_t i = 0; i < source.size(); ++i)
+                if (source[i] != 1 && source[i] != out->shape[i]) return false;
+        }
         out->f.resize(numel(out->shape));
-        const int64_t r = static_cast<int64_t>(s0->size());
+        const int64_t r = static_cast<int64_t>(source.size());
         std::vector<int64_t> coord(r, 0);
         for (int64_t k = 0; k < numel(out->shape); ++k) {
             int64_t src = 0, stride = 1;
             for (int64_t i = r - 1; i >= 0; --i) {
-                src += (coord[i] % (*s0)[i]) * stride;
-                stride *= (*s0)[i];
+                src += (coord[i] % source[i]) * stride;
+                stride *= source[i];
             }
             out->f[k] = data[src];
             for (int64_t i = r - 1; i >= 0; --i) {
@@ -741,9 +853,14 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
         const auto* sb = shape_of(1);
         if (!sa || !sb) return false;
         auto a = cv(0), b = cv(1);
+        const auto* type = n.inputs.empty() ? nullptr : &m.info.at(n.inputs[0]);
+        const bool integer = type && (type->dtype == 6 || type->dtype == 7);
+        const auto ai = integer ? ci(0) : std::vector<int64_t>{};
+        const auto bi = integer ? ci(1) : std::vector<int64_t>{};
         out->shape = broadcast(*sa, *sb);
         const int64_t total = numel(out->shape);
         out->f.resize(total);
+        if (integer) out->i.resize(total);
         const int64_t r = static_cast<int64_t>(out->shape.size());
         std::vector<int64_t> pa(r, 1), pb(r, 1);
         for (size_t i = 0; i < sa->size(); ++i)
@@ -759,15 +876,29 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
                 sa_stride *= pa[i];
                 sb_stride *= pb[i];
             }
-            const float x = a[ia], y = b[ib];
-            out->f[k] = op == "Add"   ? x + y
-                        : op == "Sub" ? x - y
-                        : op == "Mul" ? x * y
-                                      : x / y;
+            if (integer) {
+                const int64_t x = ai[ia], y = bi[ib];
+                if (op == "Div" && y == 0) return false;
+                out->i[k] = op == "Add"   ? x + y
+                            : op == "Sub" ? x - y
+                            : op == "Mul" ? x * y
+                                          : x / y;
+                out->f[k] = static_cast<float>(out->i[k]);
+            } else {
+                const float x = a[ia], y = b[ib];
+                out->f[k] = op == "Add"   ? x + y
+                            : op == "Sub" ? x - y
+                            : op == "Mul" ? x * y
+                                          : x / y;
+            }
             for (int64_t i = r - 1; i >= 0; --i) {
                 if (++coord[i] < out->shape[i]) break;
                 coord[i] = 0;
             }
+        }
+        if (integer) {
+            out->is_int = true;
+            return true;
         }
     } else {
         return false;
@@ -782,6 +913,16 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
 }
 
 }  // namespace
+
+bool infer_node_shapes(const Model& m,
+                       const Node& node,
+                       std::vector<std::vector<int64_t>>* outputs) {
+    return infer_node(m, node, outputs);
+}
+
+bool evaluate_host_constant(const Model& m, const Node& node, HostConst* out) {
+    return eval_host(m, node, out);
+}
 
 bool infer_shapes(Model& m, std::string* error) {
     // Residency seeds: weights and orig_target_sizes are host; images device.
@@ -800,9 +941,67 @@ bool infer_shapes(Model& m, std::string* error) {
         const Node& n = m.nodes[i];
         std::vector<std::vector<int64_t>> outs;
         if (!infer_node(m, n, &outs)) {
-            if (error)
+            if (error) {
                 *error = "shape inference failed at node " + std::to_string(i) +
                          " (" + n.op + " " + n.name + ")";
+                if (n.op == "Expand") {
+                    for (const auto& input : n.inputs) {
+                        auto c = m.consts.find(input);
+                        *error += " [" + input + ":const=" +
+                                  (c == m.consts.end() ? "no" : "yes") +
+                                  ",weight=" +
+                                  (is_weight(m, input) ? "yes" : "no");
+                        auto info = m.info.find(input);
+                        if (info != m.info.end())
+                            *error += std::string(",host=") +
+                                      (info->second.host ? "yes" : "no");
+                        if (c != m.consts.end())
+                            *error += std::string(",int=") +
+                                      (c->second.is_int ? "yes" : "no") +
+                                      ",n=" +
+                                      std::to_string(
+                                              c->second.is_int
+                                                      ? c->second.i.size()
+                                                      : c->second.f.size()) +
+                                      ",shape=";
+                        if (c != m.consts.end()) {
+                            for (int64_t d : c->second.shape)
+                                *error += std::to_string(d) + ",";
+                            *error += ",values=";
+                            if (c->second.is_int) {
+                                for (int64_t v : c->second.i)
+                                    *error += std::to_string(v) + ",";
+                            } else {
+                                for (float v : c->second.f)
+                                    *error += std::to_string(v) + ",";
+                            }
+                        }
+                        *error += "]";
+                    }
+                    for (const Node& producer : m.nodes) {
+                        if (producer.outputs.size() < 1 ||
+                            producer.outputs[0] != n.inputs[1])
+                            continue;
+                        *error += " [producer=" + producer.op +
+                                  ",attrs=" + producer.attrs.toStyledString();
+                        for (const auto& input : producer.inputs) {
+                            auto c = m.consts.find(input);
+                            *error += ",input=" + input + ":";
+                            if (c == m.consts.end()) {
+                                *error += "no-const";
+                            } else {
+                                *error += "shape=";
+                                for (int64_t d : c->second.shape)
+                                    *error += std::to_string(d) + ",";
+                                *error += "i=";
+                                for (int64_t v : c->second.i)
+                                    *error += std::to_string(v) + ",";
+                            }
+                        }
+                        *error += "]";
+                    }
+                }
+            }
             return false;
         }
         for (size_t o = 0; o < n.outputs.size() && o < outs.size(); ++o) {
@@ -810,7 +1009,13 @@ bool infer_shapes(Model& m, std::string* error) {
             TensorInfo ti;
             ti.shape = outs[o];
             auto ex = m.info.find(n.outputs[o]);
-            if (ex != m.info.end()) ti.dtype = ex->second.dtype;
+            if (ex != m.info.end())
+                ti.dtype = ex->second.dtype;
+            else if (!n.inputs.empty() && m.info.count(n.inputs[0]))
+                ti.dtype = m.info.at(n.inputs[0]).dtype;
+            if (n.op == "Shape") ti.dtype = 7;
+            if (n.op == "Cast") ti.dtype = attr_int(n, "to", 1);
+            if (n.op == "Equal" || n.op == "Not") ti.dtype = 9;
             m.info[n.outputs[o]] = ti;
         }
         // Inline residency classification (inputs already classified: the

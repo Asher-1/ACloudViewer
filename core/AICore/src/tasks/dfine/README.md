@@ -250,12 +250,12 @@ queued after the existing RF GPU matrix with an immutable runtime, probe,
 manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
 publication and native Windows/macOS acceptance remain open.
 
-The regenerated inventory has 22 exact source-checkpoint declarations out of
-204 configurations / 91 adapters. Declarations do not establish completed
-consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
-204 missing qualified consumer bindings remain. The two root TODO documents
-must therefore remain. Earlier detection-only descriptions of unimplemented
-D-FINE segmentation are historical and superseded by this checkpoint.
+The regenerated inventory has 22 exact source-checkpoint declarations out of 204
+configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and 204
+missing qualified consumer bindings remain. Earlier detection-only descriptions
+of unimplemented D-FINE segmentation are historical and superseded by this
+checkpoint.
 
 ## D-FINE complete backend checkpoint — 2026-12-03 (v140)
 

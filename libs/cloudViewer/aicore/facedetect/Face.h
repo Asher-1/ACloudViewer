@@ -33,6 +33,13 @@ struct FaceResult {
     aicore_pipeline_timings timings{};
 };
 
+struct FaceVerifyResult {
+    float distance = 0, threshold = 0;
+    bool verified = false;
+    int anti_spoof_passed = -1;
+    aicore_pipeline_timings timings{};
+};
+
 class CLOUDVIEWER_API FaceSession {
 public:
     FaceSession(const std::string& model_path,
@@ -44,6 +51,23 @@ public:
     FaceResult Landmarks(const aicore_image_view& image,
                          FaceSession& landmark_model,
                          float minimum_score = 0);
+    std::string GetDevice() const;
+    FaceVerifyResult Verify(const aicore_image_view& image_a,
+                            const aicore_image_view& image_b,
+                            float threshold = 0,
+                            bool anti_spoof = false,
+                            float min_detection_score = 0);
+    void SetDetectionThresholds(float confidence, float iou);
+    std::vector<float> Embed(const aicore_image_view& image,
+                             float min_detection_score = 0);
+    std::vector<float> EmbedLandmarks(const aicore_image_view& image,
+                                      const std::array<float, 10>& landmarks);
+    static std::vector<float> CosineDistanceMatrix(
+            const std::vector<float>& queries,
+            int query_count,
+            const std::vector<float>& gallery,
+            int gallery_count,
+            int dim);
     void Close();
 
 private:

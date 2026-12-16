@@ -47,21 +47,30 @@ import numpy as np
 Q8_BLOCK = 32
 
 # savpe tensor names, in the layout above (weights + biases).
-SAVPE_TENSOR_NAMES = (
-    [f"savpe.cv1_{i}_{j}.{k}" for i in range(3) for j in range(2) for k in ("w", "b")]
-    + [f"savpe.cv2_{i}.{k}" for i in range(3) for k in ("w", "b")]
-    + [f"savpe.{m}.{k}" for m in ("cv3", "cv4", "cv5", "cv6_0", "cv6_1") for k in ("w", "b")]
-)
-
+SAVPE_TENSOR_NAMES = ([
+    f"savpe.cv1_{i}_{j}.{k}" for i in range(3) for j in range(2)
+    for k in ("w", "b")
+] + [f"savpe.cv2_{i}.{k}" for i in range(3) for k in ("w", "b")] + [
+    f"savpe.{m}.{k}" for m in ("cv3", "cv4", "cv5", "cv6_0", "cv6_1")
+    for k in ("w", "b")
+])
 
 # ---------------------------------------------------------------------------
 # GGUF copy helpers (gguf-py reads back typed KV and raw tensor blocks).
 # ---------------------------------------------------------------------------
 
 _ELEM_DTYPE = {
-    "UINT8": np.uint8, "INT8": np.int8, "UINT16": np.uint16, "INT16": np.int16,
-    "UINT32": np.uint32, "INT32": np.int32, "UINT64": np.uint64, "INT64": np.int64,
-    "FLOAT32": np.float32, "FLOAT64": np.float64, "BOOL": np.bool_,
+    "UINT8": np.uint8,
+    "INT8": np.int8,
+    "UINT16": np.uint16,
+    "INT16": np.int16,
+    "UINT32": np.uint32,
+    "INT32": np.int32,
+    "UINT64": np.uint64,
+    "INT64": np.int64,
+    "FLOAT32": np.float32,
+    "FLOAT64": np.float64,
+    "BOOL": np.bool_,
 }
 
 
@@ -113,11 +122,14 @@ def copy_gguf(reader, writer):
         elif vtype.name == "BOOL":
             writer.add_bool(name, _field_value(field))
         elif vtype.name in ("UINT8", "UINT16", "UINT32", "UINT64"):
-            getattr(writer, "add_" + vtype.name.lower())(name, _field_value(field))
+            getattr(writer, "add_" + vtype.name.lower())(name,
+                                                         _field_value(field))
         elif vtype.name in ("INT8", "INT16", "INT32", "INT64"):
-            getattr(writer, "add_" + vtype.name.lower())(name, _field_value(field))
+            getattr(writer, "add_" + vtype.name.lower())(name,
+                                                         _field_value(field))
         elif vtype.name in ("FLOAT32", "FLOAT64"):
-            getattr(writer, "add_" + vtype.name.lower())(name, _field_value(field))
+            getattr(writer, "add_" + vtype.name.lower())(name,
+                                                         _field_value(field))
         else:
             raise ValueError(f"unsupported KV type {vtype.name} for {name}")
 
@@ -129,9 +141,9 @@ def copy_gguf(reader, writer):
 # savpe weight extraction (needs torch + ultralytics)
 # ---------------------------------------------------------------------------
 
+
 def _conv_pair(mod):
-    """Return (weight [out,in,kh,kw], bias|None) of a fused Conv wrapper or a
-    bare nn.Conv2d, BN already folded by model.fuse()."""
+    """Return (weight [out,in,kh,kw], bias|None) of a Conv wrapper or Conv2d."""
     conv = mod.conv if hasattr(mod, "conv") else mod
     w = conv.weight.detach().cpu().float().numpy()
     b = None
@@ -148,8 +160,7 @@ def load_savpe_weights(model_path):
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise SystemExit(
             f"error: loading {model_path} needs torch + ultralytics ({exc}); "
-            "install them or run this step on the conversion host"
-        )
+            "install them or run this step on the conversion host")
 
     model = YOLO(model_path).model
     model.eval()
@@ -158,26 +169,43 @@ def load_savpe_weights(model_path):
     if hasattr(head, "lrpc"):
         raise SystemExit(
             "error: this checkpoint is already prompt-free (LRPC head); it "
-            "needs no savpe weights and rejects visual prompts"
-        )
+            "needs no savpe weights and rejects visual prompts")
     if not hasattr(head, "savpe"):
         raise SystemExit("error: checkpoint head carries no savpe module")
-    savpe = head.savpe
+    return extract_savpe_weights(head.savpe)
+
+
+def extract_savpe_weights(savpe):
+    """Extract the encoder, retaining any unfused BatchNorm parameters."""
 
     out = {}
+
+    def take(tag, layer):
+        weight, bias = _conv_pair(layer)
+        out[tag + ".w"] = weight
+        if bias is not None:
+            out[tag + ".b"] = bias
+        if hasattr(layer, "bn"):
+            bn = layer.bn
+            out[tag + ".bn_eps"] = np.array([bn.eps], dtype=np.float32)
+            for name, value in (("w", bn.weight), ("b", bn.bias),
+                                ("mean", bn.running_mean), ("var",
+                                                            bn.running_var)):
+                out[tag + ".bn_" + name] = value.detach().cpu().float().numpy()
+
     for i, seq in enumerate(savpe.cv1):
         # Sequential(Conv(c_in -> c3, 3), Conv(c3 -> c3, 3), Upsample|Identity)
-        out[f"savpe.cv1_{i}_0.w"], out[f"savpe.cv1_{i}_0.b"] = _conv_pair(seq[0])
-        out[f"savpe.cv1_{i}_1.w"], out[f"savpe.cv1_{i}_1.b"] = _conv_pair(seq[1])
+        take(f"savpe.cv1_{i}_0", seq[0])
+        take(f"savpe.cv1_{i}_1", seq[1])
     for i, seq in enumerate(savpe.cv2):
         # Sequential(Conv(c_in -> c3, 1), Upsample|Identity)
-        out[f"savpe.cv2_{i}.w"], out[f"savpe.cv2_{i}.b"] = _conv_pair(seq[0])
-    out["savpe.cv3.w"], out["savpe.cv3.b"] = _conv_pair(savpe.cv3)
-    out["savpe.cv4.w"], out["savpe.cv4.b"] = _conv_pair(savpe.cv4)
-    out["savpe.cv5.w"], out["savpe.cv5.b"] = _conv_pair(savpe.cv5)
+        take(f"savpe.cv2_{i}", seq[0])
+    take("savpe.cv3", savpe.cv3)
+    take("savpe.cv4", savpe.cv4)
+    take("savpe.cv5", savpe.cv5)
     # Sequential(Conv(2c -> c, 3) wrapper, bare Conv2d(c -> c, 3))
-    out["savpe.cv6_0.w"], out["savpe.cv6_0.b"] = _conv_pair(savpe.cv6[0])
-    out["savpe.cv6_1.w"], out["savpe.cv6_1.b"] = _conv_pair(savpe.cv6[1])
+    take("savpe.cv6_0", savpe.cv6[0])
+    take("savpe.cv6_1", savpe.cv6[1])
     return out
 
 
@@ -200,20 +228,30 @@ def pack_savpe_tensor(name, arr, dtype):
         return arr.astype(np.float16), "F16"
     if is_weight and ndim == 2:
         # (kept for symmetry: bare matmul weights would follow the f16 rule)
-        return arr.astype(np.float16 if dtype in ("f16", "q8_0") else np.float32), "F16" if dtype in ("f16", "q8_0") else "F32"
+        return arr.astype(np.float16 if dtype in (
+            "f16",
+            "q8_0") else np.float32), "F16" if dtype in ("f16",
+                                                         "q8_0") else "F32"
     # biases and 1-D tensors stay F32 (upstream parity)
     return arr.astype(np.float32), "F32"
 
 
 # ---------------------------------------------------------------------------
 
+
 def main():
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("--gguf", required=True, help="non-pf YOLOE GGUF produced by convert_yolo_to_gguf.py")
-    ap.add_argument("--model", help="matching yoloe-*-seg.pt checkpoint (savpe weight source)")
-    ap.add_argument("--output", help="output GGUF (default: overwrite --gguf in place)")
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "--gguf",
+        required=True,
+        help="non-pf YOLOE GGUF produced by convert_yolo_to_gguf.py")
+    ap.add_argument(
+        "--model",
+        help="matching yoloe-*-seg.pt checkpoint (savpe weight source)")
+    ap.add_argument("--output",
+                    help="output GGUF (default: overwrite --gguf in place)")
     args = ap.parse_args()
 
     import gguf
@@ -236,7 +274,9 @@ def main():
     old_tensors = {t.name for t in reader.tensors}
     overlap = old_tensors.intersection(SAVPE_TENSOR_NAMES)
     if overlap:
-        raise SystemExit(f"error: source GGUF already carries savpe tensors: {sorted(overlap)[:3]} ...")
+        raise SystemExit(
+            f"error: source GGUF already carries savpe tensors: {sorted(overlap)[:3]} ..."
+        )
 
     writer = gguf.GGUFWriter(str(dst), "yolo")
     copy_gguf(reader, writer)
@@ -246,21 +286,30 @@ def main():
         weights = load_savpe_weights(args.model)
         missing = [n for n in SAVPE_TENSOR_NAMES if n not in weights]
         if missing:
-            raise SystemExit(f"error: checkpoint savpe extraction missing {missing[:3]}")
+            raise SystemExit(
+                f"error: checkpoint savpe extraction missing {missing[:3]}")
     else:
-        raise SystemExit("error: --model is required (savpe weights come from the .pt checkpoint)")
+        raise SystemExit(
+            "error: --model is required (savpe weights come from the .pt checkpoint)"
+        )
 
     n_quant = n_f16 = n_f32 = 0
     for name in SAVPE_TENSOR_NAMES:
         arr, kind = pack_savpe_tensor(name, weights[name], dtype)
         if kind == "Q8_0":
-            writer.add_tensor(name, arr, raw_dtype=gguf.GGMLQuantizationType.Q8_0)
+            writer.add_tensor(name,
+                              arr,
+                              raw_dtype=gguf.GGMLQuantizationType.Q8_0)
             n_quant += 1
         elif kind == "F16":
-            writer.add_tensor(name, arr, raw_dtype=gguf.GGMLQuantizationType.F16)
+            writer.add_tensor(name,
+                              arr,
+                              raw_dtype=gguf.GGMLQuantizationType.F16)
             n_f16 += 1
         else:
-            writer.add_tensor(name, arr, raw_dtype=gguf.GGMLQuantizationType.F32)
+            writer.add_tensor(name,
+                              arr,
+                              raw_dtype=gguf.GGMLQuantizationType.F32)
             n_f32 += 1
 
     writer.write_header_to_file()

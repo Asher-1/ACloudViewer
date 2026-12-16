@@ -55,10 +55,10 @@ Cache: `~/cloudViewer_data/extract/lightglue_models/` (or `aicore_lightglue_mode
 
 | Download | Matcher for | Quant | Notes |
 |----------|-------------|-------|-------|
-| [`sift-lightglue-f16.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f16.gguf) | SIFT | F16 | **default SIFT matching** |
+| [`sift-lightglue-f16.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f16.gguf) | SIFT | F16 | Explicit F16 matching |
 | [`sift-lightglue-q8_0.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-q8_0.gguf) | SIFT | Q8_0 | smaller; ~93% recall vs F32 |
-| [`sift-lightglue-f32.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f32.gguf) | SIFT | F32 | reference |
-| [`aliked-lightglue-f16.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-f16.gguf) | ALIKED | F16 | **default ALIKED matching** |
+| [`sift-lightglue-f32.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/sift-lightglue-f32.gguf) | SIFT | F32 | default matching |
+| [`aliked-lightglue-f16.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-f16.gguf) | ALIKED | F16 | Explicit F16 matching |
 | [`aliked-lightglue-q8_0.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-q8_0.gguf) | ALIKED | Q8_0 | matcher only |
 | [`aliked-lightglue-f32.gguf`](https://github.com/Asher-1/cloudViewer_downloads/releases/download/LightGlue/aliked-lightglue-f32.gguf) | ALIKED | F32 | reference |
 
@@ -88,3 +88,6 @@ Convert extractor GGUF locally: `python scripts/convert_aliked_to_gguf.py models
 ## Dev-only fixtures
 
 `scripts/extract_aliked_features.py` generates LGINP01 test fixtures for AICore contract tests — **not used by the GUI plugin**.
+
+Fresh plugin defaults use SIFT F32; see the README default precision audit for
+the historical numerical gate evidence and its limits.

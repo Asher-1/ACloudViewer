@@ -317,6 +317,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
+# YOLO mask topology depends on separately rounded half-pixel coordinates.
+# FMA contraction moves exact zero logits across the strict >0 threshold in
+# OriginalYoloeLogitCropMatchesCudaGolden. This source property covers both
+# AICore and the AICore_test whitebox library compiled in this directory.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        ${AICORE_YOLO_SRC_DIR}/yolo_postprocess.cpp
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 # OCR det/rec geometry parity: ocr_rec_crop.cpp and ocr_db_postprocess.cpp
 # port cv2.minAreaRect / contourArea / arcLength / warpPerspective(
 # INTER_CUBIC) from OpenCV's x86-64 baseline build and the Clipper offset
@@ -668,7 +678,7 @@ endif()
 # AICore_USE_CUMESH switch is declared in cmake/AICoreOptions.cmake.
 include(${AICORE_TRELLIS_SRC_DIR}/cmake/cumesh.cmake)
 aicore_trellis_wire_cumesh(${PROJECT_NAME} ${AICORE_TRELLIS_SRC_DIR})
-# Vulkan ALIKED custom compute: 3rdparty/llama/llama-patches/0005-acv-vulkan-operators.patch
+# Vulkan ALIKED custom compute: 3rdparty/llama/llama-patches/0020-acv-vulkan-operators.patch
 # (AICORE_VULKAN_ALIKED when AICore_VULKAN_ENABLED — see AICoreCompileDefinitions.cmake)
 
 # Static mode only: ggml-cuda static archives are embedded into libAICore.so
@@ -1003,16 +1013,6 @@ message(STATUS "AICore (SHARED): tasks=${_aicore_enabled_tasks_csv}; ggml linked
 
 add_executable(aicore_gguf_quantize tools/aicore_gguf_quantize.cpp)
 target_link_libraries(aicore_gguf_quantize PRIVATE AICore)
-
-# End-to-end OCR benchmark (det+rec per image, p50/p95); the official
-# PaddleOCR counterpart lives in scripts/bench_paddle_official.py.
-add_executable(bench_ocr tools/bench_ocr.cpp)
-target_link_libraries(bench_ocr PRIVATE AICore)
-
-# Headless table reconstruction driver (OCR + table, one JSON line per
-# image); scripts/run_table_gt_matrix.py scores its HTML against GT.
-add_executable(bench_table tools/bench_table.cpp)
-target_link_libraries(bench_table PRIVATE AICore)
 
 add_executable(test_ocr_runtime tests/test_ocr_runtime.cpp
     src/tasks/ocr/ocr_runtime.cpp

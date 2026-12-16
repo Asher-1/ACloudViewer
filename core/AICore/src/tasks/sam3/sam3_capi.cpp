@@ -80,9 +80,9 @@ sam3_image make_sam3_image(const std::vector<uint8_t>& rgb,
 // Map an upstream sam3_device enum from the options device string.
 sam3_device resolve_device(const std::string& device) {
     if (device == "cpu") return SAM3_DEVICE_CPU;
-    if (device == "cuda") return SAM3_DEVICE_CUDA;
-    if (device == "vulkan") return SAM3_DEVICE_VULKAN;
-    if (device == "metal") return SAM3_DEVICE_METAL;
+    if (device == "cuda" || device == "cuda:0") return SAM3_DEVICE_CUDA;
+    if (device == "vulkan" || device == "vulkan:0") return SAM3_DEVICE_VULKAN;
+    if (device == "metal" || device == "metal:0") return SAM3_DEVICE_METAL;
     return SAM3_DEVICE_AUTO;  // "auto" / NULL / anything else
 }
 
@@ -210,6 +210,7 @@ struct aicore_sam3_ctx {
     sam3_params params;
     std::string last_error;
     aicore_sam3_timings timings{};
+    aicore_pipeline_timings count_timings{};
     int model_type = -1;
     bool visual_only = false;
     std::string backend_name;
@@ -279,10 +280,18 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
                 "The original SAM input height requires an original SAM model";
         return nullptr;
     }
-    if ((model_type == SAM3_MODEL_SAM_HQ || model_type == SAM3_MODEL_SAM) &&
+    if ((model_type == SAM3_MODEL_SAM_HQ || model_type == SAM3_MODEL_SAM ||
+         model_type == SAM3_MODEL_EDGE_SAM || model_type == SAM3_MODEL_GECO ||
+         model_type == SAM3_MODEL_EFFICIENTVIT_SAM) &&
         params.encode_img_size != 0 && params.encode_img_size != 1024) {
         g_last_load_error =
-                "SAM and SAM-HQ require their native 1024-pixel encoder";
+                "SAM, SAM-HQ and EdgeSAM require their native 1024-pixel "
+                "encoder";
+        return nullptr;
+    }
+    if (model_type == SAM3_MODEL_SAM_MED2D && params.encode_img_size != 0 &&
+        params.encode_img_size != 256) {
+        g_last_load_error = "SAM-Med2D requires its native 256-pixel encoder";
         return nullptr;
     }
     ctx->state = sam3_create_state(*ctx->model, params);
@@ -422,11 +431,130 @@ AICORE_CAPI int aicore_sam3_encode_rgb(aicore_sam3_ctx* ctx,
     ctx->encoded_w = width;
     ctx->encoded_h = height;
     ctx->timings.preprocess_ms = elapsed_ms(t0, Clock::now());
+    ctx->last_error.clear();
     return 0;
 }
 
 AICORE_CAPI int aicore_sam3_has_encoded_image(const aicore_sam3_ctx* ctx) {
     return ctx && ctx->encoded ? 1 : 0;
+}
+
+AICORE_CAPI int aicore_sam3_clear_image(aicore_sam3_ctx* ctx) {
+    if (!ctx || !ctx->model) return -1;
+    try {
+        ctx->state.reset();
+        ctx->encoded = false;
+        ctx->encoded_w = ctx->encoded_h = 0;
+        ctx->encoded_rgb.clear();
+        ctx->timings = {};
+        ctx->count_timings = {};
+        ctx->state = sam3_create_state(*ctx->model, ctx->params);
+        if (!ctx->state) {
+            ctx->last_error = "image state allocation failed";
+            return -1;
+        }
+        ctx->last_error.clear();
+        return 0;
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+        return -1;
+    }
+}
+
+struct aicore_sam3_count_result {
+    sam3_count_result result;
+};
+
+AICORE_CAPI aicore_sam3_count_result* aicore_sam3_count_exemplars(
+        aicore_sam3_ctx* ctx, const aicore_sam3_box* boxes, int n_boxes) {
+    if (!ctx) return nullptr;
+    ctx->count_timings = {};
+    ctx->timings = {};
+    if (ctx->model_type != SAM3_MODEL_GECO || !ctx->state || !ctx->encoded) {
+        ctx->last_error = "GeCo counting requires an encoded GeCo image";
+        return nullptr;
+    }
+    if (!boxes || n_boxes <= 0) {
+        ctx->last_error = "GeCo counting requires exemplar boxes";
+        return nullptr;
+    }
+    if (aicore_cancel_requested()) {
+        ctx->last_error = "GeCo counting cancelled";
+        return nullptr;
+    }
+    try {
+        std::vector<sam3_box> exemplars;
+        exemplars.reserve(n_boxes);
+        for (int i = 0; i < n_boxes; ++i)
+            exemplars.push_back(
+                    {boxes[i].x0, boxes[i].y0, boxes[i].x1, boxes[i].y1});
+        std::unique_ptr<aicore_sam3_count_result> out(
+                new (std::nothrow) aicore_sam3_count_result());
+        if (!out || !sam3_count_exemplars(*ctx->state, *ctx->model, exemplars,
+                                          out->result, ctx->count_timings)) {
+            ctx->last_error =
+                    "GeCo counting failed (invalid boxes or backend graph "
+                    "failure)";
+            return nullptr;
+        }
+        if (aicore_cancel_requested()) {
+            ctx->last_error = "GeCo counting cancelled";
+            ctx->count_timings = {};
+            return nullptr;
+        }
+        ctx->timings = {0., ctx->count_timings.inference_ms,
+                        ctx->count_timings.postprocess_ms,
+                        ctx->count_timings.e2e_ms};
+        ctx->last_error.clear();
+        return out.release();
+    } catch (const std::exception& error) {
+        ctx->count_timings = {};
+        ctx->last_error = error.what();
+        return nullptr;
+    }
+}
+
+AICORE_CAPI void aicore_sam3_count_result_free(
+        aicore_sam3_count_result* result) {
+    delete result;
+}
+
+AICORE_CAPI int aicore_sam3_count_result_size(
+        const aicore_sam3_count_result* result) {
+    return result ? static_cast<int>(result->result.boxes.size()) : 0;
+}
+
+AICORE_CAPI int aicore_sam3_count_result_box(
+        const aicore_sam3_count_result* result,
+        int index,
+        aicore_sam3_box* box,
+        float* score) {
+    if (!result || !box || !score || index < 0 ||
+        static_cast<size_t>(index) >= result->result.boxes.size())
+        return -1;
+    const auto& source = result->result.boxes[index];
+    *box = {source.x0, source.y0, source.x1, source.y1};
+    *score = result->result.scores[index];
+    return 0;
+}
+
+AICORE_CAPI int aicore_sam3_count_candidate_size(
+        const aicore_sam3_count_result* result) {
+    return result ? static_cast<int>(result->result.candidates.size()) : 0;
+}
+
+AICORE_CAPI int aicore_sam3_count_candidate_box(
+        const aicore_sam3_count_result* result,
+        int index,
+        aicore_sam3_box* box,
+        float* score) {
+    if (!result || !box || !score || index < 0 ||
+        static_cast<size_t>(index) >= result->result.candidates.size())
+        return -1;
+    const auto& source = result->result.candidates[index];
+    *box = {source.x0, source.y0, source.x1, source.y1};
+    *score = result->result.candidate_scores[index];
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -489,6 +617,10 @@ static bool ensure_encoded(aicore_sam3_ctx* ctx,
                            bool pvs_only) {
     // A cached encode contributes no encoding time to this invocation.
     ctx->timings = {};
+    if (aicore_cancel_requested()) {
+        ctx->last_error = "SAM segmentation cancelled";
+        return false;
+    }
     if (ctx->encoded && ctx->encoded_w == width && ctx->encoded_h == height &&
         ctx->encoded_pvs_only == pvs_only &&
         encoded_rgb_matches(ctx, rgb, width, height, row_stride_bytes)) {
@@ -498,11 +630,64 @@ static bool ensure_encoded(aicore_sam3_ctx* ctx,
                                   pvs_only ? 1 : 0) == 0;
 }
 
+AICORE_CAPI aicore_sam3_count_result* aicore_sam3_count_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_box* boxes,
+        int n_boxes,
+        const aicore_image_view* image) {
+    if (!ctx) return nullptr;
+    ctx->count_timings = {};
+    ctx->timings = {};
+    if (ctx->model_type != SAM3_MODEL_GECO || !boxes || n_boxes <= 0 ||
+        !image || image->format != AICORE_IMAGE_RGB8 || !image->data ||
+        image->width <= 0 || image->height <= 0 ||
+        image->row_stride_bytes < size_t(image->width) * 3) {
+        ctx->last_error = "GeCo requires exemplar boxes and a valid RGB8 view";
+        return nullptr;
+    }
+    const auto started = Clock::now();
+    try {
+        if (!ensure_encoded(ctx, image->data, image->width, image->height,
+                            image->row_stride_bytes, false))
+            return nullptr;
+        const double encode_ms = ctx->timings.preprocess_ms;
+        const auto encoding = encode_ms > 0.
+                                      ? sam3_last_encoder_timings(*ctx->state)
+                                      : aicore_pipeline_timings{};
+        auto* result = aicore_sam3_count_exemplars(ctx, boxes, n_boxes);
+        if (!result) return nullptr;
+        ctx->count_timings.preprocess_ms += encoding.preprocess_ms;
+        ctx->count_timings.inference_ms += encoding.inference_ms;
+        ctx->count_timings.e2e_ms = elapsed_ms(started, Clock::now());
+        ctx->timings.preprocess_ms = encode_ms;
+        ctx->timings.inference_ms = ctx->count_timings.inference_ms;
+        ctx->timings.e2e_ms = ctx->count_timings.e2e_ms;
+        return result;
+    } catch (const std::exception& error) {
+        ctx->count_timings = {};
+        ctx->timings = {};
+        ctx->last_error = error.what();
+        return nullptr;
+    }
+}
+
 static aicore_sam3_seg_result* run_segment(aicore_sam3_ctx* ctx,
                                            std::function<sam3_result()> fn,
                                            const char* what) {
     auto t0 = Clock::now();
-    sam3_result r = fn();
+    sam3_result r;
+    try {
+        r = fn();
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+        ctx->timings = {};
+        return nullptr;
+    }
+    if (aicore_cancel_requested()) {
+        sam3_free_result(r);
+        ctx->last_error = "SAM segmentation cancelled";
+        return nullptr;
+    }
     if (!result_is_finite_and_well_formed(r)) {
         sam3_free_result(r);
         ctx->last_error = std::string(what) +
@@ -564,7 +749,7 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pcs_rgb(
     }
 
     sam3_pcs_params p;
-    p.text_prompt = prompt->text;
+    p.text_prompt = prompt->text ? prompt->text : "";
     p.score_threshold = prompt->score_threshold > 0 ? prompt->score_threshold
                                                     : ctx->score_threshold;
     p.nms_threshold = prompt->nms_threshold > 0 ? prompt->nms_threshold
@@ -601,6 +786,10 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_rgb(
         size_t row_stride_bytes) {
     if (!ctx || !ctx->model || !ctx->state) {
         if (ctx) ctx->last_error = "context not ready";
+        return nullptr;
+    }
+    if (ctx->model_type == SAM3_MODEL_GECO) {
+        ctx->last_error = "GeCo uses exemplar counting, not mask segmentation";
         return nullptr;
     }
     if (!prompt) {
@@ -902,7 +1091,11 @@ AICORE_CAPI aicore_sam3_tracker_ctx* aicore_sam3_tracker_create(
         return nullptr;
     }
     if (ctx->model_type == AICORE_SAM3_MODEL_SAM_HQ ||
-        ctx->model_type == AICORE_SAM3_MODEL_SAM) {
+        ctx->model_type == AICORE_SAM3_MODEL_SAM ||
+        ctx->model_type == AICORE_SAM3_MODEL_SAM_MED2D ||
+        ctx->model_type == AICORE_SAM3_MODEL_EDGE_SAM ||
+        ctx->model_type == AICORE_SAM3_MODEL_EFFICIENTVIT_SAM ||
+        ctx->model_type == AICORE_SAM3_MODEL_GECO) {
         ctx->last_error = "SAM and SAM-HQ do not contain a video tracker";
         return nullptr;
     }
@@ -991,12 +1184,18 @@ static aicore_sam3_seg_result* run_tracker_frame(
     const sam3_image frame = make_sam3_image(packed, width, height);
 
     auto t1 = Clock::now();
-    sam3_result r =
-            propagate_only
+    sam3_result r;
+    try {
+        r = propagate_only
                     ? sam3_propagate_frame(*tracker->tracker, *tracker->state,
                                            *tracker->model, frame)
                     : sam3_track_frame(*tracker->tracker, *tracker->state,
                                        *tracker->model, frame);
+    } catch (const std::exception& error) {
+        tracker->last_error = error.what();
+        tracker->timings = {};
+        return nullptr;
+    }
     auto t2 = Clock::now();
 
     if (!result_is_finite_and_well_formed(r)) {
@@ -1246,6 +1445,11 @@ int copy_pipeline_timings(const aicore_sam3_timings& source,
 
 AICORE_CAPI int aicore_sam3_last_pipeline_timings(
         const aicore_sam3_ctx* ctx, aicore_pipeline_timings* out_timings) {
+    if (ctx && ctx->model_type == SAM3_MODEL_GECO) {
+        if (!out_timings || !ctx->count_timings.valid_fields) return -1;
+        *out_timings = ctx->count_timings;
+        return 0;
+    }
     return ctx == nullptr ? -1
                           : copy_pipeline_timings(ctx->timings, out_timings);
 }
@@ -1379,6 +1583,16 @@ constexpr ModelEntry kModels[] = {
          "Source F32 (local conversion)", false},
         {"sam-hq-vit-l-source-q8-f32.gguf", "sam-hq", 1254754656LL,
          "Source QInt8 / F32 (recommended)", false},
+        {"efficientvit-sam-l0-vit-h-source-f32.gguf", "efficientvit-sam",
+         139149248LL, "L0 ViT-H source F32 (local conversion)", false},
+        {"efficientvit-sam-l1-vit-h-source-f32.gguf", "efficientvit-sam",
+         190564224LL, "L1 ViT-H source F32 (local conversion)", false},
+        {"geco-sam-hq-vit-h-source-f32.gguf", "geco-sam-hq-vit-h-source",
+         2569442848LL, "GeCo source F32 (local conversion)", false},
+        {"edge-sam-source-f32.gguf", "edge-sam", 38247808LL,
+         "RepViT-M1 source F32 (local conversion)", false},
+        {"sam-med2d-vit-b-source-f32.gguf", "sam-med2d", 1084999584LL,
+         "Medical ViT-B source F32 (local conversion)", false},
         {"sam-mobile-source-f32.gguf", "sam", 44093216LL,
          "Original MobileSAM F32 (local conversion)", false},
         {"sam-vit-l-source-f32.gguf", "sam", 1249409728LL,
@@ -1401,6 +1615,9 @@ const char* familyDisplayName(const char* family) {
     if (std::strcmp(family, "sam3-visual") == 0) return "SAM 3 visual-only";
     if (std::strcmp(family, "sam2.1") == 0) return "SAM 2.1 Hiera";
     if (std::strcmp(family, "sam-hq") == 0) return "SAM-HQ";
+    if (std::strcmp(family, "efficientvit-sam") == 0) return "EfficientViT-SAM";
+    if (std::strcmp(family, "edge-sam") == 0) return "EdgeSAM";
+    if (std::strcmp(family, "sam-med2d") == 0) return "SAM-Med2D";
     if (std::strcmp(family, "sam") == 0) return "Segment Anything (original)";
     return "SAM 2 Hiera";
 }

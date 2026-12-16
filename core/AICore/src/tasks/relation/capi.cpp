@@ -12,7 +12,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include "aicore/relation_capi.h"
@@ -78,6 +81,215 @@ std::vector<aicore_relation_edge> edges(const ra_relation *p, size_t n) {
     return out;
 }
 }  // namespace
+int aicore_relation_select_objects(const float *boxes,
+                                   const float *scores,
+                                   size_t object_count,
+                                   int32_t max_boxes,
+                                   int32_t width,
+                                   int32_t height,
+                                   float max_fraction,
+                                   float dedupe_iou,
+                                   uint32_t *output,
+                                   size_t capacity,
+                                   size_t *count) {
+    if (count) *count = 0;
+    try {
+        require(count && (!object_count || (boxes && scores)) &&
+                        object_count <= UINT32_MAX && max_boxes > 0 &&
+                        width > 0 && height > 0 &&
+                        std::isfinite(max_fraction) && max_fraction > 0 &&
+                        max_fraction <= 1 && std::isfinite(dedupe_iou) &&
+                        dedupe_iou >= 0,
+                "invalid object selection inputs");
+        std::vector<uint32_t> order;
+        const double area = double(width) * height;
+        for (size_t i = 0; i < object_count; ++i) {
+            const float *b = boxes + i * 4;
+            require(std::all_of(b, b + 4,
+                                [](float v) { return std::isfinite(v); }) &&
+                            b[2] >= b[0] && b[3] >= b[1] &&
+                            std::isfinite(scores[i]) && scores[i] >= 0 &&
+                            scores[i] <= 1,
+                    "invalid detector object");
+            if (max_fraction >= 1 ||
+                (b[2] - b[0]) * (b[3] - b[1]) / area <= max_fraction)
+                order.push_back(uint32_t(i));
+        }
+        std::stable_sort(
+                order.begin(), order.end(),
+                [&](uint32_t a, uint32_t b) { return scores[a] > scores[b]; });
+        std::vector<uint32_t> kept;
+        for (const auto i : order) {
+            const float *a = boxes + i * 4;
+            bool duplicate = false;
+            for (const auto j : kept) {
+                const float *b = boxes + j * 4;
+                const float iw = std::min(a[2], b[2]) - std::max(a[0], b[0]);
+                const float ih = std::min(a[3], b[3]) - std::max(a[1], b[1]);
+                if (iw <= 0 || ih <= 0) continue;
+                const float inter = iw * ih;
+                const float total = (a[2] - a[0]) * (a[3] - a[1]) +
+                                    (b[2] - b[0]) * (b[3] - b[1]) - inter;
+                if (total > 0 && inter / total > dedupe_iou) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) kept.push_back(i);
+            if (kept.size() >= size_t(max_boxes)) break;
+        }
+        *count = kept.size();
+        if (!output) return capacity == 0 ? 0 : -1;
+        if (capacity < kept.size()) return -1;
+        std::copy(kept.begin(), kept.end(), output);
+        return 0;
+    } catch (...) {
+        if (count) *count = 0;
+        return -1;
+    }
+}
+
+aicore_relation_decode_options aicore_relation_default_decode_options(void) {
+    aicore_relation_decode_options o{};
+    o.struct_size = sizeof(o);
+    o.abi_version = AICORE_RELATION_ABI_VERSION;
+    o.relation_threshold = .45f;
+    o.spatial_threshold = .42f;
+    o.box_score_weight = 1;
+    o.birth_topk = 24;
+    o.max_relations = 8;
+    o.max_spatial = 3;
+    return o;
+}
+int aicore_relation_pick_edges(const aicore_relation_result *result,
+                               const aicore_relation_decode_options *options,
+                               int32_t decomposed,
+                               float calibrationA,
+                               float calibrationB,
+                               const float *confidences,
+                               size_t confidence_count,
+                               aicore_relation_picked_edge *output,
+                               size_t capacity,
+                               size_t *count) {
+    if (count) *count = 0;
+    try {
+        require(count && valid(result) && valid(options),
+                "invalid decode arguments");
+        const auto &r = *result;
+        const auto &s = *options;
+        require(std::isfinite(calibrationA) && std::isfinite(calibrationB) &&
+                        std::isfinite(s.relation_threshold) &&
+                        s.relation_threshold >= 0 &&
+                        s.relation_threshold <= 1 &&
+                        std::isfinite(s.spatial_threshold) &&
+                        s.spatial_threshold >= 0 && s.spatial_threshold <= 1 &&
+                        s.max_relations >= 0 && s.max_spatial >= 0 &&
+                        s.birth_topk > 0 &&
+                        (!confidence_count || confidences) &&
+                        (!r.predicate_count || r.predicate_names),
+                "invalid decode options");
+        for (size_t i = 0; i < confidence_count; ++i)
+            require(std::isfinite(confidences[i]) && confidences[i] >= 0 &&
+                            confidences[i] <= 1,
+                    "invalid confidence");
+        const auto check = [&](const aicore_relation_edge *edges, size_t size) {
+            require(!size || edges, "missing edge array");
+            for (size_t i = 0; i < size; ++i)
+                require(edges[i].predicate < r.predicate_count &&
+                                r.predicate_names[edges[i].predicate] &&
+                                std::isfinite(edges[i].score),
+                        "invalid relation edge");
+        };
+        check(r.relations, r.relation_count);
+        check(r.spatial_relations, r.spatial_count);
+        check(r.semantic_relations, r.semantic_count);
+        const auto calibrated = [](float score, float a, float b) {
+            const float p = std::clamp(score, 1e-6f, 1.0f - 1e-6f);
+            const float z = a * std::log(p / (1.0f - p)) + b;
+            return 1.0f / (1.0f + std::exp(-std::clamp(z, -80.0f, 80.0f)));
+        };
+        using PickedEdge = aicore_relation_picked_edge;
+        std::vector<PickedEdge> all;
+        const auto conf = [&](uint32_t i) {
+            return i < confidence_count ? confidences[i] : 1.f;
+        };
+        if (decomposed) {
+            for (size_t i = 0; i < r.semantic_count; ++i) {
+                auto e = r.semantic_relations[i];
+                e.score = calibrated(e.score, calibrationA, calibrationB);
+                if (e.score >= s.relation_threshold) all.push_back({e, false});
+            }
+            for (size_t i = 0; i < r.spatial_count; ++i) {
+                auto e = r.spatial_relations[i];
+                e.score = calibrated(e.score, calibrationA, calibrationB);
+                if (e.score >= s.spatial_threshold) all.push_back({e, true});
+            }
+        } else {
+            for (size_t i = 0; i < r.relation_count; ++i)
+                if (r.relations[i].score >= s.relation_threshold)
+                    all.push_back({r.relations[i], false});
+        }
+        // Upstream decode(): the floor applies to the raw relation score, but
+        // the top-k is taken by score * conf(sub) * conf(obj)
+        // (box_score_weight), so a pair built on shaky boxes cannot crowd out a
+        // solid one. Video births use
+        // --topk (24) hypotheses; the flat image demo keeps maxRelations.
+        for (auto &p : all)
+            p.rank = p.edge.score *
+                     (s.box_score_weight
+                              ? conf(p.edge.subject) * conf(p.edge.object)
+                              : 1.f);
+        std::stable_sort(all.begin(), all.end(),
+                         [](const PickedEdge &a, const PickedEdge &b) {
+                             return a.rank > b.rank;
+                         });
+        const size_t pool = size_t(
+                std::max(1, decomposed ? s.birth_topk : s.max_relations));
+        if (all.size() > pool) all.resize(pool);
+        // Display order (upstream EdgeBook.visible) is by raw strength.
+        std::stable_sort(all.begin(), all.end(),
+                         [](const PickedEdge &a, const PickedEdge &b) {
+                             return a.edge.score > b.edge.score;
+                         });
+        std::set<std::pair<uint32_t, uint32_t>> byObject, byPair;
+        std::set<std::tuple<uint32_t, uint32_t, std::string>> byHead;
+        std::vector<PickedEdge> interaction, spatial;
+        for (const auto &p : all) {
+            const auto &e = p.edge;
+            const std::string name = r.predicate_names[e.predicate];
+            if (!decomposed) {
+                if (!byPair.insert({e.subject, e.object}).second) continue;
+            } else {
+                if (!byObject.insert({e.object, e.predicate}).second) continue;
+                if (!byHead.insert({e.subject, e.object,
+                                    name.substr(0, name.find(' '))})
+                             .second)
+                    continue;
+            }
+            (p.spatial ? spatial : interaction).push_back(p);
+        }
+        if (int(spatial.size()) > s.max_spatial) spatial.resize(s.max_spatial);
+        const int room = std::max(0, s.max_relations - int(spatial.size()));
+        if (int(interaction.size()) > room) interaction.resize(room);
+        std::vector<PickedEdge> picked = interaction;
+        picked.insert(picked.end(), spatial.begin(), spatial.end());
+        std::stable_sort(picked.begin(), picked.end(),
+                         [](const PickedEdge &a, const PickedEdge &b) {
+                             return a.edge.score > b.edge.score;
+                         });
+        if (int(picked.size()) > s.max_relations)
+            picked.resize(s.max_relations);
+        *count = picked.size();
+        if (!output) return capacity == 0 ? 0 : -1;
+        if (capacity < picked.size()) return -1;
+        std::copy(picked.begin(), picked.end(), output);
+        return 0;
+    } catch (...) {
+        if (count) *count = 0;
+        return -1;
+    }
+}
+
 aicore_relation_options aicore_relation_default_options(void) {
     aicore_relation_options o{};
     o.struct_size = sizeof(o);

@@ -6,7 +6,7 @@ description: ACloudViewer ggml version upgrade verification pipeline. Use when u
 # ggml Version Upgrade Verification Skill
 
 Single source of truth: [`docs/guides/ggml_upgrade_pipeline.md`](../../../docs/guides/ggml_upgrade_pipeline.md).
-One-click tool: [`scripts/ggml_upgrade_verify.py`](../../../scripts/ggml_upgrade_verify.py).
+One-click tool: [`benchmarks/aicore/gates/ggml_upgrade_verify.py`](../../../benchmarks/aicore/gates/ggml_upgrade_verify.py).
 
 ## When to use
 
@@ -23,14 +23,26 @@ One-click tool: [`scripts/ggml_upgrade_verify.py`](../../../scripts/ggml_upgrade
 5. **Performance A/B** — run the one-click script against baseline and candidate build trees:
 
 ```bash
-python3 scripts/ggml_upgrade_verify.py \
+python3 benchmarks/aicore/gates/ggml_upgrade_verify.py \
     --baseline <baseline-build-dir> \
     --candidate <candidate-build-dir> \
     --report /tmp/ggml_upgrade_report.md
 ```
 
-Exit code 0 + `Verdict: NO REGRESSION` is the release gate; regression
-threshold defaults to +5% with a 3% noise floor.
+The focused script reports its selected diagnostic scope. Full release acceptance
+uses the single numerical owner through the unified runner:
+
+```bash
+# Configure both trees with BUILD_BENCHMARKS=ON and AICore_BUILD_TESTS=ON.
+python3 benchmarks/core/runner.py --suite aicore --mode upgrade \
+    --build <candidate-build-dir> --baseline-build <baseline-build-dir> \
+    --backend vulkan --profile release --jobs 1 --threads 4 \
+    --output /tmp/ggml_upgrade.json
+```
+
+Require PASS for every claimed backend/quantization, independent numeric truth,
+and matched same-host protocols. See the
+[benchmark skill](../acloudviewer-benchmarks/SKILL.md) for ownership and boundaries.
 
 ## Hard rules
 
@@ -56,6 +68,6 @@ threshold defaults to +5% with a 3% noise floor.
 |---|---|
 | Contract tier only | `ctest -L capi -LE "model\|gpu\|e2e" -j4` |
 | Model tier (asset-gated) | `ctest -L model -j1` |
-| YOLO perf JSON | `AICORE_TEST_YOLO_MODELS_DIR=... test_yolo_capi_performance` |
+| YOLO perf JSON | `AICORE_TEST_YOLO_MODELS_DIR=... bench_yolo_capi_performance` |
 | SAM3 acceptance | `bench_sam3_backend_acceptance <gguf> <img> [runs] [all\|cpu\|vulkan]` |
 | Depth CPU-vs-GPU parity | `AICORE_TEST_DEPTH_GGUF=... AICORE_TEST_DEVICE=vulkan test_depth_capi_backend_parity` |

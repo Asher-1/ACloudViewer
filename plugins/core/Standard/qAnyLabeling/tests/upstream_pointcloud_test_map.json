@@ -873,9 +873,9 @@
     {
       "file": "test_cuboids.py",
       "test": "test_n_starts_preview_at_current_mouse_position",
-      "status": "adapted",
-      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
-      "note": "CuboidDraw action followed by a mouse-move preview"
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.CreationStartsAtCurrentPointer",
+      "note": "The current global pointer initializes the preview immediately when N/CuboidDraw starts creation; a second activation cancels without an edit."
     },
     {
       "file": "test_cuboids.py",
@@ -936,9 +936,9 @@
     {
       "file": "test_detection_panel.py",
       "test": "test_delete_unselected_object_keeps_selection_and_updates_count",
-      "status": "adapted",
-      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ObjectRowControlsFollowUpstream",
-      "note": "remove on an unlocked object; selection retention is not asserted"
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.DeleteUnselectedKeepsSelectionAndCount",
+      "note": "Deleting an unselected row retains box 3 and updates the count; Undo restores all boxes and deleting the selected row clears selection."
     },
     {
       "file": "test_detection_panel.py",

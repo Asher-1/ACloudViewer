@@ -519,11 +519,13 @@ AICORE_CAPI int aicore_gaussian_export_splat(const float* gaussians,
                                              float opacity_threshold,
                                              size_t max_splats,
                                              const char* output_path) {
-    if (!gaussians || gaussian_channels < 23 || !output_path ||
+    if (!gaussians || gaussian_channels < 22 || !output_path ||
         output_path[0] == '\0') {
         return -1;
     }
 
+    const bool is_2dgs = (gaussian_channels == 22);
+    const int rot_start = is_2dgs ? 18 : 19;
     std::vector<std::pair<float, size_t>> keep;
     keep.reserve(count);
     for (size_t i = 0; i < count; ++i) {
@@ -532,7 +534,7 @@ AICORE_CAPI int aicore_gaussian_export_splat(const float* gaussians,
         if (opacity <= opacity_threshold) continue;
         const float volume = std::max(record[16], 1e-9f) *
                              std::max(record[17], 1e-9f) *
-                             std::max(record[18], 1e-9f);
+                             std::max(is_2dgs ? 1e-4f : record[18], 1e-9f);
         keep.emplace_back(opacity * volume, i);
     }
     std::sort(keep.begin(), keep.end(), [](const auto& lhs, const auto& rhs) {
@@ -549,9 +551,11 @@ AICORE_CAPI int aicore_gaussian_export_splat(const float* gaussians,
     for (const auto& item : keep) {
         const float* value = gaussians + item.second * gaussian_channels;
         const float position[3] = {value[0], value[1], value[2]};
-        const float scale[3] = {value[16], value[17], value[18]};
-        const float quaternion[4] = {value[19], value[20], value[21],
-                                     value[22]};
+        const float scale[3] = {value[16], value[17],
+                                is_2dgs ? 1e-4f : value[18]};
+        const float quaternion[4] = {value[rot_start], value[rot_start + 1],
+                                     value[rot_start + 2],
+                                     value[rot_start + 3]};
         const float rgb[3] = {0.5f + kShC0 * value[3], 0.5f + kShC0 * value[4],
                               0.5f + kShC0 * value[5]};
         unsigned char encoded[32];

@@ -4,8 +4,8 @@
 # preservation when sourced by a non-interactive script (the contract whose
 # violation once let a failed wheel build continue), the
 # CLOUDVIEWER_CMAKE_BIN guard, the AICore USE_* option switches and
-# the python_release_deps_required gate. Build/install/docker helpers are
-# out of scope: they need toolchains, network or a build tree.
+# the python_release_deps_required gate. Build helpers are exercised only up
+# to configure with mocked dependencies/CMake; no toolchains or builds run.
 #
 # Run locally or on CI (needs only bash):
 #   bash util/tests/test_ci_utils.sh
@@ -134,6 +134,44 @@ assert_ok "run_cpp_unit_tests: explicit build path and caller filter survive" \
         GTEST_FILTER='Example.*' run_cpp_unit_tests /tmp/cv-test-build"
 assert_ko "run_cpp_unit_tests: root gate failure propagates" \
     bash -c "source '$LIB'; cmake() { return 9; }; run_cpp_unit_tests /tmp/cv-test-build"
+
+# --- 8. Native app benchmarks default ON like Open3D; wheels stay OFF ---
+# Stop the mocked CMake at configure: exercise the real option assembly without
+# builds, downloads, filesystem changes or wheel packaging side effects.
+benchmark_configure() {
+    bash -c '
+        source "$1"
+        unset CI_BUILD_BENCHMARKS CLOUDVIEWER_ML_ROOT
+        if [[ "$4" != unset ]]; then export CI_BUILD_BENCHMARKS="$4"; fi
+        expected="$3"
+        BUILD_CUDA_MODULE=OFF
+        BUILD_PYTORCH_OPS=OFF
+        install_python_release_deps() { :; }
+        install_python_test_deps() { :; }
+        _ci_load_vulkan_build_env() { :; }
+        mkdir() { :; }
+        pushd() { :; }
+        cmake() {
+            [[ "$1" == --version ]] && return 0
+            local arg count=0 actual=
+            for arg in "$@"; do
+                if [[ "$arg" == -DBUILD_BENCHMARKS=* ]]; then
+                    count=$((count + 1)); actual="$arg"
+                fi
+            done
+            [[ "$count" == 1 && "$actual" == "-DBUILD_BENCHMARKS=$expected" ]] && exit 0
+            exit 1
+        }
+        "$2"
+        exit 99 # The helper must have reached configure.
+    ' benchmark-fixture "$LIB" "$1" "$2" "$3"
+}
+assert_ok "app benchmarks default ON" benchmark_configure build_gui_app ON unset
+assert_ok "app benchmarks empty override stays ON" benchmark_configure build_gui_app ON ''
+assert_ok "app benchmarks explicit ON reaches configure" benchmark_configure build_gui_app ON ON
+assert_ok "app benchmarks explicit OFF reaches configure" benchmark_configure build_gui_app OFF OFF
+assert_ok "mac wheel benchmarks stay OFF despite app opt-in" benchmark_configure build_mac_wheel OFF ON
+assert_ok "pip wheel benchmarks stay OFF despite app opt-in" benchmark_configure build_pip_package OFF ON
 
 # --- Summary ---
 echo ""

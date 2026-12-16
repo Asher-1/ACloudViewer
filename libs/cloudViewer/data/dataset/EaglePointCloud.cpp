@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220201-data/EaglePointCloud.ply",
-        "e4e6c77bc548e7eb7548542a0220ad78"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220201-data/EaglePointCloud.ply",
+            "e4e6c77bc548e7eb7548542a0220ad78"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 EaglePointCloud::EaglePointCloud(const std::string& data_root)
-    : DownloadDataset("EaglePointCloud", data_descriptor, data_root) {
+    : DownloadDataset("EaglePointCloud", GetDataDescriptor(), data_root) {
     path_ = GetExtractDir() + "/EaglePointCloud.ply";
 }
 

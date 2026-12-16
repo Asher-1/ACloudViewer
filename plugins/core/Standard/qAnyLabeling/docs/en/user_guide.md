@@ -348,6 +348,33 @@ Filter images by object attributes using the format `attribute::value`:
 - `checked::1` or `checked::true`: Find checked images
 - `checked::0` or `checked::false`: Find unchecked images; images without generated label files are also treated as unchecked
 
+### 2.6 Editing Text Descriptions
+
+Use the description panel on the right to edit text for an image or an individual shape. In edit mode, click an empty area of the canvas to edit the image description, or select a single shape to edit its description.
+
+Hover over the description field to reveal the expand icon in its bottom-right corner. Click it to open a centered editor for longer, multiline text. Click **Confirm** to apply the text to the panel, or click **Cancel** or press `Esc` to discard changes made in the dialog.
+
+After confirming, save the annotations as usual. Image descriptions are stored in the top-level `description` field of the label JSON; shape descriptions are stored in the `description` field of the corresponding `shapes` entry.
+
+### 2.7 Reviewing Objects
+
+In the label dialog, select **Pending** (default), **Missed**, or **False Positive** for an object. Click **OK** to confirm, then save the annotations; click **Cancel** to discard changes. Both individual and batch editing are supported. The status is stored in each object's `review_status` field.
+
+To filter images by object review status, see **Attribute Search** in [2.5 Searching Images](#25-searching-images) above.
+
+### 2.8 Editing Relations
+
+Relations describe directed semantics between two objects, such as “person → riding → bicycle”. You can create relations manually or edit model predictions. Manual annotation does not require a relation recognition model.
+
+1. **Create a relation**: In edit mode, select exactly two shapes, then choose **Create Relation** from the toolbar, canvas context menu, or **Edit** menu. Confirm the **Subject** and **Object**, enter a relation name, and confirm. The endpoints must be different shapes and the name must not be empty. The arrow points from subject to object.
+2. **Edit a relation**: Click a relation label on the canvas to select it, then double-click the selected label to change its subject, object, or name. Selection highlights the connected objects and arrow while dimming other relations. The four corner handles indicate selection and cannot be dragged.
+3. **Delete a relation**: Select its label and press `Delete`, or click **Delete** in the relation editor. Deleting a relation keeps both endpoint shapes.
+4. **Manage relations**: Choose **Manage Relations** from the **Edit** menu or canvas context menu to review the current image's relations in a list. Select a row to preview its objects on the canvas; click **Edit** or double-click the row to change it. This is useful when arrows overlap. Closing the manager ends the preview.
+
+Save annotations as usual after making changes. Relations are stored in the label JSON's top-level `relations` list. Each entry's `subject_id` and `object_id` refer to the corresponding shapes' `shape_id` values; `label` stores the relation name and `score` stores model confidence. Manually created or changed relations have `score: null`; unchanged model relations retain their scores. Saving retains only relations whose endpoint shapes still exist.
+
+Relations are stored separately from the KIE `kie_linking` field in the label editor. For display controls, see [3.3 Shape Display](#33-shape-display); for model-assisted annotation, see [8.14 Relation Recognition](#814-relation-recognition).
+
 ## 3. View Options
 
 This section explains how to customize the view settings in X-AnyLabeling, including adjusting the canvas, image appearance, and how shape information is displayed, to optimize your workflow.
@@ -1176,3 +1203,14 @@ Two controls of the qAnyLabeling model panel apply to several tasks and are desc
 - Ultralytics Training Platforms: [Link](https://github.com/CVHub520/X-AnyLabeling/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/examples/training/ultralytics/README.md)
 - Document Parsing and Intelligent Text Recognition: [Link](./paddle_ocr.md)
 - 3D Point Cloud Annotation: [Link](./point_cloud.md)
+
+
+### Native canvas workflow controls (v4.3.4 alignment)
+
+Hold `Shift` while drawing a rectangle or rotated rectangle to constrain it to a square. Release `Shift` to return to unconstrained drawing.
+
+The **Image grid** control adjusts grid opacity; `0%` hides it. Its settings popup provides grid size (`5–1000` image pixels), color, and optional cell labels such as `A1`. Reset restores a 100-pixel grid, hidden labels, and zero opacity. Labels disappear when cells are too small on screen.
+
+The toolbar offers four mutually exclusive display modes: **Color by label**, **Color by instance**, **Color by group**, and **Binary mask**. Binary mask shows visible annotations as white foreground on black, hiding the source image and text overlays. Annotation opacity does not affect this mode.
+
+Zoom is animated around the cursor; panning and shape movement respect image boundaries. In **Settings > Canvas**, the rotation boundary reset option restores an out-of-bounds rotated rectangle to an axis-aligned box within the image after an edit. Check the result before saving.

@@ -575,7 +575,7 @@ function Build-GuiApp {
         "-DBUILD_PYTORCH_OPS=OFF",
         "-DBUILD_TENSORFLOW_OPS=OFF",
         "-DBUNDLE_CLOUDVIEWER_ML=OFF",
-        "-DBUILD_BENCHMARKS=OFF",
+        "-DBUILD_BENCHMARKS=$(if ($env:CI_BUILD_BENCHMARKS) { $env:CI_BUILD_BENCHMARKS } else { 'ON' })",
         "-DBUILD_WEBRTC=OFF",
         "-DWITH_OPENMP=ON",
         "-DWITH_IPP=ON",

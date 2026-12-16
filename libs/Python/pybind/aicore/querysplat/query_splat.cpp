@@ -86,6 +86,15 @@ void pybind_aicore_querysplat_QuerySplat(pybind11::module& ai) {
             "feed-forward seed) under an existing tto_snapshot_dir.");
 
     bindSessionLifetime(querysplatsession);
+    querysplatsession.def("export_cameras_json",
+                          &aicore::QuerySplatSession::ExportCamerasJson,
+                          "Return the native predicted-camera JSON, including "
+                          "pose encodings.",
+                          py::call_guard<py::gil_scoped_release>());
+    querysplatsession.def(
+            "export_cameras_npz", &aicore::QuerySplatSession::ExportCamerasNpz,
+            "path"_a, "Export native c2w/w2c/intrinsics/pose_enc tensors.",
+            py::call_guard<py::gil_scoped_release>());
 
     querysplatsession.def(
             "infer",

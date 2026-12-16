@@ -2559,6 +2559,23 @@ void UltralyticsTrainDialog::startExport() {
 
 void UltralyticsTrainDialog::startSelectedExport(const QString& format) {
     QJsonObject args{{QStringLiteral("format"), format}};
+    if (format == QLatin1String("torchscript") ||
+        format == QLatin1String("onnx") || format == QLatin1String("engine")) {
+        const QJsonObject basic =
+                getCurrentConfig().value(QStringLiteral("basic")).toObject();
+        QJsonValue device = basic.value(QStringLiteral("device"));
+        if (device.toString() == QLatin1String("cuda") && m_cudaLayout) {
+            for (int i = 0; i < m_cudaLayout->count(); ++i) {
+                auto* checkbox = qobject_cast<QCheckBox*>(
+                        m_cudaLayout->itemAt(i)->widget());
+                if (checkbox && checkbox->isChecked()) {
+                    device = checkbox->property("gpu_index").toInt();
+                    break;
+                }
+            }
+        }
+        args.insert(QStringLiteral("device"), device);
+    }
     if (m_exportDialog) {
         const QJsonValue end2end = m_exportDialog->selectedEnd2end();
         if (!end2end.isNull()) args.insert(QStringLiteral("end2end"), end2end);

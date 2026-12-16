@@ -28,5 +28,7 @@ CLOUDVIEWER_API bool IsDeviceAvailable(const std::string& device);
 
 CLOUDVIEWER_API std::string GetAutoDeviceOrder();
 
+CLOUDVIEWER_API void Shutdown();
+
 }  // namespace aicore
 }  // namespace cloudViewer

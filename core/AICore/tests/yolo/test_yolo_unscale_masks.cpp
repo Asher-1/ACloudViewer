@@ -516,4 +516,68 @@ TEST(YoloMaskGeometry, HonorsStrideAndImageChannelFormats) {
     ASSERT_EQ(grayOut, grayRgbOut);
 }
 
+TEST(YoloMaskGeometry, UltralyticsMatchesOpenCvFloatMaskExtraction) {
+    // Independent OpenCV float32 INTER_LINEAR goldens after the pinned
+    // supervision crop. Includes odd padding and non-integer resize ratios.
+    struct Fixture {
+        int width, height, canvasWidth, canvasHeight;
+        std::vector<const char*> pixels;
+    };
+    const Fixture fixtures[] = {
+            {7,
+             5,
+             13,
+             13,
+             {"1010010", "0000000", "1010010", "1010010", "0000000"}},
+            {5,
+             7,
+             13,
+             13,
+             {"00000", "10101", "10101", "00000", "10101", "00000", "10101"}},
+            {11,
+             7,
+             17,
+             13,
+             {"11010010100", "11010010100", "11010010100", "11010010100",
+              "00000000000", "11010010100", "00000000000"}},
+            {6, 5, 13, 13, {"101010", "000000", "101010", "101010", "000000"}},
+    };
+    for (const auto& fixture : fixtures) {
+        yolo::SegMask mask;
+        mask.w = fixture.canvasWidth;
+        mask.h = fixture.canvasHeight;
+        mask.bits.assign(size_t(mask.w) * mask.h, 0);
+        for (int y = 2; y < mask.h - 1; y += 3)
+            for (int x = 1; x < mask.w - 1; x += 4)
+                mask.bits[size_t(y) * mask.w + x] = 1;
+        std::vector<yolo::SegMask> masks{mask};
+        yolo::LetterboxInfo info{};
+        info.imgsz_w = mask.w;
+        info.imgsz_h = mask.h;
+        yolo::unscale_masks(masks, info, fixture.width, fixture.height,
+                            AICORE_YOLO_MASK_ULTRALYTICS);
+        ASSERT_EQ(masks[0].bits.size(), size_t(fixture.width) * fixture.height);
+        EXPECT_EQ(masks[0].x, 0);
+        EXPECT_EQ(masks[0].y, 0);
+        for (int y = 0; y < fixture.height; ++y)
+            for (int x = 0; x < fixture.width; ++x)
+                EXPECT_EQ(masks[0].bits[size_t(y) * fixture.width + x],
+                          fixture.pixels[y][x] - '0')
+                        << "source=" << fixture.width << "x" << fixture.height
+                        << " x=" << x << " y=" << y;
+    }
+}
+
+TEST(YoloMaskGeometry, UltralyticsPreservesInvalidMasks) {
+    std::vector<yolo::SegMask> masks(2);
+    masks[1].w = masks[1].h = 2;
+    masks[1].bits = {1};
+    yolo::LetterboxInfo info{1, 0, 0, 8, 8, 8, 8};
+    yolo::unscale_masks(masks, info, 8, 8, AICORE_YOLO_MASK_ULTRALYTICS);
+    EXPECT_TRUE(masks[0].bits.empty());
+    EXPECT_EQ(masks[1].bits, (std::vector<uint8_t>{1}));
+    EXPECT_EQ(masks[1].w, 2);
+    EXPECT_EQ(masks[1].h, 2);
+}
+
 }  // namespace

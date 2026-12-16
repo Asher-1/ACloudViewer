@@ -57,6 +57,7 @@ jobs:
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_macos_cloudViewer.yml"
       # macOS ships Qt6 only (conda-forge ships no py313 build of the Qt5 stack).
       USE_QT6: ON
+      CI_BUILD_BENCHMARKS: 'ON'
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - name: Setup DEVELOPER_BUILD
@@ -188,6 +189,38 @@ jobs:
           export MPLCONFIGDIR="$RUNNER_TEMP/matplotlib"
           time MPLBACKEND=Agg "$CONDA_PREFIX/bin/python3" -c 'import sys; from matplotlib import font_manager; print(sys.executable, font_manager.__file__)'
           cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
+
+      - name: Run native benchmark pr-fast (CPU, no models)
+        shell: bash -l {0}
+        timeout-minutes: 10
+        run: |
+          set -e -o pipefail
+          mkdir -p .ci-evidence/benchmarks
+          status=0
+          cmake -DBUILD_DIR=build -DCONFIG=Release -DSUITE=all -DMODE=micro \
+            -DJOBS=4 -DPYTHON_EXECUTABLE="$CONDA_PREFIX/bin/python3" \
+            -DOUTPUT="$PWD/.ci-evidence/benchmarks/pr-fast.json" \
+            "-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;240" \
+            -P benchmarks/Run.cmake 2>&1 | tee .ci-evidence/benchmarks/pr-fast.log || status=$?
+          if [[ -f .ci-evidence/benchmarks/pr-fast.json ]]; then
+            "$CONDA_PREFIX/bin/python3" benchmarks/core/runner.py --trend .ci-evidence/benchmarks/pr-fast.json --output .ci-evidence/benchmarks/trend-entry.json || status=$?
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat .ci-evidence/benchmarks/trend-entry.md >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          exit "$status"
+
+      - name: Upload native benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-native-benchmarks-${{ runner.arch }}
+          path: |
+            .ci-evidence/benchmarks/
+            build/benchmarks/catalog-*.json
+            build/benchmarks/runtime-*.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Upload build log
         # Persist the full build log (GitHub truncates very long step logs in

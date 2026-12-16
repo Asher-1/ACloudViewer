@@ -46,6 +46,12 @@ bool writeSceneZip(const MultiViewReconScene::Scene& scene,
                    const QString& path,
                    QString* error);
 
+/** Reads a complete bundle, validating archive members and typed array bounds.
+ *  On failure, leaves \p scene unchanged. */
+bool readSceneZip(const QString& path,
+                  MultiViewReconScene::Scene* scene,
+                  QString* error);
+
 /** Minimal streaming ZIP writer (deflate, 32-bit sizes: < 4 GiB total). */
 class ZipWriter {
 public:

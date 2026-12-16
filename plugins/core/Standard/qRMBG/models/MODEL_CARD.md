@@ -25,6 +25,32 @@ The original, uncorrected upstream Q8 artifact is excluded: its pinned BiRefNet 
 maximum alpha error 105 (limit 8), despite passing mean error and mask IoU.
 It is not listed as a supported model.
 
+## Weight attribution
+
+The historical `rmbg_f16.gguf` and `rmbg_f32.gguf` release files were
+previously described as RMBG-2.0. A tensor-by-tensor comparison against
+`ZhengPeng7/BiRefNet` revision `e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4`
+(checkpoint SHA-256 `9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154`)
+found that all 699 mapped inference tensors in each file match the checkpoint
+after conversion to the file's floating-point storage type, with zero maximum
+absolute difference. The remaining 43 checkpoint entries are unmapped training
+`num_batches_tracked` counters. The compared file SHA-256 values are:
+
+| File | SHA-256 |
+|---|---|
+| `rmbg_f16.gguf` | `50aaf0c7570df97b3767909394d9a63c93effe9f01dc863b17fa69d5f76eb8e3` |
+| `rmbg_f32.gguf` | `73fa93582743128e392b6e5b6be821e5b67361dcd5a5c0deca0ae4077e4c0ddd` |
+| Original `rmbg_q8.gguf` | `a2f432614d91057614c59745d40a1770b1a84455f5f853174629b05fc7c8e079` |
+
+For the original Q8 file, 600 mapped F16 tensors match exactly; the 99
+quantized tensors differ by at most 0.0128936767578125 from the corresponding
+checkpoint values after dequantization. These measurements establish the
+comparison for these particular artifacts, not every similarly named file.
+BRIA describes RMBG-2.0 as using the BiRefNet architecture, so architecture
+alone cannot identify the checkpoint. The original conversion invocation and
+a direct tensor comparison with BRIA's gated checkpoint were not available;
+the cause of the historical label mismatch is therefore unconfirmed.
+
 The additional source-conversion entries in the AICore catalog are:
 
 | Filename | Source | License | Availability |

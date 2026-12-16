@@ -45,7 +45,7 @@ research and educational purposes only; commercial use is prohibited**
 
 - C API: `core/AICore/include/aicore/gkd_capi.h` (`aicore_gkd_*`)
 - Catalog: `aicore_gkd_model_count/at/default_index/model_by_filename`
-- Validation: `gkd` scenario in `core/AICore/scripts/validation_manifest.json`
+- Validation: `gkd` scenario in `benchmarks/aicore/gates/validation_manifest.json`
   (light tier = `gkd_fullset-q4_K.gguf`; `--full` covers all four files)
 - No ggml patch was required: every op the three graphs use (flash attention,
   interpolate/BILINEAR, fill, get_rows, concat, …) already exists in the

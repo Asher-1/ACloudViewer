@@ -747,8 +747,10 @@
     {
       "id": "friends-faces",
       "tasks": [
+        "gaussian",
         "facedetect",
-        "yolo"
+        "yolo",
+        "rmbg"
       ],
       "relative_path": "friends_faces.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/qFaceDetect/friends_faces.zip",
@@ -2162,7 +2164,8 @@
         "reid",
         "relation",
         "tagging",
-        "rmbg"
+        "rmbg",
+        "deeplsd"
       ],
       "relative_path": "objects_detection_data.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/objects_detection_data/objects_detection_data.zip",
@@ -9626,7 +9629,9 @@
       "tasks": [
         "attribute",
         "reid",
-        "yolo"
+        "yolo",
+        "dfine",
+        "sam3"
       ],
       "relative_path": "anylabeling_test_data_v2.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip",
@@ -10351,6 +10356,28 @@
       "sha256": "cea89539fb23901f9bd1b1e635603bc5ce9eac6b4284029bf444bb368a341d6f",
       "size_bytes": 39380191,
       "description": "Pinned X-AnyLabeling YOLO26s OBB export for offline source-truth validation only; production inference consumes the existing published 1024-input GGUF catalog."
+    },
+    {
+      "id": "xanylabeling-lane-image",
+      "tasks": [
+        "dfine"
+      ],
+      "relative_path": "framework_references/xanylabeling/demo_lane.jpg",
+      "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo/demo_lane.jpg",
+      "sha256": "1cef8719600a717f0dc8204f6a9cbc882d8ca94e4eefe99479281a32e60bb17b",
+      "size_bytes": 89778,
+      "description": "Pinned upstream CLRNet lane image; the line result uses original-image endpoints."
+    },
+    {
+      "id": "xanylabeling-classification-image",
+      "tasks": [
+        "dfine"
+      ],
+      "relative_path": "framework_references/xanylabeling/demo_imagenet_n01592084_chickadee.jpg",
+      "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo/demo_imagenet_n01592084_chickadee.jpg",
+      "sha256": "d0e9a73c1d6d2feb9d70061eb6eeb8b041afb2c1a7dc5482a550e512375d5b96",
+      "size_bytes": 88059,
+      "description": "Pinned upstream InternImage classification input."
     },
     {
       "id": "xanylabeling-obb-harbor-image",
@@ -21866,6 +21893,414 @@
       "sha256": "28bd8cbb7cf6b214865176c74083e89ed40adba50add05a768adae990913478e",
       "size_bytes": 41343422,
       "archive": false
+    },
+    {
+      "id": "multi-view-recon-eth3d-delivery_area",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/delivery_area.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/delivery_area.zip",
+      "sha256": "967d3d2a5e32c5eb106723412a0892bc1e2c86d05385a31b8fd5a480afc22de2",
+      "size_bytes": 772833379,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "delivery_area/images/DSC_0675.png",
+          "sha256": "593a3c7ae5de60cc3e76776744d0b169351f8ebe9494e21fb1ee287f4e23fb66",
+          "size_bytes": 9326172
+        },
+        {
+          "relative_path": "delivery_area/images/DSC_0676.png",
+          "sha256": "05ea2415ee61ba0451380e9cc266b25874aab31823cd45f769cb5dd40b1ac9c2",
+          "size_bytes": 9413174
+        },
+        {
+          "relative_path": "delivery_area/images/DSC_0677.png",
+          "sha256": "dd34e716caf258cfddc3e336a19d6954b6b2d1599bb972b4eec31eb4ac47be06",
+          "size_bytes": 9411438
+        },
+        {
+          "relative_path": "delivery_area/scene_meta.json",
+          "sha256": "d27b285646008102cf2fb79e0eea90d4a15cc4b26eb55edbe369cf6fd739afc7",
+          "size_bytes": 38494
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-electro",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/electro.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/electro.zip",
+      "sha256": "00f1b22f63cb35b58a54ec46d46b17baac2c32fab82dcf9a4f8c51fd52dd2830",
+      "size_bytes": 892041299,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "electro/images/DSC_9257.png",
+          "sha256": "1e9922961746bb8b18957187ccb8536fa2fa1153b7d36fb72da60ec68dd8ae10",
+          "size_bytes": 10714130
+        },
+        {
+          "relative_path": "electro/images/DSC_9258.png",
+          "sha256": "066a353b436bba10b2a20fc12ac67b0066dd88b7d8827184382195e6888b9bf4",
+          "size_bytes": 10922491
+        },
+        {
+          "relative_path": "electro/images/DSC_9259.png",
+          "sha256": "f9a3f9cb66e9b1f8e4b107c931ca028b0f7d357cd993ada844a1f5797a473530",
+          "size_bytes": 10974451
+        },
+        {
+          "relative_path": "electro/scene_meta.json",
+          "sha256": "57a4c4b76ad16d59caa86af221bb484bce706283f12d5f3644e0265ee1d9bba2",
+          "size_bytes": 39190
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-facade",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/facade.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/facade.zip",
+      "sha256": "946ad3bab327e7fe8d397019eed70b512f7a6252ebe7fcf15f5e328e9fc85d2e",
+      "size_bytes": 1747039187,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "facade/images/DSC_0324.png",
+          "sha256": "2286fd29fa966359de55e13bc7a64de43e508466fa5799f153ce2752a97d0202",
+          "size_bytes": 15791969
+        },
+        {
+          "relative_path": "facade/images/DSC_0325.png",
+          "sha256": "3e06486d7af40ad3d47ce68000f908044bdf639f553356cbb142421d1abee19f",
+          "size_bytes": 15957064
+        },
+        {
+          "relative_path": "facade/images/DSC_0415.png",
+          "sha256": "513380d5e5c50b6e2394962b882705f784e54756734e0bb7f5f897ddc4b4e53b",
+          "size_bytes": 16686764
+        },
+        {
+          "relative_path": "facade/scene_meta.json",
+          "sha256": "d710d31ddfca3a02f0c0769c42c77eca7844c7db66ca0708053f8bea1a4bf267",
+          "size_bytes": 65885
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-kicker",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/kicker.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/kicker.zip",
+      "sha256": "ade5598b1746f124641cce7fffe76d59cfd6d76c106fc69f209e6827963233e6",
+      "size_bytes": 652381519,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "kicker/images/DSC_6487.png",
+          "sha256": "9ecec07785a28c45ae5d8851ec8f3a26e2e63f520ce914595f257e8299609162",
+          "size_bytes": 13697936
+        },
+        {
+          "relative_path": "kicker/images/DSC_6489.png",
+          "sha256": "8c187a607e2c374ce9181a8d6660c57355b84b28fbc57ac294c521c0d3a48c86",
+          "size_bytes": 14019114
+        },
+        {
+          "relative_path": "kicker/images/DSC_6490.png",
+          "sha256": "6cdf845815af34a21aa79c7c78635a8cbf004023600723f76a06a86461bf12c0",
+          "size_bytes": 14297719
+        },
+        {
+          "relative_path": "kicker/scene_meta.json",
+          "sha256": "d903e300577f82d8762f2bf9677809a0c0fcf0b90bcc392ea71909bec7478a31",
+          "size_bytes": 27350
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-meadow",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/meadow.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/meadow.zip",
+      "sha256": "b3fdd27688f776b7b45ecfbe2da2fde99160c979711718d48a09064d3a3ab710",
+      "size_bytes": 314829916,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "meadow/images/DSC_6535.png",
+          "sha256": "4f5f258490c91e4ebb5ae54f2b7a0a4da4ad95f5583423de344765ed2a9043ab",
+          "size_bytes": 17001058
+        },
+        {
+          "relative_path": "meadow/images/DSC_6540.png",
+          "sha256": "ac50be617855e9ca5f5bb059a80f2690bfbe53593d974c3d008a5e5ed6f7b4aa",
+          "size_bytes": 16411863
+        },
+        {
+          "relative_path": "meadow/images/DSC_6558.png",
+          "sha256": "b7faf3918256563ca07e5311978fc2703fdfe5f56fca02332d4dd995dd0dec23",
+          "size_bytes": 14881173
+        },
+        {
+          "relative_path": "meadow/scene_meta.json",
+          "sha256": "329fa05d659804cd8c3970fada99736b8e2d9431261ad56b1080fa2f6cfaf9b7",
+          "size_bytes": 13467
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-office",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/office.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/office.zip",
+      "sha256": "9ac18c50053db9e5a3f2607cfb55c489f2a729c4ef942517d5dd3d6837b06bda",
+      "size_bytes": 576480716,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "office/images/DSC_0219.png",
+          "sha256": "7a409e5321a9c2ab2ba68be759871069d5aaf213d4b5c8769096036953ec5978",
+          "size_bytes": 10929589
+        },
+        {
+          "relative_path": "office/images/DSC_0221.png",
+          "sha256": "8314fcdf76864faeadf10ff922d4693748f8cdf59c460966d7d91c74f12d03c5",
+          "size_bytes": 10282993
+        },
+        {
+          "relative_path": "office/images/DSC_0222.png",
+          "sha256": "249801437e735dd4e3fedc8c22304984586b29504d46f8a6503e2642476ea115",
+          "size_bytes": 10280364
+        },
+        {
+          "relative_path": "office/scene_meta.json",
+          "sha256": "189137759c83dc9a51f8fd0f6b3f287d002ff41896740bc1ed9a5f90d1c74a56",
+          "size_bytes": 23021
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-pipes",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/pipes.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/pipes.zip",
+      "sha256": "9d5a98e5df07df39bb50ee73ffef6b52527d768d24da2397dfeebeb58a980839",
+      "size_bytes": 235038903,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "pipes/images/DSC_0634.png",
+          "sha256": "661b824a1db24687e7ba7aa9efefc12d3efc9d95994bd75473363de7e496dcf7",
+          "size_bytes": 10385068
+        },
+        {
+          "relative_path": "pipes/images/DSC_0635.png",
+          "sha256": "d0f5a55f79373850317eab550438058e765a75ba90c2f411c9a20317a7dbb049",
+          "size_bytes": 10346406
+        },
+        {
+          "relative_path": "pipes/images/DSC_0646.png",
+          "sha256": "539b724aea4e002d88e81643cc99c09da6c21f6d936b8707af66f031b4a9e964",
+          "size_bytes": 10630386
+        },
+        {
+          "relative_path": "pipes/scene_meta.json",
+          "sha256": "fb777c84ba37ac0baa85d43e94841f69dfea559b2265cef814a4cd888aa03511",
+          "size_bytes": 12648
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-playground",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/playground.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/playground.zip",
+      "sha256": "6808f550ead213ab84d32d03bc8b26de2cc264ddd3e33642362f01caf1686fcf",
+      "size_bytes": 869040091,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "playground/images/DSC_0567.png",
+          "sha256": "704869bb8a766531e62b39aa1dc414d53183cff1dd14c002b6875ebea18d35f9",
+          "size_bytes": 19313189
+        },
+        {
+          "relative_path": "playground/images/DSC_0584.png",
+          "sha256": "a658a81020325b6441edbfd222b569310d065ae45fd8c381c56aa315840ef791",
+          "size_bytes": 16064030
+        },
+        {
+          "relative_path": "playground/images/DSC_0602.png",
+          "sha256": "d12235a87f986473f4100a632c43008906ca7449f59e9ebb494d15e67c8940bf",
+          "size_bytes": 16494431
+        },
+        {
+          "relative_path": "playground/scene_meta.json",
+          "sha256": "158dee6e010176dd3a86ab1b8b6aad8d500f3169f58568427e49ae493cd14995",
+          "size_bytes": 33244
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-relief",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/relief.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/relief.zip",
+      "sha256": "208b300791d310005630574412f7aec3bb553669660e7805021de93f94bf2bef",
+      "size_bytes": 904242373,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "relief/images/DSC_0427.png",
+          "sha256": "b31e91b33824e512e7e371d4e306ffa652599e4ec8719d11804c2267869c278e",
+          "size_bytes": 24307458
+        },
+        {
+          "relative_path": "relief/images/DSC_0428.png",
+          "sha256": "8942bd7e2e09e65a62361dfc753c3aec746e5da73ec484a1731614369168af74",
+          "size_bytes": 24281953
+        },
+        {
+          "relative_path": "relief/images/DSC_0429.png",
+          "sha256": "5f8ad5a9d842978271917d4f5601e9b7207a00e84ec982d70bbcc0917fd3c838",
+          "size_bytes": 24438986
+        },
+        {
+          "relative_path": "relief/scene_meta.json",
+          "sha256": "b71b0915491503c7ad9b0a3f4e1b9c8fa113e14eecc914848a68cf8876544bd9",
+          "size_bytes": 27357
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-relief_2",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/relief_2.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/relief_2.zip",
+      "sha256": "b2bd3122ceccc034db933681c48c60d753831ddc295e06675d3dc318650e4062",
+      "size_bytes": 880326248,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "relief_2/images/DSC_0458.png",
+          "sha256": "9517c5953d298027716ad481a24af14581be786641a0506be936ab5f37bdabad",
+          "size_bytes": 24148077
+        },
+        {
+          "relative_path": "relief_2/images/DSC_0487.png",
+          "sha256": "c781382b2e2c5375ef70684daff7031b5e4fc1b2fe0925c9ceae76f75696573c",
+          "size_bytes": 11678101
+        },
+        {
+          "relative_path": "relief_2/images/DSC_0489.png",
+          "sha256": "60a0b4d1b694405e980b81e709fb34aeb081aea858a1854d0577d261c696afeb",
+          "size_bytes": 12006318
+        },
+        {
+          "relative_path": "relief_2/scene_meta.json",
+          "sha256": "0bdabf6b890940c96c257b795ef0e24b855291ab2ccc7636678a58262078ddb9",
+          "size_bytes": 27329
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-terrace",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/terrace.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/terrace.zip",
+      "sha256": "60166ca1b621db66ee2be0d0f5c44c78febf0077a62e1461d62db66c803a7ace",
+      "size_bytes": 470043755,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "terrace/images/DSC_0259.png",
+          "sha256": "97df3b4b40cb5c083cf19b078a60fea6230935c3906642fc99d9969b83b5e111",
+          "size_bytes": 11962178
+        },
+        {
+          "relative_path": "terrace/images/DSC_0260.png",
+          "sha256": "c3ea4782b508d95fd00099d67ace58009aec463e62eb63c96f1b19d5a898d55b",
+          "size_bytes": 11278692
+        },
+        {
+          "relative_path": "terrace/images/DSC_0261.png",
+          "sha256": "250639611934c0439cda5d90d173f036aa49acebfa876ac39e67408604833284",
+          "size_bytes": 11307425
+        },
+        {
+          "relative_path": "terrace/scene_meta.json",
+          "sha256": "1740c9c398b76c8006b80675c67f2424988247820d9785d55fedc9720663ebff",
+          "size_bytes": 20397
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
+    },
+    {
+      "id": "multi-view-recon-eth3d-terrains",
+      "tasks": [
+        "multi_view_recon"
+      ],
+      "relative_path": "multi_view_recon_test_data/terrains.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/terrains.zip",
+      "sha256": "3d620f2d7f79a294069caea6219da7e794786713bdd376a1cc70b294193aa64f",
+      "size_bytes": 785527334,
+      "archive": true,
+      "extracted_files": [
+        {
+          "relative_path": "terrains/images/DSC_0616.png",
+          "sha256": "6902f0d2e30b2664d887bca46fea2bb34913117d705854f8e4b65a3cb087ab99",
+          "size_bytes": 10372100
+        },
+        {
+          "relative_path": "terrains/images/DSC_0630.png",
+          "sha256": "5c8d775d91d88b8b1c6a6ffdb94b44069e13e97cf8fafbf5746a97fd6afed930",
+          "size_bytes": 10177354
+        },
+        {
+          "relative_path": "terrains/images/DSC_0632.png",
+          "sha256": "61da0cb3414e07ccc38d8d64c03389c53ff7e7bb07741673dcefc630a6f35691",
+          "size_bytes": 9957384
+        },
+        {
+          "relative_path": "terrains/scene_meta.json",
+          "sha256": "94c5b2c8b73b2ceca148ff84d92c8d0db3f16e4463249bddd0ef7854f021ceea",
+          "size_bytes": 36879
+        }
+      ],
+      "description": "ETH3D scene; three verified image views and scene metadata for multi-view reconstruction."
     }
   ],
   "examples": [
@@ -21880,12 +22315,12 @@
       },
       "inputs": [
         {
-          "asset": "freesplatter-scannetpp_1-001",
-          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
+          "asset": "monstree-test-data",
+          "path": "dataset_monstree/mini3/IMG_1024.JPG"
         }
       ],
       "call": {},
-      "default_model": "da3_models/depth-anything-base-q4_k.gguf"
+      "default_model": "da3_models/depth-anything-base-q8_0.gguf"
     },
     {
       "id": "rmbg",
@@ -21898,12 +22333,18 @@
       },
       "inputs": [
         {
-          "asset": "gkd-official-demos",
-          "path": "general_keypoint_detection_data/2007_007524.jpg"
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends1.jpg"
         }
       ],
       "call": {},
-      "default_model": "rmbg_models/rmbg_q8_corrected.gguf"
+      "default_model": "rmbg_models/rmbg_q8_corrected.gguf",
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ]
     },
     {
       "id": "aliked",
@@ -21934,8 +22375,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/deeplsd_examples.jpg"
         }
       ],
       "call": {},
@@ -21953,17 +22394,27 @@
       },
       "inputs": [
         {
-          "asset": "freesplatter-scannetpp_1-001",
-          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
+          "asset": "monstree-test-data",
+          "path": "dataset_monstree/mini3/IMG_1024.JPG"
         },
         {
-          "asset": "freesplatter-scannetpp_1-002",
-          "path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg"
+          "asset": "monstree-test-data",
+          "path": "dataset_monstree/mini3/IMG_1025.JPG"
+        },
+        {
+          "asset": "monstree-test-data",
+          "path": "dataset_monstree/mini3/IMG_1026.JPG"
         }
       ],
       "call": {},
       "default_model": "freesplatter_models/freesplatter-scene-q8_0.gguf",
-      "default_enabled": false
+      "default_enabled": true,
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ]
     },
     {
       "id": "gaussian",
@@ -21994,7 +22445,14 @@
         }
       ],
       "call": {},
-      "default_model": "freesplatter_models/freesplatter-object-2dgs-q8_0.gguf"
+      "default_model": "freesplatter_models/freesplatter-object-2dgs-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ],
+      "default_enabled": false
     },
     {
       "id": "multi_view_recon",
@@ -22008,16 +22466,24 @@
       },
       "inputs": [
         {
-          "asset": "freesplatter-scannetpp_1-001",
-          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0286.png"
         },
         {
-          "asset": "freesplatter-scannetpp_1-002",
-          "path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg"
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0287.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0288.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0289.png"
         }
       ],
       "call": {},
-      "default_model": "multi_view_recon_models/dust3r-q6_K.gguf"
+      "default_model": "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
     },
     {
       "id": "multi_view_recon",
@@ -22032,7 +22498,7 @@
       "inputs": [
         {
           "asset": "pi4-examples-test-data",
-          "path": "pi4_examples/bmx_pump_track.mp4"
+          "path": "pi4_examples/figure_skating.mp4"
         }
       ],
       "input_options": {
@@ -22048,7 +22514,14 @@
       },
       "call": {},
       "default_enabled": false,
-      "batch_default_enabled": false
+      "batch_default_enabled": false,
+      "default_model": "multi_view_recon_models/pi4-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "pi4-examples-test-data",
+          "path": "pi4_examples/figure_skating.mp4"
+        }
+      ]
     },
     {
       "id": "gkd",
@@ -22067,9 +22540,11 @@
       ],
       "call": {
         "prompts": [
+          "nose",
           "left eye",
           "right eye",
-          "nose"
+          "left ear",
+          "right ear"
         ]
       },
       "default_model": "gkd_models/gkd_fullset-q4_K.gguf"
@@ -22123,16 +22598,22 @@
       "inputs": [
         {
           "asset": "ram-official-dataset",
-          "path": "ram_datasets/demo/demo4.jpg"
+          "path": "ram_datasets/demo/demo1.jpg"
         }
       ],
       "call": {},
-      "default_model": "ram_models/ram_plus_swin_large_14m-q8_0.gguf"
+      "default_model": "ram_models/tag2text_swin_14m-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "ram-official-dataset",
+          "path": "ram_datasets/demo/ram_demo1_to_4.avi"
+        }
+      ]
     },
     {
       "id": "dfine",
       "task": "dfine",
-      "selector": "dfine_models/(?!rio_detr_).*\\.gguf",
+      "selector": "dfine_models/(?!(?:rio_detr_|dwpose_|rtmo_|clrnet_|internimage_|chinese_clip_)).*\\.gguf",
       "session": "DfineSession",
       "method": "detect",
       "models": {
@@ -22146,6 +22627,186 @@
       ],
       "call": {},
       "default_model": "dfine_models/dfine_s_obj2coco.gguf"
+    },
+    {
+      "id": "dfine-pose-dwpose",
+      "task": "dfine",
+      "selector": "dfine_models/yolox_l-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "detect_pose",
+      "models": {
+        "bundle": {
+          "detector": "{model}",
+          "pose": "dfine_models/dwpose_ll_ucoco_384-source-f32.gguf"
+        }
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false,
+      "options": {
+        "pose_pipeline": true
+      }
+    },
+    {
+      "id": "dfine-pose-rtmo",
+      "task": "dfine",
+      "selector": "dfine_models/rtmdet_m_coco_person-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "detect_pose",
+      "models": {
+        "bundle": {
+          "detector": "{model}",
+          "pose": "dfine_models/rtmo_m-source-f32.gguf"
+        }
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false,
+      "options": {
+        "pose_pipeline": true
+      }
+    },
+    {
+      "id": "dfine-pose-stage",
+      "task": "dfine",
+      "selector": "dfine_models/(?:dwpose_ll_ucoco_384|rtmo_m)-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "pose",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {
+        "person_box": [
+          668.7974853515625,
+          392.9928894042969,
+          810.0621948242188,
+          873.1883544921875
+        ]
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "dfine-lane",
+      "task": "dfine",
+      "selector": "dfine_models/clrnet_tusimple_r18-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "detect_lanes",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "xanylabeling-lane-image",
+          "path": "framework_references/xanylabeling/demo_lane.jpg"
+        }
+      ],
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "dfine-classify",
+      "task": "dfine",
+      "selector": "dfine_models/internimage_l_22kto1k_384-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "classify",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "xanylabeling-classification-image",
+          "path": "framework_references/xanylabeling/demo_imagenet_n01592084_chickadee.jpg"
+        }
+      ],
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "dfine-clip",
+      "task": "dfine",
+      "selector": "dfine_models/chinese_clip_vit_b16_image-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "classify",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "dfine_models/chinese_clip_vit_b16_text-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/formats/cat_dog.webp"
+        }
+      ],
+      "call": {
+        "labels": [
+          "\u4e00\u53ea\u732b",
+          "\u4e00\u53ea\u72d7",
+          "\u4e00\u8f86\u6c7d\u8f66"
+        ]
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "dfine-clip-image",
+      "task": "dfine",
+      "selector": "dfine_models/chinese_clip_vit_b16_image-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "encode_image",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "dfine_models/chinese_clip_vit_b16_text-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/formats/cat_dog.webp"
+        }
+      ],
+      "call": {
+        "normalized": true
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "dfine-clip-text",
+      "task": "dfine",
+      "selector": "dfine_models/chinese_clip_vit_b16_image-source-f32\\.gguf",
+      "session": "DfineSession",
+      "method": "encode_text",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "dfine_models/chinese_clip_vit_b16_text-source-f32.gguf"
+      },
+      "inputs": [],
+      "call": {
+        "text": "\u4e00\u53ea\u732b",
+        "normalized": true
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
     },
     {
       "id": "dfine-obb",
@@ -22177,11 +22838,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000397133.jpg"
         }
       ],
       "call": {},
-      "default_model": "rfdetr_models/rfdetr-nano-q4_K.gguf"
+      "default_model": "rfdetr_models/rfdetr-nano-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/traffic.mp4"
+        }
+      ]
     },
     {
       "id": "facedetect",
@@ -22199,7 +22866,13 @@
         }
       ],
       "call": {},
-      "default_model": "facedetect_models/buffalo_sc.gguf"
+      "default_model": "facedetect_models/buffalo_l.gguf",
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ]
     },
     {
       "id": "anycalib",
@@ -22217,12 +22890,79 @@
         }
       ],
       "call": {},
-      "default_model": "anycalib_models/anycalib_gen_v1.0.0_322x322.q8_0.gguf"
+      "default_model": "anycalib_models/anycalib_gen_v1.0.0_322x322.f16.gguf"
     },
     {
       "id": "sam3",
       "task": "sam3",
-      "selector": "sam3_models/.*\\.gguf",
+      "selector": "sam3_models/sam3-(?!visual-).*\\.gguf",
+      "session": "SamSession",
+      "method": "segment",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "sam3-samples",
+          "path": "sam_test_data/images/cand1.jpg"
+        }
+      ],
+      "call": {
+        "text": "watermelon"
+      },
+      "default_model": "sam3_models/sam3-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "sam3-samples",
+          "path": "sam_test_data/videos/test_video_market_4.mp4"
+        }
+      ],
+      "default_enabled": true
+    },
+    {
+      "id": "sam3-count",
+      "task": "sam3",
+      "selector": "sam3_models/geco-.*\\.gguf",
+      "session": "SamSession",
+      "method": "count",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/image_modes/26_counting_pigeons.jpg"
+        }
+      ],
+      "call": {
+        "boxes": [
+          [
+            17,
+            242,
+            65,
+            333
+          ],
+          [
+            177,
+            372,
+            222,
+            465
+          ],
+          [
+            432,
+            171,
+            483,
+            257
+          ]
+        ]
+      },
+      "default_model": "sam3_models/geco-sam-hq-vit-h-source-f32.gguf",
+      "default_enabled": false
+    },
+    {
+      "id": "sam3-visual",
+      "task": "sam3",
+      "selector": "sam3_models/(?!geco-|sam3-(?:f16|f32|q8_0|q4_1|q4_0)\\.gguf).*\\.gguf",
       "session": "SamSession",
       "method": "segment",
       "models": {
@@ -22242,7 +22982,14 @@
           0.8
         ]
       },
-      "default_model": "sam3_models/sam2.1_hiera_tiny_q8_0.gguf"
+      "default_model": "sam3_models/sam3-visual-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "sam3-samples",
+          "path": "sam_test_data/videos/test_video_market_4.mp4"
+        }
+      ],
+      "default_enabled": false
     },
     {
       "id": "lingbot",
@@ -22255,40 +23002,40 @@
       },
       "inputs": [
         {
-          "asset": "lingbot-parity-00000000",
-          "path": "lingbot_parity/00000000.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000000.png"
         },
         {
-          "asset": "lingbot-parity-00000001",
-          "path": "lingbot_parity/00000001.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000001.png"
         },
         {
-          "asset": "lingbot-parity-00000002",
-          "path": "lingbot_parity/00000002.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000002.png"
         },
         {
-          "asset": "lingbot-parity-00000003",
-          "path": "lingbot_parity/00000003.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000003.png"
         },
         {
-          "asset": "lingbot-parity-00000004",
-          "path": "lingbot_parity/00000004.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000004.png"
         },
         {
-          "asset": "lingbot-parity-00000005",
-          "path": "lingbot_parity/00000005.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000005.png"
         },
         {
-          "asset": "lingbot-parity-00000006",
-          "path": "lingbot_parity/00000006.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000006.png"
         },
         {
-          "asset": "lingbot-parity-00000007",
-          "path": "lingbot_parity/00000007.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000007.png"
         }
       ],
       "call": {},
-      "default_model": "lingbot_models/lingbot-map-q4.gguf"
+      "default_model": "lingbot_models/lingbot-map-f16.gguf"
     },
     {
       "id": "lingbot-skyseg",
@@ -22297,45 +23044,45 @@
       "session": "LingbotSession",
       "method": "infer",
       "models": {
-        "model_path": "lingbot_models/lingbot-map-q8.gguf",
+        "model_path": "lingbot_models/lingbot-map-f16.gguf",
         "skyseg_path": "{model}"
       },
       "inputs": [
         {
-          "asset": "lingbot-parity-00000000",
-          "path": "lingbot_parity/00000000.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000000.png"
         },
         {
-          "asset": "lingbot-parity-00000001",
-          "path": "lingbot_parity/00000001.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000001.png"
         },
         {
-          "asset": "lingbot-parity-00000002",
-          "path": "lingbot_parity/00000002.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000002.png"
         },
         {
-          "asset": "lingbot-parity-00000003",
-          "path": "lingbot_parity/00000003.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000003.png"
         },
         {
-          "asset": "lingbot-parity-00000004",
-          "path": "lingbot_parity/00000004.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000004.png"
         },
         {
-          "asset": "lingbot-parity-00000005",
-          "path": "lingbot_parity/00000005.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000005.png"
         },
         {
-          "asset": "lingbot-parity-00000006",
-          "path": "lingbot_parity/00000006.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000006.png"
         },
         {
-          "asset": "lingbot-parity-00000007",
-          "path": "lingbot_parity/00000007.png"
+          "asset": "lingbot-courthouse",
+          "path": "courthouse/000007.png"
         }
       ],
       "call": {},
-      "default_model": "lingbot_models/lingbot-map-skyseg-q8_0.gguf"
+      "default_model": "lingbot_models/lingbot-map-skyseg-f16.gguf"
     },
     {
       "id": "florence2",
@@ -22360,7 +23107,7 @@
     {
       "id": "grounding",
       "task": "grounding",
-      "selector": "grounding_models/.*\\.gguf",
+      "selector": "grounding_models/(?!upn-).*\\.gguf",
       "session": "GroundingSession",
       "method": "infer",
       "models": {
@@ -22378,6 +23125,50 @@
       "default_model": "grounding_models/groundingdino-swint-source-q8-f32.gguf"
     },
     {
+      "id": "grounding-upn-coarse",
+      "task": "grounding",
+      "selector": "grounding_models/upn-.*\\.gguf",
+      "session": "GroundingSession",
+      "method": "propose",
+      "mode": "coarse",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {
+        "mode": "coarse"
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
+      "id": "grounding-upn-fine",
+      "task": "grounding",
+      "selector": "grounding_models/upn-.*\\.gguf",
+      "session": "GroundingSession",
+      "method": "propose",
+      "mode": "fine",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/bus.jpg"
+        }
+      ],
+      "call": {
+        "mode": "fine"
+      },
+      "default_enabled": false,
+      "batch_default_enabled": false
+    },
+    {
       "id": "openpcdet",
       "task": "openpcdet",
       "selector": "openpcdet_models/(?:kitti_(?!caddn|pointrcnn).*|second_7862.*)\\.gguf",
@@ -22393,7 +23184,7 @@
         }
       ],
       "call": {},
-      "default_model": "openpcdet_models/kitti_pointpillar.q8_0.gguf",
+      "default_model": "openpcdet_models/kitti_pointpillar.f16.gguf",
       "label_set": "kitti"
     },
     {
@@ -22419,7 +23210,7 @@
           1.0
         ]
       },
-      "default_model": "yolo_models/reid-yolo26n-q8_0.gguf"
+      "default_model": "yolo_models/reid-yolo26n-f16.gguf"
     },
     {
       "id": "lightglue",
@@ -22442,7 +23233,8 @@
         }
       ],
       "call": {},
-      "default_model": "lightglue_models/aliked-lightglue-f32.gguf"
+      "default_model": "lightglue_models/aliked-lightglue-f32.gguf",
+      "default_enabled": false
     },
     {
       "id": "loma-b128",
@@ -22519,7 +23311,7 @@
         ],
         "max_tokens": 128
       },
-      "default_model": "llm_models/SmolVLM-256M-Instruct-Q8_0.gguf"
+      "default_model": "llm_models/SmolVLM-500M-Instruct-Q8_0.gguf"
     },
     {
       "id": "llm-text",
@@ -22550,12 +23342,12 @@
       "method": "infer",
       "models": {
         "recognizer_path": "{model}",
-        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf"
+        "detector_path": "ocr_models/ppocr-det-ch-f16.gguf"
       },
       "inputs": [
         {
           "asset": "ppocr-testdata",
-          "path": "ppocr_testdata/tables/ppstructure_table.jpg"
+          "path": "ppocr_testdata/scenes/ppocrv4.png"
         }
       ],
       "call": {},
@@ -22563,7 +23355,7 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_model": "ocr_models/ppocr-rec-ch-q8_0.gguf"
+      "default_model": "ocr_models/ppocr-rec-ch-f16.gguf"
     },
     {
       "id": "ocr",
@@ -22573,12 +23365,12 @@
       "method": "infer",
       "models": {
         "recognizer_path": "{model}",
-        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf"
+        "detector_path": "ocr_models/ppocr-det-ch-f16.gguf"
       },
       "inputs": [
         {
-          "asset": "ocr-sroie-receipt-000-image",
-          "path": "ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img/000.jpg"
+          "asset": "ppocr-testdata",
+          "path": "ppocr_testdata/scenes/ppocrv4_en.jpg"
         }
       ],
       "call": {},
@@ -22586,7 +23378,8 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_enabled": false
+      "default_enabled": false,
+      "default_model": "ocr_models/ppocr-rec-en-f16.gguf"
     },
     {
       "id": "ocr",
@@ -22596,12 +23389,12 @@
       "method": "infer",
       "models": {
         "recognizer_path": "{model}",
-        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf"
+        "detector_path": "ocr_models/ppocrv4-source-det-f16.gguf"
       },
       "inputs": [
         {
-          "asset": "ocr-xfund-ja-zip",
-          "path": "ja_val_0.jpg"
+          "asset": "ppocr-testdata",
+          "path": "ppocr_testdata/scenes/japan_2.jpg"
         }
       ],
       "call": {},
@@ -22609,7 +23402,8 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_enabled": false
+      "default_enabled": false,
+      "default_model": "ocr_models/ppocrv3-japan-rec-f16.gguf"
     },
     {
       "id": "ocr-detectors",
@@ -22619,12 +23413,12 @@
       "method": "infer",
       "models": {
         "detector_path": "{model}",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf"
+        "recognizer_path": "ocr_models/ppocr-rec-ch-f16.gguf"
       },
       "inputs": [
         {
           "asset": "ppocr-testdata",
-          "path": "ppocr_testdata/tables/ppstructure_table.jpg"
+          "path": "ppocr_testdata/scenes/ppocrv4.png"
         }
       ],
       "call": {},
@@ -22632,7 +23426,7 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_model": "ocr_models/ppocr-det-ch-q8_0.gguf"
+      "default_model": "ocr_models/ppocr-det-ch-f16.gguf"
     },
     {
       "id": "table",
@@ -22642,17 +23436,17 @@
       "method": "infer",
       "models": {
         "model_path": "{model}",
-        "detector": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf"
+        "detector": "ocr_models/ppocr-det-ch-f16.gguf",
+        "recognizer": "ocr_models/ppocr-rec-ch-f16.gguf"
       },
       "inputs": [
         {
-          "asset": "ppocr-testdata",
-          "path": "ppocr_testdata/tables/ppstructure_table.jpg"
+          "asset": "ppocr-tables-data",
+          "path": "ocr_tables_data/zh_val_10.jpg"
         }
       ],
       "call": {},
-      "default_model": "ocr_models/slanet-plus-table-q8_0.gguf"
+      "default_model": "ocr_models/slanet-plus-table-f16.gguf"
     },
     {
       "id": "querysplat",
@@ -22767,7 +23561,7 @@
         "task": "detection",
         "query": "sofa\npillow\nlamp"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf"
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf"
     },
     {
       "id": "trellis-coarse",
@@ -22791,7 +23585,8 @@
       "call": {
         "pipeline": 1
       },
-      "default_model": "trellis_models/dino_q8.gguf"
+      "default_model": "trellis_models/dino_q8.gguf",
+      "default_enabled": false
     },
     {
       "id": "trellis-fine",
@@ -22817,7 +23612,8 @@
       "call": {
         "pipeline": 2
       },
-      "default_model": "trellis_models/dino_q8.gguf"
+      "default_model": "trellis_models/dino_q8.gguf",
+      "default_enabled": false
     },
     {
       "id": "instantmesh",
@@ -22838,11 +23634,11 @@
       "inputs": [
         {
           "asset": "image2mesh-samples",
-          "path": "image_to_mesh_data/examples_images/T.png"
+          "path": "image_to_mesh_data/examples_images/cartoon_panda.png"
         }
       ],
       "call": {},
-      "default_model": "instantmesh_models/dino_q8.gguf",
+      "default_model": "instantmesh_models/dino_f16.gguf",
       "default_enabled": true
     },
     {
@@ -22864,7 +23660,7 @@
       "inputs": [
         {
           "asset": "image2mesh-samples",
-          "path": "image_to_mesh_data/examples_images/T.png"
+          "path": "image_to_mesh_data/sam3d_images/image.png"
         }
       ],
       "call": {},
@@ -22887,33 +23683,101 @@
       "inputs": [
         {
           "asset": "relate-datasets",
-          "path": "relate_datasets/demo_images/catlaptop.jpg"
+          "path": "relate_datasets/demo_images/horse.jpg"
         }
       ],
       "call": {
         "relative_boxes": [
           [
-            0.37,
-            0.03,
-            0.98,
-            0.88
+            0.375,
+            0.149,
+            0.58,
+            0.7
           ],
           [
-            0.23,
-            0.43,
-            0.77,
-            0.97
+            0.094,
+            0.342,
+            0.782,
+            0.96
           ]
         ]
       },
       "options": {
         "predicates": [
+          "riding",
+          "holding",
+          "carrying",
+          "playing",
+          "using",
+          "wearing",
           "sitting on",
+          "sitting at",
+          "standing on",
+          "looking at",
+          "watching",
+          "eating",
+          "eating from",
+          "drinking from",
+          "cutting",
+          "pushing",
+          "pulling",
+          "climbing",
+          "talking to",
+          "walking with",
+          "leaning against",
+          "reading",
+          "playing with",
+          "feeding",
+          "petting",
+          "hitting",
+          "kicking",
+          "driving",
+          "steering",
+          "pedaling",
+          "lying on",
+          "hugging",
+          "embracing",
+          "serving",
+          "preparing",
+          "operating",
+          "typing on",
+          "photographing",
+          "pointing at",
+          "shaking hands with",
+          "holding hands with",
+          "dancing with",
+          "gripping",
+          "reaching for",
+          "swinging",
+          "leading",
+          "following",
+          "walking on",
+          "jumping over",
+          "resting on",
+          "hanging from",
+          "attached to",
+          "touching",
+          "on",
+          "inside",
+          "on top of",
+          "in front of",
+          "beside",
+          "behind",
+          "above",
+          "below",
           "next to",
-          "above"
+          "near",
+          "under",
+          "over"
         ]
       },
-      "default_model": "relation_models/relsgg-vits16-q8_0.gguf"
+      "default_model": "relation_models/relsgg-vits16plus-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "relate-datasets",
+          "path": "relate_datasets/demo_videos/r3c_adoption_54729571599.webm"
+        }
+      ]
     },
     {
       "id": "yolo-detect",
@@ -22927,11 +23791,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000397133.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-f32.gguf"
+      "default_model": "yolo_models/yolov8n-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-seg",
@@ -22945,11 +23815,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000397133.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-seg-q8_0.gguf"
+      "default_model": "yolo_models/yolov8n-seg-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-pose",
@@ -22963,11 +23839,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000087038.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-pose-q8_0.gguf"
+      "default_model": "yolo_models/yolo26n-pose-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-obb",
@@ -22980,12 +23862,18 @@
       },
       "inputs": [
         {
-          "asset": "xanylabeling-obb-harbor-image",
-          "path": "framework_references/xanylabeling/demo_obb.png"
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/aerial_airport.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-obb-q8_0.gguf"
+      "default_model": "yolo_models/yolo26n-obb-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-cls",
@@ -22999,11 +23887,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/cat.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-cls-q8_0.gguf"
+      "default_model": "yolo_models/yolo26n-cls-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-depth",
@@ -23017,11 +23911,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000397133.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-depth-q8_0.gguf"
+      "default_model": "yolo_models/yolo26n-depth-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "loma-b128-q8",
@@ -23067,7 +23967,13 @@
       "options": {
         "letterbox_auto": false
       },
-      "default_model": "yolo_models/yolov10n-source-q8_0.gguf"
+      "default_model": "yolo_models/yolov10n-source-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-semantic",
@@ -23081,11 +23987,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/000000397133.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolo26n-sem-q8_0.gguf"
+      "default_model": "yolo_models/yolo26n-sem-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-reid",
@@ -23110,7 +24022,13 @@
           1.0
         ]
       },
-      "default_model": "yolo_models/reid-yolo26n-q8_0.gguf"
+      "default_model": "yolo_models/reid-yolo26n-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yoloe-prompt-free",
@@ -23124,11 +24042,17 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/party_hats.jpg"
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yoloe-26n-seg-pf-q8_0.gguf"
+      "default_model": "yolo_models/yoloe-26n-seg-pf-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-world",
@@ -23143,18 +24067,23 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/party_hats.jpg"
         }
       ],
       "call": {},
       "options": {
         "classes": [
           "person",
-          "bus",
-          "car"
+          "party hat"
         ]
       },
-      "default_model": "yolo_models/yolov8s-world-q8_0.gguf"
+      "default_model": "yolo_models/yolov8s-world-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yoloe-text",
@@ -23169,18 +24098,89 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/party_hats.jpg"
         }
       ],
       "call": {},
       "options": {
         "classes": [
           "person",
-          "bus",
-          "car"
+          "party hat"
         ]
       },
-      "default_model": "yolo_models/yoloe-26n-seg-q8_0.gguf"
+      "default_model": "yolo_models/yoloe-26n-seg-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
+    },
+    {
+      "id": "yoloe-source-text",
+      "task": "yolo",
+      "selector": "yolo_models/yoloe-(?:11s|v8l)-seg-source-f32\\.gguf",
+      "session": "YoloSession",
+      "method": "segment",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "yolo_models/mobileclip-blt-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/party_hats.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "classes": [
+          "person",
+          "party hat"
+        ],
+        "letterbox_auto": false,
+        "mask_policy": 3
+      },
+      "default_enabled": false,
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
+    },
+    {
+      "id": "yoloe-source-prompt-free",
+      "task": "yolo",
+      "selector": "yolo_models/yoloe-(?:11s|v8l)-seg-pf-source-f32\\.gguf",
+      "session": "YoloSession",
+      "method": "segment",
+      "models": {
+        "model_path": "{model}",
+        "text_model_path": "yolo_models/mobileclip-blt-source-f32.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/images/party_hats.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "classes": [
+          "person",
+          "party hat"
+        ],
+        "letterbox_auto": false,
+        "mask_policy": 3
+      },
+      "default_enabled": false,
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-world-multilingual",
@@ -23195,18 +24195,23 @@
       "inputs": [
         {
           "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "path": "objects_detection_data/images/party_hats.jpg"
         }
       ],
       "call": {},
       "options": {
         "classes": [
           "person",
-          "bus",
-          "car"
+          "party hat"
         ]
       },
-      "default_model": "yolo_models/mclip-labse-vitb32-q8_0.gguf"
+      "default_model": "yolo_models/mclip-labse-vitb32-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "ocr-layout",
@@ -23215,14 +24220,14 @@
       "session": "OcrSession",
       "method": "infer",
       "models": {
-        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf",
+        "detector_path": "ocr_models/ppocr-det-ch-f16.gguf",
+        "recognizer_path": "ocr_models/ppocr-rec-ch-f16.gguf",
         "layout_path": "{model}"
       },
       "inputs": [
         {
           "asset": "ppocr-testdata",
-          "path": "ppocr_testdata/tables/ppstructure_table.jpg"
+          "path": "ppocr_testdata/layout/table_page_layout.jpg"
         }
       ],
       "call": {},
@@ -23230,7 +24235,7 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_model": "ocr_models/pplcnet-layout-q8_0.gguf"
+      "default_model": "ocr_models/pplcnet-layout-f16.gguf"
     },
     {
       "id": "ocr-orientation",
@@ -23239,14 +24244,14 @@
       "session": "OcrSession",
       "method": "infer",
       "models": {
-        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf",
+        "detector_path": "ocr_models/ppocr-det-ch-f16.gguf",
+        "recognizer_path": "ocr_models/ppocr-rec-ch-f16.gguf",
         "classifier_path": "{model}"
       },
       "inputs": [
         {
           "asset": "ppocr-testdata",
-          "path": "ppocr_testdata/tables/ppstructure_table.jpg"
+          "path": "ppocr_testdata/scenes/ppocrv4.png"
         }
       ],
       "call": {},
@@ -23254,7 +24259,7 @@
         "maximum_side": 960,
         "limit_type": 1
       },
-      "default_model": "ocr_models/ppocr-cls-q8_0.gguf"
+      "default_model": "ocr_models/ppocr-cls-f16.gguf"
     },
     {
       "id": "facedetect-scrfd",
@@ -23272,7 +24277,13 @@
         }
       ],
       "call": {},
-      "default_model": "facedetect_models/scrfd_10g_bnkps-f16.gguf"
+      "default_model": "facedetect_models/scrfd_10g_bnkps-f16.gguf",
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ]
     },
     {
       "id": "facedetect-landmarks",
@@ -23291,7 +24302,13 @@
         }
       ],
       "call": {},
-      "default_model": "facedetect_models/landmarks-2d106-1k3d68.gguf"
+      "default_model": "facedetect_models/landmarks-2d106-1k3d68.gguf",
+      "video_inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends_demo.mp4"
+        }
+      ]
     },
     {
       "id": "relation-convnext",
@@ -23307,33 +24324,101 @@
       "inputs": [
         {
           "asset": "relate-datasets",
-          "path": "relate_datasets/demo_images/catlaptop.jpg"
+          "path": "relate_datasets/demo_images/horse.jpg"
         }
       ],
       "call": {
         "relative_boxes": [
           [
-            0.37,
-            0.03,
-            0.98,
-            0.88
+            0.375,
+            0.149,
+            0.58,
+            0.7
           ],
           [
-            0.23,
-            0.43,
-            0.77,
-            0.97
+            0.094,
+            0.342,
+            0.782,
+            0.96
           ]
         ]
       },
       "options": {
         "predicates": [
+          "riding",
+          "holding",
+          "carrying",
+          "playing",
+          "using",
+          "wearing",
           "sitting on",
+          "sitting at",
+          "standing on",
+          "looking at",
+          "watching",
+          "eating",
+          "eating from",
+          "drinking from",
+          "cutting",
+          "pushing",
+          "pulling",
+          "climbing",
+          "talking to",
+          "walking with",
+          "leaning against",
+          "reading",
+          "playing with",
+          "feeding",
+          "petting",
+          "hitting",
+          "kicking",
+          "driving",
+          "steering",
+          "pedaling",
+          "lying on",
+          "hugging",
+          "embracing",
+          "serving",
+          "preparing",
+          "operating",
+          "typing on",
+          "photographing",
+          "pointing at",
+          "shaking hands with",
+          "holding hands with",
+          "dancing with",
+          "gripping",
+          "reaching for",
+          "swinging",
+          "leading",
+          "following",
+          "walking on",
+          "jumping over",
+          "resting on",
+          "hanging from",
+          "attached to",
+          "touching",
+          "on",
+          "inside",
+          "on top of",
+          "in front of",
+          "beside",
+          "behind",
+          "above",
+          "below",
           "next to",
-          "above"
+          "near",
+          "under",
+          "over"
         ]
       },
-      "default_model": "relation_models/relsgg-convnext-tiny-q8_0.gguf"
+      "default_model": "relation_models/relsgg-convnext-tiny-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "relate-datasets",
+          "path": "relate_datasets/demo_videos/r3c_adoption_54729571599.webm"
+        }
+      ]
     },
     {
       "id": "vlx-seek-detector",
@@ -23380,7 +24465,7 @@
         "task": "referring",
         "query": "the dog closest to the camera"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23404,7 +24489,7 @@
         "task": "point",
         "query": "umbrella"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23428,7 +24513,7 @@
         "task": "count_box",
         "query": "people"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23452,7 +24537,7 @@
         "task": "count_point",
         "query": "white chess pieces"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23474,9 +24559,9 @@
       ],
       "call": {
         "task": "ocr",
-        "query": ""
+        "query": "text"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23500,7 +24585,7 @@
         "task": "ocr_grounding",
         "query": "COFFEE"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23524,7 +24609,7 @@
         "task": "segmentation",
         "query": "parasol with alternating rings of light green and dark green with flowers"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23548,7 +24633,7 @@
         "task": "matting",
         "query": "person"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23580,7 +24665,7 @@
           ]
         ]
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23604,7 +24689,7 @@
         "task": "freeform",
         "query": "describe the image with bounding boxes in detail"
       },
-      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf",
+      "default_model": "wevisone_models/wevisone-vlm-2b-q8_0.gguf",
       "default_enabled": false
     },
     {
@@ -23614,19 +24699,19 @@
       "session": "WeVisOneSession",
       "method": "infer",
       "models": {
-        "vlm_path": "wevisone_models/wevisone-vlm-{size}-q4_K_M.gguf",
+        "vlm_path": "wevisone_models/wevisone-vlm-{size}-q8_0.gguf",
         "projector_path": "wevisone_models/mmproj-wevisone-vlm-{size}-f16.gguf",
         "decoder_path": "{model}"
       },
       "inputs": [
         {
           "asset": "wevisone-vl-test-data",
-          "path": "wevisone_vl_test_data/livingroom.jpg"
+          "path": "wevisone_vl_test_data/parasol.jpg"
         }
       ],
       "call": {
         "task": "segmentation",
-        "query": "sofa\npillow\nlamp"
+        "query": "parasol with alternating rings of light green and dark green with flowers"
       },
       "default_model": "wevisone_models/wevisone-mask-decoder-2b-f16.gguf",
       "default_enabled": false
@@ -23650,7 +24735,7 @@
       "inputs": [
         {
           "asset": "image2mesh-samples",
-          "path": "image_to_mesh_data/examples_images/T.png"
+          "path": "image_to_mesh_data/examples_images/cartoon_panda.png"
         }
       ],
       "call": {},
@@ -23791,7 +24876,7 @@
       "call": {
         "point_dimension": 5
       },
-      "default_model": "openpcdet_models/nuscenes_pointpillar_multihead.q8_0.gguf",
+      "default_model": "openpcdet_models/nuscenes_pointpillar_multihead.f16.gguf",
       "label_set": "nuscenes"
     },
     {
@@ -23810,7 +24895,7 @@
         }
       ],
       "call": {},
-      "default_model": "openpcdet_models/kitti_pointrcnn.q8_0.gguf",
+      "default_model": "openpcdet_models/kitti_pointrcnn.f16.gguf",
       "label_set": "kitti"
     },
     {
@@ -23835,7 +24920,7 @@
       "call": {
         "point_dimension": 4
       },
-      "default_model": "openpcdet_models/kitti_caddn.q8_0.gguf",
+      "default_model": "openpcdet_models/kitti_caddn.f16.gguf",
       "label_set": "kitti"
     },
     {
@@ -23860,7 +24945,7 @@
       "call": {
         "point_dimension": 5
       },
-      "default_model": "openpcdet_models/nuscenes_bevfusion.q8_0.gguf",
+      "default_model": "openpcdet_models/nuscenes_bevfusion.f16.gguf",
       "label_set": "nuscenes"
     },
     {
@@ -23906,7 +24991,13 @@
         "letterbox_auto": false,
         "mask_policy": 2
       },
-      "default_model": "yolo_models/yolo11s-seg-source-q8_0.gguf"
+      "default_model": "yolo_models/yolo11s-seg-source-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-pose",
@@ -23927,7 +25018,13 @@
       "options": {
         "letterbox_auto": false
       },
-      "default_model": "yolo_models/yolo11s-pose-source-q8_0.gguf"
+      "default_model": "yolo_models/yolo11s-pose-source-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-face",
@@ -23948,7 +25045,13 @@
       "options": {
         "letterbox_auto": false,
         "iou": 0.45
-      }
+      },
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-carbus-obb",
@@ -23969,7 +25072,13 @@
         "letterbox_auto": false,
         "confidence": 0.1,
         "iou": 0.5
-      }
+      },
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-obb",
@@ -23990,7 +25099,13 @@
       "options": {
         "letterbox_auto": false
       },
-      "default_model": "yolo_models/yolo11s-obb-source-q8_0.gguf"
+      "default_model": "yolo_models/yolo11s-obb-source-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-csl-obb",
@@ -24012,7 +25127,13 @@
         "letterbox_auto": false,
         "confidence": 0.25,
         "iou": 0.2
-      }
+      },
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "yolo-source-classify",
@@ -24030,7 +25151,13 @@
         }
       ],
       "call": {},
-      "default_model": "yolo_models/yolov8s-cls-source-q8_0.gguf"
+      "default_model": "yolo_models/yolov8s-cls-source-q8_0.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     },
     {
       "id": "doclayout-source",
@@ -24051,7 +25178,13 @@
       "options": {
         "letterbox_auto": false
       },
-      "default_model": "yolo_models/doclayout_yolo-source-f32.gguf"
+      "default_model": "yolo_models/doclayout_yolo-source-f32.gguf",
+      "video_inputs": [
+        {
+          "asset": "objects-detection-samples",
+          "path": "objects_detection_data/videos/people-walking.mp4"
+        }
+      ]
     }
   ],
   "label_sets": {

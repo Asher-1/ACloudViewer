@@ -33,6 +33,9 @@ def test_recipe_inference(ai, recipe, data_root, model_execution, request,
     image = np.ascontiguousarray(
         np.asarray(cv.io.read_image(row["input_paths"][0]))[:, :, :3])
     height, width = image.shape[:2]
+    if recipe["method"] == "count":
+        _check_counting_lifecycle(ai, row, recipe, image, request)
+        return
     display = None
     with ai.SamSession(**row["model_paths"],
                        **recipe.get("options", {}),
@@ -123,7 +126,7 @@ def test_original_sam_input_height(ai, data_root, model_execution, request):
     from cloudViewer._aicore_examples import _prepare_recipe
 
     recipe = next(r for r in ai.example_catalog()
-                  if r["id"] == "sam3/sam-mobile-source-f32.gguf")
+                  if r["id"] == "sam3-visual/sam-mobile-source-f32.gguf")
     models, paths = _prepare_recipe(ai, recipe, data_root, {}, {})
     image = np.asarray(cv.io.read_image(paths[0]))[:, :, :3]
     h, w = image.shape[:2]
@@ -138,7 +141,7 @@ def test_original_sam_input_height(ai, data_root, model_execution, request):
     assert np.isfinite(result.iou).all()
 
     sam2 = next(r for r in ai.example_catalog()
-                if r["id"] == "sam3/sam2.1_hiera_tiny_q8_0.gguf")
+                if r["id"] == "sam3-visual/sam2.1_hiera_tiny_q8_0.gguf")
     path = ai.prepare_model(sam2["models"]["model_path"], data_root)
     with pytest.raises(RuntimeError, match="requires an original SAM model"):
         ai.SamSession(path,
@@ -180,3 +183,39 @@ def test_tracker_controls_lifecycle(ai, data_root, model_execution, request):
         restarted = session.track(image, propagate=False)
         assert not restarted.instance_ids
     np.testing.assert_array_equal(result.masks[0].alpha, retained)
+
+
+def _check_counting_lifecycle(ai, row, recipe, image, request):
+    """Counting results own their buffers across cache resets and close."""
+    boxes = recipe['call']['boxes']
+    h, w = image.shape[:2]
+    padded = np.zeros((h, w + 11, 3), np.uint8)
+    padded[:, :w] = image
+    with ai.SamSession(**row['model_paths'],
+                       device=request.config.getoption('--aicore-device'),
+                       threads=request.config.getoption(
+                           '--aicore-threads')) as session:
+        result = session.count(padded[:, :w], boxes)
+        retained = np.asarray(result.boxes).copy()
+        candidates = np.asarray(result.candidate_boxes).copy()
+        scores = np.asarray(result.candidate_scores).copy()
+        assert retained.shape[1:] == (4,) and len(retained) > 0
+        assert candidates.shape == (len(scores), 4)
+        assert np.isfinite(scores).all()
+        assert result.timings.valid_fields == 23
+        padded[:] = 0
+        cached = session.count_exemplars(boxes)
+        np.testing.assert_array_equal(cached.boxes, retained)
+        session.clear_image()
+        assert not session.has_encoded_image
+        with pytest.raises(RuntimeError, match='encoded GeCo image'):
+            session.count_exemplars(boxes)
+        reloaded = session.count(image, boxes)
+        np.testing.assert_array_equal(reloaded.boxes, retained)
+    np.testing.assert_array_equal(result.boxes, retained)
+    np.testing.assert_array_equal(result.candidate_boxes, candidates)
+    np.testing.assert_array_equal(result.candidate_scores, scores)
+    with pytest.raises(RuntimeError, match='closed'):
+        session.count_exemplars(boxes)
+    with pytest.raises(RuntimeError, match='closed'):
+        session.clear_image()

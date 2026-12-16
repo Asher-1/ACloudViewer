@@ -361,8 +361,10 @@ TEST(SelectionParaViewAlignment, BooleanOperatorsMatchPerElementTruthTable) {
             if ((i >> k) & 1) {
                 operands[k].insert(i);
                 ids.push_back(i);
+                ids.push_back(i);
             }
         }
+        std::reverse(ids.begin(), ids.end());
         selections.push_back(IdSelection(ids, cvSelectionData::POINTS));
     }
     const auto& A = selections[0];
@@ -399,6 +401,9 @@ TEST(SelectionParaViewAlignment, BooleanOperatorsMatchPerElementTruthTable) {
               IdSet(cvSelectionAlgebra::symmetricDifferenceOf(A, B)));
     EXPECT_EQ(reference([&](int i) { return !member(operands[0], i); }),
               IdSet(cvSelectionAlgebra::complementOf(poly, A)));
+    EXPECT_EQ(4, cvSelectionAlgebra::intersectionOf(A, B).count());
+    EXPECT_EQ(4, cvSelectionAlgebra::differenceOf(A, B).count());
+    EXPECT_EQ(8, cvSelectionAlgebra::symmetricDifferenceOf(A, B).count());
 
     // "A & B | (C & D)" and the empty-expression-as-union fold.
     EXPECT_EQ(reference([&](int i) {

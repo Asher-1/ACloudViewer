@@ -18,21 +18,14 @@ namespace cloudViewer {
 namespace t {
 namespace geometry {
 
-// The `Read` benchmark functions are dependent on the corresponding `Write`
-// benchmark functions to generate the point cloud file in the required format.
-// To run benchmarks in this file, run the following command from inside the
-// build directory: ./bin/benchmarks --benchmark_filter=".*IO.*"
-
-// This file is just used to load the `point cloud` data. So, format of this
-// file is not important.
-data::PLYPointCloud pointcloud_ply_data;
-static const std::string input_path_pcd = pointcloud_ply_data.GetPath();
+// Each read case prepares its own file before timing so filters and device
+// batches do not depend on a preceding write benchmark.
 
 void IOWriteLegacyPointCloud(benchmark::State& state,
-                             const std::string& input_file_path,
                              const std::string& output_file_path,
                              const bool write_ascii,
                              const bool write_compressed) {
+    const std::string input_file_path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(input_file_path, pcd,
                                     {"auto", false, false, false});
@@ -51,10 +44,19 @@ void IOWriteLegacyPointCloud(benchmark::State& state,
 }
 
 void IOReadLegacyPointCloud(benchmark::State& state,
-                            const std::string& input_file_path) {
+                            const std::string& input_file_path,
+                            const bool write_ascii,
+                            const bool write_compressed) {
     ccPointCloud pcd;
-    cloudViewer::io::ReadPointCloud(input_file_path, pcd,
-                                    {"auto", false, false, false});
+    if (!cloudViewer::io::ReadPointCloud(data::PLYPointCloud().GetPath(), pcd,
+                                         {"auto", false, false, false}) ||
+        !cloudViewer::io::WritePointCloud(
+                input_file_path, pcd,
+                cloudViewer::io::WritePointCloudOption(
+                        write_ascii, write_compressed, false, {}))) {
+        state.SkipWithError("Failed to prepare legacy point-cloud input");
+        return;
+    }
 
     for (auto _ : state) {
         cloudViewer::io::ReadPointCloud(input_file_path, pcd,
@@ -63,10 +65,10 @@ void IOReadLegacyPointCloud(benchmark::State& state,
 }
 
 void IOWriteTensorPointCloud(benchmark::State& state,
-                             const std::string& input_file_path,
                              const std::string& output_file_path,
                              const bool write_ascii,
                              const bool write_compressed) {
+    const std::string input_file_path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(input_file_path, pcd, {"auto", false, false, false});
 
@@ -83,9 +85,19 @@ void IOWriteTensorPointCloud(benchmark::State& state,
 }
 
 void IOReadTensorPointCloud(benchmark::State& state,
-                            const std::string& input_file_path) {
+                            const std::string& input_file_path,
+                            const bool write_ascii,
+                            const bool write_compressed) {
     t::geometry::PointCloud pcd;
-    t::io::ReadPointCloud(input_file_path, pcd, {"auto", false, false, false});
+    if (!t::io::ReadPointCloud(data::PLYPointCloud().GetPath(), pcd,
+                               {"auto", false, false, false}) ||
+        !t::io::WritePointCloud(
+                input_file_path, pcd,
+                cloudViewer::io::WritePointCloudOption(
+                        write_ascii, write_compressed, false, {}))) {
+        state.SkipWithError("Failed to prepare tensor point-cloud input");
+        return;
+    }
 
     for (auto _ : state) {
         t::io::ReadPointCloud(input_file_path, pcd,
@@ -96,20 +108,20 @@ void IOReadTensorPointCloud(benchmark::State& state,
 #define ENUM_BM_IO_EXTENSION_FORMAT(EXTENSION_NAME, FILE_NAME, FORMAT_NAME,    \
                                     ASCII, COMPRESSED)                         \
     BENCHMARK_CAPTURE(IOWriteLegacyPointCloud, EXTENSION_NAME##_##FORMAT_NAME, \
-                      input_path_pcd,                                          \
-                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
-                      COMPRESSED)                                              \
-            ->Unit(benchmark::kMillisecond);                                   \
-    BENCHMARK_CAPTURE(IOReadLegacyPointCloud, EXTENSION_NAME##_##FORMAT_NAME,  \
-                      std::string("tensor_") + std::string(FILE_NAME))         \
-            ->Unit(benchmark::kMillisecond);                                   \
-    BENCHMARK_CAPTURE(IOWriteTensorPointCloud, EXTENSION_NAME##_##FORMAT_NAME, \
-                      input_path_pcd,                                          \
                       std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
                       COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);                                   \
+    BENCHMARK_CAPTURE(IOReadLegacyPointCloud, EXTENSION_NAME##_##FORMAT_NAME,  \
+                      std::string("legacy_") + std::string(FILE_NAME), ASCII,  \
+                      COMPRESSED)                                              \
+            ->Unit(benchmark::kMillisecond);                                   \
+    BENCHMARK_CAPTURE(IOWriteTensorPointCloud, EXTENSION_NAME##_##FORMAT_NAME, \
+                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
+                      COMPRESSED)                                              \
+            ->Unit(benchmark::kMillisecond);                                   \
     BENCHMARK_CAPTURE(IOReadTensorPointCloud, EXTENSION_NAME##_##FORMAT_NAME,  \
-                      std::string("legacy_") + std::string(FILE_NAME))         \
+                      std::string("tensor_") + std::string(FILE_NAME), ASCII,  \
+                      COMPRESSED)                                              \
             ->Unit(benchmark::kMillisecond);
 
 #define ENUM_BM_IO_EXTENSION(EXTENSION_NAME, EXTENSION)                        \

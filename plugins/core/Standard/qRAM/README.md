@@ -101,10 +101,10 @@ changing the tagging task, plugin workflow, models, or supported backends.
 ```bash
 cmake --build build_app --target test_tagging_capi_contract test_tagging_probe -j4
 ctest --test-dir build_app -R test_tagging_capi_contract --output-on-failure
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cuda --tasks tagging --output build_app/Testing/ram-cuda.json
 AICORE_TEST_RAM_UPSTREAM=/path/to/recognize-anything-ggml \
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --backend cuda --tasks tagging --full --output build_app/Testing/ram-cuda-full.json
 QT_QPA_PLATFORM=offscreen build_app/bin/plugin_test/test_ram_workflow --real --backend cuda \
   --output-dir build_app/Testing/ram-ui

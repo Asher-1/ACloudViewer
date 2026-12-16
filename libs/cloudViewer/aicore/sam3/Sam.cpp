@@ -5,27 +5,127 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
-#include "cloudViewer/aicore/sam3/Sam.h"
-
 #include <cmath>
 
 #include "aicore/sam3_capi.h"
 #include "cloudViewer/aicore/common/SessionUtils.hpp"
+#include "cloudViewer/aicore/sam3/SamPrivate.hpp"
 
 namespace cloudViewer {
 namespace aicore {
 
 using namespace detail;
 
-struct SamSession::Impl {
-    std::mutex mutex;
-    NativeOwner<aicore_sam3_ctx, aicore_sam3_free> context{nullptr,
-                                                           aicore_sam3_free};
-    NativeOwner<aicore_sam3_tracker_ctx, aicore_sam3_tracker_free> tracker{
-            nullptr, aicore_sam3_tracker_free};
-};
-
 SamSession::~SamSession() = default;
+
+std::string SamSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    return aicore_sam3_context_backend_name(impl_->context.get());
+}
+
+int SamSession::GetModelType() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    return aicore_sam3_context_model_type(impl_->context.get());
+}
+
+bool SamSession::GetVisualOnly() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    return aicore_sam3_context_visual_only(impl_->context.get());
+}
+
+void SamSession::Encode(const aicore_image_view& image, bool pvs_only) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (aicore_sam3_encode_image_view(impl_->context.get(), &image, pvs_only))
+        throw std::runtime_error(
+                nativeError(aicore_sam3_last_error(impl_->context.get())));
+}
+
+void SamSession::SetScoreThreshold(float score_threshold) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (aicore_sam3_set_score_threshold(impl_->context.get(), score_threshold))
+        throw std::runtime_error(
+                nativeError(aicore_sam3_last_error(impl_->context.get())));
+}
+
+bool SamSession::HasEncodedImage() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    return aicore_sam3_has_encoded_image(impl_->context.get()) != 0;
+}
+
+static ExemplarCountingResult copyCountResult(aicore_sam3_ctx* context,
+                                              aicore_sam3_count_result* raw) {
+    if (!raw)
+        throw std::runtime_error(nativeError(aicore_sam3_last_error(context)));
+    NativeOwner<aicore_sam3_count_result, aicore_sam3_count_result_free> owner(
+            raw, aicore_sam3_count_result_free);
+    ExemplarCountingResult result;
+    const auto copy = [&](bool candidates) {
+        const int size = candidates ? aicore_sam3_count_candidate_size(raw)
+                                    : aicore_sam3_count_result_size(raw);
+        auto& boxes = candidates ? result.candidate_boxes : result.boxes;
+        auto& scores = candidates ? result.candidate_scores : result.scores;
+        for (int i = 0; i < size; ++i) {
+            aicore_sam3_box box{};
+            float score = 0;
+            const int status = candidates ? aicore_sam3_count_candidate_box(
+                                                    raw, i, &box, &score)
+                                          : aicore_sam3_count_result_box(
+                                                    raw, i, &box, &score);
+            if (status) throw std::runtime_error("invalid counting result");
+            boxes.push_back({box.x0, box.y0, box.x1, box.y1});
+            scores.push_back(score);
+        }
+    };
+    copy(false);
+    copy(true);
+    if (aicore_sam3_last_pipeline_timings(context, &result.timings))
+        throw std::runtime_error("counting timings unavailable");
+    return result;
+}
+
+ExemplarCountingResult SamSession::Count(
+        const aicore_image_view& image,
+        const std::vector<std::array<float, 4>>& boxes) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (boxes.size() > INT32_MAX)
+        throw std::invalid_argument("too many exemplar boxes");
+    std::vector<aicore_sam3_box> exemplars;
+    for (const auto& b : boxes) exemplars.push_back({b[0], b[1], b[2], b[3]});
+    return copyCountResult(impl_->context.get(),
+                           aicore_sam3_count_image_view(
+                                   impl_->context.get(), exemplars.data(),
+                                   static_cast<int>(exemplars.size()), &image));
+}
+
+ExemplarCountingResult SamSession::CountExemplars(
+        const std::vector<std::array<float, 4>>& boxes) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (boxes.size() > INT32_MAX)
+        throw std::invalid_argument("too many exemplar boxes");
+    std::vector<aicore_sam3_box> exemplars;
+    for (const auto& b : boxes) exemplars.push_back({b[0], b[1], b[2], b[3]});
+    return copyCountResult(
+            impl_->context.get(),
+            aicore_sam3_count_exemplars(impl_->context.get(), exemplars.data(),
+                                        static_cast<int>(exemplars.size())));
+}
+
+void SamSession::ClearImage() {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    impl_->tracker.reset();
+    if (aicore_sam3_clear_image(impl_->context.get()))
+        throw std::runtime_error(
+                nativeError(aicore_sam3_last_error(impl_->context.get())));
+}
 
 void SamSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
@@ -140,6 +240,94 @@ SamSession::SamSession(const std::string& model_path,
             aicore_sam3_load_opts(model_path.c_str(), options.get()));
     if (!aicore_sam3_is_ready(impl_->context.get()))
         throw std::runtime_error(nativeError(aicore_sam3_last_load_error()));
+}
+
+PromptSegmentationResult SamSession::GenerateMasks(
+        const aicore_image_view& image,
+        int points_per_side,
+        float pred_iou_threshold,
+        float stability_threshold,
+        float stability_offset,
+        float box_nms_threshold,
+        float mask_threshold,
+        int min_region_area) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    aicore_sam3_amg_options options;
+    aicore_sam3_amg_options_default(&options);
+    if (points_per_side < 0 || min_region_area < -1)
+        throw std::invalid_argument("invalid automatic mask count or area");
+    if (points_per_side) options.points_per_side = points_per_side;
+    if (min_region_area != -1) options.min_region_area = min_region_area;
+    if (pred_iou_threshold != -1) {
+        if (!std::isfinite(pred_iou_threshold) || pred_iou_threshold < 0 ||
+            pred_iou_threshold > 1)
+            throw std::invalid_argument("invalid pred_iou_threshold");
+        options.pred_iou_threshold = pred_iou_threshold;
+    }
+    if (stability_threshold != -1) {
+        if (!std::isfinite(stability_threshold) || stability_threshold < 0 ||
+            stability_threshold > 1)
+            throw std::invalid_argument("invalid stability_threshold");
+        options.stability_threshold = stability_threshold;
+    }
+    if (box_nms_threshold != -1) {
+        if (!std::isfinite(box_nms_threshold) || box_nms_threshold < 0 ||
+            box_nms_threshold > 1)
+            throw std::invalid_argument("invalid box_nms_threshold");
+        options.box_nms_threshold = box_nms_threshold;
+    }
+    if (stability_offset != -1) {
+        if (!std::isfinite(stability_offset) || stability_offset < 0)
+            throw std::invalid_argument("invalid stability_offset");
+        options.stability_offset = stability_offset;
+    }
+    if (!std::isnan(mask_threshold)) {
+        if (!std::isfinite(mask_threshold))
+            throw std::invalid_argument("invalid mask_threshold");
+        options.mask_threshold = mask_threshold;
+    }
+    auto* raw = aicore_sam3_generate_masks_image_view(impl_->context.get(),
+                                                      &options, &image);
+    if (!raw)
+        throw std::runtime_error(
+                nativeError(aicore_sam3_last_error(impl_->context.get())));
+    auto result = copySamResult(raw);
+    aicore_sam3_last_pipeline_timings(impl_->context.get(), &result.timings);
+    return result;
+}
+
+PromptSegmentationResult SamSession::SegmentCrop(
+        const aicore_image_view& image,
+        const std::array<float, 4>& box,
+        const std::vector<std::array<float, 2>>& positive_points,
+        const std::vector<std::array<float, 2>>& negative_points,
+        bool multimask,
+        double padding_ratio) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (positive_points.size() > INT32_MAX ||
+        negative_points.size() > INT32_MAX)
+        throw std::invalid_argument("too many prompt points");
+    std::vector<aicore_sam3_point> positive, negative;
+    for (const auto& p : positive_points) positive.push_back({p[0], p[1]});
+    for (const auto& p : negative_points) negative.push_back({p[0], p[1]});
+    aicore_sam3_pvs_prompt prompt{};
+    prompt.pos_points = positive.data();
+    prompt.n_pos_points = static_cast<int>(positive.size());
+    prompt.neg_points = negative.data();
+    prompt.n_neg_points = static_cast<int>(negative.size());
+    prompt.box = {box[0], box[1], box[2], box[3]};
+    prompt.use_box = 1;
+    prompt.multimask = multimask;
+    auto* raw = aicore_sam3_segment_pvs_crop_image_view(
+            impl_->context.get(), &prompt, &image, padding_ratio);
+    if (!raw)
+        throw std::runtime_error(
+                nativeError(aicore_sam3_last_error(impl_->context.get())));
+    auto result = copySamResult(raw);
+    aicore_sam3_last_pipeline_timings(impl_->context.get(), &result.timings);
+    return result;
 }
 
 PromptSegmentationResult SamSession::Segment(

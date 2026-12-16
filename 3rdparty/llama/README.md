@@ -240,12 +240,12 @@ cmake --build build_app --target aicore-contract-tests -j4
 ctest --test-dir build_app -L capi -LE model --output-on-failure -j1
 
 # complete catalog-derived task/model matrix (developer evidence)
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda --full \
   --output build_app/Testing/aicore_validation.json
 
 # controlled performance A/B against the frozen baseline
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda --full --profile release \
   --baseline-build <baseline-build-dir> --output .../ab.json
 

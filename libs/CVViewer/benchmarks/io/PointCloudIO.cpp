@@ -11,6 +11,8 @@
 #include <benchmark/benchmark.h>
 #include <ecvPointCloud.h>
 
+#include <limits>
+
 namespace cloudViewer {
 namespace benchmarks {
 
@@ -22,7 +24,7 @@ namespace {
 template <class T>
 double AverageDistance(const std::vector<T> &a, const std::vector<T> &b) {
     if (a.size() != b.size()) {
-        utility::LogError("vectors different size {} {}", a.size(), b.size());
+        return std::numeric_limits<double>::infinity();
     }
     if (a.size() == 0) {
         return 0.;
@@ -99,56 +101,62 @@ public:
         }
     }
 
-    void WriteRead(int pc_args_id) {
+    bool WriteRead(int pc_args_id, bool validate = false) {
         const auto &args = g_pc_args[pc_args_id];
         const auto &pc = pc_;
         // we loose some precision when saving generated data
         if (!WritePointCloud(args.filename, pc,
                              {bool(args.write_ascii), bool(args.compressed),
                               print_progress})) {
-            utility::LogError("Failed to write to {}", args.filename);
+            return false;
         }
         ccPointCloud pc2;
         if (!ReadPointCloud(args.filename, pc2,
                             {"auto", false, false, print_progress})) {
-            utility::LogError("Failed to read from {}", args.filename);
+            return false;
         }
-        auto CheckLE = [](double a, double b) {
-            if (a <= b) return;
-            utility::LogError("Error too high: {} {}", a, b);
-        };
+        if (!validate) return true;
 
         const double pointsMaxError =
                 1e-3;  //.ply ascii has the highest error, others <1e-4
-        CheckLE(AverageDistance(pc.getEigenPoints(), pc2.getEigenPoints()),
-                pointsMaxError);
+        if (!(AverageDistance(pc.getEigenPoints(), pc2.getEigenPoints()) <=
+              pointsMaxError))
+            return false;
         if (int(args.compare) & int(Compare::NORMALS)) {
             const double normalsMaxError =
                     1e-6;  //.ply ascii has the highest error, others <1e-7
-            CheckLE(AverageDistance(pc.getEigenNormals(),
-                                    pc2.getEigenNormals()),
-                    normalsMaxError);
+            if (!(AverageDistance(pc.getEigenNormals(),
+                                  pc2.getEigenNormals()) <= normalsMaxError))
+                return false;
         }
         if (int(args.compare) & int(Compare::COLORS)) {
             const double colorsMaxError =
                     1e-2;  // colors are saved as uint8_t[3] in a lot of formats
-            CheckLE(AverageDistance(pc.getEigenColors(), pc2.getEigenColors()),
-                    colorsMaxError);
+            if (!(AverageDistance(pc.getEigenColors(), pc2.getEigenColors()) <=
+                  colorsMaxError))
+                return false;
         }
+        return true;
     }
 };
-// reuse the same instance so we don't recreate the point cloud every time
-TestPCGrid0 test_pc_grid0;
 
 }  // namespace
 
 static void BM_TestPCGrid0(::benchmark::State &state) {
+    static TestPCGrid0 test_pc_grid0;
     // state.range(n) are arguments that are passed to us
     int pc_args_id = state.range(0);
     int size = state.range(1);
     test_pc_grid0.Setup(size);
+    if (!test_pc_grid0.WriteRead(pc_args_id, true)) {
+        state.SkipWithError("Point cloud I/O round-trip validation failed");
+        return;
+    }
     for (auto _ : state) {
-        test_pc_grid0.WriteRead(pc_args_id);
+        if (!test_pc_grid0.WriteRead(pc_args_id)) {
+            state.SkipWithError("Point cloud I/O failed");
+            break;
+        }
     }
 }
 static void BM_TestPCGrid0_Args(benchmark::internal::Benchmark *b) {

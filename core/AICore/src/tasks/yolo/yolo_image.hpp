@@ -84,12 +84,14 @@ void unscale_obb(std::vector<OBBDetection>& obbs, const LetterboxInfo& info);
 // image space. compose_masks() emits one canvas-space window per instance
 // (SegMask.x/y/w/h); consumers that overlay masks on the original image
 // need source-space pixels. Each mask becomes a full-size image_w x image_h
-// bitmap (x = y = 0) sampled nearest-neighbor from its canvas window, so
-// the result aligns 1:1 with boxes already processed by unscale_boxes().
+// bitmap (x = y = 0). Legacy policies sample nearest-neighbor; ULTRALYTICS
+// removes floating symmetric padding and linearly resizes binary floats
+// before their conversion to bool, matching supervision's extraction.
 void unscale_masks(std::vector<SegMask>& masks,
                    const LetterboxInfo& info,
                    int image_w,
-                   int image_h);
+                   int image_h,
+                   aicore_yolo_mask_policy policy = AICORE_YOLO_MASK_NEAREST);
 
 // Restore a model-resolution depth map to the original image size, matching
 // DepthPredictor's bilinear resize, letterbox crop, and final resize.

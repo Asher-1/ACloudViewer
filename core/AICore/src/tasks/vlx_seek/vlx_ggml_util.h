@@ -38,8 +38,8 @@ inline ggml_type to_ggml_type(GgmlDType t) {
 //    f16 shared memory — ~1e-2 rel on deep conv stacks, enough to flip
 //    WeDetect top-100 boxes. The GGML_HINT_STRICT_F32 hint selects the
 //    repository's strict-IEEE-fp32 GEMM routes (CUDA CUBLAS_DEFAULT_MATH
-//    guard in 0002-acv-cuda-operators, Vulkan matmul_f32_strict scalar
-//    pipeline in 0005-acv-vulkan-operators); CPU computes fp32 natively.
+//    guard in 0010-acv-cuda-operators, Vulkan matmul_f32_strict scalar
+//    pipeline in 0020-acv-vulkan-operators); CPU computes fp32 natively.
 //  * F16 weight: the default GPU path is f16 x f16 with f16 accumulation
 //    (cls rel 2e-2, box flips); PREC_F32 keeps the CPU semantics -- operands
 //    at f16 mantissa, fp32 accumulate.

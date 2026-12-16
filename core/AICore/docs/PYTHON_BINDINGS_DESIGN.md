@@ -421,7 +421,7 @@ and examples below as the repository evolves.
 
 | Finding | Source and design consequence |
 |---|---|
-| Manifest contains 32 task IDs, 478 scenario definitions, and 301 input-asset entries | [`validation_manifest.json`](../scripts/validation_manifest.json); these are definitions, not expanded model/backend rows or passing evidence |
+| Manifest contains 32 task IDs, 478 scenario definitions, and 301 input-asset entries | [`validation_manifest.json`](../../../benchmarks/aicore/gates/validation_manifest.json); these are definitions, not expanded model/backend rows or passing evidence |
 | 23 Standard plugin directories directly include public AICore headers | `plugins/core/Standard/`; include scanning finds consumers, not proof of operation completeness |
 | No unified `pybind_aicore` registration exists | [`cloudViewer_pybind.cpp`](../../../libs/Python/pybind/cloudViewer_pybind.cpp); existing reconstruction bindings expose some AICore-backed behavior and backend helpers |
 | pybind links `CloudViewer::CloudViewer` | [`libs/Python/pybind/CMakeLists.txt`](../../../libs/Python/pybind/CMakeLists.txt); a binding can link AICore independently without making AICore depend on CloudViewer |
@@ -432,7 +432,7 @@ and examples below as the repository evolves.
 | Data-root ownership is already below AICore | [`data_root_util.cpp`](../src/common/data_root_util.cpp), [`FileSystem.cpp`](../../src/FileSystem.cpp); preserve `CLOUDVIEWER_DATA_ROOT` and `~/cloudViewer_data` |
 | Shared GUI assets live in CVPluginAPI | [`ecvModelDownloader.cpp`](../../../libs/CVPluginAPI/src/ecvModelDownloader.cpp), [`ecvAssetIntegrity.cpp`](../../../libs/CVPluginAPI/src/ecvAssetIntegrity.cpp), [`ecvTestDataRepository.cpp`](../../../libs/CVPluginAPI/src/ecvTestDataRepository.cpp); these cannot be the wheel's library dependency |
 | A second download/extract path exists inside CloudViewer | [`Download.cpp`](../../../libs/cloudViewer/utility/Download.cpp), [`ExtractZIP.cpp`](../../../libs/cloudViewer/utility/ExtractZIP.cpp); it cannot be called upward from AICore |
-| Validation has Python download and fixture handling | [`validate_all.py`](../scripts/validate_all.py); reuse its manifest/gates, and converge shared transfer mechanics rather than shipping the validator as the runtime SDK |
+| Validation has Python download and fixture handling | [`validate_all.py`](../../../benchmarks/aicore/gates/validate_all.py); reuse its manifest/gates, and converge shared transfer mechanics rather than shipping the validator as the runtime SDK |
 | Some reusable algorithms still live in plugins | AICore now owns tracking through `tracking_capi.h`; remaining examples include LingBot `decodePoseC2w`/window stitching; a header binding alone cannot expose equivalent capabilities |
 | Attribute presets describe local conversions, not published GGUF downloads | [`attribute_capi.h`](../include/aicore/attribute_capi.h); original ONNX hashes are not GGUF integrity anchors |
 
@@ -1000,11 +1000,11 @@ Use the existing runner for every affected backend, then its full release
 profile with a matched baseline for release/complete-regression claims:
 
 ```bash
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build <candidate-build> --backend <backend> \
   --output <candidate-build>/Testing/aicore-python-native.json
 
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile release --full --build <candidate-build> \
   --baseline-build <before-build> --backend <backend> \
   --output <candidate-build>/Testing/aicore-python-release.json

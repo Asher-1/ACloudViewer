@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "aicore/image_view.h"
+#include "cloudViewer/aicore/common/MeshResult.h"
 #include "pybind/cloudViewer_pybind.h"
 
 namespace cloudViewer {
@@ -94,6 +95,34 @@ py::array_t<T> planeArray(const std::vector<T>& plane,
     py::array_t<T> result({height, width});
     std::memcpy(result.mutable_data(), plane.data(), plane.size() * sizeof(T));
     return result;
+}
+
+template <typename T>
+std::vector<T> matrixVector(py::handle value, int columns, const char* name) {
+    auto array =
+            py::array_t<T, py::array::c_style | py::array::forcecast>::ensure(
+                    value);
+    if (!array || array.ndim() != 2 || array.shape(1) != columns ||
+        array.shape(0) > INT32_MAX)
+        throw py::value_error(std::string(name) +
+                              " has an invalid matrix shape");
+    return std::vector<T>(array.data(), array.data() + array.size());
+}
+inline aicore::MeshResult meshInput(py::handle vertices,
+                                    py::handle triangles,
+                                    py::handle pbr) {
+    aicore::MeshResult mesh;
+    mesh.vertices = matrixVector<float>(vertices, 3, "vertices");
+    mesh.triangles = matrixVector<int32_t>(triangles, 3, "triangles");
+    if (!pbr.is_none()) {
+        mesh.pbr = matrixVector<float>(pbr, 6, "pbr");
+        if (mesh.pbr.size() != mesh.vertices.size() * 2)
+            throw py::value_error("pbr must have one row per vertex");
+    }
+    return mesh;
+}
+inline py::bytes meshBytes(const std::vector<uint8_t>& bytes) {
+    return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 }
 
 template <typename Session>

@@ -15,6 +15,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QSet>
+#include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
 #include <QWidget>
@@ -52,10 +53,15 @@ QColor annotationLabelColor(int labelId);
 struct AnnotationPrompt {
     // Catalog template identity remains independent of a custom file's name.
     QString catalogModelFilename;
+    // EdgeSAM's optional Chinese-CLIP crop classifier and ordered labels.
+    QString clipImageModelPath;
+    QString clipTextModelPath;
+    QStringList clipClasses;
     // Model class names selected before the detector post-processing/NMS.
     QStringList filterClasses;
     QVector<QPointF> positive;
     QVector<QPointF> negative;
+    QVector<QRectF> exemplarBoxes;
     QRectF box;
     bool useBox = false;
     QString label;
@@ -64,6 +70,7 @@ struct AnnotationPrompt {
     double groundingTextThreshold = 0.25;
     QString groundingOutput = QStringLiteral("rectangle");
     bool groundingCrop = false;
+    bool fineGrainedProposals = false;
     QString textModelPath;
     double iouThreshold = 0.7;
     // YOLO-World -> RAM: tag each detected crop into its object description.
@@ -118,8 +125,9 @@ struct AnnotationPrompt {
     double sliceMergeThreshold = 0.45;
 
     bool isEmpty() const {
-        return positive.isEmpty() && negative.isEmpty() && !useBox &&
-               text.isEmpty() && rois.isEmpty() && visualPrompts.isEmpty() &&
+        return positive.isEmpty() && negative.isEmpty() &&
+               exemplarBoxes.isEmpty() && !useBox && text.isEmpty() &&
+               rois.isEmpty() && visualPrompts.isEmpty() &&
                visualSupportPoints.isEmpty();
     }
 };
@@ -285,6 +293,11 @@ public:
         return m_promptMarks;
     }
     void clearPrompt();
+    void setAutoDecode(bool enabled);
+    bool autoDecode() const { return m_autoDecode; }
+    void setPromptInferenceRunning(bool running) {
+        m_promptInferenceRunning = running;
+    }
     void undoLastPoint();
     void addPointToEdge();
     void removeSelectedPoint();
@@ -376,6 +389,7 @@ public:
     QSize minimumSizeHint() const override { return QSize(440, 320); }
 
 signals:
+    void autoDecodeChanged(bool enabled);
     void toolChanged();
     void editStarted();
     void shapesChanged();
@@ -575,6 +589,10 @@ private:
     // Ordered transient marks are the owner; local task options are projected
     // by prompt(), while remote protocols preserve every mark in this order.
     QVector<AnnotationShape> m_promptMarks;
+    bool m_autoDecode = false;
+    bool m_promptInferenceRunning = false;
+    QTimer* m_autoDecodeTimer = nullptr;
+    QPointF m_autoDecodePosition;
     QRectF m_promptBox;
     bool m_promptBoxDragging = false;
     QPointF m_promptBoxStart;

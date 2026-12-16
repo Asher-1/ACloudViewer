@@ -18,6 +18,11 @@
 namespace cloudViewer {
 namespace aicore {
 
+struct Sam3DSceneResult {
+    int64_t splat_count = 0;
+    std::vector<float> positions, sh0, opacities, scales, rotations;
+};
+
 class CLOUDVIEWER_API Sam3DSession {
 public:
     Sam3DSession(const std::string& models_dir,
@@ -42,6 +47,8 @@ public:
                         const aicore_image_view* mask = nullptr,
                         bool decode_mesh = true,
                         const std::string& output_ply = "");
+    static Sam3DSceneResult AssembleScene(
+            const std::vector<MeshResult>& objects, bool normalize = true);
     void Close();
 
 private:

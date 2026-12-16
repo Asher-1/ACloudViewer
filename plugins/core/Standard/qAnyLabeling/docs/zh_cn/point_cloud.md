@@ -188,3 +188,168 @@ dataset/
 - **Projection settings**：`Color`（`Depth` 近 → 远渐变或 `Point cloud colors`）、`Point size`（1–7 px，默认 1 px）和 `Opacity`（0–100%，默认 65%），均带重置按钮。这些值保存在 `qAnyLabeling/pointcloud/camera_overlay` 下。
 
 Create task 向导的“Camera images”步骤内嵌这一配置表单：`Add camera` 追加一条包含图像目录和标定文件的条目，删除按钮移除一条，预览区轮播各已配置目录中的一张缩略图。向导在创建任务前校验全部条目，出错时指出具体的相机。
+
+
+## 3D 点云检测
+
+检测任务使用 3D 框标注目标的类别、位置、尺寸和朝向。
+
+![点云检测工作区](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/pointcloud/pointcloud-3d-det.png)
+
+### 示例数据
+
+仓库提供 [KITTI 3D 检测最小示例](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/detection/KITTI_3D_det)，使用训练集的 `000008` 帧，包含 122,555 个点、一张左侧彩色相机图像和 6 个 Car 检测框。
+
+```text
+assets/pointcloud/detection/KITTI_3D_det/
+├── velodyne/000008.bin           # 原始 XYZI 点云
+├── labels/000008.cuboids.json    # 工作区检测框
+├── image_02/000008.png           # 对应相机图像
+├── calibration.json             # 对应 image_02 的标定
+└── source/
+    ├── calib/000008.txt          # KITTI 原始标定
+    └── label_2/000008.txt        # KITTI 原始标签
+```
+
+创建任务时按以下方式配置，即可加载已有检测框：
+
+1. 选择 **Det**，加载共用的[类别文件](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/pointcloud_classes.json)。检测类别包括 Car、Pedestrian 和 Cyclist，本帧只有 Car。
+2. 点云目录选择 `assets/pointcloud/detection/KITTI_3D_det`，标注保存目录选择其中的 `labels` 目录。
+3. 添加一路相机，图像目录选择 `image_02`，标定文件选择 `calibration.json`，完成创建后即可查看叠加效果。
+
+添加其他帧时，点云、检测框和图像使用相同文件名主体，例如 `000009.bin`、`000009.cuboids.json` 和 `000009.png`。只标注点云时可省略相机数据。
+
+KITTI 检测集为每帧提供独立标定，多帧共用一个标定文件前需确认相机参数一致，否则应分别配置任务。
+
+**转换说明**
+
+示例的点云和图像保持原样，检测框与标定已转换为工作区格式：
+
+- 原始框位于整流相机坐标系，位置为底面中心。先沿相机 Y 轴减去半个高度得到框中心，再通过 `R0_rect × Tr_velo_to_cam` 的逆变换转到点云坐标系。
+- `size` 保存为 `[length, width, height]`，朝向转换到点云坐标系，以 XYZ 欧拉角保存，单位为弧度。
+- 相机内参取自 `P2` 的左侧 3×3 矩阵，平移项并入外参，保持投影与 `P2 × R0_rect × Tr_velo_to_cam` 一致。
+- `DontCare` 忽略区域不生成 3D 框；遮挡值 1、2 转为 `occluded: true`，0、3 转为 `false`。完整遮挡状态、截断率和 2D 框保留在原始 TXT 中。
+
+**数据来源**
+
+示例来自 [KITTI 3D Object Detection](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d)，作者为 Andreas Geiger、Philip Lenz 和 Raquel Urtasun，相关论文为 *Are we ready for Autonomous Driving? The KITTI Vision Benchmark Suite*（CVPR 2012）。原始文件取自官方压缩包：
+
+| 压缩包 | 原始文件 |
+| --- | --- |
+| [data_object_velodyne.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_velodyne.zip) | `training/velodyne/000008.bin` |
+| [data_object_image_2.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_image_2.zip) | `training/image_2/000008.png` |
+| [data_object_calib.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_calib.zip) | `training/calib/000008.txt` |
+| [data_object_label_2.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_label_2.zip) | `training/label_2/000008.txt` |
+
+KITTI 数据及转换标注遵循 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)，详见 [KITTI 官方版权说明](https://www.cvlibs.net/datasets/kitti/index.php)。
+
+### 创建对象
+
+1. 在右侧 **Labels（类别）** 中选择目标类别。
+2. 将鼠标移到 3D 画布，按 `N` 或点击绘制框按钮，移动预览框到目标位置。
+3. **左键双击**创建对象。也可在下方的俯视、侧视或前视图中拖出矩形创建框，再调整剩余方向的尺寸。
+4. 创建后检查三个方向，使框尽量贴合目标。按 `Esc` 可取消未完成的绘制。
+
+### 编辑对象
+
+在 3D 画布或右侧 **Objects（对象）** 列表中选中框，按 `G` 聚焦目标。下方三视图会对齐选中框的局部坐标轴，适合分别检查位置、尺寸和朝向。
+
+| 操作 | 方法 |
+| --- | --- |
+| 移动 | 在三视图中拖动框体，或按方向键微调。 |
+| 调整尺寸 | 拖动框边缘的方形节点。 |
+| 调整朝向 | 拖动旋转节点；按住 `Shift` 可按 15° 步长旋转。 |
+| 精确编辑 | 在 Objects 列表右键选择 **Edit object（编辑对象）**，设置类别、中心坐标、尺寸、旋转角度和遮挡状态。 |
+| 贴合框内点 | 右键选择 **Fit to points（贴合点云）**，根据当前框内的点收紧边界，保留朝向。框应先覆盖完整目标。 |
+
+俯视、侧视和前视图分别展示框的局部 X/Y、X/Z 和 Y/Z 平面。鼠标移到三视图上时，右上角会出现放大按钮，点击可放大查看，再次点击恢复。
+
+默认按选中框的深度范围裁剪三视图中的点，便于减少前后背景干扰；需要查看周围点时，可关闭 **Crop depth to selected cuboid（按选中框裁剪深度）**。
+
+### 管理对象
+
+| 操作 | 方法 |
+| --- | --- |
+| 复制当前对象 | 按 `Ctrl+D`，生成一个略微偏移的新框，再调整到目标位置。 |
+| 跨帧复用 | 按 `Ctrl+C` 复制框，切换到另一帧后按 `Ctrl+V` 粘贴，再检查位置与尺寸。 |
+| 删除 | 选中框后按 `Delete`，或点击对象行的删除图标。 |
+| 锁定 | 点击类别或对象的锁图标，避免误改；编辑前先解锁。 |
+| 显示或隐藏 | 使用类别、对象行或标题栏的眼睛图标，控制单个对象或整类对象的显隐。 |
+| 撤销与重做 | 使用工具栏按钮或对应快捷键恢复标注操作。 |
+
+跨帧粘贴仅复用框的属性，不会自动跟踪目标；每帧仍需检查。对象编号用于区分当前帧中的框。
+
+### 相机图像辅助
+
+任务中配置相机图像后，可在右上角查看对应照片；添加标定文件后，还可叠加点云和 3D 框，辅助检查目标位置。
+
+图像与点云按同名配对，例如 `000000.bin` 对应 `000000.png`。多路相机分别配置图像目录和标定文件，用相机区域的箭头切换；滚轮缩放图像，拖动左下角可调整面板大小。只查看照片时无需标定。
+
+### 导入与导出
+
+顶部 **Upload（导入）** 和 **Export（导出）** 支持以下三种检测标注格式，均使用 ZIP 文件：
+
+| 格式 | 标注结构 |
+| --- | --- |
+| **Datumaro 3D** | `annotations/*.json`，使用 `cuboid_3d` 保存框的位置、旋转和尺寸；本工具导出为 `annotations/default.json`。 |
+| **Kitti Raw Format** | `tracklet_labels.xml` 保存框及帧信息；本工具还导出 `frame_list.txt` 和 `dataset_meta.json`。 |
+| **Sly Point Cloud Format** | `meta.json` 定义类别，`ds0/ann/*.pcd.json` 保存逐帧对象与框，`key_id_map.json` 保存键映射。 |
+
+**导入标注：**
+
+1. 点击 **Upload**，选择已有标注 ZIP 和对应格式。
+2. 核对提示中的帧数、对象数和替换数量，再确认导入。
+3. 导入后逐帧检查框的位置、尺寸、朝向和类别。
+
+导入的类别名称需包含在当前任务中；缺少类别时，需重新配置任务后再导入。帧通常按文件名匹配，仅提供帧索引的格式按当前序列顺序匹配，因此应保持文件命名和帧顺序一致。
+
+> [!IMPORTANT]
+> 导入会替换匹配帧的全部检测框，包括已锁定的框；未匹配帧和点级分割标注保持原样。需要保留现有结果时，请先备份标注文件。
+
+**导出标注：**
+
+1. 点击 **Export**，选择 ZIP 保存路径和目标格式。
+2. 按需勾选 **Save images**，将点云和已关联的相机图像一起打包；点云会转换为 PCD。
+3. 点击 **OK** 完成导出。
+
+导出范围是左侧文件列表中的全部帧。上述格式导出的是检测框，逐点分割结果使用 `.label` 文件交付。Kitti Raw 导出将每个框写为单帧 tracklet，不会生成跨帧跟踪关系。
+
+### 检测框文件格式
+
+标注会自动保存为与点云同名的 `.cuboids.json`，例如 `000000.bin` 对应 `000000.cuboids.json`。顶部 **Save as（另存为）** 可另存当前帧标注。
+
+文件采用 UTF-8 JSON，示例如下：
+
+```json
+{
+  "version": 1,
+  "type": "pointcloud-cuboids",
+  "point_cloud": "000000.bin",
+  "cuboids": [
+    {
+      "id": 1,
+      "class_id": 1,
+      "center": [5.0, 2.0, 0.8],
+      "size": [4.5, 1.8, 1.6],
+      "rotation": [0.0, 0.0, 0.5],
+      "occluded": false,
+      "locked": false
+    }
+  ]
+}
+```
+
+| 字段 | 定义 |
+| --- | --- |
+| `version` / `type` | 当前为 `1` / `pointcloud-cuboids`。 |
+| `point_cloud` | 原始点云文件名，包含扩展名，加载时须与点云匹配。 |
+| `cuboids` | 当前帧的检测框数组，无对象时为空数组。 |
+| `id` | 当前帧内唯一的对象编号，范围为 1–65535。 |
+| `class_id` | 检测类别编号，范围为 1–65535，对应类别文件。 |
+| `center` | 框中心的 `[x, y, z]`，使用原始点云坐标系。 |
+| `size` | 框沿局部 X、Y、Z 轴的尺寸，单位与点云一致，每项至少为 0.01。 |
+| `rotation` | `[rx, ry, rz]`，单位为弧度，旋转矩阵为 `Rx(rx) × Ry(ry) × Rz(rz)`。属性编辑窗口中显示和输入的是角度。 |
+| `occluded` | 是否被遮挡，布尔值。 |
+| `locked` | 是否锁定，布尔值。 |
+
+交付或继续标注时，请保留**原始点云、逐帧 `.cuboids.json` 和类别文件**。重新加载对应点云与保存目录后，即可继续编辑已有标注。

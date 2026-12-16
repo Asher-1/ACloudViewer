@@ -8,6 +8,7 @@ Reference layout: Use this file when you need a **full-repo map** (build, module
 |------|----------------------------|
 | AICore ABI, pipeline, plugin worker, performance, or ggml operator | `.agents/skills/acloudviewer-aicore-plugin/SKILL.md` |
 | ggml version upgrade and controlled A/B | `.agents/skills/ggml-upgrade/SKILL.md`, `docs/guides/ggml_upgrade_pipeline.md` |
+| Benchmark registration, metrics and A/B orchestration | `.agents/skills/acloudviewer-benchmarks/SKILL.md`, `benchmarks/README.md` |
 | General plugin structure and UI | `.agents/rules/acloudviewer-plugin-dev.mdc` |
 | Third-party dependency integration, Qt framework ports and dynamic Git patches | `.agents/rules/acloudviewer-plugin-dev.mdc` § Third-Party Dependencies; inspect `3rdparty/libpng/libpng.cmake` and the relevant existing patch recipe first |
 | ggml ExternalProject details | `.agents/rules/acloudviewer-ggml-aicore.mdc` |
@@ -93,6 +94,7 @@ Agent control: JSON-RPC WebSocket plugin, MCP server, CLI harness — see `agent
 | `libs/` | Application libraries (see Module Layers) |
 | `app/` | **ACloudViewer** GUI: MainWindow, DB tree, reconstruction UI, plugins manager |
 | `plugins/` | Qt plugins (`core/Standard/`, `core/IO/`), `cmake/Plugins.cmake` |
+| `benchmarks/` | BUILD_BENCHMARKS-gated C++/Python benchmarks, task acceptance, numerical gates and A/B matrices |
 | `examples/` | Sample C++ programs |
 | `docs/` | Sphinx guides, compiling docs, plugin user guides |
 | `docker/` | Container build scripts |
@@ -144,6 +146,16 @@ Agent control: JSON-RPC WebSocket plugin, MCP server, CLI harness — see `agent
 | `ecvPropertiesTreeDelegate` | `app/db_tree/` | DB property panel (opacity, light, recursive group apply) |
 
 Plugin entry: each plugin implements `QObject` + `ccStdPluginInterface`, ships `info.json` + `.qrc`.
+
+## Benchmark Ownership Contract
+
+Follow the Open3D/COLMAP separation: root `benchmarks/` owns all performance,
+backend acceptance, speed/A-B matrices and numerical regression gates. AICore
+`include`/`src` own production ABI/inference/catalogs, `tests` owns correctness,
+and `tools` owns offline artifact producers. Enable `BUILD_BENCHMARKS=ON` to
+build benchmark targets, `aicore-validate-all` or `aicore-yolo-model-matrix`.
+Run `python3 benchmarks/contracts/check_benchmark_boundaries.py --root .` before
+review; do not add benchmarks or gates back under production libraries.
 
 ## AICore Architecture Contract
 
@@ -260,9 +272,9 @@ ctest --test-dir build_app --output-on-failure
 # probe run opts in with CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -R <test>
 # (see tests/README.md).
 
-# AICore real-asset gate (LIGHT tier default; --full = complete matrix / release evidence)
+# AICore real-asset gate (requires BUILD_BENCHMARKS=ON; LIGHT tier default; --full = complete matrix / release evidence)
 cmake --build build_app --target aicore-validate-all -j1   # one-click: build probes + fetch catalog + run
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation.json        # + --full / --baseline-build <before> / --models <glob>
 # focused AICore targets: aicore-fast-tests, aicore-contract-tests, aicore-model-tests
 
@@ -285,7 +297,7 @@ cli-anything-acloudviewer --json scene list      # GUI scene tree (needs GUI)
 cli-anything-acloudviewer-mcp --mode headless    # MCP stdio server
 
 # ggml upgrade / reconstruction alignment verification
-python scripts/ggml_upgrade_verify.py            # contract: .agents/skills/ggml-upgrade
+python benchmarks/aicore/gates/ggml_upgrade_verify.py            # contract: .agents/skills/ggml-upgrade
 python scripts/check_colmap_alignment.py
 ```
 
@@ -486,17 +498,17 @@ python .\scripts\build_win.py
 cd build_app && ctest --output-on-failure
 
 # qDA3 / AICore tests (need GGUF assets; missing → exit 77 skip)
-cmake -DAICore_ENABLED=ON -DAICore_BUILD_TESTS=ON ..
+cmake -DAICore_ENABLED=ON -DAICore_BUILD_TESTS=ON -DBUILD_BENCHMARKS=ON ..
 cmake --build build_app --target aicore-contract-tests -j "${BUILD_JOBS:-4}"   # real target; legacy name test_capi no longer exists
 
 # Real-asset validation; default LIGHT tier (sam3/trellis run only their
 # declared lightweight subsets). Missing rows fail unless explicitly allowed.
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation.json
 
 # Complete real-asset matrix (all sam3/trellis models and pipeline scenarios)
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda --full \
   --output build_app/Testing/aicore_validation.json
 
@@ -512,7 +524,7 @@ cmake --build build_app --target aicore-validate-all -j1
 
 # Local diagnosis only: unavailable downloads and exit-77 probes are recorded
 # and skipped; the report verdict is INCOMPLETE and is not release evidence.
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --build build_app --backend cuda --allow-incomplete \
   --output build_app/Testing/aicore_validation-incomplete.json
 
@@ -569,7 +581,7 @@ When adding an AICore task, model, pipeline, or dependent plugin, update all of:
 2. `test_catalog_dump_urls --json`, so the model participates in automatic
    cache verification/download rather than private plugin logic.
 3. A task-specific accuracy/performance/stability probe and its CMake target.
-4. `core/AICore/scripts/validation_manifest.json`, including exact ownership,
+4. `benchmarks/aicore/gates/validation_manifest.json`, including exact ownership,
    coverage, dependencies, backend, pipeline, and quantization rows.
 5. Runner tests proving failed downloads, incomplete filtering, scenario
    expansion, and that every catalog model has an inference consumer.

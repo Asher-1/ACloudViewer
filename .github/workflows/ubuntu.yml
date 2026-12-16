@@ -261,6 +261,23 @@ jobs:
           fi
           docker/docker_test.sh ${TEST_CONFIG}
 
+      - name: Summarize native benchmark trends
+        if: always()
+        run: |
+          for summary in .ci-evidence/benchmarks/docker/*trend-entry.md; do
+            if [[ -f "$summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Upload native benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-native-benchmarks-${{ matrix.CI_CONFIG }}
+          path: .ci-evidence/benchmarks/docker/
+          if-no-files-found: ignore
+          retention-days: 90
+
       - name: Public CPU App Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
@@ -433,6 +450,7 @@ jobs:
               - 'app/**'
               - 'plugins/**'
               - 'tests/**'
+              - 'benchmarks/**'
               - '3rdparty/**'
               - 'cmake/**'
               - 'util/**'
@@ -534,7 +552,7 @@ jobs:
             -DBUILD_RECONSTRUCTION=OFF \
             -DBUILD_EXAMPLES=OFF \
             -DBUILD_UNIT_TESTS=ON \
-            -DBUILD_BENCHMARKS=OFF \
+            -DBUILD_BENCHMARKS=ON \
             -DBUILD_WITH_CONDA=OFF \
             -DAICore_ENABLED=ON \
             -DAICore_BUILD_TESTS=ON \
@@ -545,6 +563,41 @@ jobs:
       - name: Run unified headless test gate
         if: steps.gate.outputs.run == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -P tests/Run.cmake
+      - name: Run native benchmark pr-fast (CPU, no models)
+        if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 10
+        run: |
+          set -e -o pipefail
+          mkdir -p .ci-evidence/benchmarks/tiered
+          status=0
+          cmake -DBUILD_DIR=build-aicore -DCONFIG=Release -DSUITE=aicore -DMODE=micro \
+            -DJOBS=2 -DPYTHON_EXECUTABLE="$(command -v python3)" \
+            -DOUTPUT="$PWD/.ci-evidence/benchmarks/tiered/pr-fast.json" \
+            "-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--threads;2;--lane-timeout;240" \
+            -P benchmarks/Run.cmake 2>&1 | tee .ci-evidence/benchmarks/tiered/pr-fast.log || status=$?
+          if [[ -f .ci-evidence/benchmarks/tiered/pr-fast.json ]]; then
+            python3 benchmarks/core/runner.py --trend .ci-evidence/benchmarks/tiered/pr-fast.json --output .ci-evidence/benchmarks/tiered/trend-entry.json || status=$?
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              cat .ci-evidence/benchmarks/tiered/trend-entry.md >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          exit "$status"
+      - name: Upload native benchmark evidence
+        if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-tiered-native-benchmarks
+          path: |
+            .ci-evidence/benchmarks/tiered/
+            build-aicore/benchmarks/catalog-*.json
+            build-aicore/benchmarks/runtime-*.json
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Run benchmark registration and boundary contracts
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          cmake -DSOURCE_DIR="$PWD/benchmarks/contracts" -DOUTPUT_DIR="$PWD/build-aicore/benchmark-contracts" -P benchmarks/contracts/verify.cmake
+          python3 -m pytest benchmarks/contracts/test_benchmark_system.py -q
       - name: Run unified model profile (workflow_dispatch; skips without assets)
         if: steps.gate.outputs.run == 'true' && github.event.inputs.aicore_model_tests == 'true'
         run: cmake -DBUILD_DIR=build-aicore -DJOBS=2 -DPROFILE=model -P tests/Run.cmake

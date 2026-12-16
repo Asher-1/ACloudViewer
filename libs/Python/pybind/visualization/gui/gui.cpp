@@ -108,28 +108,20 @@ protected:
     }
 };
 
-// atexit: Filament crashes if the engine was not destroyed before exit().
-// As far as I can tell, the bluegl mutex, which is a static variable,
-// gets destroyed before the render thread gets around to calling
-// bluegl::unbind(), thus crashing. So, we need to make sure Filament gets
-// cleaned up before C++ starts cleaning up static variables. But we don't want
-// to clean up this way unless something catastrophic happens (e.g. the Python
-// interpreter is exiting due to a fatal exception). Some cases we need to
-// consider:
-//  1) exception before calling Application.instance.run()
-//  2) exception during Application.instance.run(), namely within a UI callback
-//  3) exception after Application.instance.run() successfully finishes
-// If Python is exiting normally, then Application::Run() should have already
-// cleaned up Filament. So if we still need to clean up Filament at exit(),
-// we must be panicking. It is a little difficult to check this, though, but
-// Application::OnTerminate() should work even if we've already cleaned up,
-// it will just end up being a no-op.
+// Stop Filament while Python and dynamically loaded GL drivers are still alive.
+// A C atexit callback runs after Python finalization; by then a driver's exit
+// handler can have invalidated the render thread's GL entry points. Python's
+// atexit also covers exceptions before, during and after run(), without tearing
+// down the engine between repeated runs. OffscreenRenderer owns its own
+// cleanup.
 bool g_installed_atexit = false;
 void cleanup_filament_atexit() { Application::GetInstance().OnTerminate(); }
 
 void install_cleanup_atexit() {
     if (!g_installed_atexit) {
-        atexit(cleanup_filament_atexit);
+        py::module::import("atexit").attr("register")(
+                py::cpp_function(&cleanup_filament_atexit));
+        g_installed_atexit = true;
     }
 }
 
@@ -148,8 +140,7 @@ void InitializeForPython(std::string resource_path /*= ""*/,
         resource_path = module_path + "/resources";
     }
     Application::GetInstance().Initialize(resource_path.c_str());
-    // NOTE: The PyOffscreenRenderer takes care of cleaning itself up so the
-    // atext is not necessary
+    // OffscreenRenderer owns its engine cleanup.
     if (!headless) {
         install_cleanup_atexit();
     }

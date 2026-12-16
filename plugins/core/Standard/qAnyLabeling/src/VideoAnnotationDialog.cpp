@@ -340,21 +340,21 @@ QString dialogStyle(const VideoClassifierTheme& t) {
 QString iconButtonStyle(const VideoClassifierTheme& t) {
     QString css;
     css += style(
-            QStringLiteral("QPushButton#XvaIconButton"),
+            QStringLiteral("QPushButton[xvaIconButton=\"true\"]"),
             QStringLiteral("background: transparent; border: 1px solid "
                            "transparent; border-radius: 5px; padding: 0px; "
                            "color: %1; min-width: 24px; max-width: 24px; "
                            "min-height: 24px; max-height: 24px")
                     .arg(t.text));
-    css += style(QStringLiteral("QPushButton#XvaIconButton:hover"),
+    css += style(QStringLiteral("QPushButton[xvaIconButton=\"true\"]:hover"),
                  QStringLiteral("background-color: %1; border-color: %2")
                          .arg(t.surface, t.borderLight));
-    css += style(QStringLiteral("QPushButton#XvaIconButton:pressed, "
-                                "QPushButton#XvaIconButton:checked"),
+    css += style(QStringLiteral("QPushButton[xvaIconButton=\"true\"]:pressed, "
+                                "QPushButton[xvaIconButton=\"true\"]:checked"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
-    css += style(QStringLiteral("QPushButton#XvaIconButton:checked"),
+    css += style(QStringLiteral("QPushButton[xvaIconButton=\"true\"]:checked"),
                  QStringLiteral("border-color: %1").arg(t.primary));
-    css += style(QStringLiteral("QPushButton#XvaIconButton:disabled"),
+    css += style(QStringLiteral("QPushButton[xvaIconButton=\"true\"]:disabled"),
                  QStringLiteral("color: %1; border-color: transparent; "
                                 "background: transparent")
                          .arg(t.textSecondary));
@@ -479,10 +479,10 @@ QString cancelButtonStyle(const VideoClassifierTheme& t) {
                            "solid %3; border-radius: 8px; font-weight: 500; "
                            "min-width: 100px; height: 36px")
                     .arg(t.surface, t.text, t.borderLight));
-    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
+    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton:hover, "
                                 "QPushButton#ImportVideoLabels:hover"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
-    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
+    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton:pressed, "
                                 "QPushButton#ImportVideoLabels:pressed"),
                  QStringLiteral("background-color: %1").arg(t.surfacePressed));
     return css;
@@ -1454,6 +1454,9 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent)
     m_timeline->setObjectName(QStringLiteral("VideoSegmentTimeline"));
     m_timeline->installEventFilter(this);
 
+    // Style children before QSplitter can polish them during insertion.
+    applyTheme();
+
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(14, 14, 14, 14);
     root->setSpacing(12);
@@ -1470,8 +1473,6 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent)
     m_statusLabel = new QLabel(this);
     m_statusLabel->setObjectName(QStringLiteral("XvaStatusLabel"));
     m_statusLabel->hide();
-
-    applyTheme();
 
     // player
     auto* player = static_cast<AnnotationVideoPlayer*>(m_player);
@@ -1834,7 +1835,7 @@ QWidget* VideoAnnotationDialog::buildPreviewPanel() {
     m_currentTimeLabel->setObjectName(QStringLiteral("XvaCurrentTimeLabel"));
     footerLayout->addWidget(m_currentTimeLabel);
     footerLayout->addSpacing(8);
-    m_durationLabel = new QLabel(footer);
+    m_durationLabel = new QLabel(QStringLiteral("00:00:00:00"), footer);
     m_durationLabel->setObjectName(QStringLiteral("XvaDurationLabel"));
     footerLayout->addWidget(m_durationLabel);
     footerLayout->addStretch(1);
@@ -2046,7 +2047,7 @@ QPushButton* VideoAnnotationDialog::iconButton(const QString& icon,
                                                const QString& colorRole,
                                                int size) {
     auto* button = new QPushButton(this);
-    button->setObjectName(QStringLiteral("XvaIconButton"));
+    button->setProperty("xvaIconButton", true);
     button->setFixedSize(24, 24);
     button->setIconSize(QSize(size, size));
     button->setIcon(
@@ -2071,7 +2072,9 @@ void VideoAnnotationDialog::applyTheme() {
 }
 
 bool VideoAnnotationDialog::isDark() const {
-    return QApplication::palette().color(QPalette::Window).lightness() < 128;
+    const auto colors = parentWidget() ? parentWidget()->palette()
+                                       : QApplication::palette();
+    return colors.color(QPalette::Window).lightness() < 128;
 }
 
 QColor VideoAnnotationDialog::themeColor(const QString& role) const {

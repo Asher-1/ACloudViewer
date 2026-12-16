@@ -1,5 +1,9 @@
 # AICore Model Test Matrix
 
+## Benchmark ownership
+
+Performance, backend acceptance, model matrices and numerical regression gates are registered by root `benchmarks/aicore/`, never by this correctness-test directory. Configure `-DBUILD_BENCHMARKS=ON` for `bench_*`, `aicore-validate-all` and `aicore-yolo-model-matrix`. Run `python3 benchmarks/contracts/check_benchmark_boundaries.py --root .` to enforce ownership.
+
 Model tests use the application's native cache automatically: Linux/macOS use
 `$HOME/cloudViewer_data/extract`, Windows uses
 `%USERPROFILE%/cloudViewer_data/extract`, and `CLOUDVIEWER_DATA_ROOT` changes
@@ -24,7 +28,7 @@ ctest --test-dir build_app --output-on-failure -L model
 ```
 
 The root contains the task model directories referenced by
-`scripts/validation_manifest.json` (including depth, gaussian, feature,
+`benchmarks/aicore/gates/validation_manifest.json` (including depth, gaussian, feature,
 detection, segmentation, background-removal, SAM3, TRELLIS, and YOLO assets)
 plus their fixed test images. Individual `AICORE_TEST_*` variables still
 override this convention when a specialized fixture is required.
@@ -63,7 +67,7 @@ protected-branch check only where the corresponding hardware label exists.
 
 ## Complete model/task regression gate
 
-`core/AICore/scripts/validate_all.py` is the one-click gate to run after changing or
+`benchmarks/aicore/gates/validate_all.py` is the one-click gate to run after changing or
 adding a ggml operation. Before expanding the task matrix, it enumerates every
 supported GGUF from the built AICore catalogs, verifies the pinned SHA-256, and
 also verifies/downloads the pinned image and archive fixtures required by each
@@ -90,20 +94,20 @@ metrics and failure evidence; a passing median cannot hide a failed inference.
 # machine-evaluated `accuracy` contract. The default tier is LIGHT: tasks that declare a lightweight
 # subset run only that subset and their heavy scenarios are skipped. Pass
 # --full for the complete matrix.
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile developer \
   --build build_app --backend cuda \
   --output build_app/Testing/aicore_validation.json
 
 # Controlled release A/B (required for release/regression or speed claims).
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile release --build build_app --baseline-build build_app.before \
   --backend cuda --output build_app/Testing/aicore_validation-release.json
 
 # Complete matrix (all sam3/trellis models and pipeline scenarios). This is
 # required for a complete coverage claim; release claims also require the
 # release profile and a controlled baseline.
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile developer \
   --build build_app --backend cuda --full \
   --output build_app/Testing/aicore_validation.json
@@ -154,7 +158,7 @@ misclassified as an operator regression. Use the same assets and backend for
 both builds.
 
 ```bash
-python3 core/AICore/scripts/validate_all.py \
+python3 benchmarks/aicore/gates/validate_all.py \
   --profile release \
   --build build-after --backend cuda \
   --baseline-build build-before \
@@ -234,14 +238,14 @@ run in both tiers.
 
 ## YOLO upstream-parity benchmark
 
-`tests/yolo/run_upstream_parity.sh` runs `test_yolo_capi_performance` on one or
+`benchmarks/aicore/tasks/yolo/run_upstream_parity.sh` runs `bench_yolo_capi_performance` on one or
 more devices (cuda/vulkan/cpu) against the canonical upstream checkout
 (`dl/ultralytics-ggml`, models in `cpp_ggml/models/gguf`, image
-`ultralytics/assets/bus.jpg`) and gates the result with `tests/yolo/bench_compare.py`:
+`ultralytics/assets/bus.jpg`) and gates the result with `benchmarks/aicore/tasks/yolo/bench_compare.py`:
 
 ```bash
-core/AICore/tests/yolo/run_upstream_parity.sh          # full matrix
-core/AICore/tests/yolo/run_upstream_parity.sh --devices cuda --limit 5
+benchmarks/aicore/tasks/yolo/run_upstream_parity.sh          # full matrix
+benchmarks/aicore/tasks/yolo/run_upstream_parity.sh --devices cuda --limit 5
 ```
 
 - The join key is `(model, task, dtype, backend)`; upstream `device`
@@ -258,11 +262,11 @@ as a harness artifact.
 
 ## Controlled CUDA build comparison
 
-`tests/yolo/cuda_build_compare.sh` collects per-op profiles, compile-definition
+`benchmarks/aicore/tasks/yolo/cuda_build_compare.sh` collects per-op profiles, compile-definition
 differences, and optional SASS dumps for an integrated/upstream comparison:
 
 ```bash
-core/AICore/tests/yolo/cuda_build_compare.sh --upstream dl/ultralytics-ggml
+benchmarks/aicore/tasks/yolo/cuda_build_compare.sh --upstream dl/ultralytics-ggml
 ```
 
 The former small-kernel regression was traced to forcing

@@ -8,14 +8,23 @@
 #include "MultiViewReconSceneExport.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QTemporaryDir>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
+
+#include "aicore/assets_capi.h"
 
 namespace MultiViewReconSceneExport {
 namespace {
@@ -139,6 +148,46 @@ QJsonObject tracksArrays(const MultiViewReconScene::Scene& scene,
     arrays.insert(QStringLiteral("valid"),
                   arrayDescription("|u1", {T, Q}, offset, TT * Q));
     return arrays;
+}
+
+bool integer(const QJsonValue& value, qint64 maximum, qint64* result) {
+    const double n = value.toDouble(-1);
+    if (!std::isfinite(n) || n < 0 || n > maximum || n != std::floor(n))
+        return false;
+    *result = qint64(n);
+    return true;
+}
+
+template <typename T>
+bool readArray(const QJsonObject& arrays,
+               const char* name,
+               std::initializer_list<qint64> shape,
+               const QByteArray& bin,
+               QVector<T>* out) {
+    const QJsonObject desc = arrays.value(QLatin1String(name)).toObject();
+    const QString dtype =
+            sizeof(T) == 4 ? QStringLiteral("<f4") : QStringLiteral("|u1");
+    if (desc.value(QStringLiteral("dtype")).toString() != dtype) return false;
+    const QJsonArray dimensions = desc.value(QStringLiteral("shape")).toArray();
+    if (dimensions.size() != int(shape.size())) return false;
+    qint64 count = 1;
+    int i = 0;
+    for (qint64 dimension : shape) {
+        if (dimensions[i++].toDouble(-1) != double(dimension)) return false;
+        if (count && dimension > bin.size() / qint64(sizeof(T)) / count)
+            return false;
+        count *= dimension;
+    }
+    qint64 offset = 0, bytes = 0;
+    if (!integer(desc.value(QStringLiteral("offset")), bin.size(), &offset) ||
+        offset % 4 != 0 ||
+        !integer(desc.value(QStringLiteral("bytes")), bin.size(), &bytes) ||
+        bytes != count * qint64(sizeof(T)) || offset + bytes > bin.size())
+        return false;
+    out->resize(int(count));
+    if (bytes)
+        std::memcpy(out->data(), bin.constData() + offset, size_t(bytes));
+    return true;
 }
 
 }  // namespace
@@ -584,6 +633,317 @@ bool writeSceneZip(const MultiViewReconScene::Scene& scene,
         QFile::remove(path);
         return false;
     }
+    return true;
+}
+
+bool readSceneZip(const QString& path,
+                  MultiViewReconScene::Scene* scene,
+                  QString* error) {
+    using namespace MultiViewReconScene;
+    const auto fail = [error](const QString& message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (!scene) return fail(QStringLiteral("missing scene destination"));
+    QFile archive(path);
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    if (!archive.open(QIODevice::ReadOnly) || !digest.addData(&archive))
+        return fail(QStringLiteral("cannot read scene archive"));
+    archive.close();
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return fail(QStringLiteral("cannot stage scene"));
+    const QString directory = temporary.filePath(QStringLiteral("scene"));
+    aicore_asset_extract_options options = AICORE_ASSET_EXTRACT_OPTIONS_INIT;
+    options.maximum_uncompressed_bytes = 2ull * 1024 * 1024 * 1024;
+    options.maximum_entries = 20000;
+    char message[1024] = {};
+    const QByteArray source = path.toUtf8();
+    const QByteArray destination = directory.toUtf8();
+    if (aicore_asset_extract_archive(
+                source.constData(), digest.result().toHex().constData(),
+                destination.constData(), &options, nullptr, nullptr, nullptr,
+                message, sizeof(message)) != AICORE_ASSET_OK)
+        return fail(QString::fromUtf8(message));
+    const auto memberPath = [&directory](const QJsonValue& value) {
+        const QString name = value.toString();
+        if (name.isEmpty() || QDir::isAbsolutePath(name) ||
+            name.contains(QLatin1Char('\\')) || QDir::cleanPath(name) != name ||
+            name == QStringLiteral("..") ||
+            name.startsWith(QStringLiteral("../")))
+            return QString();
+        const QFileInfo file(QDir(directory).filePath(name));
+        return file.isFile() && !file.isSymLink() &&
+                               file.canonicalFilePath().startsWith(directory +
+                                                                   '/')
+                       ? file.absoluteFilePath()
+                       : QString();
+    };
+    const auto readMember = [&memberPath](const QJsonValue& name, qint64 limit,
+                                          QByteArray* data) {
+        QFile file(memberPath(name));
+        if (!file.open(QIODevice::ReadOnly) || file.size() > limit)
+            return false;
+        *data = file.readAll();
+        return data->size() == file.size();
+    };
+    QByteArray json;
+    if (!readMember(QStringLiteral("scene.json"), 16 * 1024 * 1024, &json))
+        return fail(QStringLiteral("cannot read scene.json"));
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    const QJsonObject root = document.object();
+    if (parseError.error != QJsonParseError::NoError ||
+        root.value(QStringLiteral("format")).toString() != "pi4_scene_v1" ||
+        root.value(QStringLiteral("coordinates")).toString() !=
+                "metric_world" ||
+        root.value(QStringLiteral("camera_convention")).toString() !=
+                "camera_to_world")
+        return fail(QStringLiteral("unsupported scene document"));
+    Scene loaded;
+    const QJsonArray size = root.value(QStringLiteral("image_size")).toArray();
+    qint64 width = 0, height = 0;
+    if (size.size() != 2 || !integer(size[0], 65536, &width) || !width ||
+        !integer(size[1], 65536, &height) || !height ||
+        width * height > INT_MAX)
+        return fail(QStringLiteral("invalid dense grid size"));
+    loaded.width = int(width);
+    loaded.height = int(height);
+    const double scale =
+            root.value(QStringLiteral("metric_scale")).toDouble(-1);
+    if (!std::isfinite(scale) || scale <= 0 ||
+        scale > std::numeric_limits<float>::max())
+        return fail(QStringLiteral("invalid metric scale"));
+    loaded.metricScale = float(scale);
+    const QJsonArray frames = root.value(QStringLiteral("frames")).toArray();
+    if (frames.isEmpty() || frames.size() > 10000)
+        return fail(QStringLiteral("invalid scene frame count"));
+    loaded.frameCount = int(frames.size());
+    const QJsonObject sourceInfo =
+            root.value(QStringLiteral("source")).toObject();
+    loaded.sourceLabel = sourceInfo.value(QStringLiteral("source")).toString();
+    loaded.sourceFps =
+            sourceInfo.value(QStringLiteral("source_fps")).toDouble();
+    if (!std::isfinite(loaded.sourceFps) || loaded.sourceFps < 0)
+        return fail(QStringLiteral("invalid source frame rate"));
+    const QJsonArray sourceSize =
+            sourceInfo.value(QStringLiteral("image_size")).toArray();
+    if (sourceSize.size() != 2 || !integer(sourceSize[0], 65536, &width) ||
+        !width || !integer(sourceSize[1], 65536, &height) || !height ||
+        width * height > 64000000)
+        return fail(QStringLiteral("invalid source image size"));
+    loaded.sourceImageSize = QSize(int(width), int(height));
+    const QJsonArray indices =
+            sourceInfo.value(QStringLiteral("source_frame_indices")).toArray();
+    const QJsonArray timestamps =
+            sourceInfo.value(QStringLiteral("source_timestamps_s")).toArray();
+    const QJsonArray files =
+            sourceInfo.value(QStringLiteral("source_files")).toArray();
+    if (indices.size() != loaded.frameCount ||
+        (loaded.sourceFps > 0 && timestamps.size() != loaded.frameCount) ||
+        (!files.isEmpty() && files.size() != loaded.frameCount))
+        return fail(QStringLiteral("source metadata does not match frames"));
+    for (int g = 0; g < loaded.frameCount; ++g) {
+        qint64 index = 0;
+        if (!integer(indices[g], INT_MAX, &index))
+            return fail(QStringLiteral("invalid source frame index"));
+        loaded.sourceFrameIndices.append(int(index));
+        if (loaded.sourceFps > 0) {
+            const double time = timestamps[g].toDouble(-1);
+            if (!std::isfinite(time) || time < 0 ||
+                (g > 0 && time < loaded.timestamps.last()))
+                return fail(QStringLiteral("invalid source timestamp"));
+            loaded.timestamps.append(time);
+        } else if (!files.isEmpty()) {
+            if (!files[g].isString())
+                return fail(QStringLiteral("invalid source file"));
+            loaded.sourceFiles.append(files[g].toString());
+        }
+    }
+    const QJsonObject viewer = root.value(QStringLiteral("viewer")).toObject();
+    const QJsonArray chunks = viewer.value(QStringLiteral("chunks")).toArray();
+    loaded.chunkCount =
+            (loaded.frameCount + kViewerChunkFrames - 1) / kViewerChunkFrames;
+    qint64 pointLimit = 0;
+    if (chunks.size() != loaded.chunkCount ||
+        !integer(viewer.value(QStringLiteral("max_points_per_frame")),
+                 kViewerMaxBytes / kBytesPerPoint, &pointLimit))
+        return fail(QStringLiteral("invalid viewer chunks"));
+    loaded.pointLimit = int(pointLimit);
+    loaded.hasMotionMask =
+            viewer.value(QStringLiteral("has_motion_mask")).toBool();
+    qint64 totalBytes = 0;
+    for (int c = 0; c < loaded.chunkCount; ++c) {
+        const int end =
+                std::min(loaded.frameCount, (c + 1) * kViewerChunkFrames);
+        qint64 points = 0;
+        for (int g = c * kViewerChunkFrames; g < end; ++g) {
+            const QJsonObject frame = frames[g].toObject();
+            qint64 count = 0;
+            if (frame.value(QStringLiteral("chunk")).toDouble(-1) != c ||
+                frame.value(QStringLiteral("start")).toDouble(-1) != points ||
+                !integer(frame.value(QStringLiteral("count")), pointLimit,
+                         &count))
+                return fail(QStringLiteral("invalid frame point range"));
+            points += count;
+        }
+        const QJsonObject chunk = chunks[c].toObject();
+        QByteArray bin;
+        if (!readMember(chunk.value(QStringLiteral("file")),
+                        kViewerMaxBytes - totalBytes, &bin) ||
+            chunk.value(QStringLiteral("bytes")).toDouble(-1) != bin.size())
+            return fail(QStringLiteral("invalid viewer chunk data"));
+        totalBytes += bin.size();
+        QVector<float> xyz, confidence;
+        QVector<quint8> rgb, motion;
+        const QJsonObject arrays =
+                chunk.value(QStringLiteral("arrays")).toObject();
+        if (!readArray(arrays, "position", {points, 3}, bin, &xyz) ||
+            !readArray(arrays, "color", {points, 3}, bin, &rgb) ||
+            !readArray(arrays, "confidence", {points}, bin, &confidence) ||
+            !readArray(arrays, "motion", {points}, bin, &motion))
+            return fail(QStringLiteral("invalid viewer array descriptor"));
+        const auto finiteFloat = [](float value) {
+            return std::isfinite(value);
+        };
+        if (!std::all_of(xyz.cbegin(), xyz.cend(), finiteFloat) ||
+            !std::all_of(confidence.cbegin(), confidence.cend(), finiteFloat))
+            return fail(QStringLiteral("non-finite viewer point data"));
+        for (int g = c * kViewerChunkFrames; g < end; ++g) {
+            const QJsonObject description = frames[g].toObject();
+            Frame frame;
+            frame.chunk = c;
+            frame.start = description.value(QStringLiteral("start")).toInt();
+            const int count =
+                    description.value(QStringLiteral("count")).toInt();
+            qint64 finite = 0;
+            if (!integer(description.value(QStringLiteral("finite_points")),
+                         qint64(loaded.width) * loaded.height, &finite) ||
+                finite < count)
+                return fail(QStringLiteral("invalid finite point count"));
+            frame.finitePoints = int(finite);
+            frame.xyz = xyz.mid(frame.start * 3, count * 3);
+            frame.rgb = rgb.mid(frame.start * 3, count * 3);
+            frame.conf = confidence.mid(frame.start, count);
+            frame.motion = motion.mid(frame.start, count);
+            const QJsonArray pose =
+                    description.value(QStringLiteral("camera_to_world"))
+                            .toArray();
+            if (pose.size() != 4)
+                return fail(QStringLiteral("invalid camera pose"));
+            for (int r = 0; r < 4; ++r) {
+                const QJsonArray row = pose[r].toArray();
+                if (row.size() != 4)
+                    return fail(QStringLiteral("invalid camera row"));
+                for (int k = 0; k < 4; ++k) {
+                    const double value = row[k].toDouble(
+                            std::numeric_limits<double>::quiet_NaN());
+                    if (!std::isfinite(value) ||
+                        std::abs(value) > std::numeric_limits<float>::max())
+                        return fail(QStringLiteral("non-finite camera pose"));
+                    frame.cameraToWorld[r * 4 + k] = float(value);
+                }
+            }
+            frame.image = description.value(QStringLiteral("image")).toString();
+            QImageReader image(memberPath(frame.image));
+            if (image.size() != loaded.sourceImageSize)
+                return fail(QStringLiteral(
+                        "frame image dimensions differ from source"));
+            QImage decoded = image.read();
+            if (decoded.isNull())
+                return fail(QStringLiteral("cannot decode frame image"));
+            loaded.images.append(decoded);
+            loaded.frames.append(frame);
+        }
+    }
+    loaded.hasCameras = true;
+    const QJsonObject preview =
+            root.value(QStringLiteral("preview")).toObject();
+    qint64 previewPoints = 0;
+    QByteArray ply;
+    if (!integer(preview.value(QStringLiteral("points")), kPreviewMaxBytes / 15,
+                 &previewPoints) ||
+        !readMember(preview.value(QStringLiteral("file")),
+                    kPreviewMaxBytes + 1024, &ply))
+        return fail(QStringLiteral("invalid preview point cloud"));
+    const QByteArray header = plyHeader(previewPoints);
+    if (!ply.startsWith(header) ||
+        ply.size() != header.size() + previewPoints * 15)
+        return fail(QStringLiteral("invalid preview PLY layout"));
+    loaded.previewXyz.resize(int(previewPoints * 3));
+    loaded.previewRgb.resize(int(previewPoints * 3));
+    for (int i = 0; i < previewPoints; ++i) {
+        const char* record = ply.constData() + header.size() + i * 15;
+        std::memcpy(loaded.previewXyz.data() + i * 3, record, 12);
+        std::memcpy(loaded.previewRgb.data() + i * 3, record + 12, 3);
+    }
+    for (float value : loaded.previewXyz)
+        if (!std::isfinite(value))
+            return fail(QStringLiteral("non-finite preview point"));
+    const QJsonArray finite =
+            preview.value(QStringLiteral("finite_points_per_frame")).toArray();
+    const QJsonArray eligible =
+            preview.value(QStringLiteral("eligible_points_per_frame"))
+                    .toArray();
+    if (finite.size() != loaded.frameCount ||
+        eligible.size() != loaded.frameCount)
+        return fail(QStringLiteral("invalid preview frame counts"));
+    for (int g = 0; g < loaded.frameCount; ++g) {
+        qint64 n = 0, kept = 0;
+        if (!integer(finite[g], qint64(loaded.width) * loaded.height, &n) ||
+            !integer(eligible[g], n, &kept))
+            return fail(QStringLiteral("invalid preview sampling counts"));
+        loaded.previewFinite.append(int(n));
+        loaded.previewEligible.append(int(kept));
+    }
+    const QJsonValue tracksValue = root.value(QStringLiteral("tracks"));
+    if (!tracksValue.isNull()) {
+        const QJsonObject tracks = tracksValue.toObject();
+        TrackArrays& t = loaded.tracks;
+        qint64 queries = 0, queryFrame = 0;
+        QByteArray bin;
+        if (!integer(tracks.value(QStringLiteral("query_count")),
+                     INT_MAX / (3 * loaded.frameCount), &queries) ||
+            !queries ||
+            !integer(tracks.value(QStringLiteral("query_frame")),
+                     loaded.frameCount - 1, &queryFrame) ||
+            !readMember(tracks.value(QStringLiteral("file")), 512 * 1024 * 1024,
+                        &bin) ||
+            tracks.value(QStringLiteral("bytes")).toDouble(-1) != bin.size())
+            return fail(QStringLiteral("invalid track metadata"));
+        const QJsonObject arrays =
+                tracks.value(QStringLiteral("arrays")).toObject();
+        const qint64 T = loaded.frameCount, Q = queries;
+        if (!readArray(arrays, "query_uv", {Q, 2}, bin, &t.queryUv) ||
+            !readArray(arrays, "query_rgb", {Q, 3}, bin, &t.queryRgb) ||
+            !readArray(arrays, "world_xyz", {T, Q, 3}, bin, &t.worldXyz) ||
+            !readArray(arrays, "pixel_xy", {T, Q, 2}, bin, &t.pixelXy) ||
+            !readArray(arrays, "visibility", {T, Q}, bin, &t.visibility) ||
+            !readArray(arrays, "confidence", {T, Q}, bin, &t.confidence) ||
+            !readArray(arrays, "valid", {T, Q}, bin, &t.valid))
+            return fail(QStringLiteral("invalid track array descriptor"));
+        t.queryFrame = int(queryFrame);
+        t.queryCount = int(queries);
+        t.frameCount = loaded.frameCount;
+        t.motionMaskFilter =
+                tracks.value(QStringLiteral("motion_mask_filter")).isObject();
+        for (int i = 0; i < t.valid.size(); ++i) {
+            if (t.valid[i] > 1 || !std::isfinite(t.visibility[i]) ||
+                !std::isfinite(t.confidence[i]))
+                return fail(
+                        QStringLiteral("invalid track validity or confidence"));
+            if (t.valid[i]) {
+                for (int k = 0; k < 3; ++k)
+                    if (!std::isfinite(t.worldXyz[i * 3 + k]))
+                        return fail(QStringLiteral("non-finite valid track"));
+                for (int k = 0; k < 2; ++k)
+                    if (!std::isfinite(t.pixelXy[i * 2 + k]))
+                        return fail(
+                                QStringLiteral("non-finite valid track pixel"));
+            }
+        }
+        loaded.hasTracks = true;
+    }
+    *scene = std::move(loaded);
     return true;
 }
 

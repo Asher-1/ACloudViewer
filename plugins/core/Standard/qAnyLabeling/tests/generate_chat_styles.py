@@ -276,7 +276,8 @@ for name, arguments in (
         ("lineedit", ()), ("model_selection_scroll_area", ()),
         ("toggle_positive", ("#90EE90",)),
         ("toggle_negative", ("#FFB6C1",)),
-        ("export_option", ()), ("spinbox", ()), ("msg_box", ())):
+        ("export_option", ()), ("spinbox", ()), ("msg_box", ()),
+        ("checkbox_indicator", ())):
     values = []
     for mode in ("LIGHT", "DARK"):
         pointcloud_module["THEME"] = constants[mode]
@@ -338,6 +339,24 @@ for name in ("list", "search"):
 for path in (filter_source, search_source):
     lines.append("// %s SHA-256 %s" % (path.relative_to(args.upstream),
                  hashlib.sha256(path.read_bytes()).hexdigest()))
+values = []
+for mode in ("LIGHT", "DARK"):
+    pointcloud_module["THEME"] = constants[mode]
+    values.append(emit_style_text(
+        pointcloud_module["get_toolbar_scroll_area_style"]()))
+style_rows.append('{"workspace_toolbar_scroll_area", %s, %s},' % tuple(values))
+for key in ("background_secondary", "surface", "border"):
+    values = [emit_style_text(constants[mode][key])
+              for mode in ("LIGHT", "DARK")]
+    style_rows.append('{"cls_theme_%s", %s, %s},' % (key, *values))
+values = []
+for mode in ("LIGHT", "DARK"):
+    pointcloud_module["THEME"] = constants[mode]
+    pointcloud_module["_active_mode"] = mode.lower()
+    values.append(emit_style_text(
+        pointcloud_module["get_dock_style"]().replace(
+            ":/images/images/", ":/CC/plugin/qAnyLabeling/images/")))
+style_rows.append('{"workspace_dock", %s, %s},' % tuple(values))
 lines.append("static const Style styles[] = {")
 lines.extend(style_rows)
 lines.append("};")

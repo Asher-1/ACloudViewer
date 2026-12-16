@@ -26,6 +26,12 @@ TEST(GroundingCApi, DefaultsAndNullQueries) {
     EXPECT_FLOAT_EQ(request.text_threshold, .25f);
     EXPECT_EQ(request.exemplars, nullptr);
     EXPECT_EQ(request.exemplar_count, 0u);
+    const auto proposal = aicore_grounding_default_proposal_request();
+    EXPECT_EQ(proposal.struct_size, sizeof(proposal));
+    EXPECT_EQ(proposal.abi_version, AICORE_GROUNDING_ABI_VERSION);
+    EXPECT_EQ(proposal.mode, AICORE_GROUNDING_PROPOSAL_COARSE);
+    EXPECT_FLOAT_EQ(proposal.score_threshold, .45f);
+    EXPECT_FLOAT_EQ(proposal.iou_threshold, .25f);
     EXPECT_FALSE(aicore_grounding_ready(nullptr));
     EXPECT_STREQ(aicore_grounding_context_device(nullptr), "");
     EXPECT_STREQ(aicore_grounding_context_family(nullptr), "");
@@ -55,6 +61,12 @@ TEST(GroundingCApi, InvalidOptionsProduceErrorContexts) {
         EXPECT_EQ(aicore_grounding_infer_image(ctx, nullptr, &request, &result),
                   -1);
         EXPECT_EQ(result, nullptr);
+        const auto proposal = aicore_grounding_default_proposal_request();
+        result = reinterpret_cast<aicore_grounding_result*>(1);
+        EXPECT_EQ(aicore_grounding_propose_image(ctx, nullptr, &proposal,
+                                                 &result),
+                  -1);
+        EXPECT_EQ(result, nullptr);
         aicore_pipeline_timings timings{};
         EXPECT_EQ(aicore_grounding_last_pipeline_timings(ctx, &timings), -1);
         aicore_grounding_free(ctx);
@@ -68,6 +80,14 @@ TEST(GroundingCApi, NullInferenceClearsOutput) {
     EXPECT_EQ(result, nullptr);
     EXPECT_EQ(aicore_grounding_infer_image(nullptr, nullptr, nullptr, nullptr),
               -1);
+    result = reinterpret_cast<aicore_grounding_result*>(1);
+    EXPECT_EQ(
+            aicore_grounding_propose_image(nullptr, nullptr, nullptr, &result),
+            -1);
+    EXPECT_EQ(result, nullptr);
+    EXPECT_EQ(
+            aicore_grounding_propose_image(nullptr, nullptr, nullptr, nullptr),
+            -1);
     auto* segments = reinterpret_cast<aicore_grounding_segment_result*>(1);
     EXPECT_EQ(aicore_grounding_segment_image(nullptr, nullptr, nullptr, nullptr,
                                              &segments),

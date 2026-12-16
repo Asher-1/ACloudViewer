@@ -15,27 +15,37 @@
 namespace cloudViewer {
 namespace data {
 
-const static std::vector<DataDescriptor> data_descriptors = {
-        {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/office.ply.zip",
-         "ba3640bba38f19c8f2d5e86e045eeae5"},
-        {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/office1-color.zip",
-         "6a58750880e83ac5948e0f28de294c04", "color"},
-        {CloudViewerDownloadsPrefix() +
-                 "augmented-icl-nuim/office1-depth-clean.zip",
-         "0a952d68eb76e84fad63e362a59f82cd", "depth"},
-        {CloudViewerDownloadsPrefix() +
-                 "augmented-icl-nuim/office1-depth-simulated.zip",
-         "7c7e479191d35c2ad1f8ac1c227f4f8d", "depth_noisy"},
-        {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/office1-traj.txt",
-         "3fac752ab38a4e8a96d1b5afa535f9f7"},
-        {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/office1.oni.zip",
-         "1edd52a60b052fde97b05ae3d628caba"},
-        {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/dist-model.txt",
-         "d8d7b6d29e754c2993a6eba4fd8d89ea"},
-};
+namespace {
+
+const std::vector<DataDescriptor>& GetDataDescriptors() {
+    static const std::vector<DataDescriptor> data_descriptors = {
+            {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/office.ply.zip",
+             "ba3640bba38f19c8f2d5e86e045eeae5"},
+            {CloudViewerDownloadsPrefix() +
+                     "augmented-icl-nuim/office1-color.zip",
+             "6a58750880e83ac5948e0f28de294c04", "color"},
+            {CloudViewerDownloadsPrefix() +
+                     "augmented-icl-nuim/office1-depth-clean.zip",
+             "0a952d68eb76e84fad63e362a59f82cd", "depth"},
+            {CloudViewerDownloadsPrefix() +
+                     "augmented-icl-nuim/office1-depth-simulated.zip",
+             "7c7e479191d35c2ad1f8ac1c227f4f8d", "depth_noisy"},
+            {CloudViewerDownloadsPrefix() +
+                     "augmented-icl-nuim/office1-traj.txt",
+             "3fac752ab38a4e8a96d1b5afa535f9f7"},
+            {CloudViewerDownloadsPrefix() +
+                     "augmented-icl-nuim/office1.oni.zip",
+             "1edd52a60b052fde97b05ae3d628caba"},
+            {CloudViewerDownloadsPrefix() + "augmented-icl-nuim/dist-model.txt",
+             "d8d7b6d29e754c2993a6eba4fd8d89ea"},
+    };
+    return data_descriptors;
+}
+
+}  // namespace
 
 RedwoodIndoorOffice1::RedwoodIndoorOffice1(const std::string& data_root)
-    : DownloadDataset("RedwoodIndoorOffice1", data_descriptors, data_root) {
+    : DownloadDataset("RedwoodIndoorOffice1", GetDataDescriptors(), data_root) {
     const std::string extract_dir = GetExtractDir();
     std::vector<std::string> all_paths;
 

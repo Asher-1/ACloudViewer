@@ -347,6 +347,96 @@
       "bytes": 251655142,
       "config_file": "anylabeling/configs/auto_labeling/rio_detr_x_dota_1_ss.yaml",
       "config_sha256": "df00974a9c713dbf24b37ff56af31316c349325d93501c77b4c796aa437eca45"
+    },
+    "yolox_l": {
+      "adapter": "yolox",
+      "recipe_type": "yolox_dwpose",
+      "file": "yolox_l.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/yolox_l.onnx",
+      "sha256": "7860ae79de6c89a3c1eb72ae9a2756c0ccfbe04b7791bb5880afabd97855a411",
+      "bytes": 216746733,
+      "config_file": "anylabeling/configs/auto_labeling/yolox_l_dwpose_ucoco.yaml",
+      "config_sha256": "2d514abd8c8d5cdd454d184463b497274672bd4b3aa454ee5a4349e9ff50c900"
+    },
+    "dwpose_ll_ucoco_384": {
+      "task": "pose",
+      "file": "dw-ll_ucoco_384.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/dw-ll_ucoco_384.onnx",
+      "sha256": "724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843",
+      "bytes": 134399116,
+      "config_file": "anylabeling/configs/auto_labeling/yolox_l_dwpose_ucoco.yaml",
+      "config_sha256": "2d514abd8c8d5cdd454d184463b497274672bd4b3aa454ee5a4349e9ff50c900"
+    },
+    "rtmdet_m_coco_person": {
+      "recipe_type": "rtmdet_pose",
+      "file": "rtmdet_m_640-8xb32_coco-person.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.0/rtmdet_m_640-8xb32_coco-person.onnx",
+      "sha256": "a97c18335d99de33662cab14f865af7732c38548b264f7083cef9a8e9538d111",
+      "bytes": 109314529,
+      "config_file": "anylabeling/configs/auto_labeling/rtmdet_m_coco_person_rtmo_m.yaml",
+      "config_sha256": "b189fb115fc100d7f298923c3334bff3f3a702c4941289b40df28b770f09cd57"
+    },
+    "rtmo_m": {
+      "task": "pose",
+      "recipe_type": "rtmdet_pose",
+      "file": "rtmo_m.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.0/rtmo_m.onnx",
+      "sha256": "750d872151ff4652f02c738efc3a547e112ce9b688fe920bc17f948e8c3afdac",
+      "bytes": 89269977,
+      "config_file": "anylabeling/configs/auto_labeling/rtmdet_m_coco_person_rtmo_m.yaml",
+      "config_sha256": "b189fb115fc100d7f298923c3334bff3f3a702c4941289b40df28b770f09cd57"
+    },
+    "clrnet_tusimple_r18": {
+      "task": "lane",
+      "file": "clrnet_tusimple_r18.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/clrnet_tusimple_r18.onnx",
+      "sha256": "a21ef1eed82f4f5787dafea8430f6fb49cd253f5b90a223ffc515ddf1f438ea1",
+      "bytes": 61906660,
+      "config_file": "anylabeling/configs/auto_labeling/clrnet_tusimple_r18.yaml",
+      "config_sha256": "cf027f719e799464550ff35f74774eb81c5503961b4f0493a3221839bb506e3d"
+    },
+    "internimage_l_22kto1k_384": {
+      "task": "classify",
+      "file": "internimage_l_22kto1k_384.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.1.0/internimage_l_22kto1k_384.onnx",
+      "sha256": "2c249a28e75f623cf72a608bc6c4fbdbb92045d9436bec858f66e3f79fe98ea4",
+      "bytes": 894600412,
+      "config_file": "anylabeling/configs/auto_labeling/internimage_l_22kto1k_384.yaml",
+      "config_sha256": "95cb2911508312d4c99280475a2f21bbdd3a13fea8bc48912aa09426a273dd8b"
+    },
+    "chinese_clip_vit_b16_text": {
+      "task": "clip_text",
+      "file": "vit-b-16.txt.fp16.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.txt.fp16.onnx",
+      "sha256": "565940ae5288431e6a70c80b823217901fc18db5ba1e0eecc7fd3ae8eed40c8c",
+      "bytes": 2255414,
+      "external_files": [
+        {
+          "file": "vit-b-16.txt.fp16.onnx.extra_file",
+          "sha256": "42cafb2217d7cba53b23f51ff4deacad4a322c120c4e32b5a4630dd5c83767a2",
+          "bytes": 204140544
+        }
+      ],
+      "config_file": "anylabeling/configs/auto_labeling/edge_sam_with_chinese_clip.yaml",
+      "config_sha256": "bdebbf23ad55459cedcd240a82915d906b126a0f18c28dcfa0fb3bd07f63fca8",
+      "vocab_file": "anylabeling/services/auto_labeling/configs/clip/clip_vocab.txt",
+      "vocab_sha256": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
+    },
+    "chinese_clip_vit_b16_image": {
+      "task": "clip_image",
+      "file": "vit-b-16.img.fp16.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.img.fp16.onnx",
+      "sha256": "dacc8b470ac8ec454f1e57bfa9df3f5f7da05907e58f5ecf8c1f33501eacdf87",
+      "bytes": 3680015,
+      "external_files": [
+        {
+          "file": "vit-b-16.img.fp16.onnx.extra_file",
+          "sha256": "41ca7f726a18f3dcd678178c5fe4effbb6036fafd6743742112d9ee797ea54cf",
+          "bytes": 172386816
+        }
+      ],
+      "config_file": "anylabeling/configs/auto_labeling/edge_sam_with_chinese_clip.yaml",
+      "config_sha256": "bdebbf23ad55459cedcd240a82915d906b126a0f18c28dcfa0fb3bd07f63fca8"
     }
   }
 }

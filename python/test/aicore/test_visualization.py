@@ -54,6 +54,27 @@ def test_tracking_wrapper_retains_masks_and_class_and_identity(visual):
     assert np.asarray(result['tracks']).shape == (1, 9)
 
 
+def test_lane_overlay_uses_source_endpoints_and_keeps_filters(visual):
+    from image_visualization import overlay_image
+    image = np.zeros((80, 100, 3), dtype=np.uint8)
+    result = dict(lanes=[
+        dict(points=[[10, 60], [80, 10], [50, 20]],
+             spline_points=[[1, 2], [3, 4]],
+             score=.8)
+    ])
+    records = []
+    panel = overlay_image(result, image, records=records, show_labels=False)
+    assert panel[40, 30].any()
+    assert not panel[10, 80].any() and not panel[60, 50].any()
+    assert records[0]['label'] == 'lane1' and records[0]['score'] == .8
+    np.testing.assert_array_equal(records[0]['points'], [[10, 60], [50, 20]])
+    assert not overlay_image(result, image, threshold=.9).any()
+    assert not overlay_image(result, image, hidden_labels=['lane1']).any()
+    assert not overlay_image(result, image, show_boxes=False,
+                             show_labels=False).any()
+    assert result['lanes'][0]['points'][1] == [80, 10] and not image.any()
+
+
 def test_video_frame_seek_updates_empty_overlay_and_classification(visual):
     from types import SimpleNamespace
     window = object.__new__(visual.ResultWindow)
@@ -79,6 +100,11 @@ def test_video_frame_seek_updates_empty_overlay_and_classification(visual):
         (SimpleNamespace(text=''), SimpleNamespace(value=0)) for _ in range(2)
     ]
     window.replay_fps = 4
+    window.playback_speed = 1
+    window.play_button = SimpleNamespace(text='Pause')
+    layouts = []
+    window.window = SimpleNamespace(
+        set_needs_layout=lambda: layouts.append(True))
     window.select_view = lambda *a: None
     window.refresh_image_overlay = lambda: None
     window.update_timeline = lambda: None
@@ -89,6 +115,19 @@ def test_video_frame_seek_updates_empty_overlay_and_classification(visual):
     assert window.frame_time.text == 'Frame 2 / 2 | 0.25 s'
     assert window.image_source[0] is window.sequence['sequence_results'][1]
     assert window.classification_rows[0][0].text == 'dog  0.800'
+    window.set_replay_fps(1)
+    assert window.replay_fps == 1
+    assert window.frame_time.text == 'Frame 2 / 2 | 0.25 s'
+    assert layouts == [True]
+    window.stop_playback()
+    assert not window.playing and window.replay_stopped
+    assert window.multi_frame == 0 and window.play_button.text == 'Play'
+    assert window.frame_time.text == 'Frame 1 / 2 | 0.00 s'
+    window.sequence.pop('timestamps')
+    window.multi_frame = 1
+    window.set_replay_fps(0)
+    assert window.replay_fps == 1e-3
+    assert window.frame_time.text == 'Frame 2 / 2 | 1000.00 s'
     window.select_frame('', 0)
     np.testing.assert_array_equal(window.panels[1][1], first)
 
@@ -179,6 +218,165 @@ def test_multiview_maps_empty_outputs_and_nonfinite_pixels(visual):
                  renders=[np.zeros((4, 5, 3))],
                  alpha=np.empty((0, 0)))))
     assert panels.keys() == {"depth-0", "depth-1", "render-0"}
+
+
+def test_pi4_zip_roundtrip_and_visualizer_reopens_archive(
+        visual, tmp_path, monkeypatch):
+    from geometry_visualization import export_pi4_scene_zip, load_pi4_scene_zip
+    image = np.zeros((4, 5, 3), dtype=np.uint8)
+    points = np.arange(60, dtype=np.float32).reshape(1, 4, 5, 3)
+    data = dict(cam2world=np.eye(4, dtype=np.float32)[None],
+                world_points=points,
+                rgb=np.full_like(points, 127, dtype=np.uint8),
+                input_images=[image],
+                confidence=np.ones((1, 4, 5)),
+                tracks_3d=points,
+                tracks=np.stack(np.meshgrid(np.arange(5), np.arange(4)),
+                                axis=-1)[None],
+                visibility=np.ones((1, 4, 5)),
+                track_confidence=np.ones((1, 4, 5)),
+                timestamps=[1.25],
+                source_frame_indices=[7])
+    path = tmp_path / 'scene.zip'
+    export_pi4_scene_zip(data, path)
+    import zipfile
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        scene = json.loads(archive.read('scene.json'))
+    assert scene['format'] == 'pi4_scene_v1'
+    assert 'frames/000000.jpg' in names
+    assert 'points/000000.bin' in names and 'pc_preview.ply' in names
+    assert scene['viewer']['chunk_frames'] == 8
+    restored = load_pi4_scene_zip(path)
+    assert restored['world_points'].shape == points.shape
+    np.testing.assert_array_equal(restored['world_points'], points)
+    assert scene['tracks']['query_count'] == 20
+    np.testing.assert_array_equal(restored['pi4_tracks']['query_rgb'],
+                                  data['rgb'].reshape(20, 3))
+    np.testing.assert_array_equal(restored['tracks_3d'],
+                                  points.reshape(1, 20, 3))
+    np.testing.assert_array_equal(restored['source_frame_indices'], [7])
+    assert restored['input_images'][0].shape == image.shape
+    opened = []
+    monkeypatch.setattr(visual, 'show_result',
+                        lambda *args, **kwargs: opened.append(args))
+    assert visual.main([str(path)]) is None
+    assert len(opened) == 1 and opened[0][0]['architecture'] == 'pi4'
+
+
+def test_pi4_archive_motion_controls_preserve_sparse_queries(visual):
+    from types import SimpleNamespace as NS
+
+    class Control:
+        DOUBLE, INT = 0, 1
+
+        def __init__(self, *args):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args: None
+
+    gui = NS(**{
+        name: Control
+        for name in ('Vert', 'Combobox', 'Label', 'VGrid', 'Slider')
+    })
+    indices = np.array([3, 8, 16])
+    world = np.full((3, 4, 5, 3), np.nan)
+    world.reshape(3, 20, 3)[:, indices] = np.arange(27).reshape(3, 3, 3)
+    xy = np.broadcast_to(
+        np.stack(np.meshgrid(np.arange(5), np.arange(4)), axis=-1),
+        (3, 4, 5, 2)).copy()
+    visibility = np.ones((3, 4, 5))
+    visibility[2, 3, 1] = 0
+
+    def controls(data):
+        window = object.__new__(visual.ResultWindow)
+        window.gui, window.multi_view = gui, data
+        window.checkbox = lambda *args: NS(checked=args[2])
+        window.setup_motion_controls(Control())
+        return window
+
+    dense = controls(dict(tracks_3d=world, tracks=xy, visibility=visibility))
+    sparse_world = world.reshape(3, 20, 3)[:, indices].copy()
+    sparse_xy = xy.reshape(3, 20, 2)[:, indices].copy()
+    valid = dense.track_valid[:, indices].copy()
+    valid[1, 0] = False  # Native motion filtering can reject a visible query.
+    query_uv = sparse_xy[0].copy()
+    archived = controls(
+        dict(tracks_3d=sparse_world,
+             tracks=sparse_xy,
+             visibility=visibility.reshape(3, 20)[:, indices],
+             dynamic_mask=np.zeros((3, 4, 5)),
+             pi4_tracks=dict(query_uv=query_uv, valid=valid)))
+    np.testing.assert_array_equal(archived.track_valid, valid)
+    np.testing.assert_array_equal(indices[archived.track_indices],
+                                  dense.track_indices)
+    for i, dense_index in enumerate(indices):
+        np.testing.assert_allclose(archived.track_colors[i],
+                                   dense.track_colors[dense_index])
+    np.testing.assert_array_equal(sparse_world,
+                                  world.reshape(3, 20, 3)[:, indices])
+    np.testing.assert_array_equal(query_uv, sparse_xy[0])
+    assert not archived.track_valid[1, 0]
+    assert not archived.track_valid[2, 2]
+
+
+def test_openpcdet_camera_projection_clips_behind_camera(visual):
+    from image_visualization import image_panels, project_box_edges
+    # OpenPCDet box layout is [x, y, z, dx, dy, dz, heading].
+    matrix = np.eye(4, dtype=np.float32)
+    box = [0, 0, 5, 2, 2, 2, 0]
+    edges = project_box_edges(box, matrix, np.eye(3), np.eye(4), (100, 80))
+    assert len(edges) > 0
+    behind = project_box_edges([0, 0, -5, 2, 2, 2, 0], matrix, np.eye(3),
+                               np.eye(4), (100, 80))
+    assert behind == []
+    result = dict(lidar_to_image=[matrix],
+                  image_augmentation=[np.eye(3)],
+                  lidar_augmentation=np.eye(4),
+                  boxes=[box],
+                  labels=[0],
+                  class_names={0: 'car'})
+    panel = dict(image_panels(result, [np.zeros((80, 100, 3), np.uint8)]))
+    assert panel['camera-0-boxes'].shape == (80, 100, 3)
+
+
+def test_phase2_result_visualization_adapters(visual):
+    from image_visualization import image_panels, overlay_image, result_summary
+    from geometry_visualization import result_geometries
+    image = np.zeros((8, 9, 3), dtype=np.uint8)
+    rgba = np.zeros((4, 5, 4), dtype=np.uint8)
+    rgb = np.zeros((3, 4, 3), dtype=np.uint8)
+    panels = dict(image_panels(dict(rmbg_rgba=rgba, views_rgb=rgb)))
+    assert panels['rmbg_rgba'].shape == rgba.shape
+    assert panels['views_rgb'].shape == rgb.shape
+    grounding = dict(detections=[dict(x1=1, y1=1, x2=6, y2=6, label='object')],
+                     labels=['object'],
+                     masks=[np.ones((8, 9), np.uint8)])
+    assert overlay_image(grounding, image).any()
+    verify = dict(distance=.2,
+                  threshold=.5,
+                  verified=True,
+                  anti_spoof_passed=True)
+    assert dict(image_panels(verify,
+                             [image, image]))['verify'].shape == (48, 18, 3)
+    for result in (dict(means=np.ones((3, 3)),
+                        harmonics=np.zeros((3, 3, 9)),
+                        opacities=[1, 0, 1]),
+                   dict(positions=np.ones((3, 3)),
+                        sh0=np.zeros((3, 3)),
+                        opacities=[1, 0, 1]),
+                   dict(positions=np.ones((3, 3)),
+                        colors=np.ones((3, 3)),
+                        opacities=[1, 0, 1])):
+        clouds = result_geometries(result)
+        assert len(clouds) == 1
+        assert len(np.asarray(clouds[0].get_points())) == 2
+    for result in (verify, dict(means=np.ones((3, 3))),
+                   dict(positions=np.ones((3, 3))), dict(tables=[]),
+                   dict(detections=[], masks=[], mask_scores=[]),
+                   dict(opacities=[], positions=np.empty((0, 3)))):
+        assert result_summary(result)
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -981,3 +1179,280 @@ def test_motion_trails_preserve_occlusions_order_and_fading(
         np.testing.assert_allclose(geometries['track-trails'].colors[0],
                                    [.102, .01275, .91075],
                                    atol=1e-7)
+
+
+@pytest.fixture
+def prompt_window(visual):
+    from types import SimpleNamespace as NS
+    window = object.__new__(visual.ResultWindow)
+    image = np.zeros((100, 200, 3), np.uint8)
+    calls = []
+
+    def segment(*args):
+        calls.append(('segment',
+                      tuple(
+                          list(value) if isinstance(value, list) else value
+                          for value in args)))
+        return dict(masks=[dict(alpha=np.full((100, 200), 255, np.uint8))])
+
+    def amg():
+        calls.append(('amg',))
+        return dict(masks=[
+            dict(alpha=np.zeros((100, 200), np.uint8)),
+            dict(alpha=np.ones((100, 200), np.uint8) * 255)
+        ])
+
+    window.interactive_prompt = dict(image=image, segment=segment, amg=amg)
+    window.panels = [('Input 1', image), ('overlay', image)]
+    window.active_panel = 1
+    window.zoom = 1
+    window.pan = [.5, .5]
+    window.picture = NS(frame=NS(x=10, y=20, width=400, height=300))
+    window.prompt_positive, window.prompt_negative, window.prompt_boxes = [], [], []
+    window.prompt_negative_boxes = []
+    window.prompt_summary = NS(text='')
+    window.prompt_multimask = NS(checked=True)
+    window.prompt_score = NS(double_value=.7)
+    window.prompt_mode = True
+    window.views = NS(clear_items=lambda: None, add_item=lambda name: None)
+    window.view_list = NS(set_items=lambda items: None)
+    window.update_image = lambda: calls.append(('refresh',))
+    window.gui = NS(MouseEvent=NS(Type=NS(
+        BUTTON_DOWN='down', BUTTON_UP='up', DRAG='drag', WHEEL='wheel')),
+                    MouseButton=NS(LEFT='left', RIGHT='right'),
+                    KeyModifier=NS(SHIFT='shift'),
+                    Widget=NS(EventCallbackResult=NS(HANDLED='handled')))
+    return window, calls
+
+
+def test_prompt_mapping_inverts_letterbox_zoom_and_pan(prompt_window):
+    window, _ = prompt_window
+    assert window.prompt_pixel(210, 170) == [100, 50]
+    assert window.prompt_pixel(210, 30) is None
+    window.zoom, window.pan = 2, [.25, .75]
+    assert window.prompt_pixel(210, 170) == [75, 63]
+    assert window.prompt_pixel(10, 70) == [25, 38]
+    window.picture.frame.width = 0
+    assert window.prompt_pixel(10, 70) is None
+
+
+def test_prompt_events_clear_amg_and_live_panel_replacement(prompt_window):
+    from types import SimpleNamespace as NS
+    window, calls = prompt_window
+
+    def event(kind, x, y, right=False, shift=False):
+        return NS(type=kind,
+                  x=x,
+                  y=y,
+                  is_button_down=lambda button: (button == 'right') == right,
+                  is_modifier_down=lambda modifier: shift)
+
+    def gesture(start, end, **options):
+        window.image_mouse(event('down', *start, **options))
+        window.image_mouse(event('drag', *end, **options))
+        window.image_mouse(event('up', *end, **options))
+
+    gesture((210, 170), (211, 170))
+    gesture((110, 120), (110, 120), right=True)
+    # Shift temporarily enables prompts in navigation mode; exactly four pixels drags a box.
+    window.prompt_mode = False
+    gesture((210, 170), (214, 170), shift=True)
+    assert window.prompt_positive == [[100, 50]]
+    assert window.prompt_negative == [[50, 25]]
+    assert window.prompt_boxes == [[100, 50, 102, 50]]
+    assert calls[-2][1][-2:] == (True, .7)
+    assert [name for name, _ in window.panels
+           ] == ['Input 1', 'mask-0', 'overlay']
+    assert window.panels[0][1] is window.interactive_prompt['image']
+    assert window.panels[window.active_panel][0] == 'overlay'
+    window.run_amg()
+    assert calls[-2] == ('amg',)
+    assert [name for name, _ in window.panels
+           ] == ['Input 1', 'mask-0', 'mask-1', 'overlay']
+    window.clear_prompts()
+    assert calls[-2][1][:3] == ([], [], [])
+    assert window.prompt_summary.text == '+pts 0 / -pts 0 / boxes +0 / -0'
+    assert len([call for call in calls if call[0] == 'refresh']) == 5
+
+
+def test_prompt_markers_are_panel_pixels_and_clear_without_mutating_input(
+        prompt_window):
+    window, _ = prompt_window
+    window.prompt_positive = [[20, 20]]
+    window.prompt_negative = [[50, 20]]
+    window.prompt_boxes = [[80, 40, 120, 70]]
+    window.refresh_prompt_result({})
+    overlay = dict(window.panels)['overlay']
+    assert tuple(overlay[20, 20]) == (0, 255, 0)
+    assert tuple(overlay[20, 50]) == (255, 0, 0)
+    assert tuple(overlay[40, 90]) == (0, 255, 255)
+    assert tuple(overlay[41, 90]) == (0, 255, 255)
+    assert not window.interactive_prompt['image'].any()
+    window.interactive_prompt['segment'] = lambda *args: {}
+    window.clear_prompts()
+    assert not dict(window.panels)['overlay'].any()
+
+
+def test_multiview_first_camera_and_fit_controls(visual):
+    from types import SimpleNamespace as NS
+
+    class Control:
+        DOUBLE, INT = 0, 1
+
+        def __init__(self, *args):
+            self.children = []
+            self.text = args[0] if args else ''
+
+        def __getattr__(self, name):
+            return lambda *args: None
+
+        def add_child(self, child):
+            self.children.append(child)
+
+        def set_on_clicked(self, callback):
+            self.click = callback
+
+    window = object.__new__(visual.ResultWindow)
+    window.gui = NS(
+        **{
+            name: Control
+            for name in ('Button', 'Label', 'Vert', 'Slider', 'NumberEdit',
+                         'Combobox', 'ListView', 'WidgetProxy', 'TabControl',
+                         'CollapsableVert', 'ImageWidget')
+        })
+    for name in ('views', 'dataset_section', 'geometry_controls',
+                 'geometry_page', 'panel_legend', 'scene', 'replay_controls'):
+        setattr(window, name, Control())
+    window.multi_view = dict(architecture='lingbot',
+                             depth=np.ones((2, 2, 3)),
+                             cam2world=np.repeat(np.eye(4)[None], 2, axis=0),
+                             display_valid=np.ones((2, 2, 3), bool),
+                             max_points=12)
+    window.geometries, window.panels, window.replay_fps = [object()], [], 30
+    window.checkbox = lambda *args: NS(checked=False)
+    window.setup_replay = window.setup_motion_controls = window.update_frame_details = lambda *args: None
+    calls = []
+    window.select_frame = lambda text, index: calls.append(('frame', index))
+    window.focus_camera = lambda: calls.append(('focus',))
+    window.reset_view = lambda: calls.append(('fit',))
+    window.setup_multi_view()
+    window.first_camera_button.click()
+    window.fit_all_button.click()
+    assert calls == [('frame', 0), ('focus',), ('fit',)]
+    assert window.first_camera_button.enabled
+
+
+@pytest.fixture(params=['array', 'native'])
+def sam_archive(visual, tmp_path, request):
+    import cv2
+    from types import SimpleNamespace
+    from image_visualization import export_sam3_archive, video_sha256
+    video = tmp_path / 'source.avi'
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'MJPG'), 5,
+                             (32, 24))
+    assert writer.isOpened()
+    for value in (30, 60, 90):
+        writer.write(np.full((24, 32, 3), value, np.uint8))
+    writer.release()
+    mask = np.zeros((24, 32), np.uint8)
+    mask[5:10, 8:20] = 255
+    results = [
+        dict(alpha=mask, instance_id=7),
+        dict(masks=[mask],
+             instance_ids=[7],
+             scores=[.8],
+             boxes=[[8, 5, 20, 10]])
+    ]
+    if request.param == 'native':
+        results[1] = SimpleNamespace(
+            **dict(results[1], masks=[SimpleNamespace(alpha=mask)]))
+    directory = tmp_path / 'tracking'
+    metadata = dict(source_frame_indices=[0, 1], source_fps=5)
+    export_sam3_archive(directory, results, video, metadata, 'sam3-f16.gguf',
+                        'Vulkan0', video_sha256(video))
+    return directory, video, mask
+
+
+def test_sam_archive_preserves_partial_frames_and_unscored_mask_seed(
+        sam_archive):
+    from image_visualization import load_sam3_archive
+    directory, video, mask = sam_archive
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    assert manifest['total_frames'] == 3
+    assert not manifest['complete'] and not manifest['full_video']
+    assert 'score' not in manifest['frames'][0]['instances'][0]
+    loaded = load_sam3_archive(directory)
+    assert loaded['source_frame_indices'].tolist() == [0, 1]
+    assert loaded['timestamps'].tolist() == [0, .2]
+    for row in loaded['sequence_results']:
+        np.testing.assert_array_equal(row['masks'][0], mask)
+        assert row['instance_ids'] == [7]
+    assert loaded['sequence_results'][0]['scores'] == []
+    assert loaded['sequence_results'][1]['scores'] == [.8]
+
+
+@pytest.mark.parametrize('corruption', ['path', 'fps', 'range', 'box', 'hash'])
+def test_sam_archive_rejects_invalid_native_input(sam_archive, corruption):
+    from image_visualization import load_sam3_archive
+    directory, _, _ = sam_archive
+    path = directory / 'manifest.json'
+    manifest = json.loads(path.read_text())
+    if corruption == 'path':
+        manifest['frames'][0]['instances'][0]['mask'] = '../outside.png'
+    elif corruption == 'fps':
+        manifest['fps'] = 0
+    elif corruption == 'range':
+        manifest['frames'][1]['frame'] = 2
+    elif corruption == 'box':
+        manifest['frames'][0]['instances'][0]['bbox'] = [1, 2]
+    else:
+        manifest['source_sha256'] = '0' * 64
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        load_sam3_archive(directory)
+
+
+def test_text_click_switches_to_visual_prompt_without_text_points_mix(
+        prompt_window):
+    from types import SimpleNamespace as NS
+    window, calls = prompt_window
+    configured = []
+    window.interactive_prompt['configure'] = lambda *args: configured.append(
+        args)
+    window.prompt_kind = 'Text'
+    window.prompt_text = NS(text_value='watermelon')
+    window.prompt_nms = NS(double_value=.7)
+    window.prompt_mode_control = NS(selected_index=1)
+    for kind in ('down', 'up'):
+        window.image_mouse(
+            NS(type=kind,
+               x=210,
+               y=170,
+               is_button_down=lambda button: button == 'left',
+               is_modifier_down=lambda modifier: False))
+    assert window.prompt_kind == 'Points / Box'
+    assert window.prompt_mode_control.selected_index == 0
+    assert window.prompt_positive == [[100, 50]]
+    assert configured[-1][:2] == ('Points / Box', 'watermelon')
+    assert [call for call in calls if call[0] == 'segment'
+           ][-1][1][0] == [[100, 50]]
+    window.prompt_negative_boxes = [[10, 10, 20, 20]]
+    window.change_prompt_mode('Text', 1)
+    assert not window.prompt_positive and not window.prompt_boxes
+    assert not window.prompt_negative_boxes
+
+
+def test_sibr_camera_export_keeps_native_c2w_rotation_and_position(
+        visual, tmp_path):
+    from geometry_visualization import export_sibr_cameras
+    camera = np.array(
+        [[[0, -1, 0, 4], [1, 0, 0, 5], [0, 0, 1, 6], [0, 0, 0, 1]]], np.float32)
+    path = tmp_path / 'cameras.json'
+    export_sibr_cameras(path, camera, [[100, 110, 16, 12]], 32, 24,
+                        ['folder/input.png'])
+    row, = json.loads(path.read_text())
+    assert row['img_name'] == 'input.png'
+    assert row['position'] == [4, 5, 6]
+    assert row['rotation'] == [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    assert (row['fx'], row['fy'], row['width'], row['height']) == (100, 110, 32,
+                                                                   24)

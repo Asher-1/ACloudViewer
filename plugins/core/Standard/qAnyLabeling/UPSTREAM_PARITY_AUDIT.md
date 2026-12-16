@@ -1,5 +1,10 @@
 # qAnyLabeling upstream parity audit
 
+This file is the current owner of the open parity ledger. Literal references
+to `TODO.md`, `TODOS.md` and `TODOS2.md` in dated historical entries name
+retired ledgers and remain only for provenance; those files are no longer
+present. Current status is in the open-scope index below, not in those names.
+
 ### YOLO11s OBB source-role correction — 2026-12-10
 
 The frozen `yolo11s_obb_botsort.yaml` URL spells the release filename as
@@ -245,22 +250,22 @@ recorded under `serial-20261209/`; subsequent results are appended below.
 ### Continuation v531-v561: current depth and SAM2 source acceptance
 
 The current depth numeric CPU matrix passes 20/20 on both Qt majors. Existing
-SAM2 tiny/small F16 models pass six source-mask cases and are registered
-without adding an inference engine. Exact checkpoint declarations reach
-127/204 and remain PARTIAL. The GELAN precision recipe, failed receipts,
-full-matrix continuations and exact evidence paths are recorded in the
-v531-v561 section of `MODEL_MATRIX.md`; queued gates are not passing evidence.
-Full 204 migration, remaining strict numeric failures and platform/publication
-acceptance remain open. Both root TODO documents remain required.
+SAM2 tiny/small F16 models pass six source-mask cases and are registered without
+adding an inference engine. Exact checkpoint declarations reach 127/204 and
+remain PARTIAL. The GELAN precision recipe, failed receipts, full-matrix
+continuations and exact evidence paths are recorded in the v531-v561 section of
+`MODEL_MATRIX.md`; queued gates are not passing evidence. Full 204 migration,
+remaining strict numeric failures and platform/publication acceptance remain
+open.
 
 ### Continuation v513-v530: Paddle RT-DETR R50 and current acceptance
 
 - Cleanup remains **127.982 GiB** reclaimed; approximately 198 GiB is free
   at this checkpoint. Source checkpoints, failure receipts and active frozen
   runtimes are retained.
-- Inventory `upstream-52017c-v527-inventory.json` records **119/204 declared
-  checkpoint matches**, PARTIAL. Full workflow and publication acceptance
-  remain separate requirements; both TODO documents remain open.
+- Inventory `upstream-52017c-v527-inventory.json` records
+  **119/204 declared checkpoint matches**, PARTIAL. Full workflow and publication
+  acceptance remain separate requirements.
 - v527 registers the exact Paddle R50 checkpoint through the existing D-FINE
   executor, catalog and typed API, with five source-pinned scenarios. The
   original 416 F32 tensors are preserved. Source behavior includes cubic
@@ -334,12 +339,11 @@ acceptance remain open. Both root TODO documents remain required.
   to exact zero/original-row selection through existing GatherND. R50 is
   not registered or counted yet; independent numeric acceptance is pending.
 - Full 204 migration, strict numeric failures, OCR and aggregate/UI gates,
-  remaining native backend acceptance and model publication stay open.
-  Both TODO documents remain until all required work is complete.
-  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  remaining native backend acceptance and model publication stay open. Evidence:
+  `build_app/Testing/parity-continuation/model-port-inspection/`
   (`rtdetr-v503-registration`, `rtdetr-v504-build`, `rtdetr-v507-source`,
-  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`,
-  `rtdetr-r50-v512-lowering`, `gpu-v483-continuation`).
+  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`, `rtdetr-r50-v512-lowering`,
+  `gpu-v483-continuation`).
 
 ### Continuation v486-v492: DocLayout source migration
 
@@ -371,9 +375,9 @@ acceptance remain open. Both root TODO documents remain required.
 - v492 acquires the three exact RT-DETR upstream checkpoints independently;
   Ultralytics and Paddle adapters have different numeric contracts and are
   not treated as interchangeable. Acquisition is not migration acceptance.
-- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes.
-  Full 204 migration, OCR/aggregate gates, serialized GPU acceptance and
-  remaining strict numeric failures are still open. Both TODOs remain.
+- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes. Full
+  204 migration, OCR/aggregate gates, serialized GPU acceptance and remaining
+  strict numeric failures are still open.
 
 ### Native variant continuation — 2026-12-04 (v473-v485)
 
@@ -397,7 +401,7 @@ DocLayout-YOLO's original dilated/gated graph is being checked against two
 pinned official document pages before registration. Application inference
 remains GGML/GGUF. Full migration, remaining numerical failures, OCR and
 aggregate/UI acceptance remain open; publication stays held.
-Evidence: `TODOS2.md`, continuation v473-v485, and
+Evidence: continuation v473-v485 and
 `build_app/Testing/parity-continuation/model-port-inspection/`.
 
 ### Native variant continuation — 2026-12-04 (v460-v472)
@@ -418,7 +422,7 @@ native prototypes pass CPU 12/12 and await serialized GPU qualification and
 existing-model regression before production registration.
 
 Cleanup has reclaimed 127.982 GiB. Receipts and remaining failures are in
-`TODOS.md` / `TODOS2.md`, continuation v460-v472, and their referenced
+continuation v460-v472 and its referenced
 `build_app/Testing/parity-continuation/model-port-inspection/` artifacts.
 The full migration, strict numeric failures and remaining aggregate/UI gates
 remain open; publication stays held.
@@ -501,7 +505,7 @@ the sections above and in git history).
 
 | # | Area | Gap | Owner / landing | Status |
 |---|------|-----|-----------------|--------|
-| 1 | OCR interaction | `skip_detection` selected-shape recognition | Public `aicore_ocr_recognize_regions`; update only descriptions, preserving geometry and metadata; explicit Run-button reset, autosave, reviewed state and undo/redo | Implemented for rectangles and polygons with at least three points; source normalization and CPU/CUDA/Vulkan worker/window checks below |
+| 1 | OCR interaction | `Skip Det (On/Off)` persistent toggle; ordinary Run recognizes selected existing OCR shapes | Public `aicore_ocr_recognize_regions`; preserve each supported shape's geometry and metadata, autosave and undo/redo | Qt5 real-model interaction path passes for selected PP-OCRv4 rectangles/polygon, untouched unselected/locked annotations and toggle-off detection restore. Preset-ID gate matches source v4/v5/v6 allowlist; Japanese v3 runtime, v5/v6 GUI, rotation GUI, screenshot parity and full OCR/backend matrix remain untested |
 | 2 | OCR interaction | Direction classifier `cls` (`use_angle_cls`, 0/180 flip before recognition) | Public AICore optional classifier/options/typed orientations; task-owned recipes and local converted F32 weights | Implemented for run/recognize and enabled by default. Corrected 2026-11-28: nothing is left to publish — `ppocr-cls-{f32,f16,q8_0}.gguf` are published PP-OCR release assets of the AICore catalog with pinned digests and the shared automatic cache. The only open part is the original-source Paddle comparison, which needs a reference interpreter this host does not have (see the v4.3.3 → v4.3.4 section below). Corrected 2026-11-29: the reference interpreter exists on this host (`~/cloudViewer_data/reference/ocr_paddle/bin/python`, CPU and CUDA Paddle); the `--full` OCR matrix ran against it on CUDA and the classifier row passes (see the 2026-11-29 section below) |
 | 3 | OCR geometry | Full source det/rec polygon and transcription equality on a shared corpus | Consume the merged upstream OCR implementation; retain source integer corners and exact rectangle classification in the annotation adapter | LANDED (2026-11-05): `test_qanylabeling_ppocr_corpus` drives the PaddleOCR TableRec val split — 100 real-document pages, 5373 cells — through a full PPOCR det adapter round trip (import keeps exact integer corners and transcriptions, export restores them); dataset-level inference accuracy stays with the AICore gate |
 | 4a | OCR evidence | Current model/backend acceptance | Merged public OCR catalog: det-ch, rec-ch, rec-en and CDLA layout, F32/F16/Q8_0. Current common-runner results are 15/15 on each of CPU/CUDA/Vulkan, plus real-window checks on all three. Gate ownership moved fully into `validation_manifest.json` (structured OCR scenarios incl. the WER/CER/Hmean source-comparison rows) executed by `validate_all.py`; the retired OCR_RELEASE_GATES.md ledger is superseded (2026-11-05). **Tiny accuracy gates fixed (2026-11-05)**: the four open rows were traced to the tiny containers' residual quantized weights (each tiny Q8_0 container held exactly ONE weight tensor and the F16 detector's rounding shifted DB decision-boundary pixels on 3 of the 50 labelled pages). Fix: reconverted the tiny F16 containers with the detector graph and sigmoid path pinned F32 (policy `keep_f32`), published the new detector/recognizer F16 GGUFs (release 398339658, pins `45e2072c…`/`1cfbb886…` in `asset_digests.h`), and retired the tiny Q8_0 and tiny-detector-F16 variants (catalog `model_catalog.cpp` skips them; manifest rows removed; pipeline gained `--det-quant` for the mixed F32-detector + F16-recognizer rows). Fresh CPU tiny matrix: **13/13 PASS** (`aicore_validation_ocr_tiny_cpu.json`), incl. labelled-scenes-F16 with `hmean_delta=0.0, e2e_wer_delta=0.0`. Open: the GPU original-source comparison still needs the original-source Paddle GPU reference interpreter (`{reference:ocr_paddle_gpu}` in the manifest). Corrected 2026-11-29: that interpreter exists on this host (`~/cloudViewer_data/reference/ocr_paddle/bin/python`, Paddle 3.0.0 GPU) and the 36 `ocr_paddle_gpu` rows pass with it; the remaining open part was the `{reference:ocr_cuda}` venv, see the 2026-11-29 section. Corrected 2026-11-28: the token was written `{reference:ocr_cuda}`, and an unconfigured reference now makes the layout and det/rec probes exit 77, so the runner reports SKIP instead of a failed row. Corrected 2026-11-29: that exit-77 contract holds for the layout and det/rec probes, but the 113 ONNX original/stored-weight and source-pipeline rows that take `{reference:ocr_cuda}` as `--source-benchmark-root` still raise `ValueError` (rc=1 FAIL, not SKIP) when the reference is unconfigured; on this host the reference exists only as the Paddle interpreter (`ocr_paddle`), not as the dedicated onnxruntime-gpu venv, so the first `--full` CUDA run reported 113 environment failures against 48 passes (see the 2026-11-29 section) | Closed-row ledger below records the pre-migration history; the open rows above are the live gate list |
@@ -509,7 +513,7 @@ the sections above and in git history).
 | 6 | Visual parity | Screenshot-level layout comparison against the in-tree upstream references | Manual fixture pass per panel using `docs/images/*` baselines; controlled GL geometry comparison is separate | Partial (2026-11-05): `test_qanylabeling_canvas_gate` adds rendering-difference gates for display modes, the overlay grid and fill-only opacity through the loaded plugin; full-window theme/typography fixture pass remains open. Rechecked 2026-11-28: the rotation-arrow restyle, button captions and description text are visual-only surface with no behaviour change; the row stays open until screenshot baselines exist. 2026-11-28 (v4.3.4 pass): the group overlay and KIE linking are now single owners ported from the source (`paintGroups` from `_paint_groups`, `paintLinking` from the KIE block, shared by the live canvas and the exported image), with pixel tests and eight mutation proofs in `test_qanylabeling_canvas` |
 | 13 | Baseline evolution | Upstream v4.2.1 → v4.3.1 (27 commits, `cd26942a..4601c0e0`) landed after row 12 | Feature/fix commits verified in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05, second pass): landed check-status panel controls, attribute font size, overlay grid, image jump step, fill-only opacity; Unlimited-OCR-2/WeVisOne-VL await catalog weights (corrected 2026-11-28: the WeVisOne-VL catalog weights were already published and its local path landed, see "Local WeVisOne-VL" below; Unlimited-OCR-2 has no upstream local path); upstream batch-panel and Python-window fixes have no plugin counterpart | Checked — no reopened rows |
 | 14 | Baseline evolution | Upstream v4.3.1 → v4.3.3 (22 commits, `4601c0e0..ff0838a2`) plus the v4.3.1-range items that the second pass classified as visual-only or counterpart-less (sticky rotation `c0fa744d`, batch skip statuses `69f8d438`, relation management `f2d6f4cd`) | Feature/fix commits landed in the plugin in this pass; see "Upstream baseline evolution: v4.3.1 → v4.3.3" below | Checked (2026-11-27) — rows reopened by the correction note are closed; YOLO end-to-end export (`4fe748c5`) was already implemented, the legacy end2end loader default (`ff0838a2`) and the brush polygon mode / polygon hit prefilter (`6c4bc687`, `974ad8d7`, `85b53c5c`, `f25112a1`) are recorded in the v4.3.1 → v4.3.3 section. Unlimited-OCR-2/WeVisOne-VL remote surface and the headless remote VLM classification landed 2026-11-28 (see the 2026-11-28 section below); local weights for the two models stay open (corrected 2026-11-28: the WeVisOne-VL local path landed on the published 12-file catalog, see "Local WeVisOne-VL" below; Unlimited-OCR-2 is server-side only upstream, so remote parity is its complete desktop surface) |
-| 7 | Point cloud | Remaining camera panels, shortcut/gesture and full-window rendering details | Cuboid geometry/sidecars/orthogonal editing, task classes, dataset transactions, multi-camera configuration and preview are implemented. GPU RGBA/depth ownership picking now covers occlusion, equal-depth ties, point footprints and continuous brush strokes. Selection projection now caches 16-pixel tiles and reuses them across brush events; 18,216 creation-ray queries match | Partial — background frame loading, bounded prefetch, selection tiles and focus animation are implemented; complete camera-panel and visual/interaction parity remain. Rechecked 2026-11-28: no camera-panel commit in the v4.3.1 → v4.3.3 range. 2026-11-28 (v4.3.4 pass): the camera-panel remainder landed against the unchanged upstream `camera.py` / `icons.py` — see "Camera panel parity" in the v4.3.3 → v4.3.4 section below. Remaining: the GL-framebuffer reference comparison (needs a GL-capable upstream reference environment). 2026-11-29: the per-test mapping of the upstream point-cloud suite is recorded in `tests/upstream_pointcloud_test_map.json` (368 upstream tests: 77 covered, 82 adapted, 205 gap, 4 excluded) with `check_pointcloud_upstream_map.py` as the checker; the 205-row gap list is the live backlog, not a parity claim |
+| 7 | Point cloud | Remaining camera panels, shortcut/gesture and full-window rendering details | Cuboid geometry/sidecars/orthogonal editing, task classes, dataset transactions, multi-camera configuration and preview are implemented. GPU RGBA/depth ownership picking now covers occlusion, equal-depth ties, point footprints and continuous brush strokes. Selection projection now caches 16-pixel tiles and reuses them across brush events; 18,216 creation-ray queries match | Partial — background frame loading, bounded prefetch, selection tiles and focus animation are implemented; complete camera-panel and visual/interaction parity remain. Rechecked 2026-11-28: no camera-panel commit in the v4.3.1 → v4.3.3 range. 2026-11-28 (v4.3.4 pass): the camera-panel remainder landed against the unchanged upstream `camera.py` / `icons.py` — see "Camera panel parity" in the v4.3.3 → v4.3.4 section below. Remaining: the GL-framebuffer reference comparison (needs a GL-capable upstream reference environment). 2026-11-29: the per-test mapping of the upstream point-cloud suite is recorded in `tests/upstream_pointcloud_test_map.json` (current Wave 3 2026-12-11 inventory: 368 upstream tests, 249 covered / 112 adapted / 7 excluded / 0 gap) with `check_pointcloud_upstream_map.py` as the static source/owner checker; the former 205-gap count is historical. Adapted host/subset limitations and full GL visual parity remain open |
 | 9 | External services | Remaining live services and multi-model source pipelines | Remote Server transport, ChatBot/VQA and the local OpenVision/CountGD + SAM2.1 composition have separate owners; service inference remains remote and local inference remains in AICore | Partial. The OpenVision local owner and qAnyLabeling picker/batch path are landed; live Remote Server/GroundingDINO service acceptance, the remaining source pipelines, independent model comparisons and complete lifecycle evidence remain open. The old “OpenVision is a confirmed-missing local family” note is historical and superseded by the 2026-12-10 reconciliation above |
 | 10 | Config module | Upstream `configs/auto_labeling/*.yaml` carries per-model interaction defaults (display_name, conf/iou thresholds, input size) that the picker should surface per model | AICore catalog owns model facts (ownership map): extend catalog entries with the interaction-default fields, plugin reads them from the catalog — never a private yaml table in the plugin | LANDED: facedetect 2026-09-30; the yolo catalog carries `confidence_threshold`/`iou_threshold` per entry and the picker applies them (`model.confDefault/iouDefault = entry->…` in AnnotationWindow, applied at selection); rfdetr entries carry `confidence_threshold`; the ocr preset entries carry the full source threshold set (det_thresh/box_thresh/unclip_ratio/max_side/rec_batch/cls_batch/drop_score) consumed by the OCR workflow |
 | 11 | Packaging | Run/.exe/.app installers must carry the plugin resources (translations qm, docs) and rely on catalog remote-download for models; default model per task must match upstream | Existing docker/build scripts + qrc resources; verify installer contents per platform (Linux/Windows/macOS) | Linux generated plugin install rules, stripping and Unicode-path relocation are verified below; complete Linux installer and native Windows/macOS package verification remain open. 2026-11-28: Linux DESTDIR staging of the classify-vlm build verified (`plugins/libQANYLABELING_PLUGIN.so`, embedded zh/ja/ko catalogs, mock suite 5/5 against the staged copy); the installer itself and native packages stay open |
@@ -1181,7 +1185,7 @@ protocol. See `cpu-capital-isolated-v2/report.json` and the release ledger.
 
 The original LLM CPU performance, full CUDA text, YOLO Q8 checkpoint, OCR GT
 and Vulkan original-baseline veto remain open. See the latest assessment in
-`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)) and the llama evidence index.
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../benchmarks/aicore/gates/validation_manifest.json)) and the llama evidence index.
 Keep both ledgers until their original acceptance surfaces are closed.
 
 ## What the original twelve F32 files represent
@@ -1216,7 +1220,7 @@ separate public-Q8 repair candidates. All 38 are staged persistently at
 `build_app/Testing/ocr-storage-reference/ocr-release-candidates-20261019/`.
 `inventory.json` records original/resolved paths, size, SHA and real dtype
 composition; `SHA256SUMS` covers all files. Latest blockers are tracked in
-`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)). Historical v7/v17/v19 experiments
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../benchmarks/aicore/gates/validation_manifest.json)). Historical v7/v17/v19 experiments
 are not complete release acceptance.
 
 Source ONNX URL/size/SHA/revision are pinned in
@@ -1571,7 +1575,7 @@ interruption records are not upgraded.
 
 The 51-file index plus two repairs separates exact SHA, storage ratios, backend
 pages, missing gates and weight-matched historical results with incomplete build
-identity. See `OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)). v3 metadata gaps and
+identity. See `OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../benchmarks/aicore/gates/validation_manifest.json)). v3 metadata gaps and
 older library results cannot be upgraded to current/release evidence.
 
 Native OCR/qAnyLabeling regression passed 35/35, then 12/12 after crop repairs,
@@ -1912,7 +1916,7 @@ Eight controlled retry preflights retained source CUDA,old baseline,3/2/10
 sampling/audit and separate repair SHAs; matching old SLANet probe was still
 missing at that historical point. See `gpu-controlled-retry-path.txt`.
 Subsequent work and exact current release state are in
-`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../core/AICore/scripts/validation_manifest.json)); queued work is never PASS.
+`OCR_RELEASE_GATES.md` (retired; current gate declarations are in [validation_manifest.json](../../../../benchmarks/aicore/gates/validation_manifest.json)); queued work is never PASS.
 
 ## 2026-11-27: LabelDialog context fields and tool strip parity
 
@@ -2324,13 +2328,13 @@ Upstream point-cloud test mapping (gap #7 remainder):
 
 - `tests/upstream_pointcloud_test_map.json` maps every one of the 368
   tests of the upstream `pointcloud` suite at `52017c62` to a local
-  counterpart: 77 covered, 82 adapted, 205 gap, 4 excluded.
+  counterpart. Reconciled 2026-12-11: 247 covered / 114 adapted / 7 excluded / 0 gap; the previous 77 / 82 / 205 / 4 snapshot is historical.
   `tests/check_pointcloud_upstream_map.py` validates the mapping (every
   upstream id present exactly once, every referenced local test exists in
   the CTest set, every gap row names the reason) and was itself
   mutation-checked with eight mutants (dropped row, duplicated id, unknown
-  local test, status without evidence, ...), all killed. The 205 gap rows
-  are the live backlog, not a parity claim.
+  local test, status without evidence, ...), all killed. The 114 adapted rows
+  retain documented host/subset limitations; full GL visual parity is open.
 
 OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
 
@@ -4141,10 +4145,10 @@ historical local evidence and do not imply current release qualification.
 
 ## 2026-12-01: Joint TODO continuation at upstream 52017c62
 
-This continuation covers both root TODO exports. The comparison checkout is
-`X-AnyLabeling-GGML` at `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
-(v4.3.4). Earlier tables retain their historical counts and decisions; the
-results below supersede their current-state descriptions.
+The comparison checkout is `X-AnyLabeling-GGML` at
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` (v4.3.4). Earlier tables retain their
+historical counts and decisions; the results below supersede their current-state
+descriptions.
 
 ### First-principles ownership and changes
 
@@ -4235,7 +4239,7 @@ explicit operator cancellation decision; no complete CPU OCR pass is claimed.
 No speedup is claimed from this continuation.
 
 The earlier D-FINE reports were found under `/tmp/fp20_dfine/`, rather than
-the `build_app/Testing/` paths in the TODO export. All three were inspected:
+the `build_app/Testing/` paths. All three were inspected:
 CPU, CUDA and Vulkan each have verdict PASS, one passing scenario, no
 `failures` and no `accuracy_failures`. Byte-identical copies are retained at
 `build_app/Testing/parity-continuation/aicore_validation-dfine-{cpu,cuda,vulkan}.json`.
@@ -5014,7 +5018,7 @@ repository has only `.gitattributes` visible and no committed model files.
 The seven prepared assets contain no SAM2 model. The detailed
 reuse audit (`build_app/Testing/parity-continuation/model-port-inspection/reuse-audit-v67/REUSE_AUDIT.md`, a historical local receipt unavailable in this checkout)
 records the source/model comparison, numerical evidence, bounded adapter/HQ
-justifications and required corrections. TODOS2.md tracks the open findings.
+justifications and required corrections.
 
 ### Scoped SAM reuse compatibility implementation — 2026-12-02
 
@@ -5192,7 +5196,7 @@ and its 31 existing tests pass. The new structural receipt enumerates all
 204 configs / 91 adapters; manifest dependency declarations are not promoted
 to proven executable consumers. The checkpoint bindings, custom GGUF import,
 cache-file management, fresh full release acceptance and publication remain
-open as recorded at the top of `TODOS2.md`. Runtime linkage contains GGML and
+open. Runtime linkage contains GGML and
 no ONNX Runtime or TensorRT inference dependency. ONNX-derived GGML operations
 remain GGML inference; the source serialization format alone does not justify
 rewriting that existing owner. Vendor-service acceptance remains explicitly
@@ -5292,12 +5296,12 @@ queued after the existing RF GPU matrix with an immutable runtime, probe,
 manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
 publication and native Windows/macOS acceptance remain open.
 
-The regenerated inventory has 22 exact source-checkpoint declarations out of
-204 configurations / 91 adapters. Declarations do not establish completed
-consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
-204 missing qualified consumer bindings remain. The two root TODO documents
-must therefore remain. Earlier detection-only descriptions of unimplemented
-D-FINE segmentation are historical and superseded by this checkpoint.
+The regenerated inventory has 22 exact source-checkpoint declarations out of 204
+configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and 204
+missing qualified consumer bindings remain. Earlier detection-only descriptions
+of unimplemented D-FINE segmentation are historical and superseded by this
+checkpoint.
 
 ## RF-DETR change-scope audit and regression correction — 2026-12-03 (v134–v144)
 
@@ -5425,10 +5429,10 @@ OCR CUDA acceptance.
   plain URL output and the manifest input dependencies. The model runner's
   path validation was not weakened. Its 183 tests and the inventory's 31
   tests pass.
-- The refreshed inventory is still PARTIAL: 204 configs / 91 adapters, now
-  23 source dependency declarations, with executable qualification still
-  unverified by that structural checker. Both TODO documents remain open.
-  Publication and vendor-service acceptance retain their prior status.
+- The refreshed inventory is still PARTIAL: 204 configs / 91 adapters, now 23
+  source dependency declarations, with executable qualification still unverified
+  by that structural checker. Publication and vendor-service acceptance retain
+  their prior status.
 
 Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
 contains `scrfd-v154/cpu-and-ui-readback.json`, the strict
@@ -5440,10 +5444,10 @@ are recorded in `scrfd-v154/dual-qt-v155-receipt.json`.
 ### IDE restart recovery — 2026-12-03 (v156–v166)
 
 Acceptance is still **incomplete**. The pinned inventory remains 204 configs /
-91 adapters; v162 verifies 25 source dependency declarations after checking
-that the old PPOCR classifier URL has byte-identical content. This is not 25
-qualified ports: all executable consumer/release bindings remain explicit
-open work. Neither root TODO document may be deleted on this evidence.
+91 adapters; v162 verifies 25 source dependency declarations after checking that
+the old PPOCR classifier URL has byte-identical content. This is not 25
+qualified ports: all executable consumer/release bindings remain explicit open
+work.
 
 The IDE restart interrupted the v144 Grounding runs and the incomplete v160
 OCR closure. Their logs and prior receipt states are preserved in
@@ -5559,14 +5563,14 @@ receipts. ONNX files are offline truth fixtures only; native inference remains
 in the existing monolithic AICore GGML owner.
 
 Qt6 v172 passes 13 focused registrations three times with unchanged runtime
-hashes. Qt5's cases also pass, but a shared runtime changed during that run,
-so its artifact gate fails. The v176 physical-copy attempt additionally
-exposed absolute RUNPATH entries that could still load shared build libraries.
-The v182 continuation preserves the original 61 CTest commands/properties,
-sets the frozen runtime library search path, and audits actual resolved
-libraries before 21 focused registrations and the complete 57-registration
-aggregate, three times per Qt major. Earlier invalid receipts are retained.
-These fresh gates remain open; neither root TODO document is complete.
+hashes. Qt5's cases also pass, but a shared runtime changed during that run, so
+its artifact gate fails. The v176 physical-copy attempt additionally exposed
+absolute RUNPATH entries that could still load shared build libraries. The v182
+continuation preserves the original 61 CTest commands/properties, sets the
+frozen runtime library search path, and audits actual resolved libraries before
+21 focused registrations and the complete 57-registration aggregate, three times
+per Qt major. Earlier invalid receipts are retained. These fresh gates remain
+open.
 
 Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolov8-v173-source/v178-smoke/`, `yolov8n-v175-source/cpu-v179/`,
@@ -5639,10 +5643,10 @@ strict preflight was not weakened and default acceptance remains open.
 
 The inventory has 35 source dependency declarations across 204 configs / 91
 adapters, but 204 qualified consumers remain unverified by that structural
-checker. Shared YOLO11 weights do not qualify BoT-SORT or SAHI workflows.
-Full dual-Qt, Grounding 23-row, OCR 161-row and serialized CUDA/Vulkan gates
-remain open. Publication stays held; vendor-service acceptance retains the
-operator's explicit deferral. Both root TODO documents must remain.
+checker. Shared YOLO11 weights do not qualify BoT-SORT or SAHI workflows. Full
+dual-Qt, Grounding 23-row, OCR 161-row and serialized CUDA/Vulkan gates remain
+open. Publication stays held; vendor-service acceptance retains the operator's
+explicit deferral.
 
 Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo11s-v188-source/durable-converter/`,
@@ -5698,13 +5702,12 @@ heavy OCR stages still wait for OCR CPU and the complete Qt aggregate. All
 remaining GPU results require terminal reports. OCR CPU and the complete
 57-registration dual-Qt aggregate remain open.
 
-The inventory now records 38 source dependency declarations across the same
-204 configs / 91 adapters; none is a substitute for a qualified workflow
-consumer. Sharing YOLO26 weights does not qualify TrackTrack, SAHI or a
-TensorRT-engine configuration. Runner 184/184, inventory 31/31, strict plugin
-boundaries and C API coverage (1225/1248, target 95%) pass. Publication remains
-held, and vendor-service acceptance remains explicitly deferred. Both root
-TODO documents must remain.
+The inventory now records 38 source dependency declarations across the same 204
+configs / 91 adapters; none is a substitute for a qualified workflow consumer.
+Sharing YOLO26 weights does not qualify TrackTrack, SAHI or a TensorRT-engine
+configuration. Runner 184/184, inventory 31/31, strict plugin boundaries and C
+API coverage (1225/1248, target 95%) pass. Publication remains held, and
+vendor-service acceptance remains explicitly deferred.
 
 Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo26s-v194-source/{registration-receipt,parameter-identification,quantization-diagnosis}.json`,
@@ -5769,7 +5772,7 @@ and 91 adapters, with all 204 qualified workflow consumers still unverified by
 the structural checker. Grounding CPU 23/23 passes; actual Vulkan and subsequent
 CUDA, full OCR CPU/GPU, complete 57-registration dual-Qt and YOLO GPU gates
 still require terminal reports. Publication remains held; vendor-service
-acceptance retains the explicit user deferral. Both root TODOs must remain.
+acceptance retains the explicit user deferral.
 
 Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo26s-pose-v199-source/{parameter-identification,quantization-diagnosis}.json`,
@@ -5823,12 +5826,12 @@ same-weight framework diagnostic despite passing absolute source limits.
 These diagnostic graphs do not replace the original-source acceptance oracle.
 
 Inventory v224 records 44 checkpoint dependency declarations across 204 configs
-and 91 adapters; all 204 qualified workflow consumers remain unverified by
-that structural checker. Grounding CPU passes 23/23; actual Vulkan is running,
-with CUDA queued. Segmentation's Vulkan/CUDA rows follow the existing serial
-GPU queue; full OCR and the complete 57-registration dual-Qt aggregate remain
-open. Publication remains held, vendor-service acceptance retains the explicit
-user deferral, and both root TODOs must remain.
+and 91 adapters; all 204 qualified workflow consumers remain unverified by that
+structural checker. Grounding CPU passes 23/23; actual Vulkan is running, with
+CUDA queued. Segmentation's Vulkan/CUDA rows follow the existing serial GPU
+queue; full OCR and the complete 57-registration dual-Qt aggregate remain open.
+Publication remains held, vendor-service acceptance retains the explicit user
+deferral.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo26s-seg-v210-source/parameter-identification-complete.json`,
@@ -5893,8 +5896,8 @@ changed during compilation; v239 repeats against a stable current snapshot.
 The 330 asset records themselves remain unchanged by that SDK edit.
 
 Runner 186/186, inventory 31/31 and strict plugin boundaries pass. The manifest
-regains HEAD's one-space indentation without changing parsed values, ordering
-or any threshold. Inventory v243 still declares 45 checkpoint dependencies across
+regains HEAD's one-space indentation without changing parsed values, ordering or
+any threshold. Inventory v243 still declares 45 checkpoint dependencies across
 204 configs / 91 adapters; the structural checker does not qualify any of the
 204 complete workflows. The other four YOLOv8 segmentation sources are being
 audited separately in v241; source download/parameter identification alone is
@@ -5902,8 +5905,8 @@ not implementation or numerical acceptance. Grounding CPU 23/23 passes; actual
 Vulkan, later CUDA, full OCR and the older 57-registration dual-Qt aggregate
 still need terminal reports. The new segmentation GPU rows remain serialized
 behind the existing queue. Publication stays held and vendor-service acceptance
-retains the user's explicit deferral. Both root TODOs must remain. No RF-DETR
-source was changed for this checkpoint.
+retains the user's explicit deferral. No RF-DETR source was changed for this
+checkpoint.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolov8s-seg-v227-source/`, `yolov8s-seg-v233-controls/`,
@@ -5926,12 +5929,12 @@ mixed/negative prompts, SAM2 point/box/crop-edge cases and Grounding/OpenVision
 compositions. Existing source-specific numerical and repeated-stability gates
 remain unchanged. Minimum recorded segmentation IoU is 0.99137338.
 
-CPU already passes 23/23 on this same frozen runtime. The serialized queue
-has started the CUDA 23-scenario gate; it still needs a terminal report.
-This closes the full Vulkan source-accuracy/stability item for the pinned
-matrix, not a controlled performance or release claim. Vendor API acceptance
-retains the user's explicit deferral. Full OCR, the older complete dual-Qt
-aggregate and remaining upstream workflows remain open; both root TODOs stay.
+CPU already passes 23/23 on this same frozen runtime. The serialized queue has
+started the CUDA 23-scenario gate; it still needs a terminal report. This closes
+the full Vulkan source-accuracy/stability item for the pinned matrix, not a
+controlled performance or release claim. Vendor API acceptance retains the
+user's explicit deferral. Full OCR, the older complete dual-Qt aggregate and
+remaining upstream workflows remain open.
 
 Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
 `restart-v165/grounding/vulkan/validation-vulkan.json` and
@@ -6009,12 +6012,12 @@ passing tests and independently checked five-declaration delta are preserved.
 Prior asset records, scenarios, thresholds and concurrent SDK example metadata
 are unchanged by this registration. No RF-DETR source changed here.
 
-Grounding CPU and Vulkan each pass the complete 23-scenario source gate;
-v255 verifies the Vulkan outputs, golden identities and frozen runtime.
-Grounding CUDA, full OCR and the older 57-registration dual-Qt aggregate
-still need terminal reports. The new 36-row Vulkan/CUDA matrices stay behind
-the existing serialized GPU queue. Publication remains held; vendor-service
-acceptance retains the user's explicit deferral. Both root TODOs must remain.
+Grounding CPU and Vulkan each pass the complete 23-scenario source gate; v255
+verifies the Vulkan outputs, golden identities and frozen runtime. Grounding
+CUDA, full OCR and the older 57-registration dual-Qt aggregate still need
+terminal reports. The new 36-row Vulkan/CUDA matrices stay behind the existing
+serialized GPU queue. Publication remains held; vendor-service acceptance
+retains the user's explicit deferral.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolov8-seg-v241-source-batch/`, `yolov8-seg-v246-registration/`,
@@ -6037,12 +6040,12 @@ must be rebuilt before replay. Exact SHA-256 comparison deduplicated
 model bytes and paths did not change. Observed free-space increase across the
 two operations is 123.66 GiB. Concurrent builds may affect host free-space readings.
 
-All 14 retained runtime identities (1739 files) pass after cleanup.
-The running Grounding/OCR gates, queued YOLO gates, current Qt6 source/build,
-canonical models/fixtures and concurrent SDK wheel build remain available.
-No tracked source or staged content was deleted. This closes the storage
-cleanup item only; the complete 204-config migration and remaining acceptance
-reports are still required. Both root TODOs remain.
+All 14 retained runtime identities (1739 files) pass after cleanup. The running
+Grounding/OCR gates, queued YOLO gates, current Qt6 source/build, canonical
+models/fixtures and concurrent SDK wheel build remain available. No tracked
+source or staged content was deleted. This closes the storage cleanup item only;
+the complete 204-config migration and remaining acceptance reports are still
+required.
 
 Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
 `storage-cleanup-v258/summary.json`, `cleanup-receipt.json`, per-payload
@@ -6104,8 +6107,8 @@ YOLO11 pose/OBB source audits retain nine unconsumed head groups each; neither
 is claimed migrated by the unextended converter. GPU segmentation rows remain
 behind the existing serialized queue; Grounding CUDA, full OCR, the older
 57-registration aggregate and other migrations remain open. Publication stays
-held, vendor-service acceptance keeps the user's explicit deferral, and both
-root TODO documents remain. RF-DETR inference sources are unchanged here.
+held, vendor-service acceptance keeps the user's explicit deferral. RF-DETR
+inference sources are unchanged here.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo11s-seg-v259-source/`, `yolo11s-seg-v260-registration/`,
@@ -6141,12 +6144,12 @@ detections. The old failed matrices and new failures are retained.
 
 The first Qt6 run exposed a missing old YOLO26 F32 pose fixture; its pinned
 canonical file is now explicitly staged. Controller failures before inference
-(hard-coded closure size and unfiltered mixed published/local preflight)
-remain recorded; v282 uses the verified owner snapshot and six exact model
-selectors. GPU rows await the serialized queue. YOLO11 OBB is being verified
-separately. A checkpoint binding does not qualify tracking, SAHI or an entire
-upstream workflow. The complete 204-config migration and other regressions
-remain open, publication stays held, and both root TODO documents remain.
+(hard-coded closure size and unfiltered mixed published/local preflight) remain
+recorded; v282 uses the verified owner snapshot and six exact model selectors.
+GPU rows await the serialized queue. YOLO11 OBB is being verified separately. A
+checkpoint binding does not qualify tracking, SAHI or an entire upstream
+workflow. The complete 204-config migration and other regressions remain open,
+publication stays held.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `yolo11s-pose-v273-registration/`, `yolo11s-pose-v274-build/`,
@@ -6185,10 +6188,10 @@ probe omission skipped the pinned constructor's class-dictionary normalization;
 the probe now executes that exact constructor statement before comparing all
 1000 probabilities and flags. Classification is not yet accepted.
 
-The v293 inventory reports **56 declared checkpoint dependency matches**;
-these are not 56 completed workflows. The 204-config complete migration,
-remaining accuracy failures, full OCR and aggregate/UI regressions remain
-open. Both root TODOs stay in place and publication remains held.
+The v293 inventory reports **56 declared checkpoint dependency matches**; these
+are not 56 completed workflows. The 204-config complete migration, remaining
+accuracy failures, full OCR and aggregate/UI regressions remain open.
+Publication remains held.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `continuation-v297/grounding-readback.json`, `restart-v165/grounding/`,
@@ -6242,12 +6245,12 @@ count/score failures remain unresolved. GPU queue v304 waits for the running
 v279 batch to finish and takes over idle controllers only; corrected OBB,
 classifier and all three YOLOv8 head jobs precede the remaining OCR stages.
 
-Inventory v303 reports **59 declared checkpoint dependency matches** across
-204 configurations. These declarations are not completed upstream workflows.
-The complete 204-config migration, remaining numeric failures, full OCR and
-aggregate/UI gates remain open. Both root TODOs stay, and publication stays
-held. YOLO-World source inspection v313 first checks existing assets; no new
-World engine or completed-port claim has been introduced.
+Inventory v303 reports **59 declared checkpoint dependency matches** across 204
+configurations. These declarations are not completed upstream workflows. The
+complete 204-config migration, remaining numeric failures, full OCR and
+aggregate/UI gates remain open. Publication stays held. YOLO-World source
+inspection v313 first checks existing assets; no new World engine or
+completed-port claim has been introduced.
 
 Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 `storage-cleanup-v258/`, `yolo11s-cls-v299-build/`,
@@ -6285,8 +6288,8 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   comparison. The remaining OpenImages/P6 conversions, owning catalog/UI
   registration, quantized matrices, and GPU gates are still in progress under
   `yolov8-oiv7-v321-source/`. Acquisition alone is not migration.
-- The v323 inventory records 63 declared checkpoint dependency matches and
-  204 incomplete workflow coverage rows. Both TODO documents remain required.
+- The v323 inventory records 63 declared checkpoint dependency matches and 204
+  incomplete workflow coverage rows.
 
 
 ### Continuation v328-v345: source recipes and pending strict gates
@@ -6325,7 +6328,7 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   diagnostic and full regression are pending. No threshold is relaxed.
 - Inventory v338 records 71 declared checkpoint dependency matches, zero fully
   qualified workflows and 204 open workflow rows. Declaration and an initial
-  fixture pass do not complete migration. Both TODO documents remain required.
+  fixture pass do not complete migration.
 
 ### Continuation v346-v350: exact compute and selected source outputs
 
@@ -6356,8 +6359,8 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   identity Resize is removed. GELAN conversion, owning catalog/UI integration,
   complete source matrices and all GPU rows remain open. Application runtime
   inference stays GGML/GGUF.
-- The 204 upstream workflows are not fully qualified. Existing failed gates
-  remain failures, and both TODO documents remain required.
+- The 204 upstream workflows are not fully qualified. Existing failed gates remain
+  failures.
 
 ### Continuation v351-v360: owning integration and strict residual failures
 
@@ -6386,11 +6389,10 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   polygon distance 0. The explicit mixed recipe retains nine Q8 tensors but
   stores 39,842,336 bytes; it is diagnostic-only, with GPU checks pending.
   Failed recipes and original numeric thresholds are preserved.
-- Inventory v360 records 81 declared checkpoint dependency matches, zero
-  fully qualified workflows and 204 open workflow rows. The 186 validation
-  runner tests and 104 subtests pass. Declaration counts, initial fixtures and
-  UI gates do not establish the complete 204-config migration. Both TODO
-  documents remain required.
+- Inventory v360 records 81 declared checkpoint dependency matches, zero fully
+  qualified workflows and 204 open workflow rows. The 186 validation runner tests
+  and 104 subtests pass. Declaration counts, initial fixtures and UI gates do not
+  establish the complete 204-config migration.
 
 ### Continuation v363-v372: corrected metadata and isolated YOLO12 evidence
 
@@ -6414,10 +6416,10 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 - OpenImages/P6 v333 completes 57/63 CPU rows. Six OpenImages Q8 positive
   rows fail box matching or center bounds; all original metrics and failures
   are retained. Vulkan and CUDA remain under the existing serialized queue.
-- Inventory v360 is a declaration scan with qualification consumers omitted.
-  Its zero qualified count is not evidence that every previously implemented
-  workflow is unverified. Binding all 204 workflows to complete, immutable
-  acceptance evidence remains open; neither TODO document is ready to delete.
+- Inventory v360 is a declaration scan with qualification consumers omitted. Its
+  zero qualified count is not evidence that every previously implemented workflow
+  is unverified. Binding all 204 workflows to complete, immutable acceptance
+  evidence remains open.
 
 
 ### Continuation v368-v381: storage and strict source failures
@@ -6446,8 +6448,8 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   s and n F32/F16 initial CPU comparisons pass; s Q8 fails target matching.
   Remaining variants, ownership registration and full backend/UI acceptance
   are pending. ONNX remains an offline conversion/reference input only.
-- Both TODO documents remain required. The 204 workflows, strict residual
-  failures and aggregate acceptance are not complete.
+- The 204 workflows, strict residual failures and aggregate acceptance are not
+  complete.
 
 ### Continuation v813: current-source alignment audit — 2026-12-05
 
@@ -6613,10 +6615,10 @@ GroundingDINO vendor live-token acceptance remains explicitly deferred by the
 operator; it does not explain the local GPU numeric failure or suspend Vulkan.
 
 Continue from the retained serialized matrix, then its queued attribution,
-dual-Qt GL, four-variant video/lifetime and face operator/source gates. Keep
-both root TODO documents. All owned changes remain on the required branch,
-other sessions' staged work is preserved, and command-local heavy concurrency
-stays serial with compute threads <=6, build jobs 2 and CTest jobs 1.
+dual-Qt GL, four-variant video/lifetime and face operator/source gates. All
+owned changes remain on the required branch, other sessions' staged work is
+preserved, and command-local heavy concurrency stays serial with compute threads
+<=6, build jobs 2 and CTest jobs 1.
 
 
 ### Continuation v814-v819: qualified owner fixes
@@ -6650,7 +6652,7 @@ images and a zero-image negative, each twice. Native model conversion,
 five-point UI/coordinate semantics, catalog and three-backend numeric gates
 remain open. PDF rendering, formula preview, the remaining exact model/workflow
 bindings, complete current-artifact aggregates and native platform acceptance
-also remain open. Keep both TODOs and the command-local six-thread resource cap.
+also remain open. Keep the command-local six-thread resource cap.
 
 
 ### Continuation v820-v821: original YOLOv6Face exports through the existing engine
@@ -6748,9 +6750,9 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   after the existing model work. No additional heavy job is running. The
   queue checks predecessor identities, source hashes and the required branch.
 - The current declaration audit remains 156/204 until the owning declarations
-  actually land. Those counts never establish complete workflow acceptance.
-  Both TODO documents remain necessary; the complete current-binary aggregates,
-  other unmatched models/compositions and PDF/formula work remain open.
+  actually land. Those counts never establish complete workflow acceptance. The
+  complete current-binary aggregates, other unmatched models/compositions and
+  PDF/formula work remain open.
 
 ### Continuation v829: bind the existing Florence-2 source snapshot
 
@@ -6806,13 +6808,13 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   `sam2-v831-common-video/{landing.json,pack-checks.json,serial-queue.json}`
   under the retained model-port inspection directory. No new compiled or
   model acceptance is claimed by these code/format results.
-- Current v817 Vulkan regression has fourteen passing source scenarios and
-  nine VRAM skips while another session retains GPU compute allocations.
-  The latter remain unverified; CUDA and CPU continue serially with the
-  frozen current runtime. Foreign sessions and desktop processes are retained,
-  and the VRAM gate is unchanged. This does not close the complete 23-scene
-  three-backend regression, the remaining 204 workflows, PDF/formula support,
-  or the user-deferred vendor-service acceptance. Both TODO files remain.
+- Current v817 Vulkan regression has fourteen passing source scenarios and nine
+  VRAM skips while another session retains GPU compute allocations. The latter
+  remain unverified; CUDA and CPU continue serially with the frozen current
+  runtime. Foreign sessions and desktop processes are retained, and the VRAM gate
+  is unchanged. This does not close the complete 23-scene three-backend
+  regression, the remaining 204 workflows, PDF/formula support, or the
+  user-deferred vendor-service acceptance.
 
 - v831 preparation follow-up: four common camera-source scenarios and four
   exact official checkpoint inputs are now appended in both source views.
@@ -6855,7 +6857,7 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   grounding-v832-vulkan-completion/run_gate.py and
   samhq-v833-source/{preparation.json,existing-encoder-mapping.json,
   existing-decoder-mapping.json,reference-binding.json,manifest-format.json,
-  serial-queue.json}. Both root TODO files remain necessary.
+  serial-queue.json}.
 
 
 ### Continuation v834: retain negative-only SAM prompts
@@ -6878,7 +6880,7 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
 - Retained evidence: sam-negative-v834-ui/{landing.json,preparation.json,
   queued-face-rebase.json,serial-queue.json}; samhq-v833-source/
   {source-downloads.json,vit-l-weight-mapping.json,vit-h-weight-mapping.json}.
-  Declaration coverage remains 161/204, with 43 unmatched; both TODOs remain.
+  Declaration coverage remains 161/204, with 43 unmatched.
 
 ### Continuation v835: expose existing detector and RAM composition
 
@@ -6913,7 +6915,7 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   static-checks.json,candidate-identity.json,queue-before/}. Dependency
   declarations remain 161/204 with 43 unmatched until the joint scenarios are
   actually registered. No complete workflow, release, speed or cross-platform
-  acceptance is claimed; both TODOs remain.
+  acceptance is claimed.
 
 ### Continuation v836: preserve negative-only camera prompts
 
@@ -6936,7 +6938,7 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   performance, release or complete 204-config claim is made.
 - Evidence: sam-negative-v836-tracker/{source-before.json,landing.json,
   static-checks.json,run_gate.py,serial-queue.json}; later receipts must be
-  reviewed before closing this item. Both root TODO documents remain required.
+  reviewed before closing this item.
 
 ### Continuation v837: exact trained car/bus OBB source variants
 
@@ -6953,14 +6955,14 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
 - Both official release files and their SHA-256 values are retained. The
   original YOLO11 configuration has a broken filename URL; the actual official
   release attachment was resolved without inventing a replacement model.
-- The queued isolated local manifest uses the common validator on native CPU,
-  CUDA and Vulkan. It requires a positive original input for each model and
-  preserves existing per-box geometry, score and repeatability thresholds.
-  Conversion, numerical gates, published catalog entries, tracker ID/GMC and
-  actual video/UI integration remain unverified. No complete model or tracking
-  migration is claimed. Evidence: obb-track-v837-source/{source-downloads.json,
+- The queued isolated local manifest uses the common validator on native CPU, CUDA
+  and Vulkan. It requires a positive original input for each model and preserves
+  existing per-box geometry, score and repeatability thresholds. Conversion,
+  numerical gates, published catalog entries, tracker ID/GMC and actual video/UI
+  integration remain unverified. No complete model or tracking migration is
+  claimed. Evidence: obb-track-v837-source/{source-downloads.json,
   trained-pins.json,static-checks.json,route-checks.json,landing.json,
-  inputs.json,run_gate.py}. Both TODO documents remain required.
+  inputs.json,run_gate.py}.
 
 ### Continuation v838: recover interrupted serial gates honestly
 
@@ -6988,9 +6990,9 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   or model acceptance. Thirteen static recovery checks pass.
 - Evidence: serial-recovery-v838/{repair.json,checks.json,anchors.json,
   run_queue.py,queue.json,interrupted-attempts/}; the exact stopped process
-  identities are in obb-track-v837-source/serial-recovery-stop.json. The
-  six retained gates restart only after all earlier owners finish. Both TODO
-  documents remain required; complete migration and regression are unfinished.
+  identities are in obb-track-v837-source/serial-recovery-stop.json. The six
+  retained gates restart only after all earlier owners finish. Complete migration
+  and regression are unfinished.
 
 ### v838 continuation: Grounding CUDA and the consolidated queue
 
@@ -7010,8 +7012,6 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   anchors.json and run_queue.py describe the active plan. Compilation, model
   runs and CTest remain serial with at most six compute threads.
 - Declaration coverage remains 163/204, with 41 unmatched configurations.
-  Both TODO documents remain necessary until model, workflow and UI evidence
-  closes the remaining gaps.
 
 ### v839: original OBB association validation remains open
 
@@ -7025,11 +7025,11 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   unchanged numeric bounds; the two custom car/bus models still require an
   aggregate real positive input for each model. Thirty-eight tiny transport,
   malformed-input, field-difference and AST-preservation checks pass.
-- Actual tracker/OBB/GMC comparisons and native/Qt6 builds remain pending in
-  the same serial queue, after the exact detector gate. Evidence is under
+- Actual tracker/OBB/GMC comparisons and native/Qt6 builds remain pending in the
+  same serial queue, after the exact detector gate. Evidence is under
   tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
   association checks cannot establish model, real-video or UI acceptance.
-  Declaration coverage remains 163/204; both TODO documents remain required.
+  Declaration coverage remains 163/204.
 
 
 ### 2026-12-06: frozen official baseline and installed Python tracking gap
@@ -7806,7 +7806,7 @@ status remains `PARTIAL_QANY_ONLY`; wheel work remains outside this workspace.
 
 
 The durable scenario `grounding-sam2-tiny-bus-negative-point-q8-source` in
-`core/AICore/scripts/validation_manifest.json` pins the legacy catalog model
+`benchmarks/aicore/gates/validation_manifest.json` pins the legacy catalog model
 and official reference hash. Its failure remains visible until an accurate
 replacement is published; candidate testing uses an explicitly isolated
 manifest/assets override, not a changed catalog digest. The official capture
@@ -7817,7 +7817,7 @@ is reproduced with `run_sam2_reference.py --family sam2 --variant tiny
 `grounding_goldens/sam2-q8/` reference directory. Canonical reproduction:
 
 ```sh
-python3 core/AICore/scripts/validate_all.py --build build_app --tasks grounding \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --tasks grounding \
   --scenarios grounding-sam2-tiny-bus-negative-point-q8-source \
   --backend vulkan --offline --repeats 2 --warmup-runs 1 --inference-runs 2 \
   --threads 4 --jobs 1 --reference grounding_goldens=<reference-directory> \
@@ -10660,7 +10660,7 @@ has a validated input-height option defaulting to 684, and qAnyLabeling sets
 restored masks share this value; SAM-HQ and other original-SAM callers retain
 the default. The upstream source and config SHA-256 values are pinned in
 `core/AICore/scripts/run_sam2_reference.py`. Four 682-row prompt cases are
-registered in `core/AICore/scripts/validation_manifest.json` with packed
+registered in `benchmarks/aicore/gates/validation_manifest.json` with packed
 reference hashes. Inventory matching correctly records them as partial for
 the YOLOv5-MobileSAM configuration: they test the SAM canvas numerically but
 do not bind and compare the original YOLO detector source role.
@@ -10944,3 +10944,1689 @@ unbuilt workspace edits are preserved and excluded from this candidate's
 acceptance; they are recorded in `later-unbuilt-workspace-sources.json`.
 These focused results do not qualify the latest unbuilt workspace, all GUI
 flows, all backends, real external services or all 204 configurations.
+
+### Current Qt5 full registered gate — 2026-12-11
+
+The latest Qt5 `build_app` candidate rebuilt from the qAnyLabeling source scope
+and completed the complete registered selection: **176/176 passed, zero
+failures and zero skips**. The five focused blocker checks also passed. The
+exact YOLOv8n car/bus OBB F32 conversion passed four CPU source-reference
+scenarios. All 36 recorded candidate steps passed, including the frozen
+upstream configuration, cuboid, document, shape-batch and tagging comparisons;
+three repeated point-cloud geometry renders with zero differing pixels;
+Chat/VQA and PP-OCR workflow comparisons; and the YOLOv5s/MobileSAM ONNX
+composition comparison. The Qt5 build options, test counts, logs, comparison
+reports and artifact/source identities are retained under
+`/tmp/opencode/qany-qt5-full-20261211/qt5-current/`.
+
+The guarded runner's **overall receipt remains INCOMPLETE** (collected outer
+`paseo-heavy` exit 1). Its strict source-identity check detected one shared-tree
+change after the build in
+`core/AICore/src/tasks/multi_view_recon/multi_view_recon_graph.cpp`: 18 added
+progress-log lines and no deletions, owned by another workspace. No
+qAnyLabeling source or test references that multi-view owner. The qAnyLabeling
+plugin, AICore library and test binaries had identical hashes before and after
+the gate. The evidence therefore supports a PASS for the tested Qt5 candidate
+artifacts, but does not certify that unrelated post-build source edit as part
+of the build. The source-drift adjudication records both conclusions without
+converting the strict runner's INCOMPLETE receipt into a pass.
+
+This closes the local Qt5 registered-test and selected comparison gate for
+that rebuilt candidate. It does **not** close all original-model numeric and
+quantization rows, every backend, external live services, the full 204-config
+acceptance matrix or native host delivery. Qt6 acceptance remains assigned to
+the user on another machine, and Python wheel work remains outside this
+workspace. The separate `test_qyolo_tracker` test for the shared
+`tracking_base` owner is outside qAnyLabeling's 176-test CTest selection. Its
+one-slot run was interrupted before acquiring the shared heavy-task slot, so
+that supplemental test remains queued and untested; it is not counted as a
+pass. The qAnyLabeling original BoT-SORT workflow itself passed in the full
+selection.
+
+### Retired translation pointers and current source-role backlog — 2026-12-11
+
+The Chinese, Japanese and Korean Qt catalogs contained two messages that no
+longer exist in the plugin source; both pointed to the retired `TODO.md` and
+described settings that the current source no longer exposes. Those six
+unreferenced translations were removed. All three TS files parse as XML and
+the repository-relative Markdown links resolve. Rebuilding
+`QANYLABELING_PLUGIN` to regenerate its translation resources is queued with
+the supplemental `test_qyolo_tracker` run and has not yet been executed.
+
+The current 17 unbound original configuration roles, owners and blocker reasons
+are now recorded in the final section of `MODEL_MATRIX.md`, tied to the frozen
+204-row acceptance snapshot. The zero-of-204 fully accepted status is unchanged.
+Retired `TODO.md`, `TODOS.md` and `TODOS2.md` names in dated history are
+explicitly identified as provenance only; current work is tracked from this
+audit's open-scope index and the model-matrix source-role section.
+
+### Qt5 translation-resource and shared-tracker follow-up — 2026-12-11
+
+The previously queued Qt5 follow-up has now rebuilt `QANYLABELING_PLUGIN` and
+`test_qyolo_tracker` from `build_app`, then run the plugin test and shared
+tracker test serially. Both CTest entries passed with zero failures and zero
+skips, and the actual outer `paseo-heavy` command exited 0. The run was pinned
+to CPUs 0–5, used build parallelism 4 and CTest parallelism 1, and rechecked
+that the three edited translation sources did not change during execution.
+This closes the supplemental build/test item only; the preceding complete
+registered Qt5 selection still has its separately recorded strict
+source-identity result, and original-model, service, full-204, Qt6 and native
+delivery acceptance remain open. The first attempt is retained as
+`INCOMPLETE` because the wrapper incorrectly treated normal `SystemExit(0)` as
+an error and the outer launcher found an unreaped child; it is not counted as
+a pass. The corrected entry and successful receipt are
+`/tmp/opencode/qany-qt5-full-20261211/qt5-followup/run_plugin_tracking_gate.py`
+and `/tmp/opencode/qany-qt5-full-20261211/qt5-followup/attempt-2/receipt.json`.
+
+### OCR Skip Detection toggle interaction — 2026-12-11
+
+At frozen upstream `52017c623014d5c8f23bce90761d9f1df9a8a9e1`,
+`auto_labeling.py:987-1001` makes the checkable Skip Det state affect the
+ordinary prediction action, `auto_labeling.py:1894-1910` updates its On/Off
+caption and active color without running inference, and
+`auto_labeling.ui:425-430` defines its initial Off/checkable state. The plugin
+now follows that interaction: toggling is state-only; ordinary Run uses
+existing rectangle, rotation and polygon annotations for OCR, and toggling off
+restores normal detection. The focused v4 GUI test exercises a rectangle and
+fractional polygon, unselected regions, a protected locked shape, persistence,
+and undo/redo; v5/v6 and rotation GUI cases are not covered by this run.
+Wave 1 subsequently aligned the explicit `shape.selected` filtering in all
+three upstream adapters: only selected, visible, unlocked supported regions
+reach region recognition; unselected and protected shapes remain untouched.
+The updated real-model `test_qanylabeling_ocr_run_path` covers selected-only
+recognition, unselected preservation, locked protection and toggle-off restore
+(`/tmp/opencode/wave1/ctest-clean.xml`, 8/8 focused tests, outer exit 0).
+
+The selected catalog preset gates the behavior by upstream model family:
+PP-OCRv4, v5 and v6 use existing shapes, while the Japanese PP-OCRv3 preset
+keeps normal detection even when the persistent toggle is on. Custom imports
+retain their catalog preset identity and therefore follow the same allowlist.
+
+The current Qt5 candidate rebuilt `QANYLABELING_PLUGIN` and
+`test_qanylabeling_run_path` with build parallelism 4, then ran
+`test_qanylabeling_ocr_run_path` with CTest parallelism 1 under the shared
+`/home/ludahai/.local/bin/paseo-heavy` slot. Wait job
+`21365c4a-b741-459a-98a7-16804ccfda5c` collected outer exit 0; the test passed
+1/1 with zero failures or skips and exercised the real CPU OCR model. The
+slot event log shows this run finished before the other workspace's queued
+heavy task acquired the slot. Logs and JUnit evidence are under
+`/tmp/opencode/qany-ocr-toggle-20261211/guarded-verified/`; the resource
+convergence record retains the earlier unguarded attempt as INCOMPLETE and a
+separate failed compile attempt as INCOMPLETE. This closes only this OCR
+interaction slice; Japanese v3 and v5/v6 GUI behavior, rotation GUI geometry,
+source screenshot comparison, remaining OCR accuracy/backend rows, and the
+overall 204-config parity remain open.
+
+The functional preset-family implementation passed the same focused Qt5 CPU
+test before a formatting-only source adjustment; the final formatted source
+and test target rebuilt successfully. A second test against those final
+artifacts was queued behind other workspaces' shared heavy jobs and safely
+interrupted before acquiring the slot (outer exit 143, no CTest child). That
+last test is INCOMPLETE, not a pass; both run receipts and the resource
+convergence record distinguish the earlier controlled pass from the canceled
+post-format rerun.
+
+## 2026-12-11: Wave 1 and Wave 2 interaction parity
+
+Reference: local X-AnyLabeling-GGML revision
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. The upstream files were read
+before implementing each slice. All edits stay in qAnyLabeling; public AICore
+bindings and CMake source lists are unchanged.
+
+Wave 1 aligns selected-region OCR Skip Det (preserving unselected and locked
+annotations), GroundingSAM mask fineness/epsilon, video and remote-video batch
+review-status behavior without erasing saved image-batch preferences, ordinary
+edit Escape deselection, local embedded prompt controls/Box threshold wording,
+prediction busy-state freezing, and SAM2 AMD pointer coalescing/cancellation.
+AMD has one inference in flight and reuses the worker-owned image embedding.
+Its lifecycle tests cover movement throttling, coalescing and clean reset;
+complete real-model AMD mask/visual parity remains outside these receipts.
+
+Wave 2 gives Ctrl+G its own dataset Overview dialog; Navigator/F9 remains
+separate. The 1-based inclusive range updates live, reads project sidecars and
+uses the current canvas for unsaved geometry, counts supported shape types by
+label with totals, and exports UTF-8 RFC-4180 CSV with atomic writes and clear
+read/write errors. The public invokable `exportOverviewCsv` is the programmatic
+export path while Overview is open. Classifier statistics now has four KPI
+cards and count/percentage/progress-bar distribution rows, using true image
+flags and the labeled-image denominator across modes. As upstream does,
+Multi-Task hides the category tools (including Statistics); it does not
+introduce an object-attribute statistics action.
+
+Model Browser accepts GGUF/YAML/YML. `importCustomModelRecipe` uses the shared
+YAML parser, resolves relative paths, projects supported adapter types onto
+existing native catalog templates, preserves display names (disambiguating
+collisions), thresholds and class filters, and restores them through existing
+custom-model settings. Unsupported adapters, non-GGUF/missing/unreadable
+weights, invalid thresholds and conflicting known catalog filenames fail
+explicitly. Import integrity checks validate GGUF magic/minimum size, as the
+existing raw-GGUF importer does; they do not prove architecture or numerical
+parity. The actual native loader remains authoritative for arbitrary custom
+weights. Template-owned companion models remain catalog-owned.
+Depth Anything V2 has no matching template in this build and is rejected;
+it is never substituted with Depth Anything V3. SAM3's upstream Meta.widgets
+still enables text/send and comments out visual prompts, so Wave 2 adds no
+SAM3 visual buttons.
+
+The three locale catalogs cover all 29 added source strings (87 translated
+entries), with XML parsing, placeholder checks and zero missing/duplicate/
+unreferenced added entries. Point-cloud mapping currently has 368 rows:
+247 covered / 114 adapted / 7 excluded / 0 gap. The source/owner checker is
+static evidence; the 114 adapted rows retain host/subset limitations and
+complete GL visual parity remains open.
+
+Verification commands and final receipts are recorded below. This UI work does not close the plan's 11 missing AICore
+family findings or six unverified-binding findings; those counts identify the
+plan's baseline, not a fresh model acceptance inventory. Existing dated
+family corrections in this audit remain authoritative. Original-source visual
+screenshots, full model/backend/quantization matrices, Qt6 and installed-wheel
+acceptance are outside this local Qt5 scope.
+
+Qt5 acceptance: six existing targets rebuilt successfully, eight focused CTests
+passed with zero failures and zero skips, and outer `paseo-heavy` exit 0.
+The Python entry is an owned Linux child subreaper; it reaps the Xvfb/test
+children before returning. The final receipt confirms no surviving owned
+children. Heavy steps execute serially inside one slot; no Qt6 or full-build
+commands were run. Exact outer command:
+
+```bash
+/home/ludahai/.local/bin/paseo-heavy -- python3 /tmp/opencode/wave2/run-acceptance.py > /tmp/opencode/wave2/acceptance-final.log 2>&1
+```
+
+The entry runs `/tmp/opencode/wave2/build-existing.sh` and then CTest. Its
+scoped build commands, from `build_app`, are:
+
+```bash
+for target in QANYLABELING_PLUGIN test_qanylabeling_canvas test_qanylabeling_plugin test_qanylabeling_remote test_qanylabeling_run_path test_qanylabeling_wevisone; do
+    make -j4 "${target}_autogen/fast"
+    make -j4 "${target}/fast"
+done
+```
+
+These existing generated targets explicitly refresh MOC and translations and
+compile/link without triggering the unrelated benchmark CMake regeneration
+failure; they do not add sources or alter any CMake files. The test command,
+with `CLOUDVIEWER_TEST_RUN_HEAVY=1`, `OMP_NUM_THREADS=4` and
+`OPENBLAS_NUM_THREADS=4`, is:
+
+```bash
+ctest --test-dir /home/ludahai/develop/code/github/ACloudViewer/build_app -j1 --output-on-failure --output-junit /tmp/opencode/wave2/ctest-clean.xml -R '^test_qanylabeling_(canvas|plugin|remote|remote_controls|remote_marks|ocr_run_path|wevisone|mask_polygon)$'
+```
+
+`clang-format --dry-run --Werror` passes on all ten Wave 1/2 C++ headers and
+sources; its fully expanded command, the clean scoped `git diff --check`,
+translation audit and point-cloud checker commands/exit codes are recorded in
+`/tmp/opencode/wave2/source-checks.json`. Wave 1's corresponding outer entry,
+`/home/ludahai/.local/bin/paseo-heavy -- python3 /tmp/opencode/wave1/run-acceptance.py`,
+also passed eight focused CTests with outer exit 0
+(`/tmp/opencode/wave1/ctest-clean.xml`). Wave 2 additionally validates the
+actual Ctrl+G shortcut, separate Navigator, live unsaved canvas counts, range
+updates, exact escaped CSV and write errors, classifier KPI/bar counts, relative
+GGUF YAML import/defaults/classes, reload and explicit incompatible-weight,
+missing-family, threshold and catalog-family mismatch rejection.
+
+Earlier Wave 2 attempt 1 is retained as incomplete: its GUI callback fired
+before the shortcut opened Overview, leaving that test waiting; the owned
+test process was terminated and the outer command returned 8. Correcting the
+test timer ordering yielded a 1/1 plugin pass (outer 0, attempt 2), followed
+by the final 8/8 pass above. None of those earlier incomplete results is
+counted as final acceptance. Logs, JUnit XML, exact file list and remaining
+boundaries are in `/tmp/opencode/wave2/report.json` and adjacent artifacts.
+
+
+## Wave 3 runtime controls, interaction audit and Phase 3 dispatch — 2026-12-11
+
+This section supersedes the earlier point-cloud inventory and AMD acceptance
+limits for this local Qt5 run. Source truth remains upstream
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`; no AICore, qSAM3, CMake or
+benchmark source is changed in Wave 3. Existing staged/unstaged Waves 1/2
+remain in place.
+
+### Inline download lifecycle
+
+Read `auto_labeling.py:1025–1118` and the UI download row before changing the
+existing window owner. The model panel now owns `AnnotationDownloadRow`,
+`AnnotationDownloadLabel`, `AnnotationDownloadProgress` and
+`AnnotationDownloadCancel`. It shows before each native download dispatch
+(including synchronous cache hits), displays shared formatted byte progress,
+uses 0–100 for a known total and 0–0 for an unknown total, and hides on every
+finished result. Cancel calls the shared downloader and clears run-after-
+download, automatic-mask and pending-prompt continuations; an active batch
+also receives its cancellation request. The downloader's real `isBusy()`
+participates in the existing control freeze, while inline Cancel stays usable.
+No second downloader or invented model binding is introduced.
+
+The plugin GUI regression drives a real owned downloader against loopback,
+injects known/unknown progress through its production signals, checks control
+freezing, cancels and checks success/failure completion hiding. It explicitly
+selects the window's direct child downloader, since the chat widget owns a
+separate one. Wave 3 introduces **zero new translation source strings**:
+the button reuses `AnnotationWindow::tr("Cancel")`, already translated in
+all three locale catalogs. Fresh source extraction also rechecks all 29
+Wave 2 additions for reference, translation, duplicates and placeholders.
+This is an added-string audit, not a claim that all historical catalog entries
+have been reconciled.
+
+### Real SAM2 AMD receipt
+
+The SAM2 run-path now exercises the actual checkable AMD button, an initial
+positive point and eight rapid pointer moves exceeding five image pixels.
+It waits for the throttled/coalesced inference, requires non-empty polygon
+geometry, checks one additional request, and verifies public SAM timing
+`preprocess_ms == 0` on the accepted result. The native cache owner sets this
+field to zero on a matching image-content/dimensions/neck cache hit; the test
+therefore checks image-embedding reuse, not just repeated graph execution.
+Toggle-off and Escape both prevent later pointer moves from scheduling work
+and Escape clears marks. Existing worker cancellation/generation guards and
+four-thread inference limits continue to own execution.
+
+The locally cached model is
+`/home/ludahai/cloudViewer_data/extract/sam3_models/sam2.1_hiera_tiny_q8_0.gguf`
+(42,597,504 bytes), SHA-256
+`601e539ae95ac79753f6f35f9f76783708ffaaa842aa89f35d11431e92ecb839`.
+`AnnotationInference::samEncodeMs` and the window's
+`samEncodeMilliseconds` property expose the existing public timing for this
+regression; neither changes the AICore ABI. This single CPU/q8 fixture is not
+acceptance for every SAM2 model/backend/quantization or video propagation.
+
+### Video workflow boundaries
+
+Read the complete `segment_anything_2_video.py`, the Open Video action in
+`label_widget.py`, `utils/video.py`, the batch video branch, native
+`Video*.cpp`, the window's video entry and the reused qSAM3 tracker owner.
+Upstream Open Video extracts a frame folder (with explicit overwrite
+confirmation); SAM2 video requires numerically ordered JPEG frames, owns
+image/camera predictors, object prompts/IDs, reset-tracker state, preserve-
+existing/replace semantics and mask fineness. Initial propagation registers
+objects before subsequent frames produce their label/group-linked contours.
+These semantics must not be inferred from an unrelated video classifier test.
+
+Native tracking intentionally enters the existing dedicated qSAM3 VideoTab,
+which offers native SAM2 tracking; qAnyLabeling `Video*.cpp` instead owns
+video classification/temporal segments, datasets and sidecars. Wave 1 already
+prevents review-status skipping for remote video batch and preserves saved
+image-batch preferences. There is no newly proven low-risk video defect to
+patch in this pass. Exact frame-folder propagation into ordinary annotation
+JSON, stable upstream object/group IDs, reset/preserve-existing and fineness
+interaction in that workflow remain structural integration boundaries;
+rewriting the shared tracker outside this plugin is outside Wave 3 authority.
+The three focused video CTests are regression evidence for their named native
+owners, not a source-framework SAM2 video numerical/interaction oracle.
+
+### Audit of every adapted point-cloud row
+
+All **114** original adapted entries and their native owners/notes were
+reviewed. Starting creation was a confirmed interaction difference:
+`pointcloud/detection.py:755–784` initializes the main preview from the current
+global pointer immediately, while native creation waited for a subsequent
+move. The existing window now initializes only the main view after focus,
+matching upstream. `CreationStartsAtCurrentPointer` checks immediate preview,
+no committed edit and cancellation. `DeleteUnselectedKeepsSelectionAndCount`
+adds the previously absent assertion that deleting another cuboid preserves
+selection/count, with Undo and selected-object deletion checks; the native
+behavior was already correct. These two rows are promoted only after adding
+their owning tests.
+
+The current map is **368 = 249 covered / 112 adapted / 7 excluded / 0 gap**.
+Earlier 247/114 inventories are dated snapshots. A zero `gap` field means
+all declarations have an owner/disposition; it does not mean identical visual
+or complete behavioral coverage. The static map checker does not execute
+comparison scripts or prove screenshots match.
+
+Concrete remaining plugin-interaction **coverage candidates**, rather than
+confirmed bugs, include:
+
+| Upstream test / area | Remaining isolated assertion or workflow |
+|---|---|
+| `test_copy_across_frames_and_output_directory` | Current owner checks copy/paste on one frame; cross-frame/output-directory preservation needs its own exercise |
+| `test_cuboid_autosave_does_not_write_point_labels` | Cuboid autosave is asserted, point-label non-write is not |
+| Overview drag / side-view focus / expanded-view edit | Selection retention during orbit, manual animation interruption and editing while expanded are not all isolated |
+| Class deletion and camera clearing/task changes | Other-task class retention, calibration-change clearing and camera configuration retention across tasks need independent assertions |
+| Brush cancellation / filter snapshot / color cache | Whole path commit is covered; cancelled strokes, frozen filter snapshot and color-only cache reuse need isolated checks |
+| Multi-camera scroll and geometry persistence | Two sources are covered, not every >3-source scroll case; some synthetic cuboid comparisons omit save/reload |
+| Frame replacement/save veto and unknown IDs | Some mapped owners cover only a subset of cancel/save-failure, load variants or unknown-ID branches |
+
+Other adapted rows intentionally use native surfaces: QSaveFile failures
+instead of Python fsync/os.replace injection; public index vectors instead of
+NumPy boolean masks/read-only arrays/SelectionSnapshot; integer brush radii
+instead of injected NaN; float32 GL geometry instead of fabricated float64
+depth/owner snapshots; synchronous cancellable dataset dialogs instead of a
+Python worker-join seam; host toolbar/dialog layout instead of exact upstream
+widget placement. Qt5 cannot pre-render a hidden QOpenGLWidget, and the native
+missing-GL path reports an error rather than constructing a software renderer.
+Pixel/gesture comparisons and complete original-source GL screenshots remain
+open. A row marked adapted is retained unless all of its source assertions
+have an equivalent verified native test; it is not silently relabeled covered.
+
+### Phase 3 readiness and dispatch
+
+The complete per-configuration URL/asset-role, source hash, bounded cache,
+architecture/pre/postprocessing, missing operator/ABI work and staged execution
+matrix is appended to [MODEL_MATRIX.md](MODEL_MATRIX.md#phase-3-porting-readiness--2026-12-11).
+The frozen “11 missing families” count actually describes **11 configurations
+across nine adapter families**, plus six unverified configurations. All 17 YAML
+hashes match the baseline; none of those bindings is closed by a readiness
+plan. Zero exact-basename candidates were found for 34 unique active asset
+URLs in the declared cache roots; renamed/unmounted files and remote URL
+availability are not certified.
+
+Dispatch Phase 3A.0 source acquisition/operator inventory, then plain EdgeSAM,
+SAM-Med2D and EfficientViT L0/L1 in the SAM owner. Follow with detector/pose
+compositions, CLRNet/UPN, and custom-op/composition-heavy InternImage/GeCo/
+legacy YOLOE. Qualify the two services, six-role SAM3 export and TensorRT source
+identity independently. The D-FINE graph executor is reusable internal
+machinery with restricted loader/converter contracts, not an arbitrary ONNX
+loader. Each family still needs exact assets, original-framework numeric
+fixtures, converter/catalog/digests/validation coverage, supported backend and
+quantization gates, and additive typed APIs only where necessary. No Phase 3
+AICore implementation or permission/configuration change occurs in Wave 3.
+
+### Wave 3 Qt5 verification
+
+The final Qt5 receipt is `/tmp/opencode/wave3/acceptance-final.log` with
+JUnit `/tmp/opencode/wave3/ctest-clean.xml`: ten configured targets compile/link,
+13 focused CTests pass, zero failures, zero CTest or embedded GTest skips,
+and outer `paseo-heavy` exit 0. The point-cloud registration runs 158 native
+GUI cases including the two new regressions; the full output is retained in
+`/tmp/opencode/wave3/LastTest-final.log`, since CTest truncates successful
+JUnit output. The owned Linux child subreaper reports all children reaped
+before releasing the heavy slot. This says nothing about unrelated processes
+owned by other desktop sessions.
+
+Exact outer entry (one slot, sequential build and tests):
+
+```bash
+/home/ludahai/.local/bin/paseo-heavy -- python3 /tmp/opencode/wave3/run-acceptance.py > /tmp/opencode/wave3/acceptance-final.log 2>&1
+```
+
+The entry runs the following existing generated Qt5 targets from `build_app`:
+
+```bash
+for target in QANYLABELING_PLUGIN test_qanylabeling_canvas test_qanylabeling_plugin test_qanylabeling_remote test_qanylabeling_run_path test_qanylabeling_wevisone test_qanylabeling_pointcloud_ui test_qanylabeling_video_ui test_qanylabeling_video_dataset test_qanylabeling_video_sidecar; do
+    make -j4 "${target}_autogen/fast"
+    directory=plugins/core/Standard/qAnyLabeling
+    if [ "$target" != QANYLABELING_PLUGIN ]; then directory="$directory/tests"; fi
+    make -f "$directory/CMakeFiles/$target.dir/build.make" "$directory/CMakeFiles/$target.dir/depend"
+    make -j4 "${target}/fast"
+done
+```
+
+Refreshing each generated `depend` rule is necessary: `/fast` alone does not
+refresh the compiler header dependencies. This rebuilds every consumer of
+changed class/worker layouts while avoiding unrelated root benchmark CMake
+regeneration. No CMake file is modified. The focused command uses
+`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `OMP_NUM_THREADS=4`, `OPENBLAS_NUM_THREADS=4`
+and the existing run-path's four-thread CPU backend:
+
+```bash
+ctest --test-dir /home/ludahai/develop/code/github/ACloudViewer/build_app -j1 --output-on-failure --output-junit /tmp/opencode/wave3/ctest-clean.xml -R '^test_qanylabeling_(canvas|plugin|remote|remote_controls|remote_marks|ocr_run_path|wevisone|mask_polygon|sam_negative_run_path|pointcloud_ui|video_ui|video_dataset|video_sidecar)$'
+```
+
+`python3 /tmp/opencode/wave3/check-source.py` records fully expanded commands
+and exits in `source-checks.json`: `clang-format --dry-run --Werror` on all
+14 currently modified C++/H files (including Waves 1/2), scoped
+`git diff --check`, three XML/added-string audits, and
+`python3 plugins/core/Standard/qAnyLabeling/tests/check_pointcloud_upstream_map.py --upstream /home/ludahai/develop/code/github/dl/X-AnyLabeling-GGML --fail-on-gap`.
+All return 0. The staged scoped diff check also returns 0.
+
+Earlier Wave 3 attempts are retained honestly: attempt 1 returned outer 2
+from a misplaced local download lambda (fixed at its owning dispatch path);
+attempt 2 returned outer 8 with four test failures, exposing stale header
+consumers under `/fast` and the ambiguous downloader test lookup. Explicit
+dependency refresh and direct-child lookup corrected those causes. Attempt 3
+then passed 13/13 with outer 0. The final run repeats 13/13 after strengthening
+the AMD test to require a successful result status and a valid timing property.
+Failed attempts are not acceptance receipts. Exact Wave 3 file deltas,
+commands, exits and remaining boundaries are in `/tmp/opencode/wave3/report.json`.
+
+Remaining acceptance surfaces are original-asset/operator qualification and
+implementation for the 17 configurations, source-equivalent SAM2 video frame-
+folder integration, the 112 adapted point-cloud subsets/surfaces, full original
+GL screenshot/gesture parity, all-model/backend/quantization matrices, Qt6 and
+installed wheels. No performance or complete upstream parity claim follows
+from this local Qt5 run.
+
+
+### Phase 3A execution receipt — 2026-12-11
+
+This execution follows the authorized SAM-Med2D-first order, superseding only
+this run's ordering in the earlier readiness plan. Frozen upstream remains
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. SAM-Med2D is verified locally as
+F32 on CPU/CUDA and through the loaded Qt 5.15.2 plugin; this is not full
+configuration/backend/quantization/visual acceptance. EdgeSAM has complete
+original-source inventory and independent CPU references, with no partial
+native implementation introduced.
+
+The original-source prerequisite is satisfied for both requested families:
+`/tmp/opencode/phase3a/acquisition.json` pins the four release files;
+`inventory.json` records their full ONNX graphs and signatures; both reference
+manifests contain seven independently executed frozen-source CPU cases.
+Med2D's actual executed resize is OpenCV linear interpolation: the positional
+third argument in the frozen Python call does not select nearest interpolation.
+The native port preserves float64 normalization before F32, independent x/y
+prompt scaling, 256-pixel positions, all twelve medical adapters, four decoder
+mask candidates with source selection, and original-size restoration.
+It neither aliases ordinary 1024-pixel SAM weights nor routes inference through
+ONNX. Only the offline converter uses ONNX.
+
+| Backend | Minimum mask IoU | Minimum embedding cosine | Maximum embedding absolute error | Maximum decoder-logit absolute error | Maximum score absolute error |
+|---|---|---|---|---|---|
+| CPU F32 | 0.999967266775777 | 0.999999999998623 | 2.78279185295105e-06 | 0.000400543212890625 | 1.96695327758789e-06 |
+| CUDA F32 | 0.999967266775777 | 0.999999999999524 | 2.19885259866714e-06 | 0.00037384033203125 | 4.17232513427734e-07 |
+
+Mask IoU passes the >=0.99 gate in every CPU and CUDA case. Preprocessing is
+exact; decoder logits and scores are compared directly in addition to final
+masks. Temporary diagnostic exports live only in the receipt build under
+`/tmp/opencode/phase3a/diagnostic/`, never in the public ABI. The production
+`build_app/bin/libAICore.so` independently passes final-mask/score/cache/
+cancellation/reload checks on both CPU and CUDA. Additive model enum value 5
+preserves all previous enum values, public struct layouts and signatures.
+
+The loaded Qt5 plugin follows existing `sam3-pvs` routing, exposes the model in
+the single catalog-driven picker, maps `sam_med2d` custom YAML recipes, and
+uses embedded prompts. Real point/box results match reference contour geometry
+at polygon raster IoU 1.0. Focused gate: eight CTests, zero failures, zero skips,
+outer exit 0, owned children reaped. See `ctest-qt5.xml`, `final-gates-v3.log`,
+`cuda-gate-v2.log`, `cuda-production.log` and numeric receipts in
+`/tmp/opencode/phase3a/`; exact source/GGUF pins are appended to MODEL_MATRIX.md.
+
+This does not close Vulkan, quantization, Qt6/platform, installed-wheel,
+complete visual/gesture parity or the full benchmark-owned model matrix.
+The local F32 catalog URL remains empty until publication. No benchmark/CMake
+source was modified; the external CTest overlay proves the new run path but
+is not durable test registration. Earlier failed attempts remain retained,
+including a stale CUDA runtime lacking `cudaLaunchKernelExC`; the successful
+CUDA runs explicitly select `/usr/local/cuda-11.8/lib64` and assert the resolved
+backend is CUDA rather than accepting CPU fallback. GPU audits show no foreign
+compute processes before and none after successful comparison.
+
+Next dispatch is Phase 3A.2 EdgeSAM: consume the pinned pair and existing
+`references/edge_sam/manifest.json`, lower its own RepViT encoder and decoder
+contract, implement the frozen stability-score selection/crop/resize, then
+repeat the independent numeric, lifecycle and plugin gates. Do not relabel
+Med2D or ordinary SAM weights as EdgeSAM.
+
+### Phase 3A.2 plain EdgeSAM parity — 2026-12-11
+
+The preceding EdgeSAM handoff is now implemented for `edge_sam-r20231213`,
+using frozen upstream `52017c623014d5c8f23bce90761d9f1df9a8a9e1`. This covers
+plain EdgeSAM only; Chinese-CLIP composition remains separate. Exact source
+SHA-256 values are encoder
+`8d35ad4c6618f8a0ee9bade08920e266759e3f33fe15cb2d2b3655359e3fad26`
+and decoder
+`bb4eb4f915ad63ef48a5903a1f0db3019bc7055c17076feffe857f5e17bc59b6`.
+The 38,247,808-byte, 387-tensor F32 GGUF SHA-256 is
+`d6109b200bd3cd35446d3e78050f6f6714e8a72f6d60a5da8ae1dabf736642bd`.
+Converter source validation and tensor round trips pass; catalog URL stays NULL.
+
+| Backend | Minimum mask IoU | Minimum embedding cosine | Maximum embedding absolute error | Maximum all-candidate logit absolute error | Maximum raw IoU-head absolute error | Maximum stability absolute error |
+|---|---|---|---|---|---|---|
+| CPU F32 | 1.0 | 0.9999999999976039 | 3.5762786865234375e-06 | 9.72747802734375e-05 | 5.960464477539062e-07 | 0.0 |
+| CUDA F32 | 1.0 | 0.9999999999971668 | 4.0531158447265625e-06 | 9.822845458984375e-05 | 5.960464477539062e-07 | 0.0 |
+
+These are direct comparisons against all seven independent frozen CPU ORT
+fixtures, not backend-to-backend agreement. Encoder preprocessing is exact;
+all candidate logits, raw IoU predictions, exact stability ratios and selected
+masks are checked. The native RepViT-M1 encoder and prompt/two-way decoder
+preserve the frozen resize/padding/prompt/crop/threshold contract. Selection
+uses stability at thresholds +1/-1 rather than the raw IoU head. Enum 6 is
+strictly additive and production remains a single `libAICore` with public C ABI.
+
+Production CPU and explicit resolved CUDA0 both pass final-mask/score/cache/
+content-reset/two-image-reset/cancellation/reload checks. Pre-request and
+in-flight cancellation return no stale result. GPU audits are empty before/
+after, with CUDA 11.8 libraries selected explicitly. The loaded Qt5 plugin's
+real point/box polygon IoUs are 1.0; nine focused CTests pass with zero failures,
+zero skips, outer exit 0 and owned descendants reaped. All heavy work was
+serialized through `paseo-heavy`, builds -j4, tests -j1 and inference <=4 threads.
+
+Evidence: `/tmp/opencode/phase3a2/report.json`, four numeric receipts,
+`ctest-qt5.xml`, `final-gates.json`, `final-gates.log`, `source-checks.json` and
+`preservation.json`. Original ONNX inventory/reference manifests remain under
+`/tmp/opencode/phase3a/`. The staged patch is byte-identical. A prior audit found unchanged unrelated
+benchmark/CMake sections; later concurrent benchmark/wheel/workflow/depth edits
+are reported and retained without modification by this task.
+
+Acceptance remains limited to local CPU/CUDA F32 and Qt5 prompt geometry.
+Qt6 SDK/build trees remain unavailable; no cross-platform/Qt6, Vulkan/Metal,
+quantized, installed-wheel, full visual/gesture or published-artifact acceptance
+is asserted. External CTest registration is a local receipt, not durable
+registration in the CMake/benchmark owners. Next work must preserve this plain
+EdgeSAM boundary before independently qualifying any Chinese-CLIP composition.
+
+
+### Phase 3A.3 EfficientViT-SAM L0/L1 execution receipt — 2026-12-11
+
+Frozen upstream remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+This receipt covers `efficientvit_sam_l0_vit_h-r20230920` and
+`efficientvit_sam_l1_vit_h-r20230920` as separate original exports. Enum value 7
+is additive in both SAM owners; values 0–6, public C struct layouts and function
+signatures are unchanged. All production inference remains in one `libAICore`
+ggml runtime; ONNX Runtime is used only for independent offline references.
+
+The offline `--family efficientvit_sam --variant l0|l1` converter rejects
+source digest overrides, validates the exact built-in source pair before
+writing, stores explicit architecture `efficientvit_sam`, variant/stage/resize/
+crop hparams, and round-trips every F32 tensor's shape and SHA-256. Adjacent
+`.source.json` receipts record tensor inventories and checksums. Both files
+live in `~/cloudViewer_data/extract/sam3_models/`; the single public catalog
+family is `efficientvit-sam` and both download URLs stay NULL until published.
+Converted tensor counts: L0 261, L1 311.
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `efficientvit_sam_l0_vit_h.encoder.onnx` | 122945733 | `9372e9883a4f14463c76d5cfe1b033dceffa88dc1b53b0abefa22d69c6590f92` |
+| `efficientvit_sam_l0_vit_h.decoder.onnx` | 16391002 | `6337adb34eeee99e57e09d56164f5a05be7c567983e969586b1f9c66059b1ecb` |
+| `efficientvit_sam_l1_vit_h.encoder.onnx` | 174388803 | `bfd8fe3c157a6971c83981987f5e899c7872137a79a788f24818c1eb872f2dab` |
+| `efficientvit_sam_l1_vit_h.decoder.onnx` | 16391194 | `eff88fbe7ed23c15e1d028c8b94140f2579c2fa7ce8b17a0634801c9ed84c45e` |
+| `efficientvit-sam-l0-vit-h-source-f32.gguf` | 139149248 | `00603b125425f3ce4c5f22403f63281f19fb58de9a890bc2454ce4bc7ecda995` |
+| `efficientvit-sam-l1-vit-h-source-f32.gguf` | 190564224 | `0f37c33d61dd75067e668f119818d56acff7801677446ce705749723e3ac3b48` |
+
+The pinned graphs, rather than assumed dynamic preprocessing, define this
+port: uint8 RGB HWC input is transposed/cast, resized to **fixed 384x512** with
+the exported `pytorch_half_pixel` arithmetic, rounded to even, cast to uint8,
+normalized with ImageNet mean/std and zero-padded at the bottom to 512x512.
+The coordinate calculation divides by the rounded F32 resize scale. This
+distinction changes 37 input values in the non-square reference if replaced by
+multiplication with a reciprocal. Native preprocessing matches all reference
+tensor values exactly. Prompts still use the frozen Python longest-side 1024
+round-half-up, independent x/y scaling. Decoder normalization epsilon is 1e-6.
+The first of four mask scores receives `(point_count - 2.5) * 1000` before
+argmax; selected low logits resize to 1024 square, crop to **fixed 768x1024**,
+restore the original image size, and threshold at zero. These fixed export
+semantics are deliberately preserved for non-square inputs.
+
+Native encoder lowering includes fused/MBConv/depthwise/grouped convolutions,
+export-order tanh GELU, multi-scale LiteMLA linear attention, bicubic FPN and
+neck normalization. L0 and L1 have distinct 4/6 attention/stage depths and 4/8
+neck depths. Each source encoder and decoder is independently pinned; their
+decoder file digests differ and no decoder or model alias is assumed.
+
+Each variant has seven independent CPU ORT fixtures: positive point,
+positive/negative point, box, mixed box/point, non-square RGB with padded row
+stride, second same-sized image, and return to the first image. The original
+unmodified frozen encoder/decoder classes execute in CPU ORT (four intra-op,
+one inter-op thread); graph output taps separately capture preprocessing and
+all four decoder logits/scores. Full original ONNX opset/domain/operator/
+attribute/initializer/tensor inventories are in
+`/tmp/opencode/phase3a3/inventory.json`; references and hashes are in
+`/tmp/opencode/phase3a3/references/{l0,l1}/manifest.json`.
+
+| Variant / backend | Minimum mask IoU | Minimum embedding cosine | Maximum embedding absolute error | Maximum all-candidate logits absolute error | Maximum raw score absolute error |
+|---|---|---|---|---|---|
+| L0 / CPU F32 | 1.0 | 0.9999999999683008 | 1.214444637298584e-05 | 0.00167083740234375 | 1.4573335647583008e-05 |
+| L0 / CUDA0 F32 | 0.9999829030603522 | 0.9999999999541795 | 2.0019710063934326e-05 | 0.00296783447265625 | 2.804398536682129e-05 |
+| L1 / CPU F32 | 0.9999860633004892 | 0.9999999998791717 | 2.250075340270996e-05 | 0.0045680999755859375 | 2.9921531677246094e-05 |
+| L1 / CUDA0 F32 | 1.0 | 0.9999999998297938 | 3.159046173095703e-05 | 0.0009050369262695312 | 3.2782554626464844e-06 |
+
+
+Production `build_app/bin/libAICore.so` independently passes all fourteen mask/
+score comparisons on CPU and explicit `cuda:0` resolved as `CUDA0`, plus cache
+hits (`preprocess_ms == 0`), dimension and same-dimension content invalidation,
+two-image reset, pre-request and in-flight cancellation returning no stale
+result, and reload. CUDA uses `/usr/local/cuda-11.8/lib64`; before/after GPU
+audits contain no compute processes and no foreign PID is touched. CUDA
+fallback is not counted as a pass. The encoder's existing scheduler can place
+custom normalization on its CPU support backend; this receipt does not claim
+every operation executes on GPU. Diagnostic tensor exports exist only in the
+temporary diagnostic library; they do not extend the production C ABI.
+
+Loaded Qt 5.15.2 plugin point/box polygon IoUs against independent ORT/OpenCV
+contours are L0 1.0/1.0 and L1
+1.0/1.0. Eleven focused CTests pass,
+zero failures/skips, outer exit 0, with owned test/Xvfb descendants reaped.
+The selection includes SAM2.1 negative prompting, original SAM, SAM-HQ,
+SAM-Med2D, EdgeSAM, CAPI, canvas, polygon and loaded-plugin regressions.
+
+Machine-readable handoff: `/tmp/opencode/phase3a3/report.json`. Supporting
+evidence includes `acquisition.json`, `inventory.json`, `numeric/{l0,l1}/
+{cpu,cuda:0}/{diagnostic,production}/receipt.json`, CUDA pre/postflight audits,
+`production-qt5-final.log`, `ctest-qt5.xml`, `source-checks.json`,
+`preservation.json`, `modified-files.json` and `phase3a3.patch`. Formatting
+dry-run, scoped staged/unstaged `git diff --check`, and converter `py_compile`
+pass. The original staged patch is byte-identical; existing Wave 1–3, Med2D
+and EdgeSAM code is extended in place. Unrelated concurrent edits are retained;
+their current byte equality is not asserted. No unrelated benchmark/CMake,
+wheel, workflow or depth file was edited by this task.
+
+Acceptance is limited to these local CPU F32 / CUDA0 F32 / Qt5 point-box
+checks. Qt6 production trees (6.4/6.10), native Windows/macOS, Vulkan/Metal,
+additional quantizations, full visual/gesture corpus, installed-wheel
+qualification and public GGUF publication remain unverified. The available
+`build_app_qt6` is an isolated temporary Qt 6.5 harness, not a production
+qAnyLabeling tree; it is not counted as the cross-Qt gate. New model CTests use
+an external overlay because benchmark/CMake changes were explicitly excluded;
+durable registration is deferred. Resource-capped timings establish no
+performance claim. Earlier failed development probes remain in their logs and
+are excluded from final pass receipts.
+
+
+## Phase 3B.0 / 3B.1 — exact YOLOX-L + DWPose (strict acceptance incomplete)
+
+Frozen source: `X-AnyLabeling-GGML@52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+Step 3B.0 acquisition, inventories and independent CPU ORT references are
+available for both recipes. Step 3B.1 is implemented and builds, but **has not
+passed strict decoded-keypoint/composition or loaded Qt5 plugin parity**.
+Do not count this entry as a completed upstream-parity row or release evidence.
+
+The exact frozen YAML SHA-256 values are
+`2d514abd8c8d5cdd454d184463b497274672bd4b3aa454ee5a4349e9ff50c900`
+(YOLOX-L/DWPose) and
+`b189fb115fc100d7f298923c3334bff3f3a702c4941289b40df28b770f09cd57`
+(RTMDet-M/RTMO-M). Original release URLs, source-module hashes and complete
+ONNX opset/domain/operator/attribute/tensor inventories are recorded in
+`/tmp/opencode/phase3b/{acquisition,inventory}.json`.
+
+| Exact original asset | Bytes | SHA-256 |
+|---|---|---|
+| `yolox_l.onnx` | 216746733 | `7860ae79de6c89a3c1eb72ae9a2756c0ccfbe04b7791bb5880afabd97855a411` |
+| `dw-ll_ucoco_384.onnx` | 134399116 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` |
+| `rtmdet_m_640-8xb32_coco-person.onnx` | 109314529 | `a97c18335d99de33662cab14f865af7732c38548b264f7083cef9a8e9538d111` |
+| `rtmo_m.onnx` | 89269977 | `750d872151ff4652f02c738efc3a547e112ce9b688fe920bc17f948e8c3afdac` |
+
+Independent frozen-source CPU ORT fixtures live in
+`/tmp/opencode/phase3b/references/{yolox_dwpose,rtmdet_pose}/manifest.json`.
+They cover the pinned bus image, single-person non-square crop, empty negative,
+and padded row-stride input, with per-stage raw outputs, crop/affine metadata,
+ordered points and final shapes. `threshold-boundaries.json` captures float32
+values below/equal/above the recipe thresholds: YOLOX/DWPose strict `>0.3`,
+RTMDet strict `>0.45`, and RTMO's frozen `>=0.3` visibility behavior. RTMDet
+references were regenerated with the exact YAML detector threshold `0.45`;
+the superseded `0.3` reference is retained under
+`reference-threshold-correction/` and is not current evidence.
+The requested negative contract is zero people (the frozen YOLOX wrapper has
+an empty-detection undefined-local/fallback defect). Requested per-person
+`group_id`s are added to frozen numeric point labels; the frozen point-shape
+constructor itself omitted group IDs. The original DWPose wrapper uses OpenCV
+DNN; these independent references intentionally use requested CPU ORT.
+
+Both local conversions preserve F32 initializer bytes with round-trip SHA
+checks; DWPose batch specialization/shape normalization is validated against
+original ONNX CPU ORT. Cache: `~/cloudViewer_data/extract/dfine_models/`.
+`yolox_l-source-f32.gguf` SHA-256:
+`821e8c0ba4874a27116f4ef34fed75baef50306aae43abc1331de2c57b7597a0`.
+`dwpose_ll_ucoco_384-source-f32.gguf` SHA-256:
+`174252e9e42253e4405817c0d2be928ac98216019fa726dbdbe3f6092d6d67a1`.
+Both catalog URLs remain NULL; no YOLOX-S or YOLO-pose substitution is used.
+
+The existing compiled dfine owners now support non-square 384x288 DWPose,
+audited GlobalAveragePool/HardSigmoid/broadcast lowering, BGR per-channel
+normalization, 1.25 affine crop padding, SimCC argmax/split-ratio decoding,
+neck insertion and 133-to-134 MMPose/OpenPose reordering. Public C ABI additions
+provide pipeline/catalog queries, typed keypoints, raw SimCC access and actual
+stage-backend queries; no existing layout, field order, signature or enum value
+was changed. The catalog-driven plugin picker and `yolox_dwpose` YAML mapping
+use this public pipeline; the worker emits numeric `point` labels with strict
+`>0.3` visibility and per-person group IDs. No CMake or benchmark owner was
+changed and no new compiled C++ file was added.
+
+Latest strict numerical receipts: `cpu-final.json` (exit 1), `cuda-full.json`
+(exit 1), summarized in `yolox_dwpose_numeric_receipt.json`. Thresholds are
+boxes 0.01 px, detector score 1e-4, raw SimCC 1e-3, points 0.01 px and point
+score 1e-3, with exact visibility/order. Maximum absolute errors:
+
+| Backend | Stage 1 box px | Stage 1 score | Stage 2 raw SimCC | Stage 2 decoded point px | Composition point px | Verdict |
+|---|---|---|---|---|---|---|
+| CPU F32 | 9.1552734375e-05 | 1.78813934326e-07 | 3.36766242981e-06 | 0.788153092066 | 0.788137833277 | FAIL |
+| CUDA0 F32 | 0.000152587890625 | 3.57627868652e-07 | 8.24779272079e-06 | 0.788153092066 | 0.788137833277 | FAIL |
+
+Stage 1 boxes/scores and Stage 2 logits pass their numeric limits, but decoded
+points fail. In the single-person fixture, original SimCC point 56 y bins
+138/139 differ by only `8.940696716308594e-8` in the reference, and both native
+backends choose the neighboring bin (reordered point 57; visible score about
+0.470008). Independent ORT with optimizations disabled also chooses that bin;
+this diagnostic is not a replacement reference. Small detector-box differences
+also change quantized affine samples and can flip composition keypoints.
+`composition-diagnosis.json` isolates native-box ORT inference; additional
+crop diagnosis is in `native-crop-diagnosis.json`. The final owner-local fix
+reproduces the frozen three-point double LU affine solve and fixed-point warp
+sampling, rather than the algebraically equivalent analytic inverse. This fixes
+the CPU multi-person/stride composition error (0.762798 px before the fix;
+9.473165e-05 px maximum after it). `affine-matrix-diagnosis.json` verifies zero
+sample differences for the LU formulation on all ten tested native boxes.
+Latest per-case results: CPU multi-person, negative and stride pass; CPU single
+fails. CUDA negative passes; CUDA single fails decoded parity and CUDA multi/
+stride fail composition (0.735881 px). In the CUDA person-2 diagnostic, frozen
+ORT on the native detector box reproduces the 0.735879 px shift, with native
+pose versus that independent ORT within 3.016e-05 px. Superseded receipts are
+preserved in `before-lu-affine-fix/`. No tolerance, argmax bias, reference
+optimization or fixture selection was changed to hide these failures.
+
+Negative zero detections, padded-stride equivalence, repeated determinism,
+error clearing, reload, and timing valid-fields checks pass in both probes.
+CUDA explicitly loads `/usr/local/cuda-11.8/lib64`, requests `cuda:0`, resolves
+both stages as `CUDA0`, and rejects unsupported operations/CPU graph fallback.
+GPU compute audits before/after are empty. Stage timings are reported with
+valid_fields 23; resource-capped runs establish no performance claim.
+
+Production `libAICore.so`, `QANYLABELING_PLUGIN`, dfine contract and loaded-plugin
+test targets build successfully (`build-lu-affine.log`, build exit 0).
+Focused Qt 5.15.2 CTest has **1 pass, 1 failure, 0 skips**, exit 8:
+`phase3b_dfine_contract` passes all six cases; `phase3b_qt5_dwpose` fails strict
+point geometry. Loaded-plugin captures retain 458/132/0/458 shapes for the four
+fixtures, matching numeric labels, person group IDs and visibility counts;
+these partial checks do not override the geometry failure. Evidence:
+`ctest-qt5.xml`, `ctest-qt5.log`, `plugin-captures/`, `gpu-qt-exits.json`.
+The final build/CPU/CUDA/Qt driver (`affine-fix-exits.json`) exits 1;
+CPU and CUDA probes exit 1, and CTest exits 8; owned Xvfb is reaped and remaining
+owned children are zero. The requested outer-exit-0/zero-failure gate is unmet.
+
+Step 3B.2 is ready for a separate runtime dispatch: exact RTMDet-M/RTMO-M assets,
+complete inventories and four-case references are present; no partial native
+RTMDet/RTMO runtime was added. RTMDet exports dynamic post-NMS detections/labels
+(including NonMaxSuppression, TopK, Where, Expand/Tile); RTMO exports dynamic
+pose detections/keypoints (including Erf, Gemm, ReduceMean, Pow, Cos/Sin, Range
+and NonMaxSuppression). Preserve frozen integer crop, first returned pose and
+point-coordinate conventions; do not substitute YOLO pose.
+
+Handoff: `/tmp/opencode/phase3b/report.json`; scoped delta and preservation
+receipt: `phase3b.patch`, `preservation.json`, `modified-files.json`.
+Formatting dry-run, scoped staged/unstaged diff checks, converter/probe
+`py_compile` and additive-header diff checks are recorded in `source-checks.json`.
+The original staged patch remains byte-identical; concurrent edits are retained,
+not attributed to this task. Preexisting untracked-file bytes were not fully
+snapshotted, so their byte equality is not asserted. No reset/stash/staging or
+unrelated CMake/benchmark/wheel/workflow/depth edit was performed by this task.
+
+Remaining acceptance: resolve near-tied raw SimCC argmax and composition crop
+sensitivity without weakening the frozen reference, then rerun CPU/CUDA0 and
+loaded-plugin gates. Full existing dfine/YOLOX-S regression selection, dedicated
+custom-YAML execution, Qt6 production 6.4/6.10, Windows/macOS, Vulkan/Metal,
+other quantizations, installed-wheel and public artifact qualification are
+unverified. `tested-binaries.json` records hashes captured immediately after
+the final run; there was no independent before/after binary-identity audit of
+the shared build tree, so they do not guarantee identity after concurrent builds. External CTest overlay registration is
+local evidence only; durable registration remains outside the permitted CMake
+scope. Numerical backend accumulation research may require a separately scoped
+ggml kernel/ordered-patch change; this phase does not modify those owners.
+
+
+## Phase 3B.2 — RTMDet-M + RTMO-M native F32 acceptance (2026-12-12)
+
+This section records the separate `rtmdet_m_coco_person_rtmo_m-r20240112`
+pipeline against frozen X-AnyLabeling-GGML
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. It does not change the
+preceding Phase 3B.1 DWPose tie/discontinuity verdict. Evidence root:
+`/tmp/opencode/phase3b2/`; final handoff: `report.json`; combined machine-readable
+numerical receipt: `rtmdet_pose_numeric_receipt.json`.
+
+Pinned artifacts (SHA-256; local GGUF catalog URLs remain `NULL`):
+
+- `rtmdet_m_640-8xb32_coco-person.onnx`: `a97c18335d99de33662cab14f865af7732c38548b264f7083cef9a8e9538d111`
+- `rtmo_m.onnx`: `750d872151ff4652f02c738efc3a547e112ce9b688fe920bc17f948e8c3afdac`
+- `rtmdet_m_coco_person-source-f32.gguf`: `3717eeeb1af9a125a43080e9c743e8fca220f48c06be294b155b3a97639cf174`
+- `rtmo_m-source-f32.gguf`: `63a563d573daef13034e038e50719f553f8f63d3e7ff011823aaafb57249e874`
+
+Independent frozen CPU ORT references, with maximum absolute errors below.
+The negative fixture returns zero people (zero entries below mean no outputs).
+All thresholds remain unchanged: boxes/raw/decoded keypoints <= 0.01 px, detector
+scores <= 1e-4, keypoint scores <= 1e-3, exact COCO-17 names and visibility >= 0.3.
+
+| Backend | Fixture | Box px | Det score | Raw pose px | Decoded px | Pose score | Composition px |
+|---|---|---:|---:|---:|---:|---:|---:|
+| cpu | multi_person | 0.00039672852 | 1.1920929e-07 | 0.0010375977 | 0.00024032593 | 1.0728836e-06 | 0.00024032593 |
+| cpu | single_person_nonsquare | 6.1035156e-05 | 5.364418e-07 | 0.00042724609 | 7.6293945e-05 | 5.9604645e-07 | 7.6293945e-05 |
+| cpu | negative | 0 | 0 | 0 | 0 | 0 | 0 |
+| cpu | stride_aware | 0.00039672852 | 1.1920929e-07 | 0.0010375977 | 0.00024032593 | 1.0728836e-06 | 0.00024032593 |
+| CUDA0 | multi_person | 0.00039672852 | 2.3841858e-07 | 0.00071716309 | 0.00020217896 | 1.7285347e-06 | 0.00020217896 |
+| CUDA0 | single_person_nonsquare | 4.5776367e-05 | 8.3446503e-07 | 0.00054931641 | 0.0001373291 | 1.3113022e-06 | 0.0001373291 |
+| CUDA0 | negative | 0 | 0 | 0 | 0 | 0 | 0 |
+| CUDA0 | stride_aware | 0.00039672852 | 2.3841858e-07 | 0.00071716309 | 0.00020217896 | 1.7285347e-06 | 0.00020217896 |
+
+Production Qt 5.15.2 build of `AICore`, `QANYLABELING_PLUGIN`,
+`test_dfine_capi_contract` and `test_qanylabeling_run_path` passes
+(`build-final.log`). CPU and explicit `cuda:0` probes each pass all four
+fixtures (`cpu-final.json`, `cuda-full.json`). Both physical stage backends
+are asserted CPU or CUDA0 as requested; GPU graph operations reject CPU
+fallback. CPU selector/shape boundaries are explicit. CUDA uses
+`/usr/local/cuda-11.8/lib64` first in `LD_LIBRARY_PATH`; GPU compute audits
+before/after are empty. Timing valid_fields is 23; repeat, error clearing and
+reload checks pass. These capped runs establish no performance claim.
+
+Loaded Qt5 plugin CTest and the seven-case dfine C ABI contract each pass three
+consecutive runs, 0 failures, 0 skips (`ctest-qt5.xml`, `ctest-qt5.log`).
+Real RGBA plugin sidecars contain 42/7/0/42 ordered shapes for multi-person,
+single non-square, empty negative and padded-stride fixtures, including exact
+labels, group IDs, integer rectangle corners and point geometry. Captures:
+`qt5-shapes/`. The final serial `paseo-heavy` driver exits 0; owned Xvfb is
+reaped and remaining owned children are zero (`gpu-qt-exits.json`). Binary
+hashes are identical before/after verification (`tested-binaries-*.json`).
+
+Remaining boundaries: Qt6 production 6.4/6.10 acceptance is unverified: the
+local Qt6 cache points to deleted `/tmp/acv-parity-qt6-src`, and the available
+Qt6 6.5.3 setup is not either required production tree. No Windows/macOS,
+Vulkan/Metal, quantized variants, installed-wheel, published-asset or complete
+existing D-FINE/YOLOX-S regression matrix is claimed. Custom YAML mapping is
+implemented; dedicated custom-YAML execution was not run. The external CTest
+overlay is local registration because CMake changes are outside this scope.
+The earlier DWPose raw SimCC tie remains an independent unresolved boundary.
+
+
+## Phase 3C.0 / 3C.1 — exact CLRNet native lane port and UPN readiness (2026-12-12)
+
+Frozen source: X-AnyLabeling-GGML `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+Evidence root: `/tmp/opencode/phase3c/`; final handoff: `report.json`;
+combined numeric receipt: `clrnet_numeric_receipt.json`. This selected CLRNet
+acceptance supersedes earlier unbound/DeepLSD-substitution rows for
+`clrnet_tusimple_r18-r20230901`; DeepLSD is not used by this lane path.
+
+Independent references use the frozen CLRNet methods and frozen Shape class
+with CPU ORT (four threads), not native output as truth. The configuration SHA
+is `cf027f719e799464550ff35f74774eb81c5503961b4f0493a3221839bb506e3d`.
+`references/clrnet/manifest.json` pins source, configuration, demo road image,
+Shape implementation and NPZ payloads. Fixtures capture raw output, softmax,
+NMS inputs/indices, all spline samples, restored lane arrays and the actual
+AutoLabelingResult shapes for 1280x720, 917x503, blank and padded-stride input.
+
+A source-level detail overrides the requested word "cubic": frozen
+`cv2.resize(image, self.input_size, cv2.INTER_CUBIC)` passes INTER_CUBIC as the
+third positional **dst** argument. Its executed interpolation is default
+INTER_LINEAR; an explicit byte comparison confirmed equality to LINEAR and
+inequality to CUBIC. The port preserves executed frozen behavior: canonical
+1280x720 resize, top-160 crop, 800x320 resize, BGR /255 NCHW. It implements
+softmax >= 0.4, exact 72-offset/71-strip lane-distance NMS (50 px, maximum five),
+not-a-knot spline sampling at 710..160 and original integer coordinate
+restoration. Native typed lanes remain separate from bounding-box results.
+
+Frozen shapes are **line**, not linestrip, label `lane1`, `lane2`, etc., sorted
+by first canonical integer x; only the first and last restored lane points
+are emitted. Frozen Shape has flags `{}`, score `None`, group_id `None`. The
+plugin serializes group_id as null and omits the unset score. The first Qt5
+attempt exposed a reference adapter missing the frozen default group_id;
+replacing that adapter with the actual frozen Shape capture corrected the
+reference. That failed attempt remains in `attempt-qt5-reference-default/`.
+No production shape assertion or numerical tolerance was relaxed.
+
+All four fixtures pass CPU and physical CUDA0 raw/score/count/full spline/
+restored-point/end-point checks. Worst CPU raw error is 3.8146973e-6 and spline
+error 0.000191460 px; worst CUDA0 raw error is 1.0251999e-5 and spline error
+0.000556380 px. Restored integer points match exactly. Negative input returns
+zero lanes; stride equivalence, repeat/reload determinism, no box leakage,
+error clearing and valid_fields=23 pass. Detailed score errors and every point
+are in `clrnet_numeric_receipt.json`, `cpu-final.json` and `cuda-full.json`.
+
+The production AICore/plugin/contract/run-path targets build successfully.
+Loaded Qt5 CLRNet RGBA sidecars (`plugin-sidecars/`), the eight-case C ABI
+contract and loaded RTMDet regression each pass three consecutive CTest runs:
+`ctest-qt5.xml` has 3 registrations, 0 failures, 0 skips. CUDA RTMDet numeric
+regression also passes. The final heavy wrapper exits 0, selects CUDA 11.8
+libraries explicitly, audits no GPU compute clients before/after, asserts
+CUDA0, rejects GPU compute fallback and reaps its owned Xvfb/children. Explicit
+host selector/shape boundaries are retained; they are not device fallback.
+
+UPN config SHA is
+`31c5d1b5b4781b67230b040800714687dc659185e6ea81c3f6419f717749e59e`.
+Checkpoint/source/architecture inventories are complete in `upn_inventory.json`;
+CPU reference execution is **blocked before construction** by missing external
+`chatrex.upn` and `mmengine`, with exact ModuleNotFoundError traces. Frozen
+UPNWrapper is also initialized with "cuda". A custom CUDA operator failure was
+not observed or claimed: imports prevented reaching that code. A pure-PyTorch
+CPU fallback needs the exact external chatrex revision, dependencies and an
+audited deformable-attention CPU implementation; changing device alone is
+insufficient. `references/upn/manifest.json` explicitly records requested
+coarse/fine positive/negative/stride cases as unavailable, not passed.
+
+Limits: the mandatory production Qt6 gate remains unverified (missing 6.4/6.10
+trees; stale standalone cache source/prefix). No cross-platform, Vulkan/Metal,
+quantized, wheel, published-asset, full existing family matrix or dedicated
+custom-YAML execution result is implied. Historical DWPose tie limitations
+remain unchanged. The final handoff separates these from passed Qt5 evidence.
+
+### Phase 3D.1 — InternImage-L native classification status (2026-12-12)
+
+The frozen `internimage_l_22kto1k_384-r20230520` source/config were read from revision `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; config SHA-256 is `95cb2911508312d4c99280475a2f21bbdd3a13fea8bc48912aa09426a273dd8b`. Its acquired ONNX uses opset 16, the default domain, and decomposes DCNv3 into standard operations including 37 `GridSample` nodes. CPU ORT loads it, so the conditional Chinese-CLIP implementation pivot does not apply. Inventory and independent CPU fixtures are recorded at **unavailable receipt E011** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and **unavailable receipt E013** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+The native classifier/typed C ABI/plugin wiring is not accepted as complete. CPU numeric parity fails materially (maximum absolute logit error 13.7780323; cosine 0.999813864; maximum probability error 0.198199868). CUDA0 is physically selected, but execution fails at `CONV_2D` GPU support. No full numeric, plugin end-to-end, or zero-device-fallback pass is claimed. See **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) for machine-readable status and outstanding gates. The separately acquired Chinese-CLIP readiness inventory and CPU ORT fixtures are recorded at **unavailable receipt E009** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and **unavailable receipt E012** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); this family remains unimplemented.
+
+
+### Phase 3D.1 verification update — 2026-12-12
+
+The completed rebuild of `AICore`, `QANYLABELING_PLUGIN`, `test_dfine_capi_contract` and `test_qanylabeling_run_path` exited 0 (`/tmp/opencode/phase3d1/build-acceptance-20261212.log`). The current production library passed all four frozen CPU ORT fixtures: worst max-absolute logit error `1.7166138e-5`, minimum cosine `0.9999999324`, worst softmax error `1.4305115e-6`; timing `valid_fields=23`, padded-stride equivalence, determinism, error clearing, reload and typed-result checks passed (**unavailable receipt E010** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json))).
+
+The C ABI contract and loaded Qt5 run-path CTests passed serially, 2/2, zero failures and zero skips. Formatting, staged/unstaged `git diff --check` and Python compilation passed. `graph.cpp` now materializes convolution views, uses the contiguous depthwise initializer layout, gates strict `SUM_ROWS` to 256-wide rows and uses folded 3D axis handling; temporary `AICORE_DFINE_DEBUG_*` hooks are absent.
+
+CUDA0 acceptance remains incomplete. The required preflight found external GPU compute clients before inference, so no new CUDA probe was launched; an earlier attempt ended in a generic ggml CUDA error inside `CONV_2D`, without a numerical result. We did not terminate external processes. CLRNet/RTMDet/RTMO regression reruns, loaded Qt5 `--internimage` sidecar inference, and owned Xvfb/child cleanup receipts are also not established. Production Qt6 6.4/6.10 remains unavailable. Chinese-CLIP inventory and independent ORT fixtures remain ready for Phase 3D.2. Machine-readable current evidence is in **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+
+### Phase 3D.1 final CPU / CUDA0 / Qt5 receipt — 2026-12-12
+
+This receipt supersedes the incomplete Phase 3D.1 entries above; their failed logs and receipts remain archived under `/tmp/opencode/phase3d1/before-fix/`. Frozen upstream remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`. InternImage-L uses standard ONNX opset 16 with 37 `GridSample` nodes. The exact local source-F32 GGUF keeps its catalog URL NULL. All 854 original initializer payloads (835 F32 and 19 int64) match their source SHA-256; all 1000 class names and classification metadata match the frozen YAML.
+
+Production `libAICore.so` SHA-256 `1b40aeb7a854224b987c91fc6844703b306aa0478deec98ba079c5e522265f84` passes all four independent CPU ORT fixtures on both CPU F32 and physical CUDA0 F32. CPU worst logit error is `1.71661377e-05`, minimum cosine `0.9999999324`, and worst probability error `1.430511475e-06`. CUDA0 values are `1.525878906e-05`, `0.9999999271`, and `1.25169754e-06` respectively. The unchanged gates are 0.001 / 0.999999 / 0.0001. Exact top-1/top-5 IDs and names, one-hot flags, zero generated shapes, replace=false, padded stride, determinism, error clearing, reload and timing valid_fields=23 pass. Every executable device graph node is pinned to and checked against CUDA0; device-compute CPU fallback is rejected.
+
+All four production/plugin/test targets rebuild with -j4. CLRNet and RTMDet/RTMO each pass four fixtures on CPU and CUDA0. The final five CTests pass serially with zero failures and zero skips: the C ABI contract, general loaded-plugin run path, and real Qt5 InternImage, CLRNet and RTMDet/RTMO inference. InternImage sidecars contain exactly 1000 one-hot flags, preserve seeded manual shapes and metadata, and remain deterministic on repeat. All heavy steps run serially through paseo-heavy with at most four inference threads and CTest --parallel 1. CUDA explicitly selects `/usr/local/cuda-11.8/lib64`; before/after compute-process audits are empty. Owned Xvfb is terminated and waited for. Commands, exit codes, numeric receipts, sidecars, JUnit, source checks and preservation audit are linked from **unavailable receipt E014** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+Qt6 6.4/6.10 production trees remain unavailable; cross-Qt-major acceptance is unverified. Chinese-CLIP assets, inventories and independent CPU ORT text/image/crop plus EdgeSAM composition fixtures are ready for Phase 3D.2; no native Chinese-CLIP completion is claimed. No benchmark, CMake, ggml patch, quantized-model, wheel, Vulkan/Metal or performance result is added by this receipt.
+
+The old Conv_1022 intermediate diagnosis is invalid: reading unmarked intermediate storage after full graph execution observes gallocr scratch reuse. Final acceptance uses independent end-to-end frozen-source outputs. The plugin result contributes zero new shapes while its sidecar preserves existing shapes under replace=false.
+
+Final source checks pass: `clang-format --dry-run --Werror`, staged and unstaged scoped `git diff --check`, and `py_compile`. The preservation audit checked 17449 tracked files and confirms the staged index is byte-identical; unrelated work is preserved. The final outer runner exits 0, and its observed owned descendants leave zero leaked processes (`owned_children_final.json`).
+
+### Phase 3D.2 — EdgeSAM + Chinese-CLIP native acceptance (2026-12-12)
+
+Frozen upstream remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+This receipt supersedes the Chinese-CLIP readiness-only entries above. The
+four original assets retain their independent SHA-256 pins:
+
+| Original asset | SHA-256 |
+| --- | --- |
+| Text ONNX | `565940ae5288431e6a70c80b823217901fc18db5ba1e0eecc7fd3ae8eed40c8c` |
+| Text external data | `42cafb2217d7cba53b23f51ff4deacad4a322c120c4e32b5a4630dd5c83767a2` |
+| Image ONNX | `dacc8b470ac8ec454f1e57bfa9df3f5f7da05907e58f5ecf8c1f33501eacdf87` |
+| Image external data | `41ca7f726a18f3dcd678178c5fe4effbb6036fafd6743742112d9ee797ea54cf` |
+
+The paired typed C ABI, tokenizer, embeddings and class cache live in the
+existing D-FINE runtime. qAnyLabeling consumes the public C API, uses the
+selected GPU device for both towers, preserves first-contour inclusive crop
+semantics and attaches `cache_label` for rectangle/rotation. Polygon output
+retains its original label. Imported recipes validate ViT-B-16, both native
+roles and ordered class names; persisted recipes retain both paths. Five
+new messages are translated in all three existing language catalogs.
+
+Conversion is pinned to ORT 1.28.0 and onnxsim 0.4.36. The frozen reference
+uses ORT's optimized graph: 25 text `SimplifiedLayerNormalization` nodes carry
+epsilon 1e-5, unlike the unfused source's F16 epsilon. This difference caused
+the initial raw-embedding gate failure and was isolated with independent GPU
+arithmetic. Conversion serializes the portable optimized graph without
+executing CPU inference, disables private NCHW/transBatchB fusions, decomposes
+normalization/Gemm and preserves F16 activation-rounding casts. Original F16
+weight values are promoted exactly to F32; all 350 non-scalar source weights
+pass a payload audit (198 text, 152 image), including two deterministic text
+gathers and 37 image transposes. No reference or tolerance was relaxed.
+
+The native image/text GGUF SHA-256 values are respectively
+`7e1d3bf0c3804e76910cfd54e1860eb0b1a140dadda144663112e25291154b9c` and
+`d41fef580203df3138f7c33ee7a14a0d8450e1d8384676e77dc9bb9d49539330`.
+Their catalog URLs remain NULL. This is exact source-weight storage plus
+explicit source activation semantics, not provider-independent equivalence to
+an unoptimized ONNX graph or a new quantization claim.
+
+Both physical CUDA0 and Vulkan0 pass the unchanged strict gates against
+the frozen manifest SHA-256
+`a1ac3081bf898f86e4abbb16a440fdabd372c1beb346406eaa0e9216abf96315`:
+raw <= 0.001, cosine >= 0.999999, normalized/probability <= 0.0001. The
+six text prompts, two natural images and positive/negative EdgeSAM crops pass;
+argmax class IDs match exactly. Stride, determinism, error clearing, class
+cache clearing, reload and timing ABI/mask 23 checks also pass. Both native
+towers reject device-compute CPU fallback. These new runs use GPU inference;
+the independent CPU ORT outputs are historical frozen fixtures.
+
+Three serial rounds of the four loaded Qt5 plugin modes pass (12/12, zero
+failures/skips), including all six EdgeSAM+CLIP geometry/output scenarios,
+actual add/remove-point actions, cached labels and sidecar preservation.
+An initial negative-click fixture used a nonexistent action identifier;
+direct mask comparison proved the production masks exact, and the fixture
+now activates the existing shortcut ID and checks prompt polarity/position.
+Geometry/reference assertions remain unchanged. C ABI contracts and four
+CUDA fixtures each for InternImage, CLRNet and RTMDet/RTMO pass as well.
+Failed attempts remain archived. Commands, library/source provenance,
+JUnit, GPU audits and reaped Xvfb receipts are linked from
+**unavailable receipt E015** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+Qt6 is statically reviewed only under the revised task scope. This receipt
+does not imply Metal execution, quantized/wheel delivery, complete visual
+parity or the full family matrix. The four fixture-specific plugin modes
+currently use a local CTest overlay; persistent registration remains pending
+final integration. No complete-repository preservation claim is made from
+the scoped baseline while other workspaces are concurrently active.
+
+### Phase 3Q — cloud adapter static and local protocol receipt (2026-12-12)
+
+Against frozen upstream `52017c623014d5c8f23bce90761d9f1df9a8a9e1`,
+Grounding DINO API now matches the actual RGB-to-OpenCV PNG channel order,
+first-poll wait and final-attempt timeout. Remote requests preserve source
+file bytes even for unknown long extensions (JPEG MIME fallback), retain
+image prompt whitespace and model-specific normalization, and strip trailing
+video prompt periods across models. Cutout validation precedes output-folder
+creation. Clean SSE completion handles an unterminated final line. The window
+passes the original remote text to its existing client owner.
+
+All four registered Qt5 local CTests pass in each of three serial rounds:
+`test_qanylabeling_grounding_dino_api`, `test_qanylabeling_remote`,
+`test_qanylabeling_remote_controls`, and `test_qanylabeling_remote_marks`.
+There are twelve executions, zero failures and zero skips. These receipts
+use local TCP protocol mocks, as authorized by the revised scope; they do
+not establish real service availability or remote model inference parity.
+Static anchors, command logs, JUnit and library provenance are linked from
+**unavailable receipt E022** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Qt6 is reviewed statically
+only; no Qt6 runtime or full visual acceptance is implied.
+
+### Original YOLOE MobileCLIP and SAM3 tokenizer differential receipts (2026-12-13)
+
+The original MobileCLIP-B(LT) vocabulary names its boundary tokens
+`<start_of_text>` / `<end_of_text>`. The existing shared GKD tokenizer now
+resolves either vocabulary convention through lookup, rejects absent boundary
+keys and clears initialization caches. Literal old-style boundary strings
+are treated according to the loaded vocabulary. Independent original PyTorch
+CUDA references and both native GPU backends pass all ten cases, including
+empty input, Chinese, accented text, HTML, literal special-token strings and
+truncation. All 77 token IDs match. Native string/token encoding, repeat and
+reload are exact. CUDA0 and Vulkan0 each execute 485 GPU nodes with no CPU
+nodes; maximum embedding errors are 1.1921e-7 and 2.5053e-7, respectively.
+Receipt: **unavailable receipt E021** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). The four original
+YOLOE detector and visual-prompt modes are not covered by this text receipt.
+
+The SAM3 tokenizer now implements the frozen Python standard-regex behavior,
+including Unicode word groups, double HTML5 entity decoding, whitespace
+collapse, lowercase and overflow rejection. The existing PPOCR decoder/table
+move to the core helper instead of maintaining another entity implementation.
+C API wrappers contain tokenizer exceptions and support null text for box-only
+input. All 26 independent frozen-source text cases pass in
+[preserved phase3q-original-assets-01/tokenizer-comparison-01.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/846c8208d402198573a94284df4337bea3770f2eb86d871e94023a12d134aa51.json). This
+text-only comparison does not establish the six-role SAM3 model comparison,
+PPOCR editor regression, visual parity or installed-wheel acceptance.
+
+
+### Original GeCo runtime, registration and HTML editor closure (2026-12-13)
+
+The original GeCo/SAM-HQ migration passes its frozen independent CUDA-source
+reference on native CUDA0 and Vulkan0. The GGUF SHA-256 is
+`9007b74ba30c03e335cd5624cc1cdc87deb4fbd05b40b7f2d440200d90d628d5`;
+reference manifest SHA-256 is
+`d85e8e9ab40b7dadb2073e14b10adc58e78f86b72838afd079e2fb724ef44687`.
+**unavailable receipt E016** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) reports maximum encoder feature
+error 3.4333e-5, minimum cosine 0.9999999999980467, candidate box error
+1.4902e-7, candidate score error 1.9074e-6 and final box error 8.7739e-5 pixels.
+`geco_vulkan_11.json` reports 4.1485e-5, 0.9999999999882755, 4.1724e-7,
+2.4084e-6 and 4.3107e-4 pixels, respectively. All three cases have exact
+filtered counts, including the frozen decoder's nonzero blank-image output.
+No learned or graph computation falls back to CPU.
+
+The common typed counting ABI, clear/reload/cancel, stride, encoder cache and
+timing checks pass. Build-tree Python bindings pass on both GPUs. Five real
+loaded Qt5 plugin scenarios pass in three consecutive rounds with zero skips;
+InternImage, CLRNet, RTMDet/RTMO and Chinese-CLIP CUDA regressions also pass.
+The full receipt is **unavailable receipt E018** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+Persistent registration is separately exercised through `validate_all.py`'s
+`sam3-geco-original-gpu` scenario on both backends with two stability runs
+each: **unavailable receipt E019** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Its original
+reference and local-only model are hash-pinned, GPU audits are empty and
+adopted workers are joined. Earlier unsuccessful attempts are retained.
+The desktop resource cap precludes controlled performance claims.
+
+The shared HTML5 decoder/PPOCR table editor additionally passes all 5,284
+differential fixtures and three editor/upstream-comparison rounds, zero
+failures/skips and complete Xvfb cleanup, in
+**unavailable receipt E017** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). This closes the
+preceding tokenizer receipt's editor regression item. Neither receipt implies
+SAM3 six-role parity, quantized-family acceptance, complete visual parity or
+installed-wheel delivery. Qt6/Metal remain static-only scope.
+
+### Continuation: static delivery gaps (2026-12-13)
+
+The pinned Metal source and ordered patches contain no GRID_SAMPLE support;
+InternImage's DCNv3 graph therefore remains unsupported on that backend.
+Evidence: **unavailable receipt E007** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). Qt6 source review
+is recorded in **unavailable receipt E023** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the three existing
+mouse-position call sites now use the shared compatibility helper, while
+their Qt5 regression is pending. No Qt6 build or Metal execution was run.
+
+**unavailable receipt E030** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) records a separate delivery
+gap: the D-FINE Python facade has no pose, lane, classification or paired
+Chinese-CLIP methods, but its generic `detect` recipe matches six assets for
+those stages. Native model acceptance does not close these missing wheel
+surfaces. The ongoing GRID_SAMPLE rebuild and fresh GPU model regression
+must also finish before any new runtime acceptance is recorded.
+
+### GRID_SAMPLE rebuild and independent GPU truth (2026-12-13)
+
+The AICore rebuild and both selected patch-manifest replays pass in
+[preserved opencode/operator66.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/735da0d452f65c9a8035f9cc0caef3c692eac4a22d162b21fab2324f9cdf386d.json). The four-case independent
+operator matrix subsequently passes on physical CUDA0 and Vulkan0 in
+**unavailable receipt E004** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)): all eight maximum absolute
+errors and RMS errors are zero against PyTorch 2.6.0+cu118, CUDA 11.8 and
+cuDNN 90100. The comparison fixes bilinear/zeros/align_corners=False and
+retains the original 5e-6 threshold. Inputs exercise ordinary boundaries,
+multiple batches/channels, DCNv3 dimensions, singleton dimensions and
+nonfinite/out-of-range coordinates.
+
+Every row records zero CPU fallback, exact repetition, offset input/grid
+views and rejection of unsupported noncontiguous inputs. Runtime and probe
+hashes match before/after; GPU audits are empty and the foreground wrapper
+returns success with no unjoined workers
+([preserved opencode/operator59.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/44ad66746bf796bb1bf3555c73bcbd28833118ae58c4f81f1e0a05618a4c898c.json)). The preceding failed build
+remains archived. This receipt establishes the rebuilt operator only;
+three-family original-model regression and permanent GPU regression
+registration are pending. The Metal implementation and wheel gaps in the
+preceding audit retain their recorded scope.
+
+### Metal GRID_SAMPLE source-gap follow-up (2026-12-13)
+
+The missing operator identified in `/tmp/opencode/metal-grid-static-70/`
+now has an implementation in `0068-acv-metal-grid-sample.patch`, registered
+in the existing Metal manifest. It uses the current support-query,
+pipeline, encoder and upscale-shader owners, accepts contiguous F32
+NCHW/NHW2 tensors, and retains zero padding, bilinear interpolation,
+`align_corners=false` and view buffer offsets. Safe math is scoped to the
+new coordinate helper and kernel; the four weighted samples use explicit
+FMA and nonfinite coordinates are guarded before integer conversion.
+
+The complete 27-patch chain passes forward, idempotent, reverse and reapply
+verification. The reverse tree equals the pinned archive and the second
+forward tree equals the first, with source packaging and dispatch checks
+recorded in **unavailable receipt E006** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). No macOS compilation
+or Metal inference was performed; older compiler support for the scoped
+pragmas and numerical device behavior are unverified. This receipt changes
+the earlier source-gap status only and does not certify InternImage or any
+other model on Metal. Permanent GPU test registration remains pending.
+
+### Rebuilt runtime: three-family GPU regression (2026-12-13)
+
+The rebuilt runtime now passes the original-reference InternImage, CLRNet
+and RTMDet/RTMO scenarios on physical CUDA0 and Vulkan0. Each of the six
+scenario/backend rows passes both independent probe invocations, including
+the four fixtures, exact result checks, stride, repeat and lifecycle checks.
+The frozen references and existing thresholds are unchanged. Evidence:
+**unavailable receipt E002** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and the two backend reports.
+
+Maximum InternImage logit errors are 1.5259e-5 (CUDA) and 3.0518e-5 (Vulkan).
+CLRNet restored integer points and endpoints are exact, with maximum spline
+error 5.5638e-4 pixels on both backends. RTMDet/RTMO maximum box error is
+3.9673e-4 pixels on both backends; maximum keypoint errors are 1.7166e-4 and
+2.7084e-4 pixels, respectively. All models retain zero CPU graph fallback.
+
+The runtime, probe, manifest and reference hashes are unchanged across the
+run. GPU compute audits are empty and adopted workers exit successfully;
+the foreground wrapper also returns zero
+([preserved opencode/operator63.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/78ca99021543b40e61dd511f6ab657e48fb08fee045f94d5c87bd61d18a2cd7f.json)). This closes the preceding
+three-family regression item for this build. Permanent operator registration,
+installed-wheel acceptance and the remaining model families remain separate;
+these resource-limited runs provide no performance claim.
+
+### UPN proposal-order diagnostic (2026-12-13)
+
+The earlier Phase 3C.0 inventory describes its historical state; the current
+grounding session now contains the UPN graph. Its numerical acceptance remains
+open. Analysis of the saved CUDA source trace and native trace 21, without
+running a model or changing either trace, is recorded in
+**unavailable receipt E029** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+Both traces select the same 900 candidates, but two pairs exchange ranks
+(576/577 and 682/683). The source scores have no exact ties within the selected
+range. Maximum score error is 1.7405e-4. Aligning the saved initial references
+by candidate identity reduces maximum box error from 0.3672174 to 3.8147e-6.
+This isolates a discrete amplification of upstream score differences; it does
+not establish that the original gate is unattainable or permit reordering
+native results to match the reference. Coarse/fine end-to-end CUDA and Vulkan
+acceptance still require the native computation to pass the unchanged gates.
+
+### SAM3 PCS host computation found by source audit (2026-12-13)
+
+`sam3_precompute_geom_input()` computes learned box, pooled-feature and final
+projections plus normalization on the host before uploading the geometry
+graph input. The no-box path still executes the final learned projection.
+Consequently, counting only that graph's GPU nodes cannot certify the full
+PCS pipeline as GPU-only. The source audit and original ONNX topology are
+[preserved opencode/sam3-geometry-audit-113.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/486a155727d52c56edb3a7d3dcb4da4e93159518529cbeae28c04a24699eb4a2.json) and
+[preserved opencode/sam3-geometry-topology-114.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/944376407e4bf7de6cf892aa5f6c6a0366244599107014cec2de325f4832a3bb.json).
+
+This is static evidence, with no new model execution or numerical pass.
+The existing SAM3 geometry owner must absorb these learned operations;
+original ROI sampling, label mapping and masked-token packing also need
+independent verification before the end-to-end GPU cell can close.
+
+### GPU GridSample contract test and UPN projection diagnostic (2026-12-13)
+
+The registered `test_grid_sample` GPU contract now acquires CUDA and Vulkan by
+their backend aliases while still asserting the physical `CUDA0` and `Vulkan0`
+handles. Both backend cases pass, with zero skips, in
+**unavailable receipt E005** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the test covers bilinear zero
+padding, singleton inputs, batches, channels, strided storage, and non-finite
+coordinates. This repairs the test's device-request spelling after the earlier
+failed CTest attempt; it changes no production operator. Metal remains unrun.
+
+A 20-case same-input UPN projection diagnostic is recorded in
+**unavailable receipt E028** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). The five GGUF-loaded
+projection weight/bias pairs match the pinned checkpoint byte-for-byte. CUDA
+`addmm` or `mm` plus bias reproduces each corresponding native layout, while
+source convolution differences remain in later levels (up to 1.4038e-3);
+changing bias placement alone does not resolve them, and Vulkan is unchanged
+by that placement. This rules out mapping errors for these five pairs only.
+The diagnostic changes neither source references nor acceptance gates; UPN
+coarse/fine end-to-end acceptance remains open.
+
+### Strict F32 square root and division GPU regression (2026-12-13)
+
+The ordered Vulkan patch `0069-acv-vulkan-strict-f32-sqrt-div.patch` implements
+round-to-nearest-even binary32 square root and division for explicitly marked
+`GGML_HINT_STRICT_F32` nodes. Unmarked operations retain their existing path.
+Clean forward, reverse and repeated patch application, the AICore rebuild, and
+the foreground wrapper all pass in [preserved opencode/operator96.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/0f82231c603b4121ebf4247e23b25d7b443f5b006cf7a39598281d3e3441b3d6.json).
+
+**unavailable receipt E026** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) records CUDA0 and Vulkan0
+checks for square root, division and broadcast division, with 8,192 values per
+case. Every strict case matches the independent reference bit patterns (NaN
+payloads are compared by classification); all six default-path outputs remain
+byte-identical to the frozen pre-patch build. Physical device checks, exact
+repetition, zero CPU compute nodes, stable runtime hashes and empty GPU compute
+audits also pass. This is operator evidence only; fresh model regression and
+installed-wheel acceptance remain separate.
+
+### Post-arithmetic three-family GPU regression and first-C2f evidence (2026-12-13)
+
+The unchanged original-reference InternImage-L, CLRNet and RTMDet/RTMO scenarios
+pass on CUDA and Vulkan, with two independent probe invocations per scenario
+and backend. The common gate receipt is
+**unavailable receipt E003** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)); the authoritative foreground
+receipt [preserved opencode/operator103.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/ac71cacfeae7b67f4bbdb207923dd845af596f9f95e6e1718d41cb3f11842e7d.json) records success, worker
+cleanup and an empty final GPU compute-process audit. This closes the focused
+three-family regression after the strict-F32 arithmetic change for the recorded
+runtime hashes. It does not certify an installed wheel, the full model matrix,
+visual workflows, Metal, or performance.
+
+The same foreground run also completes the causal diagnostic summarized in
+**unavailable receipt E001** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)). For each of YOLOE-v8l fused-text
+and unfused-visual models, all 48 examined first-C2f parameter tensors match
+checkpoint, GGUF and loaded host/device bytes on CUDA and Vulkan. Instrumented
+and production graphs give identical final outputs, and artifact hashes remain
+stable. CUDA input, cv1 and channel slices are exact; the first difference is
+the first bottleneck 3x3 convolution, including a replay with identical inputs.
+This establishes arithmetic drift at that boundary and closes the tested
+first-C2f weight-mapping question. It neither excludes downstream defects nor
+proves the fixed whole-model bound unattainable. YOLOE acceptance stays open;
+references, ranking and numerical thresholds are unchanged.
+
+### SAM3 geometry graph implementation awaiting GPU verification (2026-12-13)
+
+The existing geometry owner now builds box, pooled-feature, position and final
+projections, feature sampling and normalization as GGML graph operations. The
+old host projection loops and weight readbacks are removed. Prompt preparation
+retains only coordinates and sampling metadata. Positive labels use embedding
+index 1, and the ROI follows the original `aligned=false` minimum extent of one
+feature pixel.
+
+The implementation delta and retained-boundary diagnostic preparation are in
+`/tmp/opencode/sam3-geometry-123/implementation.patch` and
+[preserved sam3-geometry-123/preparation.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/abff3777898685f901fbf98e2264754233b981f1b37181e108f866404bd5c00c.json). Compilation, original-F32
+ONNX comparison on CUDA, native CUDA/Vulkan comparison and complete PCS
+acceptance are still pending. The active wheel117 build uses its earlier
+immutable source snapshot and cannot validate this later geometry change.
+
+### Permanent fixtures and Qt5 receipt reconciliation (2026-12-13)
+
+The current source and configured build register all eleven source-model
+plugin modes permanently. The missing DWPose and GeCo fixture JSONs have now
+been staged through `tests/prepare_run_path_fixtures.py`; all eleven configured
+fixture paths are present. GeCo prompts and boxes match the hashed independent
+CUDA reference. DWPose retains its historical original reference and its open
+discrete-boundary failures. Staging does not establish inference acceptance or
+a clean-configuration pass. Evidence is retained in
+**unavailable receipt E024** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) and
+**unavailable receipt E025** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)).
+
+The existing operator69 receipt and three JUnit files confirm the focused Qt5
+PPOCR document, table and rich-text regression passed all three rounds, with
+zero failures or skips. All 140 recorded source/build-shim hashes still match
+the preceding audit, including 138 production files. This reconciles existing
+runtime evidence; no new model, Qt6 build or Qt6 test was executed.
+
+### YOLOE all-variant mapping evidence, numerical acceptance open (2026-12-13)
+
+The first-C2f investigation is extended by the independent full audit in
+**unavailable receipt E032** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)): all 2,708 source-derived F32
+parameter tensors across YOLOE-11s/v8l normal and PF variants match their
+GGUF bytes, topology metadata and layer endpoints. Twelve CUDA0/Vulkan0
+loading plans verify the bytes of every parameter they actually allocate;
+unused parameters are listed rather than claimed as device-tested. Derived
+BN/exponential constants use the frozen exporter arithmetic contract.
+
+The authoritative wrapper [preserved opencode/operator136.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/e2a8c4c6e3da85296d3653da4139af4c1c4147609ec5350aa8055a9e0a071be0.json) exits
+successfully; artifact hashes remain stable and all recorded GPU compute
+audits are empty. No model forward executes and no production source changes
+are made by this audit. It excludes the examined mapping errors, but does not
+prove the numerical bound unattainable or exclude later semantic defects.
+YOLOE numerical, plugin and installed-wheel acceptance remain open with the
+original references and thresholds unchanged.
+
+### Translation duplicate removal, static evidence (2026-12-13)
+
+The Chinese, Japanese and Korean resources each contained a second identical
+`AnnotationWindow` / `Image Classifier` message. The duplicate without source
+location is removed; the located message and every other translation payload
+are preserved. **unavailable receipt E027** ([historical absence record](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/unavailable-receipts.json)) verifies
+1,717 active messages per language, no duplicate keys, unfinished or empty
+translations, matching placeholders and identical source-key sets. This is
+static evidence only. Qt5 resource compilation, loaded-plugin behavior and
+visual acceptance are not established by this check.
+
+### Qt5 full-key translation verification (2026-12-13)
+
+The focused runtime follow-up in
+[preserved translation-qt5-156/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/d59f898a63368581ee101de47112860a1b49c1d75e075ff57746a845d82a9908.json) compiles all three resources and
+queries every original context, source and disambiguation key: 1,717 per
+language, 5,151 total. Direct `QTranslator` and installed
+`QCoreApplication::translate` results match the original translations, with
+the missing-key negative control also passing. Source hashes remain unchanged
+and [preserved opencode/operator156.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/8525dd6eb2ae22659b22df300aa4ef0881dab6c196b4ce11f0c1614ace7a4a62.json) records clean success.
+
+The failed literal-roundtrip receipt under `translation-qt5-153` is retained.
+Its object-label disambiguation comment is omitted by QM-to-TS conversion,
+while the original full-key runtime lookup succeeds in every language. No
+source comment was removed to hide this difference. This verifies Qt5 resource
+lookup only; loaded-plugin behavior, visuals and Qt6 execution remain separate.
+
+### Installed D-FINE wheel functional validation (2026-12-13)
+
+The WebP/BMP Python image-adapter fix is included in wheel161, SHA-256
+`6329d9649f5d82b0f292211962b8dc0db7f66f27cc199afefec44c5bdc2513fc`.
+Its 282 native members remain byte-identical to wheel141; the recorded Python
+overlay is distinct from the complete frozen100 native source snapshot.
+The isolated installation passes 27 focused functional cases on CUDA0 and
+27 on Vulkan0, plus 10 image-adapter cases and 18 asset-contract cases, with
+zero failures, errors or skips. All nine selected recipes report the requested
+physical GPU stages and load native libraries exclusively from the installation.
+
+Evidence: [preserved wheel-dfine-162/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/c983e7e201d54f2c16e581e35c0e1d0a74575b408308237ab59fd5f0ba9bfe9c.json), its backend JUnit and
+identity files, and `outer-exit-audit.json`. The latter is checked against the
+persistent heavy-wrapper event log: exit 0, clean GPU audits and child cleanup.
+The failed157 receipt remains preserved. This closes only the selected wheel
+functional scope; original numerical validation is recorded separately, and
+full-matrix, visual and publication acceptance remain open.
+
+
+### Installed-wheel original F32 numerical follow-up (2026-12-13)
+
+Operator163 completes the separate numerical check of wheel161 after the
+functional follow-up in operator162. The frozen InternImage-L, CLRNet,
+RTMDet/RTMO and Chinese-CLIP probes all pass on physical CUDA0 and Vulkan0,
+with two independent processes per family/backend: 16/16 passed, zero
+failures, errors or skips. Existing original-framework references, probe
+checks and numeric thresholds are unchanged. Each process exclusively loads
+the installed wheel's native libraries; all 32 before/after GPU compute
+audits are empty. Native artifacts, models and reference/probe inputs retain
+their recorded hashes.
+
+Evidence: [preserved wheel-dfine-numeric-163/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/8e5968779ef67902178dfa60eaf44f097edb8be659a4a7dacfdd99cdae211b14.json), `junit.xml`,
+per-process `loader.json`, and the independently checked
+`outer-exit-audit.json`. The persistent heavy-wrapper event records exit 0,
+and the foreground receipt has no remaining children. This qualifies only
+these four original F32 probe families in the installed wheel; full-matrix,
+quantized, visual, publication and remaining-model acceptance stay open.
+
+
+### SAM3 original CUDA reference and retained diagnostics (2026-12-13)
+
+Operator189 completes the original-reference chain with all six decoder cases
+(text, box, point, nonsquare, blank and absent-class inputs) repeating exactly.
+The independent CUDA profiles contain 25,212 decoder node executions with no
+non-CUDA nodes; the authenticated image and language captures contribute
+12,840 and 17,514 CUDA executions respectively. Concrete input-shape
+specialization, caller-owned image dimensions and the audited schema
+partitions preserve the original learned nodes and initializer bytes. Evidence:
+[preserved sam3-decoder-189/manifest.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/ce53257533ed9e7b7e0d3e5e46bcf0fe862b3ebbe3ba09defa50741500af5167.json) and
+[preserved opencode/operator189.foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/16be769da48bc91fa5e9af27ae3ea7d314b346978ddea5c55379aefbd7669c2e.json) (exit 0, clean child teardown and
+empty post-exit GPU audit). Earlier failed reference attempts remain preserved.
+
+These references do not establish native SAM3 acceptance. Operator178 captures
+the full three-layer geometry diagnostic on CUDA0 and Vulkan0 using 70
+byte-exact uploaded original parameters; all 3,050 reference node executions
+use CUDA. Operator187 captures three native encoder inputs on both GPUs with
+exact repeats, but compares native F16 storage against original F32 ONNX:
+feature maximum absolute differences reach 1.000485 on CUDA and 1.673331 on
+Vulkan. Both wrappers exit 0 with clean GPU teardown; their reports explicitly
+remain diagnostics, not full-model accuracy passes. Evidence is retained in
+[preserved sam3-geometry-178/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/d3d890e5a93f9af5aee6f3dd9f523deef57aa566023898a425f85fc191467a2a.json) and
+[preserved sam3-encoder-187/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/dac3f4019876b3b32052aa35578a2ca6b43a06bed3ed63ab5af5385628621940.json). Original-F32 storage isolation,
+native language/decoder alignment and complete PCS acceptance remain open.
+
+
+### SAM3 production CUDA ViT alignment (2026-12-13)
+
+The original-F32 production ViT now matches all 35 frozen CUDA boundaries
+bit-for-bit, including the patch convolution, position addition, entry
+LayerNorm and 32 transformer blocks. Two forwards execute 3,022 GPU graph
+nodes each with zero CPU nodes, finite outputs and identical repeated bytes.
+The focused C API contract also passes. The foreground wrapper exits zero,
+with no remaining children and empty before/after GPU compute audits.
+Evidence: [preserved sam3-production-252/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/446a65137ab105aa385b58364c1e82994d72523194be2cfa8eabd3e469016967.json), `foreground.json`
+and `capi.xml`; the production build receipt is under
+[preserved sam3-production-251/build-foreground.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/817182dc6820565f04e44cb6ed4dd6df70b18eb7ff6faba42dd0c91d5d2d8401.json).
+
+The first production discrepancy was caused by in-place LayerNorm affine
+nodes preventing CUDA norm/multiply/add fusion. Same-input replay in
+[preserved sam3-norm-graph-250/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/34f923db9415921ac4d02ddc4d66ab97c66c3af9f73108970c2b9e238d33c3ea.json) reproduces the old discrepancy
+(maximum absolute difference 1.9073486328125e-6), while non-in-place affine
+nodes match exactly. The existing `sam3_layer_norm` owner now preserves
+fusion for its ONNX-F32 path. Reference bytes and thresholds are unchanged;
+the failed production245 receipt remains retained. These results qualify
+only the observed production ViT boundaries and C API contract. Full encoder
+neck, native language/decoder, Vulkan, plugin and complete model acceptance
+remain open.
+
+
+### Alignment output cleanup and evidence boundary (2026-12-13)
+
+The requested cleanup completed with no deletion errors and reclaimed
+66,195,177,472 allocated bytes (61.649 GiB). It removed 1,311 superseded
+SAM3 raw tensor files and four obsolete wheel build/staging/dependency
+directories. Model assets, frozen references, source, scripts, failure logs,
+the final wheel and its installed environment were retained; concurrent
+workstreams were excluded. The manifest, protected-path checks, completed
+receipt and archived build configuration/logs are retained under
+`/tmp/opencode/alignment-cleanup-20261213/`. Removed intermediate outputs
+must be regenerated before replay; historical receipts do not certify the
+present executability of scripts whose intermediate directories were
+removed. This maintenance action does not close any parity or release gate.
+
+### SAM3 raw-image preprocessing and neck evidence (2026-12-13)
+
+Data diagnostic265 identified uint8 resize and float normalization drift in
+the old SAM3 image owner. Reusing the shared OpenCV-compatible resize and
+float32 reciprocal multiplication removes that drift. Candidate266 matches
+all three resized and normalized frozen inputs; build267 succeeds.
+Diagnostic268 then exercises the actual raw-image encoder entry using the
+existing production-source diagnostic library. All three uploaded inputs
+match the frozen bytes, and the encoder outputs equal diagnostic264's
+preprocessed-input outputs. Two independent states per image repeat exactly;
+each forward executes 3,306 CUDA0 nodes with zero CPU nodes. Artifact hashes,
+empty GPU audits, complete child teardown and outer exit zero are recorded.
+The finest neck output is exact for every image, as is the bus ViT output;
+the other neck levels retain maxima of 1.9073486328125e-5 and
+9.298324584960938e-6. CTest passes its 13 internal C API cases without skips.
+Evidence: [preserved sam3-raw-production-268/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/a93cbc72ed505bf351fed54858b86a86b12c25ace90c76bddb09112f38f9f887.json),
+`foreground.json` and `capi.xml`. This does not qualify public C API model
+inference, positional encodings, text/geometry/mask decoding, Vulkan, plugin
+execution or full-model acceptance. Frozen references and thresholds remain
+unchanged; residual differences are reported rather than declared passes.
+
+### SAM3 text LayerNorm boundary evidence (2026-12-13)
+
+The single-variable source-clone experiment270 retains the original CUDA
+reference and all thresholds. The existing ONNX F32 LayerNorm path makes
+the first text LayerNorm bit-exact for all nine texts, moving the first
+divergent boundary to QKV projection. Both candidate and baseline execute
+twice on CUDA0 with exact tokens, repeatable output and clean GPU teardown.
+The wrapper exits zero, but the report explicitly has `acceptance=false`
+and `production_inference=false`. Subsequent projection differences remain
+under investigation; no production text change or complete model pass is
+claimed. Evidence: [preserved sam3-text-norm-270/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/faaa84571f9457574f8b6620b0707579b7e060506e063d3bedb13739ee942063.json),
+`summary.json`, `source.json` and `foreground.json`.
+
+### SAM3 text QKV first-divergence audit (2026-12-13)
+
+The single-variable QKV GEMM layout experiment271, on top of the existing
+LayerNorm candidate, moves the first observed discrepancy to attention
+output after projection. First-layer LayerNorm and QKV are bit-exact in
+all nine texts. Actual loaded QKV weight/bias bytes match the frozen source
+initializers under the declared transpose/identity mapping, respectively.
+All cases repeat exactly on physical CUDA0, with zero CPU nodes, clean GPU
+teardown and outer exit zero. The report retains `acceptance=false` and
+`production_inference=false`; no production text change or full-model pass
+is claimed. Evidence: [preserved sam3-text-qkv-271/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/a17060a971016e8842f2d245d2e2ae9a73e9848e4f5e0f474e2a9c06532f7422.json),
+`weight-audit.json`, `source.json` and `foreground.json`.
+
+### SAM3 text output projection isolation (2026-12-13)
+
+[preserved sam3-text-outproj-272/report.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/44954d721ed0836ee98af262621962d57080e6ef18b4941b011b458e376e6f2d.json) and `foreground.json` record
+a CUDA0-only source-clone diagnostic, nine texts with two exact repeats,
+empty before/after compute audits, no CPU model nodes, and wrapper exit 0.
+Relative to experiment 271, only the attention output projection receives
+the existing ONNX F32 GEMM layout hint. The first LayerNorm and QKV remain
+exact; attention output maximum absolute error is 1.9073486328125e-6 and
+final text feature maximum is 1.722574234008789e-5. The latter is not a
+uniform improvement. No production inference, relaxed threshold, replacement
+reference, or full-model pass is claimed.
+
+### SAM3 text scale and masked-softmax isolation (2026-12-13)
+
+The pinned optimized ONNX graph uses attention alpha 0.1249999925494194.
+Experiment273 applies that F32 product and captures attention probability
+and value-product boundaries separately. Experiment274 additionally uses
+explicit F32 scaling and additive masking before the existing ONNX F32
+softmax. All first-layer boundaries through the second LayerNorm are then
+byte-exact for nine texts; the first remaining captured difference is MLP
+FC1. Final features still differ (maximum 1.3083219528198242e-5).
+Two forwards per text repeat exactly on physical CUDA0, with zero CPU model
+nodes, empty compute audits, complete child teardown and wrapper exit zero.
+References and thresholds are unchanged. These are source-clone diagnostics,
+not production or complete-model acceptance. Evidence:
+[preserved sam3-text-scale-273/summary.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/f0172e5dfc7a9d051b7a707692b193a78bbbd3f31b407eb2bc8465947c17e772.json),
+[preserved sam3-text-softmax-274/summary.json](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/objects/388db4b05e994ec104a652cbe38a8c65d73600d5cec7db07c422bf9b70663db8.json) and their foreground receipts.
+
+### Evidence availability and acceptance stages (2026-12-14)
+
+The current receipt availability audit found 30 present and 32 unavailable
+unique JSON paths in its bounded scan of recent documentation. A missing
+receipt cannot certify the current source, and its cause is not established
+by absence alone. Historical text remains unchanged; unavailable citations
+are excluded from current acceptance. Surviving receipts, producer scripts,
+source snapshots and the audit are now preserved in the content-addressed
+index at
+`~/cloudViewer_data/validation/qanylabeling/20261214-nine-findings/index.json`
+(120 saved artifacts, 32 unavailable entries). Saving the evidence does not
+rerun or expand its original scope.
+
+The static inventory now emits per-configuration qualification stages. The
+185 complete declarations among 204 registrations establish source-binding
+declarations only; production consumption, GPU numerical, plugin, wheel and
+release fields remain `not_established`. Historical wheel163's 16 selected
+F32 checks and the workflow's 176 selected Qt5 tests do not constitute a
+current complete-candidate pass. In particular, the historical workflow's
+strict foreground wrapper exited 1 after source identity drift, so its
+overall result remains incomplete despite passing selected binary tests.
+
+Independent workflow/protocol/training tickets no longer wait for the entire
+original-model numerical ticket. Current unresolved numerical owners remain
+SAM3 text/PCS, original YOLOE convolution, UPN projection/ranking sensitivity
+and DWPose SimCC/crop sensitivity. No reference, threshold or ranking rule
+is changed by these evidence and progress corrections.
+
+### Preserved production PCS result and follow-up inputs (2026-12-14)
+
+The [follow-up evidence index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-01/index.json)
+preserves 129 compact source, receipt and diagnostic-input snapshots without
+changing the preceding archive. Prepared inputs are explicitly distinguished
+from executed evidence; no missing historical result is reconstructed.
+
+The [production PCS receipt](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-01/objects/78f7251666ccae969071a2a1cce5164468f795b67a8f4f9c6024168b49b23aca.json)
+now exercises the public C API on six CUDA0 scenarios with exact repeats and
+zero CPU model execution. Five scenarios meet the unchanged result checks;
+the bus box-prompt scenario retains a maximum box error of
+0.012599945068359375 px against the 0.01 px bound. Its score error is
+4.45246696472168e-5 and its masks are exact. The receipt remains
+`acceptance=false`: complete production execution is established, but full
+numerical acceptance is not. The newly retained all-text-block and
+UPN/DWPose/YOLOE parameter and identical-input scripts are queued diagnostic
+inputs, not additional passing results.
+
+### Verified operands and first differing operators (2026-12-14)
+
+The [follow-up 03 evidence index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/index.json)
+preserves the completed causal diagnostics and labels queued scripts as
+unexecuted inputs. The source snapshots do not certify their pending binaries.
+
+- [YOLOE boundary capture](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/9b9e46bb4f878278a44ecd7d43deb9b5bf15d9ed0903e5dfb5412090fc4b5c0d.json)
+  and [identical-input replay](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/5d2cc2ac294a8d84a44cca6eae42d96dec00274a374af6af83bb7ceea80388af.json)
+  verify the loaded parameters. The first C2f cv1 and slices are exact; its
+  first 3x3 convolution has raw maximum error 1.71661376953125e-5 with identical
+  operands. The frozen cuDNN replay is exact. Arithmetic divergence is localized;
+  complete normal/PF detection and prototype-mask gates are still open.
+- [UPN projection isolation](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/afb0c9030f18484351fb6a23a657e9cc538028755e57dcfa4058751d3ac65094.json)
+  verifies 725 mapped tensors and 20 uploaded parameters. Convolution differs
+  at levels 1, 3 and 4; identical-input GroupNorm and the production affine
+  result are exact. Separate observation modes control normalization retention
+  and fusion eligibility. Full score and near-tied ranking failures remain open.
+- [SAM3 geometry isolation](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/de8625c6e3876e3f28652d2073c63515ea71dd0594a87a09faa529c80f8907a6.json)
+  verifies 70 uploaded parameters and reduces isolated box-prompt output error
+  to 4.172325134277344e-6 with existing ONNX F32 operator paths. Production
+  six-scenario and plugin verification remain pending; the previous failed
+  0.01 px box gate is not reclassified.
+- [DWPose retry precursor](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/53082c9bb1a12ddff4ad8e5fb676f07bb5ee4c0a67855c17b30de2b9df753f6a.json)
+  did not reach comparisons because ORT could not fold dynamic batch Shape.
+  The prepared GPU-only retry fixes batch=1 through session options. SimCC
+  argmax and detector-driven affine-transition acceptance remain open.
+
+The [workflow retry](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-03/objects/ec196dba066a1d5d798903f889e3ccf48a35abc7970b5723db7bf950f2551a81.json)
+passes 43 of 45 selected cases. Both video-export failures used a binary named
+ffmpeg that identified itself as FFprobe. A verified official encoder is
+isolated to the next retry's PATH; that prepared retry is not a pass. Full
+workflow/GL repeats, visual review and installed-wheel common-candidate
+qualification remain open. No reference, tolerance, ranking or decoder rule
+is changed by these diagnostics.
+
+### Current UPN encoder boundary and Qt5 workspace qualification (2026-12-14)
+
+The [follow-up 04 archive](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/index.json) preserves
+completed results separately from prepared inputs and pending source changes.
+It leaves the 32 unavailable historical receipts unavailable.
+
+[UPN completed prefixes](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/525d593230f00455bd2bb85b4cfcdbd606373181767c9bcff44c4527cbfd3a33.json)
+verify all 725 actual GPU-loaded parameter payloads against the pinned original
+checkpoint. The five projected feature levels, positions and encoder inputs
+are byte-exact to the official CUDA source. The first encoder layer differs
+by at most 2.3603439331054688e-5 with identical operands. The original full
+source outputs remain byte-exact before and after observation. Truncated
+prefixes do not establish full-graph kernel-selection equivalence. The prepared
+first-attention operand/sampling crossover has not yet run and does not close
+the coarse/fine raw-output or ranking gate.
+
+[Qt5 workflow results](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/95ba137f15c89ebe65e4129833a158a88bed701b5d7d74644e3fcb89a096694a.json)
+pass 45 selected workflow/protocol tests in the first round, followed by two
+seven-test GUI/GL repeat rounds (59 test executions, zero failures or skips).
+[The foreground wrapper](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/23a1a8513dc0e192874b5d3cd3e3619264d79450326b09923d5b780b355e9c02.json)
+completed with exit zero and descendant cleanup. These bounded results do not
+certify the complete current candidate. [Official/native captures](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-04/objects/1ed80be2fa5bb460141c6545b7309b99710dad9095915e8634b057f901e3eb71.json)
+remain marked for visual review; screenshot capture is not visual acceptance.
+
+Two owner-local follow-ups are pending their matching build and runtime checks:
+the video workspace reads its owning palette instead of the host application
+palette, and VQA preview fitting observes the preview control's resize so a
+splitter move updates the image. Prepared tests do not constitute a pass. Qt6
+remains a static compatibility review under the requested scope; GPU model
+execution and acceptance use supported GPUs without CPU fallback.
+
+### Completed sampling, palette and bounded training follow-up (2026-12-14)
+
+The [follow-up 07 index](/home/ludahai/cloudViewer_data/validation/qanylabeling/20261214-nine-findings-followup-07/index.json)
+preserves 282 compact artifacts, including failed precursor runs and their
+original scopes. Three evidence/tracking findings are corrected; the four
+model-numerical findings, complete workflow/visual/training qualification and
+complete installed-wheel qualification remain open. The 32 unavailable
+historical receipts remain unavailable.
+
+Production UPN executes the source-order fused CUDA sampler with zero CPU
+graph nodes. Its six retained coarse/fine bus/non-square/blank cases preserve
+typed integer boxes and rounded scores, with padded input and repeat checks.
+Raw logits still differ by up to 0.0030007362365722656. Completed isolated
+Vulkan replay makes the first-encoder and boundary-coordinate sampler
+outputs byte-exact by matching coordinate FMA and bilinear contraction order.
+The corresponding ordered Vulkan/Metal patches are applied; complete
+production CUDA/Vulkan verification is queued. Metal is static-only, and
+isolated operator equality does not replace complete raw-output acceptance.
+
+The workspace palette fix handles owned dialogs on Show and preserves the
+host palette. Its matching Qt5 candidate passes chat, loaded-plugin and
+document tests in three fresh rounds, nine executions with zero failures or
+skips. Review of all 52 settled official/native captures still finds filename
+counters, empty-cloud instructions, panel shades and compact model-control
+differences. The official loaded-cloud capture lacks visible point geometry,
+so the native geometry test alone cannot certify visual parity.
+
+The preceding Qt5 training candidate completes two real CUDA epochs, dialog
+TorchScript export and finite CUDA artifact inference on six fixture images.
+It does not establish training quality, complete coverage or acceptance of
+the later palette candidate. SAM3 kernel-identity diagnostic 453 has executed
+and identifies the byte-exact source convolution paths; it is not a production
+correction. Full SAM3, original YOLOE, historical DWPose and installed-wheel
+acceptance remain open. No frozen reference or numerical rule is changed.

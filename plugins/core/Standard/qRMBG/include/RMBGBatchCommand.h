@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Headless batch background removal (-RMBG_REMOVE): one RMBG-2.0 model load,
+// Headless batch background removal (-RMBG_REMOVE): one model load,
 // N images -> <stem>_rgba.png cutout + <stem>_alpha.png matte each, plus the
 // shared ecvAICoreBatch RESULT_JSON manifest. Same C API call, threshold
 // pass and statistics as the dialog worker (RMBGWorker::runInference).
@@ -48,7 +48,7 @@ struct CommandRmbgRemove : public ccCommandLineInterface::Command {
         namespace B = ecvAICoreBatch;
         B::Session s;
         switch (B::prepare(cmd, COMMAND_RMBG_REMOVE, QStringLiteral("rmbg"),
-                           QStringLiteral("Background removal (RMBG-2.0)"),
+                           QStringLiteral("AI background removal"),
                            {&options()}, &s)) {
             case B::Prep::Done:
                 return true;

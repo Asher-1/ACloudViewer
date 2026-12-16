@@ -557,7 +557,7 @@ void RMBGDialog::startDownload(const RMBGModelEntry& model) {
     ecvModelDownloader::Request req;
     req.url = model.downloadUrl;
     req.destPath = dest;
-    req.minBytes = 1024 * 1024;  // RMBG-2.0 GGUF is tens of MB
+    req.minBytes = 1024 * 1024;  // Background-removal GGUFs are tens of MB.
     // Content identity from the release digest registry — streamed SHA-256
     // check at ingestion (truncation and corruption both caught).
     req.contentAnchor = {QCryptographicHash::Sha256,

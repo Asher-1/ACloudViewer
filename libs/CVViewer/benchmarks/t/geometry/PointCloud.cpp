@@ -55,10 +55,8 @@ void ToLegacyPointCloud(benchmark::State& state, const core::Device& device) {
     }
 }
 
-data::PLYPointCloud pointcloud_ply;
-static const std::string path = pointcloud_ply.GetPath();
-
 void LegacyVoxelDownSample(benchmark::State& state, float voxel_size) {
+    const std::string path = data::PLYPointCloud().GetPath();
     auto pcd = cloudViewer::io::CreatePointCloudFromFile(path);
     for (auto _ : state) {
         pcd->VoxelDownSample(voxel_size);
@@ -69,6 +67,7 @@ void VoxelDownSample(benchmark::State& state,
                      const core::Device& device,
                      float voxel_size,
                      const std::string& reduction) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     // t::io::CreatePointCloudFromFile lacks support of remove_inf_points and
     // remove_nan_points
@@ -85,6 +84,7 @@ void VoxelDownSample(benchmark::State& state,
 }
 
 void LegacyUniformDownSample(benchmark::State& state, size_t k) {
+    const std::string path = data::PLYPointCloud().GetPath();
     auto pcd = cloudViewer::io::CreatePointCloudFromFile(path);
     for (auto _ : state) {
         pcd->UniformDownSample(k);
@@ -94,6 +94,7 @@ void LegacyUniformDownSample(benchmark::State& state, size_t k) {
 void UniformDownSample(benchmark::State& state,
                        const core::Device& device,
                        size_t k) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     // t::io::CreatePointCloudFromFile lacks support of remove_inf_points and
     // remove_nan_points
@@ -110,6 +111,7 @@ void UniformDownSample(benchmark::State& state,
 }
 
 void LegacyTransform(benchmark::State& state, const int no_use) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -125,6 +127,7 @@ void LegacyTransform(benchmark::State& state, const int no_use) {
 }
 
 void Transform(benchmark::State& state, const core::Device& device) {
+    const std::string path = data::PLYPointCloud().GetPath();
     PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
     pcd = pcd.To(device);
@@ -149,6 +152,7 @@ void Transform(benchmark::State& state, const core::Device& device) {
 void SelectByIndex(benchmark::State& state,
                    bool remove_duplicates,
                    const core::Device& device) {
+    const std::string path = data::PLYPointCloud().GetPath();
     PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
     pcd = pcd.To(device);
@@ -162,12 +166,13 @@ void SelectByIndex(benchmark::State& state,
             pcd.SelectByIndex(indices, false, remove_duplicates);
 
     for (auto _ : state) {
-        pcd_selected = pcd.SelectByIndex(indices);
+        pcd_selected = pcd.SelectByIndex(indices, false, remove_duplicates);
         core::cuda::Synchronize(device);
     }
 }
 
 void LegacySelectByIndex(benchmark::State& state, const int no_use) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -189,6 +194,7 @@ void EstimateNormals(benchmark::State& state,
                      const double voxel_size,
                      const utility::optional<int> max_nn,
                      const utility::optional<double> radius) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -202,6 +208,7 @@ void EstimateNormals(benchmark::State& state,
     pcd.EstimateNormals(max_nn, radius);
     for (auto _ : state) {
         pcd.EstimateNormals(max_nn, radius);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -209,6 +216,7 @@ void LegacyEstimateNormals(
         benchmark::State& state,
         const double voxel_size,
         const cloudViewer::geometry::KDTreeSearchParam& search_param) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -226,6 +234,7 @@ void RemoveRadiusOutliers(benchmark::State& state,
                           const core::Device& device,
                           const int nb_points,
                           const double search_radius) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -235,12 +244,14 @@ void RemoveRadiusOutliers(benchmark::State& state,
     pcd.RemoveRadiusOutliers(nb_points, search_radius);
     for (auto _ : state) {
         pcd.RemoveRadiusOutliers(nb_points, search_radius);
+        core::cuda::Synchronize(device);
     }
 }
 
 void RemoveStatisticalOutliers(benchmark::State& state,
                                const core::Device& device,
                                const int nb_neighbors) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -250,6 +261,7 @@ void RemoveStatisticalOutliers(benchmark::State& state,
     pcd.RemoveStatisticalOutliers(nb_neighbors, 1.0);
     for (auto _ : state) {
         pcd.RemoveStatisticalOutliers(nb_neighbors, 1.0);
+        core::cuda::Synchronize(device);
     }
 }
 
@@ -271,11 +283,13 @@ void ComputeBoundaryPoints(benchmark::State& state,
 
     for (auto _ : state) {
         pcd.ComputeBoundaryPoints(radius, max_nn);
+        core::cuda::Synchronize(device);
     }
 }
 
 void LegacyRemoveStatisticalOutliers(benchmark::State& state,
                                      const int nb_neighbors) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -292,6 +306,7 @@ void LegacyRemoveStatisticalOutliers(benchmark::State& state,
 void LegacyRemoveRadiusOutliers(benchmark::State& state,
                                 const int nb_points,
                                 const double search_radius) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -306,6 +321,7 @@ void LegacyRemoveRadiusOutliers(benchmark::State& state,
 }
 
 void CropByAxisAlignedBox(benchmark::State& state, const core::Device& device) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -319,10 +335,12 @@ void CropByAxisAlignedBox(benchmark::State& state, const core::Device& device) {
 
     for (auto _ : state) {
         pcd.Crop(box);
+        core::cuda::Synchronize(device);
     }
 }
 
 void CropByOrientedBox(benchmark::State& state, const core::Device& device) {
+    const std::string path = data::PLYPointCloud().GetPath();
     t::geometry::PointCloud pcd;
     t::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -337,10 +355,12 @@ void CropByOrientedBox(benchmark::State& state, const core::Device& device) {
 
     for (auto _ : state) {
         pcd.Crop(box);
+        core::cuda::Synchronize(device);
     }
 }
 
 void LegacyCropByAxisAlignedBox(benchmark::State& state, const int no_use) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -356,6 +376,7 @@ void LegacyCropByAxisAlignedBox(benchmark::State& state, const int no_use) {
 }
 
 void LegacyCropByOrientedBox(benchmark::State& state, const int no_use) {
+    const std::string path = data::PLYPointCloud().GetPath();
     ccPointCloud pcd;
     cloudViewer::io::ReadPointCloud(path, pcd, {"auto", false, false, false});
 
@@ -385,34 +406,34 @@ BENCHMARK_CAPTURE(ToLegacyPointCloud, CUDA, core::Device("CUDA:0"))
         ->Unit(benchmark::kMillisecond);
 #endif
 
-#define ENUM_VOXELSIZE(DEVICE, REDUCTION)                              \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_01, DEVICE, 0.01, \
-                      REDUCTION)                                       \
-            ->Unit(benchmark::kMillisecond);                           \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_02, DEVICE, 0.08, \
-                      REDUCTION)                                       \
-            ->Unit(benchmark::kMillisecond);                           \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_04, DEVICE, 0.04, \
-                      REDUCTION)                                       \
-            ->Unit(benchmark::kMillisecond);                           \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_08, DEVICE, 0.08, \
-                      REDUCTION)                                       \
-            ->Unit(benchmark::kMillisecond);                           \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_16, DEVICE, 0.16, \
-                      REDUCTION)                                       \
-            ->Unit(benchmark::kMillisecond);                           \
-    BENCHMARK_CAPTURE(VoxelDownSample, REDUCTION##_0_32, DEVICE, 0.32, \
-                      REDUCTION)                                       \
+#define ENUM_VOXELSIZE(DEVICE, DEVICE_NAME, REDUCTION)                   \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_01, \
+                      DEVICE, 0.01, REDUCTION)                           \
+            ->Unit(benchmark::kMillisecond);                             \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_02, \
+                      DEVICE, 0.02, REDUCTION)                           \
+            ->Unit(benchmark::kMillisecond);                             \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_04, \
+                      DEVICE, 0.04, REDUCTION)                           \
+            ->Unit(benchmark::kMillisecond);                             \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_08, \
+                      DEVICE, 0.08, REDUCTION)                           \
+            ->Unit(benchmark::kMillisecond);                             \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_16, \
+                      DEVICE, 0.16, REDUCTION)                           \
+            ->Unit(benchmark::kMillisecond);                             \
+    BENCHMARK_CAPTURE(VoxelDownSample, DEVICE_NAME##_##REDUCTION##_0_32, \
+                      DEVICE, 0.32, REDUCTION)                           \
             ->Unit(benchmark::kMillisecond);
 
 const std::string kReductionMean = "mean";
 #ifdef BUILD_CUDA_MODULE
-#define ENUM_VOXELDOWNSAMPLE_REDUCTION()                  \
-    ENUM_VOXELSIZE(core::Device("CPU:0"), kReductionMean) \
-    ENUM_VOXELSIZE(core::Device("CUDA:0"), kReductionMean)
+#define ENUM_VOXELDOWNSAMPLE_REDUCTION()                       \
+    ENUM_VOXELSIZE(core::Device("CPU:0"), CPU, kReductionMean) \
+    ENUM_VOXELSIZE(core::Device("CUDA:0"), CUDA, kReductionMean)
 #else
 #define ENUM_VOXELDOWNSAMPLE_REDUCTION() \
-    ENUM_VOXELSIZE(core::Device("CPU:0"), kReductionMean)
+    ENUM_VOXELSIZE(core::Device("CPU:0"), CPU, kReductionMean)
 #endif
 
 BENCHMARK_CAPTURE(LegacyVoxelDownSample, Legacy_0_01, 0.01)

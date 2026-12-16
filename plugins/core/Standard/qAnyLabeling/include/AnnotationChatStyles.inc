@@ -4755,10 +4755,48 @@ static const char* const style_text_233[] = {
         }
 )chatstyle",
 };
+static const char* const style_text_234[] = {
+    R"chatstyle(
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #d2d2d7;
+            background-color: #F9F9F9;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0071e3;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #ffffff;
+            border: 1px solid #d2d2d7;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
+        }
+)chatstyle",
+};
+static const char* const style_text_235[] = {
+    R"chatstyle(
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #48484a;
+            background-color: #2c2c2e;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0A84FF;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #0A84FF;
+            border: 1px solid #0A84FF;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark-white.svg);
+        }
+)chatstyle",
+};
 // anylabeling/views/labeling/utils/theme.py SHA-256 d784333b2544b05d17f37360244784951dd6fb325ae719fa3a621f02407176fe
 // anylabeling/views/labeling/utils/style.py SHA-256 ee7759684f94a79d29a8aa9afa8c31c6919c6b6e169370a90907e0cbc50897b9
 // anylabeling/views/labeling/pointcloud/style.py SHA-256 8dc4084a75adfbe76cb16f48d657473f018e0aca8593bc253fdee4f6c8c0f763
-static const char* const style_text_234[] = {
+static const char* const style_text_236[] = {
     R"chatstyle(
         QDialog {
             background-color: #ffffff;
@@ -5376,7 +5414,7 @@ static const char* const style_text_234[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_235[] = {
+static const char* const style_text_237[] = {
     R"chatstyle(
         QDialog {
             background-color: #1c1c1e;
@@ -5994,103 +6032,103 @@ static const char* const style_text_235[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_236[] = {
+static const char* const style_text_238[] = {
     R"chatstyle(#1d1d1f)chatstyle",
 };
-static const char* const style_text_237[] = {
-    R"chatstyle(#f5f5f7)chatstyle",
-};
-static const char* const style_text_238[] = {
-    R"chatstyle(#86868b)chatstyle",
-};
 static const char* const style_text_239[] = {
-    R"chatstyle(#aeaeb2)chatstyle",
+    R"chatstyle(#f5f5f7)chatstyle",
 };
 static const char* const style_text_240[] = {
-    R"chatstyle(#ffffff)chatstyle",
+    R"chatstyle(#86868b)chatstyle",
 };
 static const char* const style_text_241[] = {
-    R"chatstyle(#1c1c1e)chatstyle",
+    R"chatstyle(#aeaeb2)chatstyle",
 };
 static const char* const style_text_242[] = {
-    R"chatstyle(#F9F9F9)chatstyle",
+    R"chatstyle(#ffffff)chatstyle",
 };
 static const char* const style_text_243[] = {
-    R"chatstyle(#2c2c2e)chatstyle",
+    R"chatstyle(#1c1c1e)chatstyle",
 };
 static const char* const style_text_244[] = {
-    R"chatstyle(#f5f5f7)chatstyle",
+    R"chatstyle(#F9F9F9)chatstyle",
 };
 static const char* const style_text_245[] = {
     R"chatstyle(#2c2c2e)chatstyle",
 };
 static const char* const style_text_246[] = {
-    R"chatstyle(#e5e5e5)chatstyle",
+    R"chatstyle(#f5f5f7)chatstyle",
 };
 static const char* const style_text_247[] = {
-    R"chatstyle(#3a3a3c)chatstyle",
+    R"chatstyle(#2c2c2e)chatstyle",
 };
 static const char* const style_text_248[] = {
-    R"chatstyle(#d5d5d5)chatstyle",
+    R"chatstyle(#e5e5e5)chatstyle",
 };
 static const char* const style_text_249[] = {
-    R"chatstyle(#48484a)chatstyle",
-};
-static const char* const style_text_250[] = {
-    R"chatstyle(#E5E5E5)chatstyle",
-};
-static const char* const style_text_251[] = {
     R"chatstyle(#3a3a3c)chatstyle",
 };
-static const char* const style_text_252[] = {
-    R"chatstyle(#c1c1c1)chatstyle",
+static const char* const style_text_250[] = {
+    R"chatstyle(#d5d5d5)chatstyle",
 };
-static const char* const style_text_253[] = {
+static const char* const style_text_251[] = {
     R"chatstyle(#48484a)chatstyle",
 };
+static const char* const style_text_252[] = {
+    R"chatstyle(#E5E5E5)chatstyle",
+};
+static const char* const style_text_253[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
 static const char* const style_text_254[] = {
-    R"chatstyle(#a8a8a8)chatstyle",
+    R"chatstyle(#c1c1c1)chatstyle",
 };
 static const char* const style_text_255[] = {
-    R"chatstyle(#636366)chatstyle",
+    R"chatstyle(#48484a)chatstyle",
 };
 static const char* const style_text_256[] = {
-    R"chatstyle(#0071e3)chatstyle",
+    R"chatstyle(#a8a8a8)chatstyle",
 };
 static const char* const style_text_257[] = {
-    R"chatstyle(#0A84FF)chatstyle",
+    R"chatstyle(#636366)chatstyle",
 };
 static const char* const style_text_258[] = {
-    R"chatstyle(#0077ED)chatstyle",
+    R"chatstyle(#0071e3)chatstyle",
 };
 static const char* const style_text_259[] = {
-    R"chatstyle(#409CFF)chatstyle",
-};
-static const char* const style_text_260[] = {
-    R"chatstyle(#0068D0)chatstyle",
-};
-static const char* const style_text_261[] = {
-    R"chatstyle(#0071e3)chatstyle",
-};
-static const char* const style_text_262[] = {
-    R"chatstyle(#60A5FA)chatstyle",
-};
-static const char* const style_text_263[] = {
-    R"chatstyle(#409CFF)chatstyle",
-};
-static const char* const style_text_264[] = {
-    R"chatstyle(#0071e3)chatstyle",
-};
-static const char* const style_text_265[] = {
     R"chatstyle(#0A84FF)chatstyle",
 };
+static const char* const style_text_260[] = {
+    R"chatstyle(#0077ED)chatstyle",
+};
+static const char* const style_text_261[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
+static const char* const style_text_262[] = {
+    R"chatstyle(#0068D0)chatstyle",
+};
+static const char* const style_text_263[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_264[] = {
+    R"chatstyle(#60A5FA)chatstyle",
+};
+static const char* const style_text_265[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
 static const char* const style_text_266[] = {
-    R"chatstyle(#ffffff)chatstyle",
+    R"chatstyle(#0071e3)chatstyle",
 };
 static const char* const style_text_267[] = {
-    R"chatstyle(#ffffff)chatstyle",
+    R"chatstyle(#0A84FF)chatstyle",
 };
 static const char* const style_text_268[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_269[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_270[] = {
     R"chatstyle(
         QListWidget {
             background-color: #F9F9F9;
@@ -6127,7 +6165,7 @@ static const char* const style_text_268[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_269[] = {
+static const char* const style_text_271[] = {
     R"chatstyle(
         QListWidget {
             background-color: #2c2c2e;
@@ -6164,7 +6202,7 @@ static const char* const style_text_269[] = {
         }
 )chatstyle",
 };
-static const char* const style_text_270[] = {
+static const char* const style_text_272[] = {
     R"chatstyle(
             QLineEdit {
                 background-color: #F9F9F9;
@@ -6179,7 +6217,7 @@ static const char* const style_text_270[] = {
             }
 )chatstyle",
 };
-static const char* const style_text_271[] = {
+static const char* const style_text_273[] = {
     R"chatstyle(
             QLineEdit {
                 background-color: #2c2c2e;
@@ -6196,6 +6234,498 @@ static const char* const style_text_271[] = {
 };
 // anylabeling/views/labeling/widgets/classes_filter_dialog.py SHA-256 f0ed3afb0f84ac4ca9d91b8c23d0d212339d976fab99ab2482b04a6ef55d913d
 // anylabeling/views/labeling/widgets/searchable_model_dropdown.py SHA-256 79227b16f7dfdf6476e80028e79eb25673577ee8437f4110accdefd302346325
+static const char* const style_text_274[] = {
+    R"chatstyle(
+        QScrollArea {
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar:horizontal {
+            background-color: transparent;
+            height: 6px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #c1c1c1;
+            border-radius: 3px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:horizontal,
+        QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page:horizontal,
+        QScrollBar::sub-page:horizontal {
+            background-color: transparent;
+        }
+        QScrollBar:vertical {
+            background-color: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #c1c1c1;
+            border-radius: 3px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {
+            height: 0;
+            width: 0;
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar::up-arrow:vertical,
+        QScrollBar::down-arrow:vertical {
+            width: 0;
+            height: 0;
+            image: none;
+        }
+        QScrollBar::add-page:vertical,
+        QScrollBar::sub-page:vertical {
+            background-color: transparent;
+        }
+)chatstyle",
+};
+static const char* const style_text_275[] = {
+    R"chatstyle(
+        QScrollArea {
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar:horizontal {
+            background-color: transparent;
+            height: 6px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #48484a;
+            border-radius: 3px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:horizontal,
+        QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page:horizontal,
+        QScrollBar::sub-page:horizontal {
+            background-color: transparent;
+        }
+        QScrollBar:vertical {
+            background-color: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #48484a;
+            border-radius: 3px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {
+            height: 0;
+            width: 0;
+            border: none;
+            background-color: transparent;
+        }
+        QScrollBar::up-arrow:vertical,
+        QScrollBar::down-arrow:vertical {
+            width: 0;
+            height: 0;
+            image: none;
+        }
+        QScrollBar::add-page:vertical,
+        QScrollBar::sub-page:vertical {
+            background-color: transparent;
+        }
+)chatstyle",
+};
+static const char* const style_text_276[] = {
+    R"chatstyle(#F9F9F9)chatstyle",
+};
+static const char* const style_text_277[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_278[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_279[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_280[] = {
+    R"chatstyle(#E5E5E5)chatstyle",
+};
+static const char* const style_text_281[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
+static const char* const style_text_282[] = {
+    R"chatstyle(
+        QDockWidget {
+            color: #1d1d1f;
+        }
+        QDockWidget::title {
+            text-align: center;
+            padding: 0px;
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+        }
+        QWidget {
+            background-color: #ffffff;
+            color: #1d1d1f;
+        }
+        QListWidget {
+            background-color: #ffffff;
+            color: #1d1d1f;
+            border: none;
+            outline: none;
+        }
+        QListWidget::item {
+            padding: 2px 0;
+        }
+        QListWidget::item:selected {
+            background-color: #e5e5e5;
+            color: #1d1d1f;
+        }
+        QListWidget::item:hover:!selected {
+            background-color: #e5e5e5;
+        }
+        QListWidget#FileList::item {
+            padding: 1px 0;
+            min-height: 18px;
+        }
+        QListWidget#FileList::indicator {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 1px solid #d2d2d7;
+            background-color: #F9F9F9;
+            margin-left: 2px;
+            margin-right: 4px;
+        }
+        QListWidget#FileList::indicator:hover {
+            border-color: #E5E5E5;
+        }
+        QListWidget#FileList::indicator:checked {
+            background-color: #ffffff;
+            border: 1px solid #d2d2d7;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
+        }
+        QLineEdit {
+            background-color: #F9F9F9;
+            color: #1d1d1f;
+            border: 1px solid #E5E5E5;
+            border-radius: 6px;
+            padding: 4px 8px;
+            selection-background-color: #0071e3;
+        }
+        QLineEdit:focus {
+            border: 2px solid #60A5FA;
+        }
+        QLabel {
+            background-color: transparent;
+            color: #1d1d1f;
+        }
+
+        QScrollBar:vertical {
+            background-color: #F9F9F9;
+            width: 8px;
+            margin: 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #c1c1c1;
+            border-radius: 4px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            height: 0;
+        }
+        QScrollBar:horizontal {
+            background-color: #F9F9F9;
+            height: 8px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #c1c1c1;
+            border-radius: 4px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #a8a8a8;
+        }
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page, QScrollBar::sub-page {
+            background: transparent;
+        }
+        QAbstractScrollArea::corner {
+            background-color: #F9F9F9;
+            border: none;
+        }
+
+        QCheckBox {
+            color: #1d1d1f;
+        }
+
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #d2d2d7;
+            background-color: #F9F9F9;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0071e3;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #ffffff;
+            border: 1px solid #d2d2d7;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
+        }
+
+        QPushButton {
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+            border: 1px solid #d2d2d7;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+        QPushButton:hover {
+            background-color: #e5e5e5;
+        }
+        QPushButton:pressed {
+            background-color: #d5d5d5;
+        }
+        QComboBox {
+            background-color: #F9F9F9;
+            color: #1d1d1f;
+            border: 1px solid #E5E5E5;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 20px;
+        }
+        QComboBox::down-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-down.svg);
+            width: 12px;
+            height: 12px;
+        }
+        QComboBox QAbstractItemView {
+            background-color: #F9F9F9;
+            color: #1d1d1f;
+            border: 1px solid #E5E5E5;
+            border-radius: 0;
+            padding: 0;
+            margin: 0;
+            selection-background-color: #0071e3;
+            selection-color: #ffffff;
+        }
+        QComboBox QAbstractItemView::item {
+            background-color: #F9F9F9;
+            padding: 4px 8px;
+            min-height: 22px;
+        }
+        QComboBox QAbstractItemView::item:selected {
+            background-color: #0071e3;
+            color: #ffffff;
+        }
+)chatstyle",
+};
+static const char* const style_text_283[] = {
+    R"chatstyle(
+        QDockWidget {
+            color: #f5f5f7;
+        }
+        QDockWidget::title {
+            text-align: center;
+            padding: 0px;
+            background-color: #2c2c2e;
+            color: #f5f5f7;
+        }
+        QWidget {
+            background-color: #1c1c1e;
+            color: #f5f5f7;
+        }
+        QListWidget {
+            background-color: #1c1c1e;
+            color: #f5f5f7;
+            border: none;
+            outline: none;
+        }
+        QListWidget::item {
+            padding: 2px 0;
+        }
+        QListWidget::item:selected {
+            background-color: #3a3a3c;
+            color: #f5f5f7;
+        }
+        QListWidget::item:hover:!selected {
+            background-color: #3a3a3c;
+        }
+        QListWidget#FileList::item {
+            padding: 1px 0;
+            min-height: 18px;
+        }
+        QListWidget#FileList::indicator {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 1px solid #48484a;
+            background-color: #2c2c2e;
+            margin-left: 2px;
+            margin-right: 4px;
+        }
+        QListWidget#FileList::indicator:hover {
+            border-color: #3a3a3c;
+        }
+        QListWidget#FileList::indicator:checked {
+            background-color: #0A84FF;
+            border: 1px solid #0A84FF;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark-white.svg);
+        }
+        QLineEdit {
+            background-color: #2c2c2e;
+            color: #f5f5f7;
+            border: 1px solid #3a3a3c;
+            border-radius: 6px;
+            padding: 4px 8px;
+            selection-background-color: #0A84FF;
+        }
+        QLineEdit:focus {
+            border: 2px solid #409CFF;
+        }
+        QLabel {
+            background-color: transparent;
+            color: #f5f5f7;
+        }
+
+        QScrollBar:vertical {
+            background-color: #2c2c2e;
+            width: 8px;
+            margin: 0;
+        }
+        QScrollBar::handle:vertical {
+            background-color: #48484a;
+            border-radius: 4px;
+            min-height: 20px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            height: 0;
+        }
+        QScrollBar:horizontal {
+            background-color: #2c2c2e;
+            height: 8px;
+            margin: 0;
+        }
+        QScrollBar::handle:horizontal {
+            background-color: #48484a;
+            border-radius: 4px;
+            min-width: 20px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background-color: #636366;
+        }
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+            width: 0;
+        }
+        QScrollBar::add-page, QScrollBar::sub-page {
+            background: transparent;
+        }
+        QAbstractScrollArea::corner {
+            background-color: #2c2c2e;
+            border: none;
+        }
+
+        QCheckBox {
+            color: #f5f5f7;
+        }
+
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 1px solid #48484a;
+            background-color: #2c2c2e;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #0A84FF;
+        }
+        QCheckBox::indicator:checked {
+            background-color: #0A84FF;
+            border: 1px solid #0A84FF;
+            image: url(:/CC/plugin/qAnyLabeling/images/checkmark-white.svg);
+        }
+
+        QPushButton {
+            background-color: #2c2c2e;
+            color: #f5f5f7;
+            border: 1px solid #48484a;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+        QPushButton:hover {
+            background-color: #3a3a3c;
+        }
+        QPushButton:pressed {
+            background-color: #48484a;
+        }
+        QComboBox {
+            background-color: #2c2c2e;
+            color: #f5f5f7;
+            border: 1px solid #3a3a3c;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 20px;
+        }
+        QComboBox::down-arrow {
+            image: url(:/CC/plugin/qAnyLabeling/images/caret-down.svg);
+            width: 12px;
+            height: 12px;
+        }
+        QComboBox QAbstractItemView {
+            background-color: #2c2c2e;
+            color: #f5f5f7;
+            border: 1px solid #3a3a3c;
+            border-radius: 0;
+            padding: 0;
+            margin: 0;
+            selection-background-color: #0A84FF;
+            selection-color: #ffffff;
+        }
+        QComboBox QAbstractItemView::item {
+            background-color: #2c2c2e;
+            padding: 4px 8px;
+            min-height: 22px;
+        }
+        QComboBox QAbstractItemView::item:selected {
+            background-color: #0A84FF;
+            color: #ffffff;
+        }
+)chatstyle",
+};
 static const Style styles[] = {
 {"dialog", {style_text_0, 1}, {style_text_1, 1}},
 {"menu", {style_text_2, 1}, {style_text_3, 1}},
@@ -6314,23 +6844,29 @@ static const Style styles[] = {
 {"workspace_export_option", {style_text_228, 1}, {style_text_229, 1}},
 {"workspace_spinbox", {style_text_230, 1}, {style_text_231, 1}},
 {"workspace_msg_box", {style_text_232, 1}, {style_text_233, 1}},
-{"pointcloud", {style_text_234, 3}, {style_text_235, 3}},
-{"pointcloud_theme_text", {style_text_236, 1}, {style_text_237, 1}},
-{"pointcloud_theme_text_secondary", {style_text_238, 1}, {style_text_239, 1}},
-{"pointcloud_theme_background", {style_text_240, 1}, {style_text_241, 1}},
-{"pointcloud_theme_background_secondary", {style_text_242, 1}, {style_text_243, 1}},
-{"pointcloud_theme_surface", {style_text_244, 1}, {style_text_245, 1}},
-{"pointcloud_theme_surface_hover", {style_text_246, 1}, {style_text_247, 1}},
-{"pointcloud_theme_surface_pressed", {style_text_248, 1}, {style_text_249, 1}},
-{"pointcloud_theme_border", {style_text_250, 1}, {style_text_251, 1}},
-{"pointcloud_theme_scrollbar", {style_text_252, 1}, {style_text_253, 1}},
-{"pointcloud_theme_scrollbar_hover", {style_text_254, 1}, {style_text_255, 1}},
-{"pointcloud_theme_primary", {style_text_256, 1}, {style_text_257, 1}},
-{"pointcloud_theme_primary_hover", {style_text_258, 1}, {style_text_259, 1}},
-{"pointcloud_theme_primary_pressed", {style_text_260, 1}, {style_text_261, 1}},
-{"pointcloud_theme_highlight", {style_text_262, 1}, {style_text_263, 1}},
-{"pointcloud_theme_selection", {style_text_264, 1}, {style_text_265, 1}},
-{"pointcloud_theme_selection_text", {style_text_266, 1}, {style_text_267, 1}},
-{"classes_filter_list", {style_text_268, 1}, {style_text_269, 1}},
-{"classes_filter_search", {style_text_270, 1}, {style_text_271, 1}},
+{"workspace_checkbox_indicator", {style_text_234, 1}, {style_text_235, 1}},
+{"pointcloud", {style_text_236, 3}, {style_text_237, 3}},
+{"pointcloud_theme_text", {style_text_238, 1}, {style_text_239, 1}},
+{"pointcloud_theme_text_secondary", {style_text_240, 1}, {style_text_241, 1}},
+{"pointcloud_theme_background", {style_text_242, 1}, {style_text_243, 1}},
+{"pointcloud_theme_background_secondary", {style_text_244, 1}, {style_text_245, 1}},
+{"pointcloud_theme_surface", {style_text_246, 1}, {style_text_247, 1}},
+{"pointcloud_theme_surface_hover", {style_text_248, 1}, {style_text_249, 1}},
+{"pointcloud_theme_surface_pressed", {style_text_250, 1}, {style_text_251, 1}},
+{"pointcloud_theme_border", {style_text_252, 1}, {style_text_253, 1}},
+{"pointcloud_theme_scrollbar", {style_text_254, 1}, {style_text_255, 1}},
+{"pointcloud_theme_scrollbar_hover", {style_text_256, 1}, {style_text_257, 1}},
+{"pointcloud_theme_primary", {style_text_258, 1}, {style_text_259, 1}},
+{"pointcloud_theme_primary_hover", {style_text_260, 1}, {style_text_261, 1}},
+{"pointcloud_theme_primary_pressed", {style_text_262, 1}, {style_text_263, 1}},
+{"pointcloud_theme_highlight", {style_text_264, 1}, {style_text_265, 1}},
+{"pointcloud_theme_selection", {style_text_266, 1}, {style_text_267, 1}},
+{"pointcloud_theme_selection_text", {style_text_268, 1}, {style_text_269, 1}},
+{"classes_filter_list", {style_text_270, 1}, {style_text_271, 1}},
+{"classes_filter_search", {style_text_272, 1}, {style_text_273, 1}},
+{"workspace_toolbar_scroll_area", {style_text_274, 1}, {style_text_275, 1}},
+{"cls_theme_background_secondary", {style_text_276, 1}, {style_text_277, 1}},
+{"cls_theme_surface", {style_text_278, 1}, {style_text_279, 1}},
+{"cls_theme_border", {style_text_280, 1}, {style_text_281, 1}},
+{"workspace_dock", {style_text_282, 1}, {style_text_283, 1}},
 };

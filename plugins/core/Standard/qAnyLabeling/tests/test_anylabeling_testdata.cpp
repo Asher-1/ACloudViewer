@@ -98,7 +98,8 @@ TEST(AnyLabelingTestData, MetadataAndPinnedDigest) {
     QStringList tasks;
     for (size_t index = 0; index < entry->task_count; ++index)
         tasks.append(QString::fromUtf8(entry->tasks[index]));
-    EXPECT_EQ(tasks, (QStringList{"attribute", "reid", "yolo"}));
+    EXPECT_EQ(tasks,
+              (QStringList{"attribute", "reid", "yolo", "dfine", "sam3"}));
     EXPECT_GT(entry->member_count, 0u);
 }
 

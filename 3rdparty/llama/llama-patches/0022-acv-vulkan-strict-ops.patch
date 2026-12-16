@@ -1,0 +1,1212 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-types.h
+index a24f19e..9306356 100644
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -832,6 +832,7 @@ struct vk_device_struct {
+     vk_pipeline pipeline_sub_norepeat[2][2][2];
+     vk_pipeline pipeline_mul[2][2][2];
+     vk_pipeline pipeline_mul_norepeat[2][2][2];
++    vk_pipeline pipeline_pow_f32;
+     vk_pipeline pipeline_div[2][2][2];
+     vk_pipeline pipeline_div_norepeat[2][2][2];
+     vk_pipeline pipeline_add_rms[2][2][2];
+@@ -875,8 +876,13 @@ struct vk_device_struct {
+     vk_pipeline pipeline_set_rows_i32[2][GGML_TYPE_COUNT];
+     vk_pipeline pipeline_set_rows_i64[2][GGML_TYPE_COUNT];
+     vk_pipeline pipeline_norm_f32;
++    vk_pipeline pipeline_norm_strict_f32;
++    vk_pipeline pipeline_norm_strict_affine_f32;
+     vk_pipeline pipeline_norm_f16;   // ACV 0041: f16 in/out, f32 accumulation
+     vk_pipeline pipeline_group_norm_f32;
++    vk_pipeline pipeline_batch_norm_f32;
++    vk_pipeline pipeline_grid_sample_f32;
++    vk_pipeline pipeline_grounding_deform_attention;
+     vk_pipeline pipeline_group_norm_f16;   // ACV 0041: f16 in/out, f32 accumulation
+     vk_pipeline pipeline_rms_norm_f32;
+     vk_pipeline pipeline_rms_norm_mul_f32;
+@@ -945,6 +951,7 @@ struct vk_device_struct {
+     vk_pipeline pipeline_silu_back_f32;
+     vk_pipeline pipeline_diag_mask_inf_f32;
+     vk_pipeline pipeline_soft_max_f32, pipeline_soft_max_f32_f16;
++    vk_pipeline pipeline_soft_max_strict_f32;
+     vk_pipeline pipeline_soft_max_f32_wg512, pipeline_soft_max_f32_f16_wg512;
+     vk_pipeline pipeline_soft_max_back_f32;
+ 
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index 2acc481..1ce5ee6 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1,6 +1,7 @@
+ #include "ggml-vulkan-common.h"
+ #include "ggml-vk-refiner.h"  // ACV 0043: pi4 refiner conv0 on device
+ #include "ggml-vulkan.h"  // ACV 0050: ggml_vk_submconv_tc_fun declaration
++#include <climits>
+ 
+ static vk_device_architecture get_device_architecture(const vk::PhysicalDevice& device) {
+     vk::PhysicalDeviceProperties props = device.getProperties();
+@@ -296,6 +297,27 @@ uint32_t get_misalign_bytes(const ggml_backend_vk_context * ctx, const ggml_tens
+     return tensor_offset - descriptor_offset;
+ }
+ 
++struct vk_op_grounding_deform_push_constants {
++    uint32_t n, channels, heads, levels, points;
++    uint32_t offsets[5];
++};
++
++struct vk_op_grid_sample_push_constants {
++    uint32_t n, width, height, channels, out_width, out_height;
++    uint32_t offsets[3];
++};
++
++struct vk_op_norm_strict_push_constants {
++    uint32_t rows, cols, ne1, ne2, nb1, nb2, nb3;
++    float eps;
++    uint32_t offsets[4];
++};
++
++struct vk_op_batch_norm_push_constants {
++    uint32_t n, spatial, channels;
++    uint32_t offsets[7];
++};
++
+ static constexpr uint32_t VK_CONV2D_DW7_TILE_X = 7;
+ 
+ static bool ggml_vk_conv2d_dw7_eligible(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {
+@@ -2895,7 +2917,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     strict_tiles[0].warptile[4] = device->subgroup_size == 8 ? 8 : 32;
+     for (auto& tile : strict_tiles) tile.warptile.push_back(0);
+     create_mm_pipelines({GGML_TYPE_F32,GGML_TYPE_F32,false,false}, strict_tiles,
+-        "matmul_f32_strict", matmul_f32_f32_fp32_len, matmul_f32_f32_fp32_data,
++        "matmul_f32_strict", matmul_f32_strict_fp32_len, matmul_f32_strict_fp32_data,
+         sizeof(vk_mat_mat_push_constants), 3,
+         [](const std::vector<uint32_t>& wt, bool) { return wt; },
+         false, false, 0, false, false, &device->pipeline_matmul_f32_strict);
+@@ -3358,7 +3380,12 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_norm_f32, "norm_f32", norm_f32_len, norm_f32_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_norm_f16, "norm_f16", norm_f16_len, norm_f16_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_strict_f32, "norm_strict_f32", norm_strict_f32_len, norm_strict_f32_data, "main", 4, sizeof(vk_op_norm_strict_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_strict_affine_f32, "norm_strict_affine_f32", norm_strict_affine_f32_len, norm_strict_affine_f32_data, "main", 4, sizeof(vk_op_norm_strict_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_group_norm_f32, "group_norm_f32", group_norm_f32_len, group_norm_f32_data, "main", 2, sizeof(vk_op_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_batch_norm_f32, "batch_norm_f32", batch_norm_f32_len, batch_norm_f32_data, "main", 7, sizeof(vk_op_batch_norm_push_constants), {256, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_grid_sample_f32, "grid_sample_f32", grid_sample_f32_len, grid_sample_f32_data, "main", 3, sizeof(vk_op_grid_sample_push_constants), {256, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_grounding_deform_attention, "grounding_deform_attention", grounding_deform_attention_len, grounding_deform_attention_data, "main", 5, sizeof(vk_op_grounding_deform_push_constants), {256, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_group_norm_f16, "group_norm_f16", group_norm_f16_len, group_norm_f16_data, "main", 2, sizeof(vk_op_push_constants), {1, 1, 1}, {}, 1);
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_rms_norm_f32, "rms_norm_f32", rms_norm_f32_len, rms_norm_f32_data, "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 0}, 1, true);
+@@ -3470,6 +3497,8 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     CREATE_BINARY(add_rms, _norepeat, {1}, 4)
+ #undef CREATE_BINARY
+ 
++    ggml_vk_create_pipeline(device, device->pipeline_pow_f32, "pow_f32", pow_f32_len, pow_f32_data, "main", 3, sizeof(vk_op_binary_push_constants), {512, 1, 1}, {0}, 1);
++
+     if (device->multi_add) {
+         for (uint32_t i = 0; i < MAX_FUSED_ADDS; ++i) {
+             ggml_vk_create_pipeline2(device, device->pipeline_multi_add[i],     "multi_add_f32_"     + std::to_string(i+1), multi_add_f32_len,     multi_add_f32_data,     "main", MAX_PARAMETER_COUNT, sizeof(vk_op_multi_add_push_constants), {512, 1, 1}, {i+2}, 1);
+@@ -3632,6 +3661,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_diag_mask_inf_f32, "diag_mask_inf_f32", diag_mask_inf_f32_len, diag_mask_inf_f32_data, "main", 2, sizeof(vk_op_diag_mask_push_constants), {1, 512, 1}, {}, 1, true);
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_soft_max_f32, "soft_max_f32", soft_max_f32_len, soft_max_f32_data, "main", 4, sizeof(vk_op_soft_max_push_constants), {1, 1, 1}, { device->subgroup_size }, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_soft_max_strict_f32, "soft_max_strict_f32", soft_max_strict_f32_len, soft_max_strict_f32_data, "main", 4, sizeof(vk_op_soft_max_push_constants), {1, 1, 1}, { 32 }, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_soft_max_f32_wg512, "soft_max_f32_wg512", soft_max_f32_len, soft_max_f32_data, "main", 4, sizeof(vk_op_soft_max_push_constants), {1, 1, 1}, { 512 }, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_soft_max_f32_f16, "soft_max_f32_f16", soft_max_f32_f16_len, soft_max_f32_f16_data, "main", 4, sizeof(vk_op_soft_max_push_constants), {1, 1, 1}, { device->subgroup_size }, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_soft_max_f32_f16_wg512, "soft_max_f32_f16_wg512", soft_max_f32_f16_len, soft_max_f32_f16_data, "main", 4, sizeof(vk_op_soft_max_push_constants), {1, 1, 1}, { 512 }, 1);
+@@ -6810,8 +6840,6 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+         auto it = map.find({src0->type, y_kernel_type, false, false});
+         if (it != map.end() && !it->second.empty()) mmp_map = &it->second;
+     }
+-    if (strict_f32) mmp_map = &ctx->device->pipeline_matmul_f32_strict;
+-
+     const bool qx_needs_dequant = mmp_map == nullptr || x_non_contig;
+     const bool qy_needs_dequant = y_needs_reformat;
+ 
+@@ -6819,6 +6847,7 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+         // dequant src0 to f16
+         mmp_map = ggml_vk_get_mul_mat_mat_pipeline_map(ctx, f16_type, y_kernel_type, (ggml_prec)dst->op_params[0]);
+     }
++    if (strict_f32) mmp_map = &ctx->device->pipeline_matmul_f32_strict;
+ 
+     GGML_ASSERT(mmp_map != nullptr);
+ 
+@@ -6838,7 +6867,7 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+     const uint64_t y_ne = padded_n * ne10 * ne12 * ne13;
+     const uint64_t d_ne = ggml_nelements(dst);
+ 
+-    const uint32_t split_k = ggml_vk_guess_split_k(ctx, ne01, ne11, ne10, disable_split_k, pipeline);
++    const uint32_t split_k = ggml_vk_guess_split_k(ctx, ne01, ne11, ne10, disable_split_k || strict_f32, pipeline);
+ 
+     const uint64_t qx_sz = ggml_type_size(src0->type) * x_ne / ggml_blck_size(src0->type);
+     const uint64_t qy_sz = ggml_type_size(src1->type) * y_ne / ggml_blck_size(src1->type);
+@@ -7630,6 +7659,61 @@ bool ggml_vk_can_use_fwht(const ggml_backend_vk_context * ctx, const ggml_tensor
+     return true;
+ }
+ 
++static void ggml_vk_grounding_deform_attention(ggml_backend_vk_context * ctx, vk_context & subctx, ggml_tensor * dst) {
++    vk_pipeline pipeline = ctx->device->pipeline_grounding_deform_attention;
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_op_grounding_deform_push_constants pc = {
++        (uint32_t) ggml_nelements(dst), (uint32_t) dst->ne[0], (uint32_t) dst->ne[1],
++        (uint32_t) dst->src[3]->ne[1], (uint32_t) (dst->src[1]->ne[1] / dst->src[3]->ne[1]), {},
++    };
++    std::vector<vk_subbuffer> buffers;
++    for (int i = 0; i < 5; ++i) {
++        const ggml_tensor * t = i == 4 ? dst : dst->src[i];
++        buffers.push_back(ggml_vk_tensor_subbuffer(ctx, t, true));
++        pc.offsets[i] = get_misalign_bytes(ctx, t) / sizeof(float);
++    }
++    const uint64_t max_elements = uint64_t(ctx->device->properties.limits.maxComputeWorkGroupCount[0]) * 256;
++    const uint32_t elements = (uint32_t) std::min<uint64_t>(pc.n, max_elements);
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, {buffers[0], buffers[1], buffers[2], buffers[3], buffers[4]}, pc, {elements, 1, 1});
++}
++
++static void ggml_vk_grid_sample(ggml_backend_vk_context * ctx, vk_context & subctx, ggml_tensor * dst) {
++    const ggml_tensor * x = dst->src[0];
++    vk_pipeline pipeline = ctx->device->pipeline_grid_sample_f32;
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_op_grid_sample_push_constants pc = {
++        (uint32_t) ggml_nelements(dst), (uint32_t) x->ne[0], (uint32_t) x->ne[1],
++        (uint32_t) x->ne[2], (uint32_t) dst->ne[0], (uint32_t) dst->ne[1], {},
++    };
++    std::vector<vk_subbuffer> buffers;
++    for (int i = 0; i < 3; ++i) {
++        const ggml_tensor * t = i == 2 ? dst : dst->src[i];
++        buffers.push_back(ggml_vk_tensor_subbuffer(ctx, t, true));
++        pc.offsets[i] = get_misalign_bytes(ctx, t) / sizeof(float);
++    }
++    const uint64_t max_elements = uint64_t(ctx->device->properties.limits.maxComputeWorkGroupCount[0]) * 256;
++    const uint32_t elements = (uint32_t) std::min<uint64_t>(pc.n, max_elements);
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, {buffers[0], buffers[1], buffers[2]}, pc, {elements, 1, 1});
++}
++
++static void ggml_vk_batch_norm(ggml_backend_vk_context * ctx, vk_context & subctx, ggml_tensor * dst) {
++    vk_pipeline pipeline = ctx->device->pipeline_batch_norm_f32;
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_op_batch_norm_push_constants pc = {
++        (uint32_t) ggml_nelements(dst), (uint32_t) (dst->ne[0] * dst->ne[1]),
++        (uint32_t) dst->ne[2], {},
++    };
++    std::vector<vk_subbuffer> buffers;
++    for (int i = 0; i < 7; ++i) {
++        const ggml_tensor * t = i == 6 ? dst : dst->src[i];
++        buffers.push_back(ggml_vk_tensor_subbuffer(ctx, t, true));
++        pc.offsets[i] = get_misalign_bytes(ctx, t) / sizeof(float);
++    }
++    const uint64_t max_elements = uint64_t(ctx->device->properties.limits.maxComputeWorkGroupCount[0]) * 256;
++    const uint32_t elements = (uint32_t) std::min<uint64_t>(pc.n, max_elements);
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, {buffers[0], buffers[1], buffers[2], buffers[3], buffers[4], buffers[5], buffers[6]}, pc, {elements, 1, 1});
++}
++
+ void ggml_vk_fwht(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src, ggml_tensor * dst) {
+     const int idx = ggml_vk_fwht_pipeline_idx(src->ne[0]);
+     vk_pipeline pipeline = ctx->device->pipeline_fwht_f32[idx];
+@@ -7790,6 +7874,9 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
+ 
+             m_offset += cur_M_size;
+         }
++    } else if (ggml_get_op_params_i32(dst, 1) == GGML_HINT_STRICT_F32 &&
++               src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32) {
++        ggml_vk_mul_mat_q_f16(ctx, subctx, src0, src1, dst, true);
+     } else if (ggml_vk_can_use_fwht(ctx, src1, dst)) {
+         ggml_vk_fwht(ctx, subctx, src1, dst);
+     } else if (src0->type == GGML_TYPE_F16 && src1->type == GGML_TYPE_F32 && ggml_is_permuted(src0) && ggml_is_permuted(src1) && dst->ne[1] == 1 &&
+@@ -9233,6 +9320,11 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const
+             break;
+         }
+         return nullptr;
++    case GGML_OP_POW:
++        if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
++            return ctx->device->pipeline_pow_f32;
++        }
++        return nullptr;
+     case GGML_OP_ADD_ID:
+         if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 && src2->type == GGML_TYPE_I32 && dst->type == GGML_TYPE_F32) {
+             return ctx->device->pipeline_add_id_f32;
+@@ -9518,6 +9610,12 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const
+         }
+ 
+         if (src0->type == GGML_TYPE_F32 && (src1 == nullptr || src1->type == GGML_TYPE_F32) && dst->type == GGML_TYPE_F32) {
++            if (ggml_get_op_params_i32(dst, 2) == GGML_HINT_STRICT_F32 &&
++                !src1 && !src2 && src0->ne[0] <= 1024 &&
++                ggml_get_op_params_f32(dst, 0) == 1.0f &&
++                ggml_get_op_params_f32(dst, 1) == 0.0f) {
++                return ctx->device->pipeline_soft_max_strict_f32;
++            }
+             return src0->ne[0] > 1024 ? ctx->device->pipeline_soft_max_f32_wg512 : ctx->device->pipeline_soft_max_f32;
+         }
+         if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F16 && dst->type == GGML_TYPE_F32) {
+@@ -10204,6 +10302,7 @@ static void ggml_vk_op_f32(ggml_backend_vk_context * ctx, vk_context& subctx, co
+     case GGML_OP_ADD:
+     case GGML_OP_SUB:
+     case GGML_OP_DIV:
++    case GGML_OP_POW:
+     case GGML_OP_MUL:
+     case GGML_OP_ADD1:
+     case GGML_OP_OUT_PROD:
+@@ -10889,18 +10988,21 @@ void ggml_vk_unary_mul(ggml_backend_vk_context * ctx, vk_context& subctx, const
+     }, pipeline);
+ }
+ 
+-void ggml_vk_div(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
++void ggml_vk_div_pow(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, ggml_op op) {
+     const uint32_t src0_type_size = ggml_type_size(src0->type);
+     const uint32_t src1_type_size = ggml_type_size(src1->type);
+     const uint32_t dst_type_size = ggml_type_size(dst->type);
+ 
+-    ggml_vk_op_f32<vk_op_binary_push_constants>(ctx, subctx, src0, src1, nullptr, nullptr, dst, GGML_OP_DIV, {
++    ggml_vk_op_f32<vk_op_binary_push_constants>(ctx, subctx, src0, src1, nullptr, nullptr, dst, op, {
+         (uint32_t)ggml_nelements(src0),
+         (uint32_t)src0->ne[0], (uint32_t)src0->ne[1], (uint32_t)src0->ne[2],(uint32_t)src0->ne[3], (uint32_t)src0->nb[0] / src0_type_size, (uint32_t)src0->nb[1] / src0_type_size, (uint32_t)src0->nb[2] / src0_type_size, (uint32_t)src0->nb[3] / src0_type_size,
+         (uint32_t)src1->ne[0], (uint32_t)src1->ne[1], (uint32_t)src1->ne[2],(uint32_t)src1->ne[3], (uint32_t)src1->nb[0] / src1_type_size, (uint32_t)src1->nb[1] / src1_type_size, (uint32_t)src1->nb[2] / src1_type_size, (uint32_t)src1->nb[3] / src1_type_size,
+         (uint32_t) dst->ne[0], (uint32_t) dst->ne[1], (uint32_t) dst->ne[2],(uint32_t) dst->ne[3], (uint32_t) dst->nb[0] /  dst_type_size, (uint32_t) dst->nb[1] /  dst_type_size, (uint32_t) dst->nb[2] /  dst_type_size, (uint32_t) dst->nb[3] /  dst_type_size,
+         0,
+-        0.0f, 0.0f, 0,
++        0.0f, 0.0f,
++        (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 &&
++         dst->type == GGML_TYPE_F32 &&
++         ggml_get_op_params_i32(dst, 0) == GGML_HINT_STRICT_F32) ? 1 : 0,
+     });
+ }
+ 
+@@ -11378,7 +11480,12 @@ void ggml_vk_sqr(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_t
+ }
+ 
+ void ggml_vk_sqrt(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+-    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_SQRT, vk_op_unary_push_constants_init(src0, dst));
++    vk_op_unary_push_constants p = vk_op_unary_push_constants_init(src0, dst);
++    if (src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
++        ggml_get_op_params_i32(dst, 0) == GGML_HINT_STRICT_F32) {
++        p.param1 = 1.0f;
++    }
++    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_SQRT, std::move(p));
+ }
+ 
+ void ggml_vk_add1(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+@@ -11563,6 +11670,45 @@ void ggml_vk_silu_back(ggml_backend_vk_context * ctx, vk_context& subctx, const
+     ggml_vk_op_f32<vk_op_push_constants>(ctx, subctx, src0, src1, nullptr, nullptr, dst, GGML_OP_SILU_BACK, { (uint32_t)ggml_nelements(src0), 0, 0.0f, 0.0f, 0.0f, 0.0f });
+ }
+ 
++static bool ggml_vk_norm_is_strict(const ggml_tensor * norm) {
++    return norm->op == GGML_OP_NORM &&
++           ggml_get_op_params_i32(norm, 1) == GGML_HINT_STRICT_F32 &&
++           norm->type == GGML_TYPE_F32 && norm->src[0]->type == GGML_TYPE_F32 &&
++           norm->ne[0] % 4 == 0 && ggml_is_contiguous_rows(norm->src[0]) &&
++           ggml_is_contiguous(norm);
++}
++
++static void ggml_vk_norm_strict(ggml_backend_vk_context * ctx, vk_context & subctx,
++                                const ggml_cgraph * graph, int node_idx) {
++    const ggml_tensor * norm = graph->nodes[node_idx];
++    const ggml_tensor * src = norm->src[0];
++    const bool affine = ctx->num_additional_fused_ops == 2;
++    const ggml_tensor * gamma = affine ? graph->nodes[node_idx + 1]->src[1] : src;
++    const ggml_tensor * beta = affine ? graph->nodes[node_idx + 2]->src[1] : src;
++    const ggml_tensor * dst = graph->nodes[node_idx + (affine ? 2 : 0)];
++    vk_pipeline pipeline = affine ? ctx->device->pipeline_norm_strict_affine_f32 :
++                                    ctx->device->pipeline_norm_strict_f32;
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_op_norm_strict_push_constants pc = {
++        (uint32_t) ggml_nrows(src), (uint32_t) src->ne[0],
++        (uint32_t) src->ne[1], (uint32_t) src->ne[2],
++        (uint32_t) (src->nb[1] / sizeof(float)),
++        (uint32_t) (src->nb[2] / sizeof(float)),
++        (uint32_t) (src->nb[3] / sizeof(float)),
++        ggml_get_op_params_f32(norm, 0), {},
++    };
++    const ggml_tensor * tensors[] = {src, gamma, beta, dst};
++    std::vector<vk_subbuffer> buffers;
++    for (int i = 0; i < 4; ++i) {
++        buffers.push_back(ggml_vk_tensor_subbuffer(ctx, tensors[i], true));
++        pc.offsets[i] = get_misalign_bytes(ctx, tensors[i]) / sizeof(float);
++    }
++    const uint32_t groups_x = std::min(pc.rows, ctx->device->properties.limits.maxComputeWorkGroupCount[0]);
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline,
++        {buffers[0], buffers[1], buffers[2], buffers[3]}, pc,
++        {groups_x, CEIL_DIV(pc.rows, groups_x), 1});
++}
++
+ void ggml_vk_norm(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+     float * op_params = (float *)dst->op_params;
+     vk_op_unary_push_constants p = vk_op_unary_push_constants_init(src0, dst);
+@@ -11848,7 +11994,13 @@ void ggml_vk_l2_norm(ggml_backend_vk_context * ctx, vk_context& subctx, const gg
+ }
+ 
+ void ggml_vk_unary(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+-    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_UNARY, vk_op_unary_push_constants_init(src0, dst));
++    vk_op_unary_push_constants p = vk_op_unary_push_constants_init(src0, dst);
++    if (src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
++        ggml_get_unary_op(dst) == GGML_UNARY_OP_GELU_ERF &&
++        ggml_get_op_params_i32(dst, 1) == GGML_HINT_STRICT_F32) {
++        p.param1 = 1.0f;
++    }
++    ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_UNARY, std::move(p));
+ }
+ 
+ void ggml_vk_xielu(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+@@ -13243,6 +13395,28 @@ void ggml_vk_preallocate_buffers(ggml_backend_vk_context * ctx, vk_context subct
+ }
+ 
+ // Skip ADD only for a complete fusion domain; OUTPUT, multiple consumers and nonadjacent nodes fall back.
++static bool ggml_vk_can_fuse_norm_affine(const ggml_cgraph * graph, int i) {
++    if (!ggml_can_fuse(graph, i, {GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD})) {
++        return false;
++    }
++    const ggml_tensor * norm = graph->nodes[i];
++    const ggml_tensor * mul = graph->nodes[i + 1];
++    const ggml_tensor * add = graph->nodes[i + 2];
++    if (!ggml_vk_norm_is_strict(norm) || mul->src[0] != norm || add->src[0] != mul ||
++        mul->type != GGML_TYPE_F32 || add->type != GGML_TYPE_F32 ||
++        !ggml_are_same_shape(norm, mul) || !ggml_are_same_shape(norm, add) ||
++        !ggml_is_contiguous(mul) || !ggml_is_contiguous(add)) {
++        return false;
++    }
++    for (const ggml_tensor * param : {mul->src[1], add->src[1]}) {
++        if (param->type != GGML_TYPE_F32 || !ggml_is_contiguous(param) ||
++            param->ne[0] != norm->ne[0] || ggml_nrows(param) != 1) {
++            return false;
++        }
++    }
++    return true;
++}
++
+ static bool ggml_vk_can_fuse_add_gelu(const ggml_backend_vk_context * ctx,
+                                     const ggml_cgraph * graph, int i) {
+     if (ctx->device->disable_fusion || i + 1 >= graph->n_nodes) return false;
+@@ -13251,6 +13425,7 @@ static bool ggml_vk_can_fuse_add_gelu(const ggml_backend_vk_context * ctx,
+     if (add->op != GGML_OP_ADD || gelu->op != GGML_OP_UNARY ||
+         ggml_elementwise_get_epilogue_hint(add) != GGML_EPILOGUE_GELU ||
+         ggml_get_unary_op(gelu) != GGML_UNARY_OP_GELU_ERF || gelu->src[0] != add ||
++        ggml_get_op_params_i32(gelu, 1) == GGML_HINT_STRICT_F32 ||
+         add->type != GGML_TYPE_F32 || gelu->type != GGML_TYPE_F32 ||
+         add->src[0]->type != GGML_TYPE_F32 || add->src[1]->type != GGML_TYPE_F32 ||
+         !ggml_are_same_shape(add, gelu) || !ggml_are_same_stride(add, gelu)) {
+@@ -13438,7 +13613,9 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+                 break;
+             }
+         }
+-        if (ggml_vk_is_rmbg_deform_im2col(node)) {
++        if (std::strcmp(ggml_get_name(node), "grounding_deform_attention") == 0) {
++            ggml_vk_grounding_deform_attention(ctx, compute_ctx, node);
++        } else if (ggml_vk_is_rmbg_deform_im2col(node)) {
+             ggml_vk_rmbg_deform_im2col(ctx, compute_ctx, src0, src1, src2, node);
+         } else if (ggml_vk_is_rmbg_deform_project(node) ||
+                    ggml_vk_is_rmbg_deform_project_cm1(node)) {
+@@ -13480,7 +13657,8 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+ 
+         break;
+     case GGML_OP_DIV:
+-        ggml_vk_div(ctx, compute_ctx, src0, src1, node);
++    case GGML_OP_POW:
++        ggml_vk_div_pow(ctx, compute_ctx, src0, src1, node, node->op);
+ 
+         break;
+     case GGML_OP_ADD_ID:
+@@ -13575,8 +13753,18 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+ 
+         break;
+     case GGML_OP_NORM:
+-        ggml_vk_norm(ctx, compute_ctx, src0, node);
++        if (ggml_vk_norm_is_strict(node)) {
++            ggml_vk_norm_strict(ctx, compute_ctx, cgraph, node_idx);
++        } else {
++            ggml_vk_norm(ctx, compute_ctx, src0, node);
++        }
+ 
++        break;
++    case GGML_OP_GRID_SAMPLE:
++        ggml_vk_grid_sample(ctx, compute_ctx, node);
++        break;
++    case GGML_OP_BATCH_NORM:
++        ggml_vk_batch_norm(ctx, compute_ctx, node);
+         break;
+     case GGML_OP_GROUP_NORM:
+         ggml_vk_group_norm(ctx, compute_ctx, src0, node);
+@@ -14706,6 +14894,11 @@ bool ggml_vk_can_fuse(const ggml_backend_vk_context * ctx, const struct ggml_cgr
+         const ggml_tensor *mul = cgraph->nodes[node_idx];
+         const ggml_tensor *add = cgraph->nodes[node_idx + 1];
+ 
++        // Strict F32 uses the ordered GEMM shader, which has no bias fusion.
++        if (ggml_get_op_params_i32(mul, 1) == GGML_HINT_STRICT_F32 &&
++            mul->src[0]->type == GGML_TYPE_F32 && mul->src[1]->type == GGML_TYPE_F32) {
++            return false;
++        }
+         if (!mm_add_ok(mul, add)) {
+             return false;
+         }
+@@ -15461,7 +15654,13 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+         const char *fusion_string {};
+         if (!ctx->device->disable_fusion) {
+             uint32_t num_adds = ggml_vk_fuse_multi_add(ctx, cgraph, i);
+-            if (ggml_vk_can_fuse_add_gelu(ctx, cgraph, i)) {
++            if (ggml_vk_can_fuse_norm_affine(cgraph, i)) {
++                ctx->num_additional_fused_ops = 2;
++                fusion_string = "NORM_STRICT_AFFINE";
++                op_srcs_fused_elementwise[0] = false;
++                op_srcs_fused_elementwise[1] = true;
++                op_srcs_fused_elementwise[2] = true;
++            } else if (ggml_vk_can_fuse_add_gelu(ctx, cgraph, i)) {
+                 ctx->num_additional_fused_ops = 1;
+                 fusion_string = "ADD_GELU_EPILOGUE";
+                 op_srcs_fused_elementwise[0] = true;
+@@ -15949,6 +16148,11 @@ void ggml_vk_graph_optimize(ggml_backend_t backend, struct ggml_cgraph * graph,
+             return keep_pattern(pattern);
+         };
+ 
++        if (ggml_vk_can_fuse_norm_affine(graph, first_unused)) {
++            add_pattern_alloc_deps({GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD}, first_unused + 2);
++            if (keep_pattern({GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD})) continue;
++        }
++
+         if (ggml_vk_can_fuse_add_gelu(ctx, graph, first_unused)) {
+             // Keep ADD inputs live until final GELU write-out to prevent bias/output alias races.
+             add_pattern_alloc_deps({GGML_OP_ADD, GGML_OP_UNARY}, first_unused + 1);
+@@ -17111,6 +17315,23 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+                            op->src[0]->ne[2] == 1 && op->src[0]->ne[3] == 1;
+                 }
+             }
++            if (std::strcmp(ggml_get_name(op), "grounding_deform_attention") == 0) {
++                if (op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op) ||
++                    ggml_nbytes(op) > INT_MAX || op->ne[3] != 1) return false;
++                for (int i = 0; i < 4; ++i) {
++                    const ggml_tensor * t = op->src[i];
++                    if (!t || !ggml_is_contiguous(t) || ggml_nbytes(t) > INT_MAX ||
++                        t->type != (i == 3 ? GGML_TYPE_I32 : GGML_TYPE_F32)) return false;
++                }
++                const ggml_tensor * v = op->src[0], * l = op->src[1];
++                const ggml_tensor * w = op->src[2], * s = op->src[3];
++                return s->ne[0] == 2 && s->ne[1] > 0 && s->ne[2] == 1 && s->ne[3] == 1 &&
++                    l->ne[0] == 2 && l->ne[1] % s->ne[1] == 0 &&
++                    l->ne[2] == op->ne[1] && l->ne[3] == op->ne[2] &&
++                    w->ne[0] == l->ne[1] && w->ne[1] == l->ne[2] &&
++                    w->ne[2] == l->ne[3] && w->ne[3] == 1 &&
++                    v->ne[0] == op->ne[0] * op->ne[1] && v->ne[2] == 1 && v->ne[3] == 1;
++            }
+             if (!(ggml_vk_is_rmbg_patch_merge(op) || ggml_vk_is_rmbg_image_patches(op) ||
+                   ggml_vk_is_rmbg_deform_im2col(op) || ggml_vk_is_rmbg_swin_window_pack(op) ||
+                   ggml_vk_is_rmbg_swin_window_unpack(op) || ggml_vk_is_rmbg_swin_qkv_layout(op) ||
+@@ -17487,6 +17708,19 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+         case GGML_OP_TRANSPOSE:
+         case GGML_OP_RMS_NORM:
+             return true;
++        case GGML_OP_GRID_SAMPLE:
++            for (int i = 0; i < 3; ++i) {
++                const ggml_tensor * t = i == 0 ? op : op->src[i - 1];
++                if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) ||
++                    ggml_nbytes(t) > std::numeric_limits<uint32_t>::max()) return false;
++            }
++            return op->src[1]->ne[0] == 2 && op->src[1]->ne[3] == op->src[0]->ne[3];
++        case GGML_OP_BATCH_NORM:
++            if (ggml_nelements(op) > std::numeric_limits<uint32_t>::max()) return false;
++            for (int i = 0; i < 6; ++i) {
++                if (op->src[i]->type != GGML_TYPE_F32 || !ggml_is_contiguous(op->src[i])) return false;
++            }
++            return op->type == GGML_TYPE_F32 && ggml_is_contiguous(op);
+         case GGML_OP_GROUP_NORM:
+             return ggml_is_contiguous(op->src[0]);
+         case GGML_OP_NORM:
+@@ -17497,6 +17731,9 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+                    op->type == op->src[0]->type;
+         case GGML_OP_L2_NORM:
+             return op->src[0]->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32;
++        case GGML_OP_POW:
++            return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 &&
++                   op->src[1]->type == GGML_TYPE_F32;
+         case GGML_OP_ADD:
+         case GGML_OP_SUB:
+         case GGML_OP_MUL:
+diff --git a/src/ggml-vulkan/vulkan-shaders/div.comp b/src/ggml-vulkan/vulkan-shaders/div.comp
+index 572472f..56d6bb1 100644
+--- a/src/ggml-vulkan/vulkan-shaders/div.comp
++++ b/src/ggml-vulkan/vulkan-shaders/div.comp
+@@ -2,11 +2,35 @@
+ 
+ #include "types.glsl"
+ #include "generic_binary_head.glsl"
++#include "strict-f32.glsl"
+ 
+ const uint num_threads = 256;
+ 
+ layout(local_size_x = num_threads, local_size_y = 1, local_size_z = 1) in;
+ 
++#if defined(ACV_POW)
++// GLSL pow is undefined for negative bases and zero with nonpositive powers.
++// Handle those domains before the finite positive-base shader instruction.
++float acv_pow(float a, float b) {
++    if (b == 0.0 || a == 1.0) return 1.0;
++    if (b == 1.0) return a;
++    if (isnan(a) || isnan(b)) return uintBitsToFloat(0x7fc00000u);
++    const float magnitude = abs(a);
++    if (isinf(b)) {
++        if (magnitude == 1.0) return 1.0;
++        return (magnitude > 1.0) == (b > 0.0) ? uintBitsToFloat(0x7f800000u) : 0.0;
++    }
++    const bool odd = abs(b) < 16777216.0 && mod(abs(b), 2.0) == 1.0;
++    const uint sign = odd ? floatBitsToUint(a) & 0x80000000u : 0u;
++    if (a == 0.0 || isinf(a)) {
++        const bool infinite = (a == 0.0) == (b < 0.0);
++        return uintBitsToFloat((infinite ? 0x7f800000u : 0u) | sign);
++    }
++    if (a < 0.0 && b != trunc(b)) return uintBitsToFloat(0x7fc00000u);
++    return uintBitsToFloat(floatBitsToUint(pow(magnitude, b)) | sign);
++}
++#endif
++
+ void main() {
+     uint idx = get_idx();
+ 
+@@ -20,7 +44,14 @@ void main() {
+         uint i00, i01, i02, i03;
+         get_indices(idx, i00, i01, i02, i03);
+ 
+-        data_d[get_doffset() + dst_idx(i00, i01, i02, i03)] = D_TYPE(FLOAT_TYPE(data_a[get_aoffset() + src0_idx(i00, i01, i02, i03)]) / FLOAT_TYPE(data_b[get_boffset() + src1_idx(i00, i01, i02, i03)]));
++        const float a = FLOAT_TYPE(data_a[get_aoffset() + src0_idx(i00, i01, i02, i03)]);
++        const float b = FLOAT_TYPE(data_b[get_boffset() + src1_idx(i00, i01, i02, i03)]);
++#if defined(ACV_POW)
++        data_d[get_doffset() + dst_idx(i00, i01, i02, i03)] = D_TYPE(acv_pow(a, b));
++#else
++        data_d[get_doffset() + dst_idx(i00, i01, i02, i03)] = D_TYPE(
++            p.param3 != 0 ? acv_strict_f32_div(a, b) : a / b);
++#endif
+ 
+         idx += num_threads;
+     }
+diff --git a/src/ggml-vulkan/vulkan-shaders/dot_product_funcs.glsl b/src/ggml-vulkan/vulkan-shaders/dot_product_funcs.glsl
+index d7a9804..047f0c1 100644
+--- a/src/ggml-vulkan/vulkan-shaders/dot_product_funcs.glsl
++++ b/src/ggml-vulkan/vulkan-shaders/dot_product_funcs.glsl
+@@ -24,12 +24,25 @@ ACC_TYPEV2 dot_product_v2(f16vec2 a0, f16vec2 a1, f16vec2 b, ACC_TYPEV2 acc) {
+ #else
+ 
+ ACC_TYPE dot_product(FLOAT_TYPEV4 a, FLOAT_TYPEV4 b, ACC_TYPE acc) {
++#if defined(ACV_MATMUL_STRICT_F32)
++    // Strict F32 reduces logical K in forward order, including within vectors.
++    precise ACC_TYPE value = fma(ACC_TYPE(a.x), ACC_TYPE(b.x), acc);
++    value = fma(ACC_TYPE(a.y), ACC_TYPE(b.y), value);
++    value = fma(ACC_TYPE(a.z), ACC_TYPE(b.z), value);
++    return fma(ACC_TYPE(a.w), ACC_TYPE(b.w), value);
++#else
+     return fma(ACC_TYPE(a.x), ACC_TYPE(b.x), fma(ACC_TYPE(a.y), ACC_TYPE(b.y),
+            fma(ACC_TYPE(a.z), ACC_TYPE(b.z), fma(ACC_TYPE(a.w), ACC_TYPE(b.w), acc))));
++#endif
+ }
+ 
+ ACC_TYPE dot_product(FLOAT_TYPEV2 a, FLOAT_TYPEV2 b, ACC_TYPE acc) {
++#if defined(ACV_MATMUL_STRICT_F32)
++    precise ACC_TYPE value = fma(ACC_TYPE(a.x), ACC_TYPE(b.x), acc);
++    return fma(ACC_TYPE(a.y), ACC_TYPE(b.y), value);
++#else
+     return fma(ACC_TYPE(a.x), ACC_TYPE(b.x), fma(ACC_TYPE(a.y), ACC_TYPE(b.y), acc));
++#endif
+ }
+ 
+ #if defined(ACC_F16)
+diff --git a/src/ggml-vulkan/vulkan-shaders/grounding-deform-attention.comp b/src/ggml-vulkan/vulkan-shaders/grounding-deform-attention.comp
+new file mode 100644
+index 0000000..1370204
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/grounding-deform-attention.comp
+@@ -0,0 +1,55 @@
++#version 450
++// Multi-scale deformable attention from Deformable DETR, Copyright (c) 2020
++// SenseTime; based on Deformable ConvNets, Copyright (c) 2018 Microsoft.
++// Licensed under Apache-2.0. Preserve the source's F32 contraction order.
++layout(local_size_x = 256) in;
++layout(push_constant) uniform parameter {
++    uint n; uint channels; uint heads; uint levels; uint points;
++    uint offsets[5];
++} p;
++layout(binding = 0) readonly buffer Values { float values[]; };
++layout(binding = 1) readonly buffer Locations { float locations[]; };
++layout(binding = 2) readonly buffer Weights { float weights[]; };
++layout(binding = 3) readonly buffer Shapes { int shapes[]; };
++layout(binding = 4) writeonly buffer Output { float output_values[]; };
++
++void main() {
++    const uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
++    for (uint index = gl_GlobalInvocationID.x; index < p.n;) {
++        const uint channel = index % p.channels;
++        const uint sample_id = index / p.channels;
++        const uint head = sample_id % p.heads;
++        uint offset = sample_id * p.levels * p.points;
++        uint start = 0;
++        precise float col = 0.0;
++        for (uint level = 0; level < p.levels; ++level) {
++            const int width = shapes[p.offsets[3] + 2 * level];
++            const int height = shapes[p.offsets[3] + 2 * level + 1];
++            const int pixel_stride = int(p.heads * p.channels);
++            const int row_stride = width * pixel_stride;
++            const int base = int(p.offsets[0] + start * p.heads * p.channels + head * p.channels + channel);
++            for (uint point = 0; point < p.points; ++point, ++offset) {
++                precise float h = fma(locations[p.offsets[1] + 2 * offset + 1], float(height), -0.5);
++                precise float w = fma(locations[p.offsets[1] + 2 * offset], float(width), -0.5);
++                if (!(h > -1.0 && w > -1.0 && h < float(height) && w < float(width))) continue;
++                const int h0 = int(floor(h)), w0 = int(floor(w)), h1 = h0 + 1, w1 = w0 + 1;
++                precise float lh = h - float(h0), lw = w - float(w0);
++                precise float hh = 1.0 - lh, hw = 1.0 - lw;
++                const float v1 = h0 >= 0 && w0 >= 0 ? values[base + h0 * row_stride + w0 * pixel_stride] : 0.0;
++                const float v2 = h0 >= 0 && w1 < width ? values[base + h0 * row_stride + w1 * pixel_stride] : 0.0;
++                const float v3 = h1 < height && w0 >= 0 ? values[base + h1 * row_stride + w0 * pixel_stride] : 0.0;
++                const float v4 = h1 < height && w1 < width ? values[base + h1 * row_stride + w1 * pixel_stride] : 0.0;
++                precise float a = hh * hw, b = hh * lw, c = lh * hw, d = lh * lw;
++                precise float second = b * v2;
++                precise float val = fma(a, v1, second);
++                val = fma(c, v3, val);
++                val = fma(d, v4, val);
++                col = fma(val, weights[p.offsets[2] + offset], col);
++            }
++            start += uint(width * height);
++        }
++        output_values[p.offsets[4] + index] = col;
++        if (p.n - index <= stride) break;
++        index += stride;
++    }
++}
+diff --git a/src/ggml-vulkan/vulkan-shaders/norm.comp b/src/ggml-vulkan/vulkan-shaders/norm.comp
+index 63d2f38..a026226 100644
+--- a/src/ggml-vulkan/vulkan-shaders/norm.comp
++++ b/src/ggml-vulkan/vulkan-shaders/norm.comp
+@@ -1,5 +1,107 @@
+ #version 450
+ 
++#if defined(ACV_NORM_STRICT)
++#extension GL_GOOGLE_include_directive : require
++#include "strict-f32.glsl"
++layout(local_size_x = 128) in;
++layout(push_constant) uniform parameter {
++    uint rows; uint cols; uint ne1; uint ne2;
++    uint nb1; uint nb2; uint nb3; float eps; uint offsets[4];
++} p;
++layout(binding = 0) readonly buffer X { float x[]; };
++layout(binding = 1) readonly buffer Gamma { float gamma[]; };
++layout(binding = 2) readonly buffer Beta { float beta[]; };
++layout(binding = 3) writeonly buffer Output { float y[]; };
++shared precise vec3 states[128];
++
++// Preserve the vectorized CUDA LayerNorm Welford and affine rounding order.
++vec3 online(float value, vec3 state) {
++    precise float delta = value - state.x;
++    precise float count = state.z + 1.0;
++    precise float mean = fma(delta, acv_strict_f32_div(1.0, count), state.x);
++    precise float m2 = fma(delta, value - mean, state.y);
++    return vec3(mean, m2, count);
++}
++vec3 combine(vec3 b, vec3 a) {
++    precise float delta = b.x - a.x;
++    precise float count = a.z + b.z;
++    if (count == 0.0) return vec3(0.0);
++    precise float coef = acv_strict_f32_div(1.0, count);
++    precise float na = a.z * coef;
++    precise float nb = b.z * coef;
++    precise float mean = fma(na, a.x, nb * b.x);
++    precise float m2 = fma(delta * delta * a.z, nb, a.y + b.y);
++    return vec3(mean, m2, count);
++}
++void main() {
++    const uint row = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x;
++    if (row >= p.rows) return;
++    const uint tid = gl_LocalInvocationID.x;
++    const uint lane = tid % 32;
++    const uint warp = tid / 32;
++    const uint base = p.offsets[0] + (row % p.ne1) * p.nb1 +
++                      ((row / p.ne1) % p.ne2) * p.nb2 +
++                      (row / (p.ne1 * p.ne2)) * p.nb3;
++    precise vec3 state = vec3(0.0);
++    for (uint i = tid; i < p.cols / 4; i += 128) {
++        state = online(x[base + i * 4], state);
++        state = online(x[base + i * 4 + 1], state);
++        state = online(x[base + i * 4 + 2], state);
++        state = online(x[base + i * 4 + 3], state);
++    }
++    for (uint offset = 16; offset > 0; offset >>= 1) {
++        states[tid] = state;
++        barrier();
++        precise vec3 other = states[lane + offset < 32 ? tid + offset : tid];
++        state = combine(state, other);
++        barrier();
++    }
++    for (uint offset = 2; offset > 0; offset >>= 1) {
++        states[tid] = state;
++        barrier();
++        if (lane == 0 && warp < offset) state = combine(state, states[tid + offset * 32]);
++        barrier();
++    }
++    states[tid] = state;
++    barrier();
++    precise float mean = states[0].x;
++    precise float variance = acv_strict_f32_div(states[0].y, float(p.cols));
++    precise float rstd = inversesqrt(variance + p.eps);
++    for (uint i = tid; i < p.cols; i += 128) {
++        precise float value = rstd * (x[base + i] - mean);
++#if defined(ACV_NORM_AFFINE)
++        y[p.offsets[3] + row * p.cols + i] = fma(gamma[p.offsets[1] + i], value, beta[p.offsets[2] + i]);
++#else
++        y[p.offsets[3] + row * p.cols + i] = value;
++#endif
++    }
++}
++#elif defined(ACV_BATCH_NORM)
++layout(local_size_x = 256) in;
++layout(push_constant) uniform parameter {
++    uint n; uint spatial; uint channels; uint offsets[7];
++} p;
++layout(binding = 0) readonly buffer X { float x[]; };
++layout(binding = 1) readonly buffer Gamma { float gamma[]; };
++layout(binding = 2) readonly buffer Beta { float beta[]; };
++layout(binding = 3) readonly buffer Mean { float mean[]; };
++layout(binding = 4) readonly buffer Variance { float variance[]; };
++layout(binding = 5) readonly buffer Epsilon { float epsilon[]; };
++layout(binding = 6) writeonly buffer Output { float y[]; };
++void main() {
++    const uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
++    for (uint i = gl_GlobalInvocationID.x; i < p.n;) {
++        const uint c = (i / p.spatial) % p.channels;
++        precise float v = variance[p.offsets[4] + c] + epsilon[p.offsets[5]];
++        precise float center = x[p.offsets[0] + i] - mean[p.offsets[3] + c];
++        precise float scaled = gamma[p.offsets[1] + c] * center;
++        y[p.offsets[6] + i] = fma(scaled, inversesqrt(v), beta[p.offsets[2] + c]);
++        if (p.n - i <= stride) break;
++        i += stride;
++    }
++}
++#else
++
+ #include "types.glsl"
+ #include "generic_unary_head.glsl"
+ 
+@@ -48,3 +150,5 @@ void main() {
+         data_d[d_base + i0*p.nb10] = D_TYPE((float(data_a[a_base + i0*p.nb00]) - mean) * inv_std);
+     }
+ }
++
++#endif // ACV_BATCH_NORM
+diff --git a/src/ggml-vulkan/vulkan-shaders/soft_max.comp b/src/ggml-vulkan/vulkan-shaders/soft_max.comp
+index dca0d89..3cb106a 100644
+--- a/src/ggml-vulkan/vulkan-shaders/soft_max.comp
++++ b/src/ggml-vulkan/vulkan-shaders/soft_max.comp
+@@ -2,6 +2,16 @@
+ 
+ #extension GL_EXT_control_flow_attributes : enable
+ 
++#if defined(ACV_SOFTMAX_STRICT_F32)
++#extension GL_GOOGLE_include_directive : require
++#include "strict-f32.glsl"
++#define ACV_SOFTMAX_PRECISE precise
++#define ACV_SOFTMAX_EXP acv_source_f32_exp
++#else
++#define ACV_SOFTMAX_PRECISE
++#define ACV_SOFTMAX_EXP exp
++#endif
++
+ layout (push_constant) uniform parameter
+ {
+     uint KX;
+@@ -33,7 +43,7 @@ layout (binding = 1) readonly buffer Y {B_TYPE data_b[];};
+ layout (binding = 2) readonly buffer Z {float data_c[];};
+ layout (binding = 3) buffer D {D_TYPE data_d[];};
+ 
+-shared FLOAT_TYPE vals[BLOCK_SIZE];
++shared ACV_SOFTMAX_PRECISE FLOAT_TYPE vals[BLOCK_SIZE];
+ 
+ // num_iters is the number of BLOCK_SIZE loop iterations we need to iterate
+ // over all the columns. The main function tries to pass a constant here,
+@@ -68,12 +78,12 @@ void soft_max(uint num_iters) {
+     }
+ 
+     // Find max
+-    FLOAT_TYPE max_val = p.has_sinks == 0 ? uintBitsToFloat(0xFF800000) : data_c[i02];
++    ACV_SOFTMAX_PRECISE FLOAT_TYPE max_val = p.has_sinks == 0 ? uintBitsToFloat(0xFF800000) : data_c[i02];
+ 
+     // Cache values while we compute the max, so we don't need to read them
+     // again when we're ready to compute exp(x-max).
+     const uint DATA_CACHE_SIZE = 16;
+-    FLOAT_TYPE data_cache[DATA_CACHE_SIZE];
++    ACV_SOFTMAX_PRECISE FLOAT_TYPE data_cache[DATA_CACHE_SIZE];
+ 
+     [[unroll]] for (uint col0 = 0, idx = 0; idx < num_iters; col0 += BLOCK_SIZE, ++idx) {
+         const uint col = col0 + tid;
+@@ -88,7 +98,7 @@ void soft_max(uint num_iters) {
+             b = data_b[rowy_start + col];
+         }
+ 
+-        FLOAT_TYPE v = a * p.scale + slope * b;
++        ACV_SOFTMAX_PRECISE FLOAT_TYPE v = a * p.scale + slope * b;
+ 
+         if (col < p.KX) {
+             max_val = max(max_val, v);
+@@ -112,7 +122,7 @@ void soft_max(uint num_iters) {
+     max_val = vals[0];
+     barrier();
+ 
+-    FLOAT_TYPE sum = FLOAT_TYPE(0.0f);
++    ACV_SOFTMAX_PRECISE FLOAT_TYPE sum = FLOAT_TYPE(0.0f);
+ 
+     // Compute sum{exp(x - max)}
+     [[unroll]] for (uint col0 = 0, idx = 0; idx < num_iters; col0 += BLOCK_SIZE, ++idx) {
+@@ -125,11 +135,11 @@ void soft_max(uint num_iters) {
+         // compute exp(a*scale+b*slope), add it to sum, and cache the new value
+         // in data_cache if possible.
+         const uint i = rowx * p.KX + col;
+-        FLOAT_TYPE val;
++        ACV_SOFTMAX_PRECISE FLOAT_TYPE val;
+         if (idx < DATA_CACHE_SIZE) {
+-            val = exp(data_cache[idx] - max_val);
++            val = ACV_SOFTMAX_EXP(data_cache[idx] - max_val);
+         } else {
+-            val = exp(FLOAT_TYPE(data_a[i]) * p.scale + (p.KY > 0 ? slope * FLOAT_TYPE(data_b[rowy_start + col]) : FLOAT_TYPE(0.0f)) - max_val);
++            val = ACV_SOFTMAX_EXP(FLOAT_TYPE(data_a[i]) * p.scale + (p.KY > 0 ? slope * FLOAT_TYPE(data_b[rowy_start + col]) : FLOAT_TYPE(0.0f)) - max_val);
+         }
+         sum += val;
+         if (idx < DATA_CACHE_SIZE) {
+@@ -151,10 +161,12 @@ void soft_max(uint num_iters) {
+     sum = vals[0];
+ 
+     if (p.has_sinks != 0) {
+-        sum += FLOAT_TYPE(exp(FLOAT_TYPE(data_c[i02]) - max_val));
++        sum += FLOAT_TYPE(ACV_SOFTMAX_EXP(FLOAT_TYPE(data_c[i02]) - max_val));
+     }
+ 
++#if !defined(ACV_SOFTMAX_STRICT_F32)
+     FLOAT_TYPE rcpdivisor = 1.0/sum;
++#endif
+ 
+     [[unroll]] for (uint col0 = 0, idx = 0; idx < num_iters; col0 += BLOCK_SIZE, ++idx) {
+         const uint col = col0 + tid;
+@@ -163,11 +175,16 @@ void soft_max(uint num_iters) {
+             continue;
+         }
+ 
++#if defined(ACV_SOFTMAX_STRICT_F32)
++        float value = idx < DATA_CACHE_SIZE ? data_cache[idx] : data_d[rowx*p.KX + col];
++        data_d[rowx*p.KX + col] = acv_strict_f32_div(value, sum);
++#else
+         if (idx < DATA_CACHE_SIZE) {
+             data_d[rowx*p.KX + col] = D_TYPE(data_cache[idx] * rcpdivisor);
+         } else {
+             data_d[rowx*p.KX + col] *= D_TYPE(rcpdivisor);
+         }
++#endif
+     }
+ }
+ 
+diff --git a/src/ggml-vulkan/vulkan-shaders/strict-f32.glsl b/src/ggml-vulkan/vulkan-shaders/strict-f32.glsl
+new file mode 100644
+index 0000000..729943a
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/strict-f32.glsl
+@@ -0,0 +1,177 @@
++#ifndef ACV_STRICT_F32_GLSL
++#define ACV_STRICT_F32_GLSL
++
++// IEEE binary32 round-to-nearest-even without optional shader float64/int64.
++// Integer significands keep the explicit STRICT_F32 policy independent of the
++// device's approximate floating-point square root and division instructions.
++uint acv_strict_f32_significand(uint bits, out int exponent) {
++    uint mantissa = bits & 0x7fffffu;
++    exponent = int((bits >> 23) & 255u);
++    if (exponent == 0) {
++        int shift = 23 - findMSB(mantissa);
++        exponent = 1 - shift;
++        return mantissa << uint(shift);
++    }
++    return mantissa | 0x800000u;
++}
++
++float acv_strict_f32_div(float a, float b) {
++    uint ab = floatBitsToUint(a), bb = floatBitsToUint(b);
++    uint av = ab & 0x7fffffffu, bv = bb & 0x7fffffffu;
++    uint sign = (ab ^ bb) & 0x80000000u;
++    if (av > 0x7f800000u || bv > 0x7f800000u ||
++        (av == 0u && bv == 0u) ||
++        (av == 0x7f800000u && bv == 0x7f800000u)) {
++        return uintBitsToFloat(0x7fc00000u);
++    }
++    if (av == 0x7f800000u || bv == 0u) {
++        return uintBitsToFloat(sign | 0x7f800000u);
++    }
++    if (av == 0u || bv == 0x7f800000u) {
++        return uintBitsToFloat(sign);
++    }
++    int ae, be;
++    uint am = acv_strict_f32_significand(av, ae);
++    uint bm = acv_strict_f32_significand(bv, be);
++    int exponent = ae - be + 127;
++    if (am < bm) {
++        am <<= 1;
++        --exponent;
++    }
++    uint quotient = 0x800000u;
++    uint remainder = am - bm;
++    for (int bit = 22; bit >= 0; --bit) {
++        remainder <<= 1;
++        if (remainder >= bm) {
++            remainder -= bm;
++            quotient |= 1u << uint(bit);
++        }
++    }
++    if (exponent <= 0) {
++        int shift = 1 - exponent;
++        if (shift > 24) {
++            return uintBitsToFloat(sign);
++        }
++        uint tail = quotient & ((1u << uint(shift)) - 1u);
++        uint halfway = 1u << uint(shift - 1);
++        quotient >>= uint(shift);
++        if (tail > halfway || (tail == halfway &&
++            (remainder != 0u || (quotient & 1u) != 0u))) {
++            ++quotient;
++        }
++        return uintBitsToFloat(sign | quotient);
++    }
++    uint twice_remainder = remainder << 1;
++    if (twice_remainder > bm ||
++        (twice_remainder == bm && (quotient & 1u) != 0u)) {
++        ++quotient;
++        if (quotient == 0x1000000u) {
++            quotient >>= 1;
++            ++exponent;
++        }
++    }
++    if (exponent >= 255) {
++        return uintBitsToFloat(sign | 0x7f800000u);
++    }
++    return uintBitsToFloat(sign | (uint(exponent) << 23) |
++                           (quotient & 0x7fffffu));
++}
++
++float acv_strict_f32_sqrt(float x) {
++    uint bits = floatBitsToUint(x), value = bits & 0x7fffffffu;
++    if (value == 0u || bits == 0x7f800000u) {
++        return x;
++    }
++    if (bits > 0x7f800000u) {
++        return uintBitsToFloat(0x7fc00000u);
++    }
++    int exponent;
++    uint mantissa = acv_strict_f32_significand(value, exponent);
++    exponent -= 127;
++    if ((exponent & 1) != 0) {
++        mantissa <<= 1;
++        --exponent;
++    }
++    // Consume the 48-bit radicand in base four. The remainder and trial
++    // divisor fit in uint32 at every step, so no wide arithmetic is needed.
++    uint hi = mantissa >> 9, lo = mantissa << 23;
++    uint root = 0u, remainder = 0u;
++    for (int bit = 23; bit >= 0; --bit) {
++        uint shift = uint(bit * 2);
++        uint pair = shift >= 32u ? (hi >> (shift - 32u)) : (lo >> shift);
++        remainder = (remainder << 2) | (pair & 3u);
++        root <<= 1;
++        uint trial = (root << 1) | 1u;
++        if (remainder >= trial) {
++            remainder -= trial;
++            ++root;
++        }
++    }
++    // A square of an integer plus one half has fractional part one quarter;
++    // an integer radicand cannot tie between two representable roots.
++    if (remainder > root) {
++        ++root;
++        if (root == 0x1000000u) {
++            root >>= 1;
++            exponent += 2;
++        }
++    }
++    return uintBitsToFloat((uint(exponent / 2 + 127) << 23) |
++                           (root & 0x7fffffu));
++}
++
++// Source F32 exp range reduction, including gradual underflow. The integer
++// exponent scaling avoids a shader multiply flushing subnormal results.
++float acv_source_f32_exp(float x) {
++    if (isnan(x)) return x;
++    precise float t = clamp(fma(x, uintBitsToFloat(0x3bbb989du), 0.5), 0.0, 1.0);
++    uint bits = floatBitsToUint(t);
++    uint exponent = (bits >> 23) & 255u;
++    uint mantissa = (bits & 0x7fffffu) | 0x800000u;
++    uint shift = 150u - exponent;
++    uint q = shift >= 32u ? 0u : (mantissa * 252u) >> shift;
++    precise float r = fma(x, uintBitsToFloat(0x3fb8aa3bu), -float(int(q) - 126));
++    r = fma(x, uintBitsToFloat(0x32a57060u), r);
++    // Scale by an exact power of two in integer form. Shader multiplication
++    // may flush subnormal results, even though source expf preserves them.
++    uint v = floatBitsToUint(exp2(r));
++    if (v == 0u || v >= 0x7f800000u) return uintBitsToFloat(v);
++    int e = int((v >> 23) & 255u) + int(q) - 126;
++    if (e >= 255) return uintBitsToFloat(0x7f800000u);
++    if (e > 0) return uintBitsToFloat((uint(e) << 23) | (v & 0x7fffffu));
++    uint s = uint(1 - e);
++    if (s > 24u) return 0.0;
++    uint m = (v & 0x7fffffu) | 0x800000u;
++    uint tail = m & ((1u << s) - 1u);
++    uint halfway = 1u << (s - 1u);
++    m >>= s;
++    if (tail > halfway || (tail == halfway && (m & 1u) != 0u)) ++m;
++    return uintBitsToFloat(m);
++}
++
++// Source F32 erf polynomial and rounded GELU evaluation. Explicit FMA keeps
++// the small-argument cancellation and the large-argument exponential stable.
++precise float acv_source_f32_erf(float a) {
++    bool large = abs(a) >= uintBitsToFloat(0x3f8060feu);
++    precise float t = large ? abs(a) : a*a;
++    precise float q = fma(large ? uintBitsToFloat(0x3789ca3cu) : uintBitsToFloat(0x38b1e96au), t, large ? uintBitsToFloat(0xb9f560b9u) : uintBitsToFloat(0xba574d20u));
++    q = fma(q, t, large ? uintBitsToFloat(0x3bac840bu) : uintBitsToFloat(0x3baad5eau));
++    q = fma(q, t, large ? uintBitsToFloat(0xbd0c8162u) : uintBitsToFloat(0xbcdc1be7u));
++    q = fma(q, t, large ? uintBitsToFloat(0x3e1cf906u) : uintBitsToFloat(0x3de718afu));
++    q = fma(q, t, large ? uintBitsToFloat(0x3f6a937eu) : uintBitsToFloat(0xbec093acu));
++    q = fma(q, t, large ? uintBitsToFloat(0x3f20d842u) : uintBitsToFloat(0x3e0375d3u));
++    precise float r = fma(q, large ? -t : a, large ? -t : a);
++    if (large) {
++        r = 1.0 - exp2(r);
++        r = uintBitsToFloat(floatBitsToUint(r) | (floatBitsToUint(a) & 0x80000000u));
++    }
++    return r;
++}
++precise float acv_source_f32_gelu(float a) {
++    precise float h = 0.5*a;
++    precise float s = a*0.7071067811865475244;
++    precise float e = 1.0 + acv_source_f32_erf(s);
++    return h*e;
++}
++
++#endif
+diff --git a/src/ggml-vulkan/vulkan-shaders/unary.comp b/src/ggml-vulkan/vulkan-shaders/unary.comp
+index 9ee7769..f6ef92d 100644
+--- a/src/ggml-vulkan/vulkan-shaders/unary.comp
++++ b/src/ggml-vulkan/vulkan-shaders/unary.comp
+@@ -1,6 +1,7 @@
+ #version 450
+ 
+ #include "types.glsl"
++#include "strict-f32.glsl"
+ #if defined(UNARY_MUL_FUSION)
+ #include "generic_binary_head.glsl"
+ #else
+@@ -36,7 +37,7 @@ float op_sqr(float x) {
+ }
+ 
+ float op_sqrt(float x) {
+-    return sqrt(x);
++    return p.param1 != 0.0f ? acv_strict_f32_sqrt(x) : sqrt(x);
+ }
+ 
+ float op_sin(float x) {
+@@ -120,6 +121,7 @@ float op_softplus(float x) {
+ }
+ 
+ float op_gelu_erf(float a) {
++    if (p.param1 != 0.0f) return acv_source_f32_gelu(a);
+     // based on Abramowitz and Stegun formula 7.1.26 or similar Hastings' approximation
+     const float p_erf  = 0.3275911f;
+     const float a1_erf = 0.254829592f;
+diff --git a/src/ggml-vulkan/vulkan-shaders/upscale.comp b/src/ggml-vulkan/vulkan-shaders/upscale.comp
+index 366f6b9..a634c5d 100644
+--- a/src/ggml-vulkan/vulkan-shaders/upscale.comp
++++ b/src/ggml-vulkan/vulkan-shaders/upscale.comp
+@@ -1,5 +1,53 @@
+ #version 450
+ 
++#if defined(ACV_GRID_SAMPLE)
++// F32 NCHW input, NHW2 normalized grid, bilinear / zeros / align_corners=false.
++layout(local_size_x = 256) in;
++layout(push_constant) uniform parameter {
++    uint n; uint width; uint height; uint channels; uint out_width; uint out_height;
++    uint offsets[3];
++} p;
++layout(binding = 0) readonly buffer Input { float x[]; };
++layout(binding = 1) readonly buffer Grid { float grid[]; };
++layout(binding = 2) writeonly buffer Output { float y[]; };
++
++float source_coordinate(float coord, uint size) {
++    precise float shifted = coord + 1.0;
++    precise float value = fma(shifted, float(size), -1.0) * 0.5;
++    return isnan(value) || isinf(value) || value >= 2147483648.0 || value < -2147483648.0 ? -100.0 : value;
++}
++
++bool inside(int h, int w) {
++    return h >= 0 && h < int(p.height) && w >= 0 && w < int(p.width);
++}
++
++void main() {
++    const uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
++    const uint plane = p.out_width * p.out_height;
++    for (uint i = gl_GlobalInvocationID.x; i < p.n;) {
++        const uint nc = i / plane;
++        const uint g = p.offsets[1] + 2 * ((nc / p.channels) * plane + i % plane);
++        const float ix = source_coordinate(grid[g], p.width);
++        const float iy = source_coordinate(grid[g + 1], p.height);
++        const int x0 = int(floor(ix)), y0 = int(floor(iy));
++        const int x1 = x0 + 1, y1 = y0 + 1;
++        precise float nw = (float(x1) - ix) * (float(y1) - iy);
++        precise float ne = (ix - float(x0)) * (float(y1) - iy);
++        precise float sw = (float(x1) - ix) * (iy - float(y0));
++        precise float se = (ix - float(x0)) * (iy - float(y0));
++        const uint base = p.offsets[0] + nc * p.width * p.height;
++        precise float value = 0.0;
++        if (inside(y0, x0)) value = fma(x[base + uint(y0) * p.width + uint(x0)], nw, value);
++        if (inside(y0, x1)) value = fma(x[base + uint(y0) * p.width + uint(x1)], ne, value);
++        if (inside(y1, x0)) value = fma(x[base + uint(y1) * p.width + uint(x0)], sw, value);
++        if (inside(y1, x1)) value = fma(x[base + uint(y1) * p.width + uint(x1)], se, value);
++        y[p.offsets[2] + i] = value;
++        if (p.n - i <= stride) break;
++        i += stride;
++    }
++}
++#else
++
+ layout (push_constant) uniform parameter
+ {
+     uint ne; uint a_offset; uint d_offset;
+@@ -180,3 +228,5 @@ void main() {
+ 
+     data_d[p.d_offset + idx] = D_TYPE(result);
+ }
++
++#endif // ACV_GRID_SAMPLE
+diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index 50fc8e9..fff4b8f 100644
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -621,7 +621,11 @@ void matmul_shaders(bool fp16, MatMulIdType matmul_id_type, bool coopmat, bool c
+             };
+ 
+             if (!coopmat2) {
+-                string_to_spv(shader_name + "_" + tname + "_f32" + dot2_sfx, source_name, merge_maps(merge_maps(base_dict, float_type_dict), {{data_a_key, "1"}, {"LOAD_VEC_A", load_vec}, {"LOAD_VEC_B", load_vec}, {"B_TYPE", aligned_b_type_f32}, {"B_TYPE_SCALAR", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}}), fp16, coopmat, coopmat2, f16acc);
++                const auto defines = merge_maps(merge_maps(base_dict, float_type_dict), {{data_a_key, "1"}, {"LOAD_VEC_A", load_vec}, {"LOAD_VEC_B", load_vec}, {"B_TYPE", aligned_b_type_f32}, {"B_TYPE_SCALAR", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}});
++                string_to_spv(shader_name + "_" + tname + "_f32" + dot2_sfx, source_name, defines, fp16, coopmat, coopmat2, f16acc);
++                if (tname == "f32" && shader_name == "matmul" && !fp16 && !coopmat && !f16acc && !dot2) {
++                    string_to_spv("matmul_f32_strict", source_name, merge_maps(defines, {{"ACV_MATMUL_STRICT_F32", "1"}}), false);
++                }
+             }
+             continue;
+         }
+@@ -908,7 +912,13 @@ void process_shaders() {
+     string_to_spv("mul_mat_vec_p021_f16_f32",              "mul_mat_vec_p021.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"B_TYPE", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}});
+     string_to_spv("mul_mat_vec_nc_f16_f32", "mul_mat_vec_nc.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"B_TYPE", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}});
+ 
++    string_to_spv("grounding_deform_attention", "grounding-deform-attention.comp", {});
++
+     // Norms
++    string_to_spv("norm_strict_f32", "norm.comp", {{"ACV_NORM_STRICT", "1"}});
++    string_to_spv("norm_strict_affine_f32", "norm.comp", {{"ACV_NORM_STRICT", "1"}, {"ACV_NORM_AFFINE", "1"}});
++    string_to_spv("batch_norm_f32", "norm.comp", {{"ACV_BATCH_NORM", "1"}});
++    string_to_spv("grid_sample_f32", "upscale.comp", {{"ACV_GRID_SAMPLE", "1"}});
+     string_to_spv("norm_f32", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
+     // ACV 0041: f16 in/out norm and group norm (f32 accumulation)
+     string_to_spv("norm_f16", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float16_t"}, {"D_TYPE", "float16_t"}}));
+@@ -1013,6 +1023,7 @@ void process_shaders() {
+     string_to_spv("mul_f32", "mul.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
+ 
+     string_to_spv("div_f32", "div.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
++    string_to_spv("pow_f32", "div.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}, {"ACV_POW", "1"}});
+ 
+     string_to_spv("repeat_i32", "repeat.comp", {{"A_TYPE", "int32_t"}, {"D_TYPE", "int32_t"}});
+     string_to_spv("repeat_back_f32", "repeat_back.comp", {{"A_TYPE", "float"}, {"D_TYPE", "float"}});
+@@ -1136,6 +1147,7 @@ void process_shaders() {
+     string_to_spv("diag_mask_inf_f32", "diag_mask_inf.comp", {{"A_TYPE", "float"}, {"D_TYPE", "float"}});
+ 
+     string_to_spv("soft_max_f32", "soft_max.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}}));
++    string_to_spv("soft_max_strict_f32", "soft_max.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"ACV_SOFTMAX_STRICT_F32", "1"}}));
+     string_to_spv("soft_max_f32_f16", "soft_max.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"B_TYPE", "float16_t"}, {"D_TYPE", "float"}}));
+     string_to_spv("soft_max_back_f32", "soft_max_back.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}}));
+ 

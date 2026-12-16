@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220301-data/LoungeRGBDImages.zip",
-        "cdd307caef898519a8829ce1b6ab9f75"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220301-data/LoungeRGBDImages.zip",
+            "cdd307caef898519a8829ce1b6ab9f75"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 LoungeRGBDImages::LoungeRGBDImages(const std::string& data_root)
-    : DownloadDataset("LoungeRGBDImages", data_descriptor, data_root) {
+    : DownloadDataset("LoungeRGBDImages", GetDataDescriptor(), data_root) {
     color_paths_.reserve(3000);
     depth_paths_.reserve(3000);
     const std::string extract_dir = GetExtractDir();

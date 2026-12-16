@@ -175,20 +175,25 @@ class SourceOwnerTests(unittest.TestCase):
         for name in ("cuda-manifest.yaml", "cuda-vulkan-manifest.yaml"):
             with self.subTest(manifest=name):
                 manifest = (patch_dir / name).read_text()
-                self.assertIn("0002-acv-cuda-operators.patch", manifest)
-                self.assertIn("0007-acv-sam3d-allocation-size.patch", manifest)
-                self.assertLess(manifest.index("0002-acv-cuda-operators.patch"),
-                                manifest.index("0007-acv-sam3d-allocation-size.patch"))
+                self.assertIn("0010-acv-cuda-operators.patch", manifest)
+        patch = (patch_dir / "0010-acv-cuda-operators.patch").read_text()
+        backend = patch.split("diff --git a/src/ggml-backend.cpp ", 1)[1]
+        backend = backend.split("diff --git ", 1)[0]
+        self.assertIn("ggml_op_alloc_size_may_expand", backend)
+        self.assertIn("+        case GGML_OP_SAM3D_F16_MASKED_ATTN:", backend)
 
     def test_vulkan_manifests_route_q4_k_quantized_copy(self):
         patch_dir = LLAMA.parent / "llama-patches"
         for name in ("vulkan-manifest.yaml", "cuda-vulkan-manifest.yaml"):
             with self.subTest(manifest=name):
                 manifest = (patch_dir / name).read_text()
-                self.assertIn("0005-acv-vulkan-operators.patch", manifest)
-                self.assertIn("0008-acv-vulkan-q4-k-copy-route.patch", manifest)
-                self.assertLess(manifest.index("0005-acv-vulkan-operators.patch"),
-                                manifest.index("0008-acv-vulkan-q4-k-copy-route.patch"))
+                self.assertIn("0020-acv-vulkan-operators.patch", manifest)
+        patch = (patch_dir / "0020-acv-vulkan-operators.patch").read_text()
+        vulkan = patch.split("diff --git a/src/ggml-vulkan/ggml-vulkan.cpp ", 1)[1]
+        vulkan = vulkan.split("diff --git ", 1)[0]
+        copy_route = vulkan.split("ggml_vk_get_cpy_pipeline", 1)[1]
+        copy_route = copy_route.split("@@", 1)[0]
+        self.assertIn("+        case GGML_TYPE_Q4_K:", copy_route)
 
     def test_patch_content_refreshes_only_its_generated_owner(self):
         with tempfile.TemporaryDirectory(prefix="llama-patch-input-") as directory:

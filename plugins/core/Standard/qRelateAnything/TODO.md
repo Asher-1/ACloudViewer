@@ -292,7 +292,7 @@ native children through the same parent; no production runtime defaults change.
 export AICORE_TEST_RELATE_UPSTREAM=/path/to/pinned/RelateAnything-GGML
 export AICORE_TEST_RELATE_UPSTREAM_BUILD="$AICORE_TEST_RELATE_UPSTREAM/cpp_ggml/build-cpu-portable"
 taskset -c 8-15 \
-  python3 core/AICore/scripts/validate_all.py --build build_app \
+  python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --tasks relation --backend cpu --full --threads 8 \
   --repeats 3 --warmup-runs 2 --inference-runs 10 \
   --output build_app/Testing/relate/cpu-absolute-published-current/validation.json

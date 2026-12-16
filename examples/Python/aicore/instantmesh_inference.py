@@ -28,6 +28,7 @@ def main(argv=None):
         type=float,
         default=0,
         help="Spatial reconstruction grid scale; 0 uses the native default")
+    parser.add_argument('--bake-glb', help='Explicit baked GLB output path')
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "instantmesh")
     if recipe is None:
@@ -54,6 +55,14 @@ def main(argv=None):
                 texture_resolution=args.texture_resolution,
                 bake_texture=args.bake_texture,
                 grid_scale=args.grid_scale)
+            if args.bake_glb:
+                from pathlib import Path
+                Path(args.bake_glb).write_bytes(
+                    session.bake_glb(result.vertices,
+                                     result.triangles,
+                                     uvs=result.uv if result.uv.size else None,
+                                     texture=result.texture
+                                     if result.texture.size else None))
             show_result(args, recipe, result, [path], [image])
     return 0
 

@@ -15,12 +15,19 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220201-data/KnotMesh.ply",
-        "bfc9f132ecdfb7f9fdc42abf620170fc"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() + "20220201-data/KnotMesh.ply",
+            "bfc9f132ecdfb7f9fdc42abf620170fc"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 KnotMesh::KnotMesh(const std::string& data_root)
-    : DownloadDataset("KnotMesh", data_descriptor, data_root) {
+    : DownloadDataset("KnotMesh", GetDataDescriptor(), data_root) {
     path_ = GetExtractDir() + "/KnotMesh.ply";
 }
 

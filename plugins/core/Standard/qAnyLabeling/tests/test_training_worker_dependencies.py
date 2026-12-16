@@ -1,4 +1,4 @@
-"""Regression checks for the vendored training export dependency gate."""
+"""Regression checks for training export dependencies and device selection."""
 
 import importlib.util
 from pathlib import Path
@@ -52,3 +52,13 @@ check_paddle("3.3.0", expected_missing=True)
 check_paddle("3.3.1", expected_missing=True)
 check_paddle("2.6.1", expected_missing=True)
 print("training worker Paddle export dependency gate: PASS")
+
+for device in (0, "cuda:1", "mps", "cpu"):
+    actual = worker.get_export_kwargs("torchscript", device=device)
+    if actual != {"format": "torchscript", "device": device}:
+        raise AssertionError(
+            f"Export device {device!r} was not preserved: {actual}")
+if worker.get_export_kwargs("torchscript") != {"format": "torchscript"}:
+    raise AssertionError(
+        "An unspecified export device must keep the exporter default")
+print("training worker export device selection: PASS")

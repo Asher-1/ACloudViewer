@@ -50,6 +50,22 @@ typedef struct aicore_grounding_request {
     size_t exemplar_count;
 } aicore_grounding_request;
 
+typedef enum aicore_grounding_proposal_mode {
+    AICORE_GROUNDING_PROPOSAL_COARSE = 0,
+    AICORE_GROUNDING_PROPOSAL_FINE = 1
+} aicore_grounding_proposal_mode;
+
+/** UPN learned prompts require neither text nor visual exemplars. Thresholds
+ * describe their actual operations; the frozen UPN YAML interchanges their
+ * names when initializing score and NMS thresholds. */
+typedef struct aicore_grounding_proposal_request {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    aicore_grounding_proposal_mode mode;
+    float score_threshold; /**< finite, 0..1; inclusive */
+    float iou_threshold;   /**< finite, 0..1; zero disables NMS */
+} aicore_grounding_proposal_request;
+
 typedef struct aicore_grounding_detection {
     const char* label; /**< OpenVision boxes use AUTOLABEL_OBJECT. */
     float score;
@@ -134,6 +150,8 @@ typedef struct aicore_grounding_pipeline_entry {
 
 AICORE_CAPI aicore_grounding_options aicore_grounding_default_options(void);
 AICORE_CAPI aicore_grounding_request aicore_grounding_default_request(void);
+AICORE_CAPI aicore_grounding_proposal_request
+aicore_grounding_default_proposal_request(void);
 /** Returns an unready context with last_error on load failure; NULL only on
  * context allocation failure. Calls on one context must be serialized. */
 AICORE_CAPI aicore_grounding_ctx* aicore_grounding_create(
@@ -154,6 +172,15 @@ AICORE_CAPI int aicore_grounding_infer_image(
         const aicore_grounding_request* request,
         aicore_grounding_result** output);
 AICORE_CAPI void aicore_grounding_result_free(aicore_grounding_result* result);
+/** UPN only. Returns the same owned result with OBJECT labels, integer boxes
+ * and scores rounded to two decimals. token_ids is NULL and token_count is
+ * zero; token_logits contains one learned-prompt logit per raw query. Return,
+ * cancellation and ownership contracts match infer_image. */
+AICORE_CAPI int aicore_grounding_propose_image(
+        aicore_grounding_ctx* ctx,
+        const aicore_image_view* image,
+        const aicore_grounding_proposal_request* request,
+        aicore_grounding_result** output);
 /** Both contexts are borrowed and must be serialized by the caller. Returns
  * 0 on success, 1 on cancellation, -1 on error, with NULL output on failure.
  * The composed timing excludes context loading and includes every task call. */

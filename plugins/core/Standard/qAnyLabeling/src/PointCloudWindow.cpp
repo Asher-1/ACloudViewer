@@ -357,6 +357,7 @@ QAction* cameraButton(QWidget* panel,
 }  // namespace
 
 PointCloudWindow::PointCloudWindow(QWidget* parent) : QMainWindow(parent) {
+    if (parent) setPalette(parent->palette());
     m_savedClasses = classDefinitions();
     setObjectName(QStringLiteral("pointcloudWorkspace"));
     setWindowTitle(tr("Point Cloud"));
@@ -1442,6 +1443,7 @@ void PointCloudWindow::startCreation(bool checked) {
     m_view->setCreating(true);
     for (auto* view : m_orthographic) view->setCreating(true);
     m_view->setFocus();
+    m_view->initializeCreationPreview();
     statusBar()->showMessage(
             tr("Move the preview in 3D and double-click to create; or draw a "
                "rectangle in Top, Front or Side. Esc cancels."),

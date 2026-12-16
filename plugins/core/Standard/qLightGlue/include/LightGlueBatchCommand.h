@@ -50,7 +50,7 @@ struct CommandLightGlueMatch : public ccCommandLineInterface::Command {
                 {"MATCHER", "choice:sift|aliked", "sift",
                  "Feature type selecting the default catalog matcher (an "
                  "explicit MODEL decides by its catalog row / file name)"},
-                {"QUANT", "choice:f16|q8_0|f32", "f16",
+                {"QUANT", "choice:f16|q8_0|f32", "f32",
                  "Catalog quantization of matcher (+ ALIKED extractor)"},
                 {"PAIRS_FILE", "string", "",
                  "Text file, one pair per line: '<a> <b>' (tab-separated "
@@ -149,7 +149,7 @@ struct CommandLightGlueMatch : public ccCommandLineInterface::Command {
 
         const QString matcher = s.args.choice("MATCHER", QStringLiteral("sift"),
                                               {"sift", "aliked"});
-        const QString quant = s.args.choice("QUANT", QStringLiteral("f16"),
+        const QString quant = s.args.choice("QUANT", QStringLiteral("f32"),
                                             {"f16", "q8_0", "f32"});
         const QString pairMode =
                 s.args.choice("PAIR_MODE", QStringLiteral("sequential"),

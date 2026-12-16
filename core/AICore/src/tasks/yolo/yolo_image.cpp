@@ -350,8 +350,61 @@ void classify_preprocess(const Image& img,
 void unscale_masks(std::vector<SegMask>& masks,
                    const LetterboxInfo& info,
                    int image_w,
-                   int image_h) {
+                   int image_h,
+                   aicore_yolo_mask_policy policy) {
     if (image_w <= 0 || image_h <= 0) return;
+    if (policy == AICORE_YOLO_MASK_ULTRALYTICS) {
+        // supervision.extract_ultralytics_masks removes symmetric floating
+        // padding by integer slicing, then cv2.resize(..., INTER_LINEAR).
+        // Its float binary input is finally cast to bool (> 0), so a source
+        // pixel is set if any positive-weight tap belongs to the mask.
+        const double gain = std::min(double(info.imgsz_w) / image_w,
+                                     double(info.imgsz_h) / image_h);
+        const double pad_x = (info.imgsz_w - image_w * gain) / 2;
+        const double pad_y = (info.imgsz_h - image_h * gain) / 2;
+        const int left = int(pad_x), top = int(pad_y);
+        const int crop_w = int(info.imgsz_w - pad_x) - left;
+        const int crop_h = int(info.imgsz_h - pad_y) - top;
+        for (auto& mask : masks) {
+            if (mask.w <= 0 || mask.h <= 0 ||
+                mask.bits.size() < size_t(mask.w) * mask.h)
+                continue;
+            std::vector<uint8_t> full(size_t(image_w) * image_h, 0);
+            if (crop_w > 0 && crop_h > 0) {
+                const auto sample = [&](int x, int y) {
+                    x += left - mask.x;
+                    y += top - mask.y;
+                    return x >= 0 && x < mask.w && y >= 0 && y < mask.h &&
+                           mask.bits[size_t(y) * mask.w + x];
+                };
+                for (int y = 0; y < image_h; ++y) {
+                    const double sy = (y + .5) * crop_h / image_h - .5;
+                    const int iy = int(std::floor(sy));
+                    const float fy = float(sy - iy);
+                    const int y0 = std::clamp(iy, 0, crop_h - 1);
+                    const int y1 = std::clamp(iy + 1, 0, crop_h - 1);
+                    for (int x = 0; x < image_w; ++x) {
+                        const double sx = (x + .5) * crop_w / image_w - .5;
+                        const int ix = int(std::floor(sx));
+                        const float fx = float(sx - ix);
+                        const int x0 = std::clamp(ix, 0, crop_w - 1);
+                        const int x1 = std::clamp(ix + 1, 0, crop_w - 1);
+                        full[size_t(y) * image_w + x] =
+                                ((1 - fy) > 0 && (1 - fx) > 0 &&
+                                 sample(x0, y0)) ||
+                                ((1 - fy) > 0 && fx > 0 && sample(x1, y0)) ||
+                                (fy > 0 && (1 - fx) > 0 && sample(x0, y1)) ||
+                                (fy > 0 && fx > 0 && sample(x1, y1));
+                    }
+                }
+            }
+            mask.bits = std::move(full);
+            mask.x = mask.y = 0;
+            mask.w = image_w;
+            mask.h = image_h;
+        }
+        return;
+    }
     // Source pixel (x, y) sits at canvas coordinate
     // floor((p + 0.5) * scale - 0.5) + pad (inverse of the letterbox resize
     // sampling in letterbox_image); subtracting the window origin gives the

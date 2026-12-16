@@ -188,3 +188,168 @@ The `Camera image` view has a panel of its own. Drag with the left mouse button 
 - **Projection settings**: `Color` (`Depth` near → far ramp or `Point cloud colors`), `Point size` (1–7 px, default 1 px) and `Opacity` (0–100%, default 65%), each with a reset button. The values are stored under `qAnyLabeling/pointcloud/camera_overlay`.
 
 The “Camera images” step of the Create task wizard embeds this configuration form: `Add camera` appends an entry with its image directory and calibration file, the remove button deletes one, and the preview cycles one thumbnail from each configured directory. The wizard validates every entry before the task is created; an error names the failing camera.
+
+
+## 3D Point Cloud Detection
+
+Detection tasks use 3D bounding boxes to annotate an object's class, position, size, and orientation.
+
+![Point cloud detection workspace](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/resources/pointcloud/pointcloud-3d-det.png)
+
+### Sample Data
+
+The repository includes a [minimal KITTI 3D detection sample](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/detection/KITTI_3D_det) based on training frame `000008`. It contains 122,555 points, one image from the left color camera, and six Car boxes.
+
+```text
+assets/pointcloud/detection/KITTI_3D_det/
+├── velodyne/000008.bin           # Original XYZI point cloud
+├── labels/000008.cuboids.json    # Boxes in the workspace format
+├── image_02/000008.png           # Matching camera image
+├── calibration.json             # Calibration for image_02
+└── source/
+    ├── calib/000008.txt          # Original KITTI calibration
+    └── label_2/000008.txt        # Original KITTI labels
+```
+
+To load the existing boxes, configure a task as follows:
+
+1. Select **Det** and load the shared [class file](https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/pointcloud/pointcloud_classes.json). The detection classes are Car, Pedestrian, and Cyclist; this frame contains only Car objects.
+2. Set the point cloud directory to `assets/pointcloud/detection/KITTI_3D_det` and the annotation output directory to its `labels` directory.
+3. Add a camera with `image_02` as its image directory and `calibration.json` as its calibration file. Create the task to view the overlays.
+
+For additional frames, use the same filename stem for the point cloud, boxes, and image, such as `000009.bin`, `000009.cuboids.json`, and `000009.png`. Camera data is optional if you only need to annotate point clouds.
+
+KITTI detection data provides separate calibration for each frame. Before sharing one calibration file across multiple frames, verify that their camera parameters match; otherwise, configure separate tasks.
+
+**Conversion details**
+
+The point cloud and image are unchanged. The boxes and calibration have been converted to the workspace format:
+
+- Original boxes use the rectified camera coordinate system, with their position at the bottom-face center. Subtract half the box height along the camera Y axis to obtain the box center, then apply the inverse of `R0_rect × Tr_velo_to_cam` to transform it into point cloud coordinates.
+- `size` is stored as `[length, width, height]`. Orientation is transformed into point cloud coordinates and stored as XYZ Euler angles in radians.
+- Camera intrinsics come from the left 3×3 block of `P2`. Its translation component is incorporated into the extrinsics so that projection remains equivalent to `P2 × R0_rect × Tr_velo_to_cam`.
+- `DontCare` regions do not produce 3D boxes. Occlusion values 1 and 2 become `occluded: true`; values 0 and 3 become `false`. The original TXT file retains the full occlusion state, truncation values, and 2D boxes.
+
+**Data sources**
+
+The sample comes from [KITTI 3D Object Detection](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d), by Andreas Geiger, Philip Lenz, and Raquel Urtasun. The associated paper is *Are we ready for Autonomous Driving? The KITTI Vision Benchmark Suite* (CVPR 2012). The original files are taken from the official archives:
+
+| Archive | Original file |
+| --- | --- |
+| [data_object_velodyne.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_velodyne.zip) | `training/velodyne/000008.bin` |
+| [data_object_image_2.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_image_2.zip) | `training/image_2/000008.png` |
+| [data_object_calib.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_calib.zip) | `training/calib/000008.txt` |
+| [data_object_label_2.zip](https://s3.eu-central-1.amazonaws.com/avg-kitti/data_object_label_2.zip) | `training/label_2/000008.txt` |
+
+The KITTI data and converted annotations are licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). See the [official KITTI copyright notice](https://www.cvlibs.net/datasets/kitti/index.php).
+
+### Creating Objects
+
+1. Select a class in the **Labels** panel on the right.
+2. Move the pointer over the 3D canvas, press `N` or click the draw-box button, and position the preview box over the target.
+3. **Double-click the left mouse button** to create the object. Alternatively, drag a rectangle in the top, side, or front view below the canvas to create a box, then adjust its dimensions along the remaining axis.
+4. Check the box from all three views and adjust it to fit the object. Press `Esc` to cancel an unfinished drawing.
+
+### Editing Objects
+
+Select a box in the 3D canvas or the **Objects** list on the right, then press `G` to focus on it. The three views below the canvas align with the selected box's local axes, making it easier to check its position, size, and orientation.
+
+| Action | Method |
+| --- | --- |
+| Move | Drag the box in one of the three views, or use the arrow keys for small adjustments. |
+| Resize | Drag the square handles along the box edges. |
+| Rotate | Drag a rotation handle. Hold `Shift` to rotate in 15° increments. |
+| Edit exact values | Right-click in the Objects list and select **Edit object** to set the class, center coordinates, dimensions, rotation angles, and occlusion state. |
+| Fit to enclosed points | Right-click and select **Fit to points** to tighten the box around the points currently inside it while preserving its orientation. Make sure the box covers the entire object first. |
+
+The top, side, and front views show the box's local X/Y, X/Z, and Y/Z planes, respectively. Hover over a view to reveal its expand button in the upper-right corner. Click to enlarge the view, and click again to restore it.
+
+By default, points in these views are cropped to the selected box's depth range to reduce interference from points in front of or behind it. Turn off **Crop depth to selected cuboid** to show surrounding points.
+
+### Managing Objects
+
+| Action | Method |
+| --- | --- |
+| Duplicate an object | Press `Ctrl+D` to create a slightly offset copy, then move it to the target position. |
+| Reuse a box in another frame | Press `Ctrl+C`, switch to another frame, and press `Ctrl+V`. Check its position and dimensions afterward. |
+| Delete | Select a box and press `Delete`, or click the delete icon in its object row. |
+| Lock | Click the lock icon for a class or object to prevent accidental edits. Unlock it before editing. |
+| Show or hide | Use the eye icons in class or object rows, or in the panel header, to control visibility for individual objects or an entire class. |
+| Undo and redo | Use the toolbar buttons or the corresponding shortcuts. |
+
+Pasting into another frame reuses the box's properties; it does not track the object automatically. Check each frame individually. Object IDs distinguish boxes within the current frame.
+
+### Camera Image Assistance
+
+When camera images are configured for a task, the matching image appears in the upper-right corner. With a calibration file, you can also overlay the point cloud and 3D boxes to check object positions.
+
+Images and point clouds are matched by filename stem: for example, `000000.bin` matches `000000.png`. Configure an image directory and calibration file for each camera, then use the arrows in the camera panel to switch cameras. Scroll to zoom the image; drag the panel's lower-left corner to resize it. Calibration is not required to view images without overlays.
+
+### Importing and Exporting Annotations
+
+The **Upload** and **Export** buttons in the top toolbar support three detection annotation formats, all packaged as ZIP files:
+
+| Format | Annotation structure |
+| --- | --- |
+| **Datumaro 3D** | `annotations/*.json` uses `cuboid_3d` annotations for box positions, rotations, and dimensions. X-AnyLabeling exports `annotations/default.json`. |
+| **Kitti Raw Format** | `tracklet_labels.xml` stores boxes and frame information. X-AnyLabeling also exports `frame_list.txt` and `dataset_meta.json`. |
+| **Sly Point Cloud Format** | `meta.json` defines classes, `ds0/ann/*.pcd.json` stores per-frame objects and boxes, and `key_id_map.json` stores key mappings. |
+
+**Import annotations:**
+
+1. Click **Upload**, select an annotation ZIP, and choose its format.
+2. Review the frame count, object count, and number of objects to be replaced, then confirm the import.
+3. Check the boxes' positions, dimensions, orientations, and classes in each frame.
+
+Imported class names must exist in the current task. If classes are missing, reconfigure the task before importing. Frames are usually matched by filename. Formats that provide only frame indices are matched against the current sequence order, so keep filenames and frame ordering consistent.
+
+> [!IMPORTANT]
+> Importing replaces all detection boxes in matched frames, including locked boxes. Unmatched frames and point-level segmentation annotations are left unchanged. Back up your annotation files first if you need to preserve existing results.
+
+**Export annotations:**
+
+1. Click **Export** and choose a ZIP destination and format.
+2. Optionally select **Save images** to include point clouds and linked camera images. Point clouds are converted to PCD.
+3. Click **OK** to export.
+
+Export includes all frames in the file list on the left. These formats export detection boxes; point-level segmentation results are stored in `.label` files. Kitti Raw export writes each box as a single-frame tracklet and does not create tracking relationships across frames.
+
+### Bounding Box File Format
+
+Annotations are saved automatically to a `.cuboids.json` file with the same filename stem as the point cloud: for example, `000000.bin` uses `000000.cuboids.json`. Click **Save as** in the top toolbar to save a separate copy of the current frame's annotations.
+
+The file uses UTF-8 JSON:
+
+```json
+{
+  "version": 1,
+  "type": "pointcloud-cuboids",
+  "point_cloud": "000000.bin",
+  "cuboids": [
+    {
+      "id": 1,
+      "class_id": 1,
+      "center": [5.0, 2.0, 0.8],
+      "size": [4.5, 1.8, 1.6],
+      "rotation": [0.0, 0.0, 0.5],
+      "occluded": false,
+      "locked": false
+    }
+  ]
+}
+```
+
+| Field | Definition |
+| --- | --- |
+| `version` / `type` | Currently `1` / `pointcloud-cuboids`. |
+| `point_cloud` | Original point cloud filename, including the extension. Must match the point cloud when loading. |
+| `cuboids` | Array of detection boxes for the current frame. Empty if there are no objects. |
+| `id` | Object ID, unique within the current frame, in the range 1–65535. |
+| `class_id` | Detection class ID in the range 1–65535, corresponding to the class file. |
+| `center` | Box center `[x, y, z]` in the original point cloud coordinate system. |
+| `size` | Dimensions along the box's local X, Y, and Z axes, in the same units as the point cloud. Each value must be at least 0.01. |
+| `rotation` | `[rx, ry, rz]` in radians, with rotation matrix `Rx(rx) × Ry(ry) × Rz(rz)`. The object editor displays and accepts angles in degrees. |
+| `occluded` | Boolean indicating whether the object is occluded. |
+| `locked` | Boolean indicating whether the object is locked. |
+
+Keep the **original point clouds, per-frame `.cuboids.json` files, and class file** when sharing annotations or continuing your work. Reload the corresponding point clouds and annotation output directory to edit existing annotations.

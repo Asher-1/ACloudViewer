@@ -139,6 +139,19 @@ Mat3 rodrigues(const Vec3 &axis,
     return R;
 }
 
+// Rotation angle of R from its axial vector. acos((tr-1)/2) cannot resolve
+// anything below acos(1-2^-52) = 2.1e-8 rad, so a rotation that is exact to one
+// ULP of the trace still reads as a 2.1e-8 rad angle and defeats the
+// small-angle guards that consume it; atan2 of the skew part stays conditioned
+// at theta -> 0.
+double rotation_angle(const Mat3 &R) {
+    const double sx = R(2, 1) - R(1, 2), sy = R(0, 2) - R(2, 0),
+                 sz = R(1, 0) - R(0, 1);
+    const double sin_theta = std::sqrt(sx * sx + sy * sy + sz * sz) / 2.0;
+    const double cos_theta = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) / 2.0;
+    return std::atan2(sin_theta, cos_theta);
+}
+
 }  // namespace
 
 // ---- focal ----------------------------------------------------------------
@@ -435,9 +448,7 @@ LoopError loop_closure_error(const std::vector<Sim3> &links) {
     for (const Sim3 &Ti : links) T = sim_compose(Ti, T);
     LoopError e;
     e.scale_err = std::fabs(std::log(T.s));
-    const double tr = T.R(0, 0) + T.R(1, 1) + T.R(2, 2);
-    e.rot_deg = std::acos(std::max(-1.0, std::min(1.0, (tr - 1.0) / 2.0))) *
-                180.0 / M_PI;
+    e.rot_deg = rotation_angle(T.R) * 180.0 / M_PI;
     e.trans = std::sqrt(T.t[0] * T.t[0] + T.t[1] * T.t[1] + T.t[2] * T.t[2]);
     return e;
 }
@@ -457,9 +468,7 @@ Mat4 sim_frac_power(const Mat4 &M, double f) {
     const double s = std::cbrt(det3(A));
     Mat3 R = A;
     for (int i = 0; i < 9; i++) R.a[i] /= s;
-    const double tr = R(0, 0) + R(1, 1) + R(2, 2);
-    const double ang =
-            std::acos(std::max(-1.0, std::min(1.0, (tr - 1.0) / 2.0)));
+    const double ang = rotation_angle(R);
 
     Mat3 Rf;
     if (ang < 1e-12) {
@@ -1381,6 +1390,8 @@ void Accumulator::add_view(const float *pts,
 }
 
 ChainLink Accumulator::add_pair(const float *g, int gc, double focal) {
+    const bool is_2dgs = (gc == 22);
+    const int rot_start = is_2dgs ? 18 : 19;
     const int P = H_ * W_;
     // de-interleave the two views: points (ch 0:3), opacity (ch 15, already
     // sigmoid-activated), rgb = clip(SH_DC * C0 + 0.5, 0, 1) (ch 3:6).
@@ -1400,14 +1411,14 @@ ChainLink Accumulator::add_pair(const float *g, int gc, double focal) {
             rgb0[3 * i + c] = clamp01((float)(a0[3 + c] * SH_C0 + 0.5));
             rgb1[3 * i + c] = clamp01((float)(a1[3 + c] * SH_C0 + 0.5));
         }
-        // gaussian shape: scale ch16:19, rotation quaternion (w,x,y,z) ch19:23
+        // 2DGS stores two scales; both layouts store a (w,x,y,z) quaternion.
         for (int c = 0; c < 3; c++) {
-            scl0[3 * i + c] = a0[16 + c];
-            scl1[3 * i + c] = a1[16 + c];
+            scl0[3 * i + c] = is_2dgs && c == 2 ? 1e-4f : a0[16 + c];
+            scl1[3 * i + c] = is_2dgs && c == 2 ? 1e-4f : a1[16 + c];
         }
         for (int c = 0; c < 4; c++) {
-            rot0[4 * i + c] = a0[19 + c];
-            rot1[4 * i + c] = a1[19 + c];
+            rot0[4 * i + c] = a0[rot_start + c];
+            rot1[4 * i + c] = a1[rot_start + c];
         }
     }
 
@@ -1509,7 +1520,7 @@ std::vector<Mat4> Accumulator::camera_path() const {
 
 // One gaussian (gc-channel engine layout) -> AccumPoint at identity (leaf
 // frame).
-static AccumPoint tree_leaf_point(const float *a, int frame) {
+static AccumPoint tree_leaf_point(const float *a, int frame, int gc) {
     AccumPoint p;
     p.x = a[0];
     p.y = a[1];
@@ -1520,8 +1531,11 @@ static AccumPoint tree_leaf_point(const float *a, int frame) {
     p.opacity = a[15];
     p.sx = a[16];
     p.sy = a[17];
-    p.sz = a[18];
-    std::array<double, 4> q = quat_normalize({a[19], a[20], a[21], a[22]});
+    const bool is_2dgs = (gc == 22);
+    const int r = is_2dgs ? 18 : 19;
+    p.sz = is_2dgs ? 1e-4f : a[18];
+    std::array<double, 4> q =
+            quat_normalize({a[r], a[r + 1], a[r + 2], a[r + 3]});
     p.qw = (float)q[0];
     p.qx = (float)q[1];
     p.qy = (float)q[2];
@@ -1632,8 +1646,8 @@ static ONode opair(const float *g, int a, int P, int gc, double thr) {
         }
         nd.fmsk[0][i] = (a0[15] > thr) ? 1 : 0;
         nd.fmsk[1][i] = (a1[15] > thr) ? 1 : 0;
-        if (a0[15] > thr) nd.cloud.push_back(tree_leaf_point(a0, a));
-        if (a1[15] > thr) nd.cloud.push_back(tree_leaf_point(a1, a + 1));
+        if (a0[15] > thr) nd.cloud.push_back(tree_leaf_point(a0, a, gc));
+        if (a1[15] > thr) nd.cloud.push_back(tree_leaf_point(a1, a + 1, gc));
     }
     return nd;
 }

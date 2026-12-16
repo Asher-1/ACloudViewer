@@ -64,6 +64,89 @@ A code-level architecture overview — module map, CMake-verified dependency gra
 
 ---
 
+## ACloudViewer System
+
+<p align="center">
+  <img width="640" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/MainUI.png">
+</p>
+
+ACloudViewer is a standalone 3D viewer app based on Qt5/Qt6 available on Ubuntu, macOS and Windows.
+Download ACloudViewer from the [release page](https://github.com/Asher-1/ACloudViewer/releases).
+
+Or install via npm (Windows / macOS / Linux), which downloads and launches the
+matching official installer for your platform automatically:
+
+```bash
+# Install the bootstrap CLI, then fetch and run the installer
+npm install -g @asher-1/acloudviewer
+acloudviewer install            # CPU by default; --cuda opts in (driver checked); --silent for unattended
+
+# Verify and remove
+acloudviewer list               # show available installers on the release
+acloudviewer uninstall --yes    # remove ACloudViewer (QtIFW maintenancetool purge)
+```
+
+**Release channels** — the npm package version mirrors the app version, and you
+can choose how far ahead of stable you want to be:
+
+| Channel | Install | What you get |
+|---------|---------|--------------|
+| **Stable** (default) | `npm install -g @asher-1/acloudviewer` | Latest official release (`latest` dist-tag = app version, e.g. `3.9.8`); installs the matching pinned `v<version>` release. |
+| **Preview / testing** | `npm install -g @asher-1/acloudviewer@next` | Newest complete `main-devel` build (`X.Y.Z-dev.<timestamp>`); always tracks the rolling development assets. |
+| **Exact version** | `npm install -g @asher-1/acloudviewer@3.9.5` | A specific published bootstrap version. |
+
+`latest` only ever points at a stable release — development builds are published
+under `next` and never move it. (The transitional `3.9.5` predates pinned
+releases, so its stable bootstrap falls back to the rolling assets until the
+next versioned release; see [npm/PUBLISHING.md](npm/PUBLISHING.md) for the full
+version scheme.)
+
+---
+
+### Semantic Annotation
+
+<table>
+<tr>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/Annotaion.png" width="100%">
+<br><sub><b>Annotation Interface</b></sub>
+</td>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/SemanticAnnotation.png" width="100%">
+<br><sub><b>Semantic Labeling</b></sub>
+</td>
+</tr>
+</table>
+
+---
+
+### Reconstruction & Measurement
+
+<table>
+<tr>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/Reconstruction.png" width="100%">
+<br><sub><b>Reconstruction Tool</b></sub>
+</td>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/selection_tools.png" width="100%">
+<br><sub><b>Selection Tools</b></sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/ruler_measurement_tools.png" width="100%">
+<br><sub><b>Ruler Measurement</b></sub>
+</td>
+<td width="50%" align="center">
+<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/protractor_measurement_tools.png" width="100%">
+<br><sub><b>Protractor Measurement</b></sub>
+</td>
+</tr>
+</table>
+
+---
+
 ## AI Agent Integration
 
 ACloudViewer can be controlled by AI agents — [OpenClaw](https://github.com/openclaw),
@@ -114,59 +197,6 @@ Enable the JSON-RPC plugin at build time: `-DPLUGIN_STANDARD_QJSONRPC=ON`
 Browse all available tools on the [CLI-Anything Hub](https://asher-1.github.io/CLI-Anything/).
 See [`agent-integration/`](https://github.com/Asher-1/ACloudViewer/tree/main/agent-integration) for full documentation, MCP tool reference,
 and the [unified test suite](https://github.com/Asher-1/ACloudViewer/tree/main/agent-integration/tests) (267 tests across 5 levels).
-
----
-
-## SIBR Viewer — 3D Gaussian Splatting & Novel View Synthesis
-
-<p align="center">
-  <img width="640" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSIBR/images/SIBR_viewer.png">
-</p>
-
-ACloudViewer integrates the **SIBR framework** (System for Image-Based Rendering) as a built-in plugin,
-enabling real-time **3D Gaussian Splatting** rendering and novel view synthesis directly within the application.
-
-| Viewer | Description |
-|--------|-------------|
-| **3D Gaussian Splatting** | Real-time CUDA-accelerated rendering of trained 3DGS models (`.ply` splat files) |
-| **Remote Gaussian** | Live connection to a running 3DGS training process for real-time monitoring |
-| **ULR / ULR v2** | Unstructured Lumigraph Rendering for novel view synthesis |
-| **Textured Mesh & Point-Based** | IBR dataset visualization with scene debug overlays |
-
-Key features:
-* **Bidirectional interaction** — Select entities in ACloudViewer, auto-detect best viewer, import results back with auto-zoom
-* **No separate install** — The SIBR viewers are built as an ACloudViewer plugin, launchable from the GUI toolbar
-* **Multi-format ingest** — Load Colmap reconstructions, SIBR datasets, or raw 3DGS `.ply` files
-
-Enable with `-DPLUGIN_STANDARD_QSIBR=ON -DBUILD_CUDA_MODULE=ON` (CUDA optional for non-3DGS viewers).
-See [qSIBR plugin documentation](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qSIBR/README.md) for details.
-
-### Spirula Studio — train 3DGS from photos & video
-
-<p align="center">
-  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_indoor_reconstruction.jpg">
-  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_outdoor_scene.jpg">
-</p>
-<p align="center">
-  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_object_scan.jpg">
-  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_360_reconstruction.jpg">
-</p>
-<p align="center">
-<sub>Reconstruction examples from the <a href="https://superspl.at/explore/software/spirula-studio">SuperSplat Spirula Studio Gallery</a> — <b>Ceramic Studio</b> (~50 photos, 1M splats) · <b>Parish Church of Saint Maurice</b> (746 photos, 9.97M splats) · <b>Infinity Octo Art MK</b> (1.99M splats) · <b>Panorama Torunia</b> (533 MB scene, 14.9M splats, native 360° support)</sub>
-</p>
-
-The **qSpirula** plugin bundles the upstream
-[Spirula Studio](https://github.com/harry7557558/spirula-studio) trainer
-(photos / 360° video → splat → textured mesh, GPLv3) as a separate
-`spirula` executable next to the application:
-
-* **Launch Spirula Studio** — the official upstream GUI, detached; training, editing, rendering, meshing and device selection run in the official UI
-* **Run Headless Training…** — `spirula train <dataset>` with live stdout logs, graceful cancel (SIGTERM → upstream checkpoints) and device selection
-* **Import Result to DB Tree…** — `splat.ply` → colored `ccPointCloud` with `Opacity`/`Scale` scalar fields (SH0 → RGB, low-opacity gaussians pruned); `mesh.ply` → `ccMesh`
-
-Enable with `-DBUILD_SPIRULA=ON -DPLUGIN_STANDARD_QSPIRULA=ON`.
-See the [qSpirula plugin documentation](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qSpirula/README.md)
-and the [qSpirula user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qSpirula.md) for details.
 
 ---
 
@@ -401,88 +431,6 @@ cloudViewer example visualization/draw
 cloudViewer example reconstruction/gui
 ```
 
-## ACloudViewer System
-
-<p align="center">
-  <img width="640" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/MainUI.png">
-</p>
-
-ACloudViewer is a standalone 3D viewer app based on Qt5/Qt6 available on Ubuntu, macOS and Windows.
-Download ACloudViewer from the [release page](https://github.com/Asher-1/ACloudViewer/releases).
-
-Or install via npm (Windows / macOS / Linux), which downloads and launches the
-matching official installer for your platform automatically:
-
-```bash
-# Install the bootstrap CLI, then fetch and run the installer
-npm install -g @asher-1/acloudviewer
-acloudviewer install            # CPU by default; --cuda opts in (driver checked); --silent for unattended
-
-# Verify and remove
-acloudviewer list               # show available installers on the release
-acloudviewer uninstall --yes    # remove ACloudViewer (QtIFW maintenancetool purge)
-```
-
-**Release channels** — the npm package version mirrors the app version, and you
-can choose how far ahead of stable you want to be:
-
-| Channel | Install | What you get |
-|---------|---------|--------------|
-| **Stable** (default) | `npm install -g @asher-1/acloudviewer` | Latest official release (`latest` dist-tag = app version, e.g. `3.9.8`); installs the matching pinned `v<version>` release. |
-| **Preview / testing** | `npm install -g @asher-1/acloudviewer@next` | Newest complete `main-devel` build (`X.Y.Z-dev.<timestamp>`); always tracks the rolling development assets. |
-| **Exact version** | `npm install -g @asher-1/acloudviewer@3.9.5` | A specific published bootstrap version. |
-
-`latest` only ever points at a stable release — development builds are published
-under `next` and never move it. (The transitional `3.9.5` predates pinned
-releases, so its stable bootstrap falls back to the rolling assets until the
-next versioned release; see [npm/PUBLISHING.md](npm/PUBLISHING.md) for the full
-version scheme.)
-
----
-
-### Semantic Annotation
-
-<table>
-<tr>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/Annotaion.png" width="100%">
-<br><sub><b>Annotation Interface</b></sub>
-</td>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/SemanticAnnotation.png" width="100%">
-<br><sub><b>Semantic Labeling</b></sub>
-</td>
-</tr>
-</table>
-
----
-
-### Reconstruction & Measurement
-
-<table>
-<tr>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/Reconstruction.png" width="100%">
-<br><sub><b>Reconstruction Tool</b></sub>
-</td>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/selection_tools.png" width="100%">
-<br><sub><b>Selection Tools</b></sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/ruler_measurement_tools.png" width="100%">
-<br><sub><b>Ruler Measurement</b></sub>
-</td>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/protractor_measurement_tools.png" width="100%">
-<br><sub><b>Protractor Measurement</b></sub>
-</td>
-</tr>
-</table>
-
-
 ## CloudViewer App & CloudViewer-ML
 
 <table>
@@ -525,25 +473,73 @@ Basically, you have to:
 - launch CMake (from the trunk root)
 - enjoy!
 
-## Star History
+## C++ Testing
 
-<a href="https://www.star-history.com/?repos=Asher-1%2FACloudViewer&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&theme=dark&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
- </picture>
-</a>
+The root [tests module](tests/README.md) owns first-party C++ registration, build
+prerequisites and CI execution. Unit assertions use GoogleTest; sources remain
+beside their production owners. After configuring `BUILD_UNIT_TESTS=ON`, run
+from the repository root:
 
-## StarMapper
+```bash
+cmake -DBUILD_DIR=build_app -DJOBS=4 -P tests/Run.cmake
+```
 
-<a href="https://starmapper.bruniaux.com/Asher-1/ACloudViewer">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer?theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer?theme=light" />
-    <img alt="StarMapper" src="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer" />
-  </picture>
-</a>
+The default profile is headless. Graphics, GPU and model tests need explicit
+capability selection. Python/package tests and strict model acceptance remain
+separate.
+
+---
+
+## SIBR Viewer — 3D Gaussian Splatting & Novel View Synthesis
+
+<p align="center">
+  <img width="640" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSIBR/images/SIBR_viewer.png">
+</p>
+
+ACloudViewer integrates the **SIBR framework** (System for Image-Based Rendering) as a built-in plugin,
+enabling real-time **3D Gaussian Splatting** rendering and novel view synthesis directly within the application.
+
+| Viewer | Description |
+|--------|-------------|
+| **3D Gaussian Splatting** | Real-time CUDA-accelerated rendering of trained 3DGS models (`.ply` splat files) |
+| **Remote Gaussian** | Live connection to a running 3DGS training process for real-time monitoring |
+| **ULR / ULR v2** | Unstructured Lumigraph Rendering for novel view synthesis |
+| **Textured Mesh & Point-Based** | IBR dataset visualization with scene debug overlays |
+
+Key features:
+* **Bidirectional interaction** — Select entities in ACloudViewer, auto-detect best viewer, import results back with auto-zoom
+* **No separate install** — The SIBR viewers are built as an ACloudViewer plugin, launchable from the GUI toolbar
+* **Multi-format ingest** — Load Colmap reconstructions, SIBR datasets, or raw 3DGS `.ply` files
+
+Enable with `-DPLUGIN_STANDARD_QSIBR=ON -DBUILD_CUDA_MODULE=ON` (CUDA optional for non-3DGS viewers).
+See [qSIBR plugin documentation](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qSIBR/README.md) for details.
+
+### Spirula Studio — train 3DGS from photos & video
+
+<p align="center">
+  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_indoor_reconstruction.jpg">
+  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_outdoor_scene.jpg">
+</p>
+<p align="center">
+  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_object_scan.jpg">
+  <img width="49%" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qSpirula/images/spirula_360_reconstruction.jpg">
+</p>
+<p align="center">
+<sub>Reconstruction examples from the <a href="https://superspl.at/explore/software/spirula-studio">SuperSplat Spirula Studio Gallery</a> — <b>Ceramic Studio</b> (~50 photos, 1M splats) · <b>Parish Church of Saint Maurice</b> (746 photos, 9.97M splats) · <b>Infinity Octo Art MK</b> (1.99M splats) · <b>Panorama Torunia</b> (533 MB scene, 14.9M splats, native 360° support)</sub>
+</p>
+
+The **qSpirula** plugin bundles the upstream
+[Spirula Studio](https://github.com/harry7557558/spirula-studio) trainer
+(photos / 360° video → splat → textured mesh, GPLv3) as a separate
+`spirula` executable next to the application:
+
+* **Launch Spirula Studio** — the official upstream GUI, detached; training, editing, rendering, meshing and device selection run in the official UI
+* **Run Headless Training…** — `spirula train <dataset>` with live stdout logs, graceful cancel (SIGTERM → upstream checkpoints) and device selection
+* **Import Result to DB Tree…** — `splat.ply` → colored `ccPointCloud` with `Opacity`/`Scale` scalar fields (SH0 → RGB, low-opacity gaussians pruned); `mesh.ply` → `ccMesh`
+
+Enable with `-DBUILD_SPIRULA=ON -DPLUGIN_STANDARD_QSPIRULA=ON`.
+See the [qSpirula plugin documentation](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qSpirula/README.md)
+and the [qSpirula user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qSpirula.md) for details.
 
 Contributing to ACloudViewer
 ----------------------------
@@ -580,17 +576,22 @@ For more information, see our [Support page](https://asher-1.github.io/ACloudVie
 
 Thanks for your support!
 
-## C++ Testing
+## Star History
 
-The root [tests module](tests/README.md) owns first-party C++ registration, build
-prerequisites and CI execution. Unit assertions use GoogleTest; sources remain
-beside their production owners. After configuring `BUILD_UNIT_TESTS=ON`, run
-from the repository root:
+<a href="https://www.star-history.com/?repos=Asher-1%2FACloudViewer&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&theme=dark&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Asher-1/ACloudViewer&type=date&legend=top-left&sealed_token=xOg1m_uF2wlk5OvfhJb3qcLLyip3ZfuKuMANnVmW9FyJaokgswH8NdFi-maimTqxb9Fg3Axe5WwmI3qIFsR6b4buaQEcv168M7N4-pCzY2IqwVkGxp9WhmFmFNdHRbdrSvp63ecnx-gixg81ShqHbSgWxc_wSpBOy-3fa0HcbMLXc15jUCgdXb8gwEHO" />
+ </picture>
+</a>
 
-```bash
-cmake -DBUILD_DIR=build_app -DJOBS=4 -P tests/Run.cmake
-```
+## StarMapper
 
-The default profile is headless. Graphics, GPU and model tests need explicit
-capability selection. Python/package tests and strict model acceptance remain
-separate.
+<a href="https://starmapper.bruniaux.com/Asher-1/ACloudViewer">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer?theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer?theme=light" />
+    <img alt="StarMapper" src="https://starmapper.bruniaux.com/api/map-image/Asher-1/ACloudViewer" />
+  </picture>
+</a>

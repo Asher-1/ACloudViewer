@@ -1,5 +1,9 @@
 # ACloudViewer Architecture
 
+## Benchmark ownership
+
+Root `benchmarks/` owns BUILD_BENCHMARKS-gated C++/Python micro suites, task acceptance executables, numerical gates and speed/A-B matrices. Production libraries own inference/catalogs; tests own correctness and tools own offline artifacts.
+
 A modern system for 3D data processing — an open-source C++17 desktop application and
 library for point clouds, meshes, photogrammetric reconstruction, and GGUF-based AI
 inference, based on CloudCompare, Open3D, ParaView, and COLMAP.
@@ -150,7 +154,7 @@ Key contracts (enforced by `core/AICore/CMakeLists.txt` + `.agents/skills/acloud
 - Result integrity: every downloadable model has a pinned SHA-256 in
   `asset_digests.h`; the one-click validation gate is
   `cmake --build build_app --target aicore-validate-all`
-  (see `core/AICore/scripts/validate_all.py`).
+  (see `benchmarks/aicore/gates/validate_all.py`).
 - Tests: `AICore_BUILD_TESTS` (+ `AICore_BUILD_WHITEBOX_TESTS`) build per-task test
   executables under `bin/aicore_tests/`.
 

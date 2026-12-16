@@ -18,6 +18,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -26,11 +27,13 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "MultiViewReconGeometry.h"
 #include "MultiViewReconReconstructCommand.h"
 #include "MultiViewReconScene.h"
+#include "MultiViewReconSceneExport.h"
 #include "MultiViewReconSceneMeta.h"
 #include "MultiViewReconSceneStudio.h"
 #include "aicore/inference_log.h"
@@ -211,6 +214,8 @@ void qMultiViewRecon::showDialog() {
                 &qMultiViewRecon::executeTask);
         connect(m_dialog, &MultiViewReconDialog::cancelRequested, this,
                 &qMultiViewRecon::cancelTask);
+        connect(m_dialog, &MultiViewReconDialog::pi4SceneImportRequested, this,
+                &qMultiViewRecon::importSceneZip);
         connect(m_dialog, &MultiViewReconDialog::refreshDbImagesRequested, this,
                 [this]() { refreshDbImages(); });
         // Chrome request wiring lives here (not in the export path) so a
@@ -226,6 +231,58 @@ void qMultiViewRecon::showDialog() {
     m_dialog->show();
     m_dialog->raise();
     m_dialog->activateWindow();
+}
+
+void qMultiViewRecon::ensureSceneStudio() {
+    if (m_sceneStudio != nullptr) return;
+    m_sceneStudio = new MultiViewReconSceneStudio(
+            m_app, static_cast<QMainWindow*>(m_app->getMainWindow()));
+    m_app->getMainWindow()->addDockWidget(Qt::RightDockWidgetArea,
+                                          m_sceneStudio);
+    connect(m_sceneStudio, &MultiViewReconSceneStudio::logMessage, m_dialog,
+            &MultiViewReconDialog::appendLog);
+    connect(m_sceneStudio, &MultiViewReconSceneStudio::chromeChanged, m_dialog,
+            &MultiViewReconDialog::setPi4ChromeVisible);
+    m_sceneStudio->setChromeVisible(m_dialog->pi4ChromeWanted());
+    m_dialog->setPi4ChromeVisible(m_sceneStudio->chromeVisible());
+}
+
+void qMultiViewRecon::importSceneZip() {
+    if (!m_app || !m_dialog || (m_worker && m_worker->isRunning())) return;
+    const QString path =
+            QFileDialog::getOpenFileName(m_dialog, tr("Import Pi4 scene"),
+                                         QString(), tr("Pi4 scene (*.zip)"));
+    if (path.isEmpty()) return;
+    MultiViewReconScene::Scene scene;
+    QString error;
+    if (!MultiViewReconSceneExport::readSceneZip(path, &scene, &error)) {
+        m_dialog->appendLog(
+                tr("[Error] Cannot import Pi4 scene: %1").arg(error));
+        return;
+    }
+    ensureSceneStudio();
+    const QString name = QFileInfo(path).completeBaseName();
+    auto group = std::make_unique<ccHObject>(name);
+    group->setMetaData(QStringLiteral("MultiViewRecon"), true);
+    group->setMetaData(QStringLiteral("Source"), path);
+    if (!m_sceneStudio->setScene(scene, group.get(), name, CCVector3d(0, 0, 0),
+                                 nullptr, &error)) {
+        m_sceneStudio->reset();
+        m_dialog->appendLog(tr("[Error] Cannot open Pi4 scene: %1").arg(error));
+        return;
+    }
+    ccHObject* root = group.release();
+    m_app->addToDB(root, true, true, false, true);
+    m_app->zoomOnEntities(root);
+    m_app->setSelectedInDB(root, true);
+    if (m_sceneStudio->chromeVisible()) {
+        m_sceneStudio->show();
+        m_sceneStudio->raise();
+    }
+    m_sceneStudio->enterCamera(true);
+    m_sceneStudio->setPlaying(scene.frameCount > 1);
+    m_dialog->appendLog(tr("[MultiViewRecon] Imported Pi4 scene: %1 frames.")
+                                .arg(scene.frameCount));
 }
 
 bool qMultiViewRecon::resolveInputPaths(
@@ -809,26 +866,7 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                 m_dialog->appendLog(tr("[Warning] Scene studio skipped: %1")
                                             .arg(sceneError));
             } else {
-                if (m_sceneStudio == nullptr) {
-                    m_sceneStudio = new MultiViewReconSceneStudio(
-                            m_app,
-                            static_cast<QMainWindow*>(m_app->getMainWindow()));
-                    m_app->getMainWindow()->addDockWidget(
-                            Qt::RightDockWidgetArea, m_sceneStudio);
-                    connect(m_sceneStudio,
-                            &MultiViewReconSceneStudio::logMessage, m_dialog,
-                            &MultiViewReconDialog::appendLog);
-                    // One-click chrome: the toggle lives on the dialog's pi4
-                    // page; the studio stays the chrome-state owner. Apply
-                    // the wanted state chosen before the studio existed.
-                    connect(m_sceneStudio,
-                            &MultiViewReconSceneStudio::chromeChanged, m_dialog,
-                            &MultiViewReconDialog::setPi4ChromeVisible);
-                    m_sceneStudio->setChromeVisible(
-                            m_dialog->pi4ChromeWanted());
-                    m_dialog->setPi4ChromeVisible(
-                            m_sceneStudio->chromeVisible());
-                }
+                ensureSceneStudio();
                 QString studioError;
                 if (m_sceneStudio->setScene(scene, rootGroup, modelTag,
                                             globalShift, cameraFolderForStudio,

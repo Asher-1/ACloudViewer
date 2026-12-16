@@ -14,6 +14,7 @@
 #include <QKeySequence>
 #include <QMainWindow>
 #include <QPair>
+#include <QPalette>
 #include <QPixmap>
 #include <QPointer>
 #include <QStringList>
@@ -58,7 +59,9 @@ class QTimer;
 class QTableWidget;
 class QToolBar;
 class QProgressDialog;
+class QProgressBar;
 class QPushButton;
+class QRadioButton;
 class QSpinBox;
 class QDialog;
 class QWidget;
@@ -83,6 +86,9 @@ public:
     explicit AnnotationWindow(QWidget* parent = nullptr);
     ~AnnotationWindow() override;
     Q_INVOKABLE void openImage(const QString& file);
+    Q_INVOKABLE bool exportOverviewCsv(const QString& path, QString* errorOut);
+    Q_INVOKABLE bool importCustomModelRecipe(const QString& yamlPath,
+                                             QString* errorOut);
     /** Pass the host interface to embedded AICore views (for DB export). */
     void setAppInterface(ecvMainAppInterface* app);
 
@@ -117,14 +123,20 @@ private:
         // catalog-owned.
         QString localPath;
         QString templateFamily;
+        QString recipeDisplayName;
+        QStringList recipeClasses;
+        QString clipImageModelPath;
+        QString clipTextModelPath;
     };
 
     void createUi();
     void createActions();
+    void showOverview();
     void populateModels();
     QString addCustomModel(const QString& path,
                            const QString& family,
-                           const QString& filename);
+                           const QString& filename,
+                           const QString& displayName = {});
     void saveCustomModels() const;
     void refreshQuantizations();
     QString modelCacheDirectory(const QString& task) const;
@@ -332,6 +344,7 @@ private:
     void configureDigitShortcuts();
     void activateDigitShortcut(int digit);
     void updateActionState();
+    void updateDownloadProgress(qint64 received, qint64 total);
     void copyShapeCoordinates();
     void populateLabelFilterMenu(QMenu* menu);
     void populateGidFilterMenu(QMenu* menu);
@@ -372,6 +385,7 @@ private:
     int selectedRelateRectangles() const;
 
     AnnotationCanvas* m_canvas = nullptr;
+    QPalette m_workspacePalette;
     QWidget* m_workspace = nullptr;
     QWidget* m_toolbarHost = nullptr;
     QHBoxLayout* m_toolbarHostLayout = nullptr;
@@ -388,8 +402,9 @@ private:
     QToolButton* m_sidebarToggle = nullptr;
     QToolButton* m_settingsButton = nullptr;
     QAction* m_createRelationAction = nullptr;
-    int m_rightSidebarWidth = 320;
-    int m_sidebarBaseWidth = 260;
+    int m_rightSidebarWidth = 0;
+    int m_sidebarBaseWidth = 0;
+    qreal m_sidebarWidthRatio = -1.0;
     AnnotationNavigator* m_navigator = nullptr;
     QDockWidget* m_navigatorDock = nullptr;
     // The auto-labeling controls are a plain central-widget section between
@@ -456,6 +471,7 @@ private:
     QPushButton* m_gkdSupportButton = nullptr;
     // Upstream gd_select_combobox and button_set_api_token.
     QComboBox* m_gdMode = nullptr;
+    QComboBox* m_upnMode = nullptr;
     QPushButton* m_gdTokenButton = nullptr;
     QDoubleSpinBox* m_confidence = nullptr;
     QDoubleSpinBox* m_iou = nullptr;
@@ -467,6 +483,9 @@ private:
     QLabel* m_instruction = nullptr;
     QLabel* m_status = nullptr;
     ecvModelDownloader* m_downloader = nullptr;
+    QWidget* m_downloadRow = nullptr;
+    QLabel* m_downloadLabel = nullptr;
+    QProgressBar* m_downloadProgress = nullptr;
     QThread* m_thread = nullptr;
     AnnotationWorker* m_worker = nullptr;
     class RemoteServerClient* m_remoteClient = nullptr;
@@ -554,6 +573,9 @@ private:
     QLabel* m_compareValue = nullptr;
     QFrame* m_adjustmentPanel = nullptr;
     QToolButton* m_adjustmentToggle = nullptr;
+    QToolButton* m_opacityPin = nullptr;
+    QToolButton* m_brightnessPin = nullptr;
+    QToolButton* m_contrastPin = nullptr;
     QSlider* m_opacitySlider = nullptr;
     QSlider* m_brightnessSlider = nullptr;
     QSlider* m_contrastSlider = nullptr;
@@ -561,13 +583,10 @@ private:
     QLabel* m_brightnessValue = nullptr;
     QLabel* m_contrastValue = nullptr;
     // Canvas-panel annotation check status (upstream status controls).
-    QToolButton* m_checkStatePass = nullptr;
-    QToolButton* m_checkStateFail = nullptr;
-    QToolButton* m_checkStatePending = nullptr;
-    // Attribute overlay font size and image grid controls.
-    QSlider* m_fontSizeSlider = nullptr;
-    QLabel* m_fontSizeValue = nullptr;
-    QCheckBox* m_gridCheck = nullptr;
+    QRadioButton* m_checkStatePass = nullptr;
+    QRadioButton* m_checkStateFail = nullptr;
+    QRadioButton* m_checkStatePending = nullptr;
+    // Image grid options live in the canvas adjustment popup.
     QSpinBox* m_gridSizeSpin = nullptr;
     QComboBox* m_gridColorCombo = nullptr;
     QCheckBox* m_gridLabelsCheck = nullptr;
@@ -606,7 +625,6 @@ private:
     bool m_saveWithImageData = false;
     bool m_autoSaveInProgress = false;
     bool m_updating = false;
-    bool m_ocrSkipRequested = false;
     bool m_inferenceRunning = false;
     bool m_batchRunning = false;
     bool m_batchCancelRequested = false;

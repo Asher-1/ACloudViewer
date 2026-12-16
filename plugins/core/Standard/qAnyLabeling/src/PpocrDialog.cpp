@@ -44,6 +44,7 @@
 #include <QResizeEvent>
 #include <QSaveFile>
 #include <QScrollBar>
+#include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -549,13 +550,15 @@ private:
 
 class PpocrPreview final : public QGraphicsView {
 public:
-    explicit PpocrPreview(QWidget* parent) : QGraphicsView(parent) {
+    explicit PpocrPreview(QWidget* parent, bool dark)
+        : QGraphicsView(parent),
+          m_background(chatStyle("ppocr_theme_background", dark)) {
         setScene(new QGraphicsScene(this));
         setDragMode(ScrollHandDrag);
         setMouseTracking(true);
         setAlignment(Qt::AlignCenter);
         setFrameShape(QFrame::NoFrame);
-        setBackgroundBrush(Qt::NoBrush);
+        setBackgroundBrush(m_background);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     }
@@ -565,6 +568,7 @@ public:
                   int page) {
         scene()->clear();
         m_overlays.clear();
+        setBackgroundBrush(image.isNull() ? m_background : QColor(Qt::white));
         if (!image.isNull()) scene()->addPixmap(QPixmap::fromImage(image));
         for (const auto& block : blocks) {
             if (block.page != page || block.polygon.isEmpty()) continue;
@@ -606,13 +610,14 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent* event) override {
-        auto* item = itemAt(event->pos());
+        auto* item = itemAt(qtCompatMouseEventPosInt(event));
         if (item && !item->data(0).toString().isEmpty() && selected)
             selected(item->data(0).toString());
         QGraphicsView::mousePressEvent(event);
     }
 
 private:
+    const QColor m_background;
     QVector<QGraphicsPolygonItem*> m_overlays;
     double m_zoom = 1;
 };
@@ -686,8 +691,13 @@ PpocrDialog::PpocrDialog(QWidget* parent, const QString& workDirectory)
     m_text = theme.text;
     m_textSecondary = theme.textSecondary;
     m_primary = theme.primary;
-    m_root = QDir(workDirectory.isEmpty() ? QDir::homePath() : workDirectory)
-                     .filePath("xanylabeling_data/paddleocr");
+    const QString work = workDirectory.isEmpty()
+                                 ? QSettings()
+                                           .value("qAnyLabeling/workDirectory",
+                                                  QDir::homePath())
+                                           .toString()
+                                 : workDirectory;
+    m_root = QDir(work).filePath("xanylabeling_data/paddleocr");
     QDir().mkpath(m_root + "/files");
     QDir().mkpath(m_root + "/jsons");
     m_state = load(m_root + "/ui_state.json");
@@ -1002,7 +1012,7 @@ QWidget* PpocrDialog::buildPreviewPanel() {
     auto* contentLayout = new QVBoxLayout(m_contentFrame);
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
-    m_preview = new PpocrPreview(m_contentFrame);
+    m_preview = new PpocrPreview(m_contentFrame, m_dark);
     m_preview->setObjectName("PpocrPreview");
     contentLayout->addWidget(m_preview, 1);
 

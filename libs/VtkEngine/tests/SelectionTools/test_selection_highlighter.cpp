@@ -97,6 +97,28 @@ TEST(SelectionPipelineRegression, OverlayReuseFollowsGeometryTransformAndIds) {
               cvSelectionHighlighter::buildSelectionOverlay(selection)
                       .GetPointer());
 
+    // Empty or expired blocks do not change the rendered dependencies.
+    auto extended = selection;
+    cvActorSelectionInfo ignored;
+    ignored.selectedIds = {1};
+    extended.addActorInfo(ignored);
+    EXPECT_EQ(first.GetPointer(),
+              cvSelectionHighlighter::buildSelectionOverlay(extended)
+                      .GetPointer());
+
+    // A second valid block must miss even when the first block still matches.
+    auto extra = selection.actorInfo(0);
+    extra.selectedIds = {1};
+    extended.addActorInfo(extra);
+    const auto expanded =
+            cvSelectionHighlighter::buildSelectionOverlay(extended);
+    ASSERT_NE(nullptr, expanded.GetPointer());
+    EXPECT_NE(first.GetPointer(), expanded.GetPointer());
+    EXPECT_EQ(2, expanded->GetNumberOfPoints());
+    EXPECT_EQ(first.GetPointer(),
+              cvSelectionHighlighter::buildSelectionOverlay(selection)
+                      .GetPointer());
+
     // The actor transform is a real dependency of the world-space overlay.
     actor->SetPosition(5, 0, 0);
     const auto moved = cvSelectionHighlighter::buildSelectionOverlay(selection);

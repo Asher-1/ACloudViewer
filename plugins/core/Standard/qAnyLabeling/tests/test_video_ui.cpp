@@ -14,8 +14,11 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QEnterEvent>
 #include <QFile>
 #include <QFileDialog>
+#include <QFrame>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
@@ -35,6 +38,106 @@
 #include "VideoAnnotationDialog.h"
 #include "VideoPlaybackWidget.h"
 #include "VideoSegmentExporter.h"
+
+TEST(VideoWorkspaceThemeTest, UsesOwningPaletteWithoutChangingHost) {
+    const auto hostPalette = QApplication::palette();
+    for (const auto color : {QColor("#1c1c1e"), QColor("#ffffff")}) {
+        QWidget owner;
+        auto colors = owner.palette();
+        colors.setColor(QPalette::Window, color);
+        owner.setPalette(colors);
+        owner.setStyleSheet(QStringLiteral("QWidget { background-color: %1; } "
+                                           "QPushButton { min-height: 36px; }")
+                                    .arg(color.name()));
+        VideoAnnotationDialog dialog(&owner);
+        dialog.show();
+        QApplication::processEvents();
+        const bool dark = color.lightness() < 128;
+        const auto panels =
+                dialog.findChildren<QFrame*>(QStringLiteral("XvaPanel"));
+        ASSERT_EQ(panels.size(), 3);
+        for (auto* panel : panels)
+            EXPECT_TRUE(panel->testAttribute(Qt::WA_StyledBackground));
+        auto* labels =
+                dialog.findChild<QListWidget*>(QStringLiteral("VideoLabels"));
+        ASSERT_NE(labels, nullptr);
+        EXPECT_EQ(labels->palette().color(QPalette::Base),
+                  QColor(dark ? "#2c2c2e" : "#F9F9F9"));
+        for (auto* button : dialog.findChildren<QPushButton*>())
+            if (button->property("xvaIconButton").toBool())
+                // The source CSS adds a 1px border to its 24px content box.
+                EXPECT_EQ(button->size(), QSize(26, 26));
+        auto* duration =
+                dialog.findChild<QLabel*>(QStringLiteral("XvaDurationLabel"));
+        ASSERT_NE(duration, nullptr);
+        EXPECT_EQ(duration->text(), QStringLiteral("00:00:00:00"));
+        EXPECT_EQ(dialog.palette().color(QPalette::Window).lightness() < 128,
+                  color.lightness() < 128);
+        EXPECT_EQ(QApplication::palette(), hostPalette);
+    }
+}
+
+TEST(VideoWorkspaceThemeTest, SecondaryDialogButtonTracksInteractionState) {
+    for (const bool dark : {false, true}) {
+        QWidget owner;
+        auto palette = owner.palette();
+        palette.setColor(QPalette::Window,
+                         QColor(dark ? "#1c1c1e" : "#ffffff"));
+        owner.setPalette(palette);
+        VideoAnnotationDialog dialog(&owner);
+        dialog.show();
+        auto* settings = dialog.findChild<QPushButton*>(
+                QStringLiteral("VideoLabelSettings"));
+        ASSERT_NE(settings, nullptr);
+        bool inspected = false;
+        QTimer::singleShot(0, &dialog, [&]() {
+            auto* editor =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!editor) return;
+            for (const auto& name : {QStringLiteral("XvaDialogSecondaryButton"),
+                                     QStringLiteral("ImportVideoLabels")}) {
+                auto* button = editor->findChild<QPushButton*>(name);
+                EXPECT_NE(button, nullptr);
+                if (!button) continue;
+                button->clearFocus();
+                QEvent leave(QEvent::Leave);
+                QApplication::sendEvent(button, &leave);
+                const auto background = [&]() {
+                    QApplication::processEvents();
+                    const QImage image = button->grab().toImage();
+                    return image.pixelColor(12, image.height() / 2);
+                };
+                EXPECT_EQ(background(), QColor(dark ? "#2c2c2e" : "#f5f5f7"))
+                        << name.toStdString() << " normal";
+                // Exercise the widget/style event path, not only its flag.
+                const QPointF position = button->rect().center();
+                QEnterEvent enter(
+                        position,
+                        button->mapTo(button->window(), position.toPoint()),
+                        button->mapToGlobal(position.toPoint()));
+                QApplication::sendEvent(button, &enter);
+                // QPushButton updates its hover hit-test on mouse movement.
+                QMouseEvent move(
+                        QEvent::MouseMove, position,
+                        button->mapTo(button->window(), position.toPoint()),
+                        button->mapToGlobal(position.toPoint()), Qt::NoButton,
+                        Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(button, &move);
+                EXPECT_EQ(background(), QColor(dark ? "#3a3a3c" : "#e5e5e5"))
+                        << name.toStdString() << " hover";
+                button->setDown(true);
+                EXPECT_EQ(background(), QColor(dark ? "#48484a" : "#d5d5d5"))
+                        << name.toStdString() << " pressed";
+                button->setDown(false);
+                QApplication::sendEvent(button, &leave);
+            }
+            inspected = true;
+            editor->reject();
+        });
+        settings->click();
+        EXPECT_TRUE(inspected);
+    }
+}
 
 class VideoUiTest : public ::testing::Test {
 protected:

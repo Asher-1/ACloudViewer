@@ -2523,7 +2523,7 @@ TEST_F(PointCloudWorkspaceTest,
         const QDir fixture(fixturePath);
         window.openFile(fixture.filePath("velodyne/000008.bin"));
         ASSERT_TRUE(window.loadClassDefinitions(
-                fixture.filePath("../../pointcloud_classes.json"), &error));
+                fixture.filePath("../pointcloud_classes.json"), &error));
         objects->setCurrentRow(0);
         ASSERT_TRUE(trigger("CuboidFocus"));
         PointCloudCameraSource fixtureCamera;
@@ -2539,6 +2539,24 @@ TEST_F(PointCloudWorkspaceTest,
     QEventLoop repaintLoop;
     QTimer::singleShot(100, &repaintLoop, &QEventLoop::quit);
     repaintLoop.exec();
+    // Only the view-owned focus animations determine the captured geometry.
+    // Qt style animations may delete themselves while processing events.
+    auto focusAnimations = window.findChildren<QVariantAnimation*>(
+            "CuboidPerspectiveFocusAnimation");
+    focusAnimations.append(window.findChildren<QVariantAnimation*>(
+            "CuboidOrthographicFocusAnimation"));
+    ASSERT_EQ(focusAnimations.size(), 4);
+    for (auto* animation : focusAnimations) {
+        const QDeadlineTimer deadline(
+                std::max(0, animation->totalDuration() -
+                                    animation->currentTime()) +
+                1000);
+        while (animation->state() == QAbstractAnimation::Running &&
+               !deadline.hasExpired())
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        ASSERT_NE(animation->state(), QAbstractAnimation::Running)
+                << animation->objectName().toStdString();
+    }
     if (!fixturePath.isEmpty()) {
         const auto rendered = view->grabFramebuffer();
         int blue = 0;
@@ -7685,6 +7703,16 @@ TEST(PointCloudUiDetails, SubviewsOnlyDrawViewTitles) {
     for (const auto axes : {std::pair<int, int>{0, 1}, {0, 2}, {1, 2}}) {
         PointCloudCuboidView side(axes.first, axes.second, "Subview");
         side.resize(480, 360);
+        TextRecordingImage empty(side.size());
+        side.render(&empty);
+        EXPECT_TRUE(empty.engine.texts.contains(QStringLiteral(
+                "Open a BIN, PLY, or PCD point cloud to begin.")));
+        PointCloudDocument emptyDocument;
+        side.setDocument(&emptyDocument, 0);
+        TextRecordingImage emptyFrame(side.size());
+        side.render(&emptyFrame);
+        EXPECT_TRUE(emptyFrame.engine.texts.contains(QStringLiteral(
+                "Open a BIN, PLY, or PCD point cloud to begin.")));
         side.setDocument(&document, seed.id);
         side.focusCuboid();
         TextRecordingImage image(side.size());
@@ -7915,6 +7943,34 @@ protected:
 // Upstream test_task_panel_layout_and_counts: the detection page shows the
 // counted headings, four header tool buttons in the upstream order, the draw
 // action and the point-color mode, with the segmentation tools disabled.
+TEST_F(PointCloudDetectionPanelTest, CreationStartsAtCurrentPointer) {
+    workspace->resize(1200, 900);
+    workspace->show();
+    QApplication::processEvents();
+    QCursor::setPos(view->mapToGlobal(view->rect().center()));
+    QApplication::processEvents();
+    ASSERT_TRUE(triggerAction(workspace.get(), "CuboidDraw"));
+    ASSERT_NE(view->creationPreview(), nullptr);
+    EXPECT_EQ(workspace->frame().cuboids.size(), 3);
+    ASSERT_TRUE(triggerAction(workspace.get(), "CuboidDraw"));
+    EXPECT_EQ(view->creationPreview(), nullptr);
+    EXPECT_EQ(workspace->frame().cuboids.size(), 3);
+}
+
+TEST_F(PointCloudDetectionPanelTest, DeleteUnselectedKeepsSelectionAndCount) {
+    objects->setCurrentRow(objectRow(3));
+    QApplication::processEvents();
+    clickControl(objects, rowControls(objects, objectRow(1), true).remove);
+    ASSERT_EQ(objects->count(), 2);
+    ASSERT_TRUE(workspace->selectedCuboid());
+    EXPECT_EQ(workspace->selectedCuboid()->id, 3);
+    undo();
+    ASSERT_EQ(objects->count(), 3);
+    clickControl(objects, rowControls(objects, objectRow(3), true).remove);
+    EXPECT_EQ(objects->count(), 2);
+    EXPECT_FALSE(workspace->selectedCuboid());
+}
+
 TEST_F(PointCloudDetectionPanelTest, TaskPanelLayoutAndCounts) {
     auto& window = *workspace;
     ASSERT_EQ(tabs->count(), 2);

@@ -31,11 +31,15 @@ MODEL_DIGESTS = {
         "d0d1fa1e7b0c1536c88d2359f4182801d83abf093f11aa3b5dcdb8668b8cb6c6",
     "openvision":
         "c1bab864b17db345b4c6e3aaabb5765bc2c0a90d0bc8defb5e664a74a50aa126",
+    "upn-large":
+        "e0714728a94b471d5e3a6794860f300c5ff53afe9035c8c012543f12eaf41864",
 }
 TOKENIZER = "anylabeling/services/auto_labeling/configs/bert/bert_base_uncased_tokenizer.json"
 TOKENIZER_DIGEST = "ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98"
 COUNTGD_CONFIG = "anylabeling/services/auto_labeling/visualgd/config/cfg_fsc147.py"
 COUNTGD_CONFIG_DIGEST = "2a93436732ddc8c233011e13e2917d452edef8eb13ad3d350245d0f53120575b"
+UPN_CONFIG = "anylabeling/services/auto_labeling/configs/chatrex/upn_large.py"
+UPN_CONFIG_DIGEST = "ecbd674a2b8b2550f40fe9a6ff3953450f9d5e23665b95e0ba1ba01947781fe2"
 
 
 def grounding_weights(path, family):
@@ -361,7 +365,7 @@ def grounding_weights(path, family):
     }
 
 
-def countgd_weights(path):
+def countgd_weights(path, upn=False):
     import torch
 
     # The only non-tensor checkpoint object is the standard argparse namespace.
@@ -369,12 +373,14 @@ def countgd_weights(path):
     with torch.serialization.safe_globals([argparse.Namespace]):
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     state = checkpoint["model"]
-    if len(state) != 1146:
-        raise ValueError("unexpected pinned CountGD tensor inventory")
+    if len(state) != (701 if upn else 1146):
+        raise ValueError("unexpected pinned checkpoint tensor inventory")
     for name, value in state.items():
         if not isinstance(value, torch.Tensor):
             raise ValueError("non-tensor CountGD model state: " + name)
         name = name.removeprefix("module.")
+        if upn:
+            name = name.replace("backbone.model.backbone.", "backbone.0.")
         value = value.detach().cpu().numpy()
         if name.endswith((".in_proj_weight", ".in_proj_bias")):
             base, role = name.rsplit(".in_proj_", 1)
@@ -389,18 +395,24 @@ def countgd_weights(path):
 def convert(args):
     if sha256(args.model) != MODEL_DIGESTS[args.family]:
         raise ValueError("source model SHA-256 mismatch")
-    tokenizer_path = args.source / TOKENIZER
-    if sha256(tokenizer_path) != TOKENIZER_DIGEST:
-        raise ValueError("source tokenizer SHA-256 mismatch")
-    tokenizer = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+    upn = args.family == "upn-large"
+    tokenizer = {}
+    if not upn:
+        tokenizer_path = args.source / TOKENIZER
+        if sha256(tokenizer_path) != TOKENIZER_DIGEST:
+            raise ValueError("source tokenizer SHA-256 mismatch")
+        tokenizer = json.loads(tokenizer_path.read_text(encoding="utf-8"))
     config = {}
-    if args.family == "openvision":
-        path = args.source / COUNTGD_CONFIG
-        if sha256(path) != COUNTGD_CONFIG_DIGEST:
-            raise ValueError("CountGD configuration SHA-256 mismatch")
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1:
-                config[node.targets[0].id] = ast.literal_eval(node.value)
+    if args.family == "openvision" or upn:
+        path = args.source / (UPN_CONFIG if upn else COUNTGD_CONFIG)
+        if sha256(path) != (UPN_CONFIG_DIGEST if upn else COUNTGD_CONFIG_DIGEST):
+            raise ValueError("source configuration SHA-256 mismatch")
+        if upn:
+            config["source"] = path.read_text(encoding="utf-8")
+        else:
+            for node in ast.parse(path.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                    config[node.targets[0].id] = ast.literal_eval(node.value)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     writer = gguf.GGUFWriter(str(args.output),
                              "grounded_detection",
@@ -415,12 +427,12 @@ def convert(args):
     writer.add_string("grounding.quantization", args.quantization)
     # Reuse llama's Unicode-aware WordPiece implementation with the original
     # BERT vocabulary. Runtime input/mask/position rules belong to this task.
-    vocabulary = tokenizer["model"]["vocab"]
+    vocabulary = tokenizer.get("model", {}).get("vocab", {})
     tokens = [None] * len(vocabulary)
     types = [int(gguf.TokenType.NORMAL)] * len(vocabulary)
     for token, index in vocabulary.items():
         tokens[index] = token
-    for entry in tokenizer["added_tokens"]:
+    for entry in tokenizer.get("added_tokens", []):
         if entry["special"]:
             types[entry["id"]] = int(gguf.TokenType.CONTROL)
     # llama WordPiece represents initial pieces with a phantom space and
@@ -430,17 +442,18 @@ def convert(args):
         token[2:] if token.startswith("##") else "\u2581" + token
         for index, token in enumerate(tokens)
     ]
-    writer.add_tokenizer_model("bert")
-    writer.add_bool("tokenizer.ggml.normalizer.lowercase", True)
-    writer.add_token_list(tokens)
-    writer.add_token_types(types)
-    writer.add_bos_token_id(vocabulary["[CLS]"])
-    writer.add_eos_token_id(vocabulary["[SEP]"])
-    writer.add_unk_token_id(vocabulary["[UNK]"])
-    writer.add_pad_token_id(vocabulary["[PAD]"])
+    if not upn:
+        writer.add_tokenizer_model("bert")
+        writer.add_bool("tokenizer.ggml.normalizer.lowercase", True)
+        writer.add_token_list(tokens)
+        writer.add_token_types(types)
+        writer.add_bos_token_id(vocabulary["[CLS]"])
+        writer.add_eos_token_id(vocabulary["[SEP]"])
+        writer.add_unk_token_id(vocabulary["[UNK]"])
+        writer.add_pad_token_id(vocabulary["[PAD]"])
     weights = (grounding_weights(args.model, args.family)
                if args.family.startswith("groundingdino-") else countgd_weights(
-                   args.model))
+                   args.model, upn))
     seen = set()
     for name, value in weights:
         if name is None:

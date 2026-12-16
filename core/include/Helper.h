@@ -96,6 +96,9 @@ struct CV_CORE_LIB_API hash_enum_class {
 // of Google's BSD-licensed StringPrintf function.
 std::string CV_CORE_LIB_API StringPrintf(const char* format, ...);
 
+// Decode HTML5 character references in UTF-8 using Python html.unescape rules.
+std::string CV_CORE_LIB_API StringUnescapeHtml(const std::string& utf8);
+
 // Replace all occurrences of `old_str` with `new_str` in the given string.
 std::string CV_CORE_LIB_API StringReplace(const std::string& str,
                                           const std::string& old_str,

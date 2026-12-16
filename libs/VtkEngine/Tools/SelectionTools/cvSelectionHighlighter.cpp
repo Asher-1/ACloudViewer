@@ -997,31 +997,23 @@ vtkSmartPointer<vtkPolyData> cvSelectionHighlighter::buildSelectionOverlay(
     const bool isPointSelection = (resolvedSelection.fieldAssociation() !=
                                    cvSelectionData::FieldAssociation::CELLS);
 
-    QVector<const cvActorSelectionInfo*> participants;
-    QVector<OverlayBlockKey> keys;
-    // actorInfos() returns a copy; keep it alive while participants point into
-    // it.
     const QVector<cvActorSelectionInfo> infos = resolvedSelection.actorInfos();
-    for (const auto& info : infos) {
-        if (!info.actor || !info.polyData || info.selectedIds.isEmpty())
-            continue;
-        participants.append(&info);
-        keys.append({info.polyData, info.polyData->GetMTime(), info.actor,
-                     info.actor->GetMTime(), info.selectedIds});
-    }
-
     auto& memo = overlayMemo();
     for (auto it = memo.begin(); it != memo.end(); ++it) {
-        if (it->association != association || it->blocks.size() != keys.size())
-            continue;
+        if (it->association != association) continue;
         bool same = true;
-        for (int i = 0; i < keys.size(); ++i) {
-            if (!it->blocks[i].matches(*participants[i])) {
+        int block = 0;
+        for (const auto& info : infos) {
+            if (!info.actor || !info.polyData || info.selectedIds.isEmpty())
+                continue;
+            if (block == it->blocks.size() ||
+                !it->blocks[block].matches(info)) {
                 same = false;
                 break;
             }
+            ++block;
         }
-        if (!same) continue;
+        if (!same || block != it->blocks.size()) continue;
         vtkSmartPointer<vtkPolyData> hit = it->merged;
         // Most recently used last: the next request is usually this one.
         std::rotate(it, it + 1, memo.end());
@@ -1029,9 +1021,13 @@ vtkSmartPointer<vtkPolyData> cvSelectionHighlighter::buildSelectionOverlay(
     }
 
     vtkNew<vtkAppendPolyData> append;
+    QVector<OverlayBlockKey> keys;
     bool anyBlock = false;
-    for (const cvActorSelectionInfo* participant : participants) {
-        const auto& info = *participant;
+    for (const auto& info : infos) {
+        if (!info.actor || !info.polyData || info.selectedIds.isEmpty())
+            continue;
+        keys.append({info.polyData, info.polyData->GetMTime(), info.actor,
+                     info.actor->GetMTime(), info.selectedIds});
         vtkNew<vtkIdTypeArray> ids;
         ids->SetNumberOfTuples(static_cast<vtkIdType>(info.selectedIds.size()));
         for (vtkIdType k = 0; k < ids->GetNumberOfTuples(); ++k) {

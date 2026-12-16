@@ -41,6 +41,12 @@ TaggingSession::TaggingSession(const std::string& model_path,
 
 TaggingSession::~TaggingSession() = default;
 
+std::string TaggingSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("TaggingSession is closed");
+    return aicore_tagging_context_device(impl_->context.get());
+}
+
 void TaggingSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();

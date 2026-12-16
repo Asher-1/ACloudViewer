@@ -6,6 +6,8 @@
 # ----------------------------------------------------------------------------
 """Compose OCR and table structure models into cells, text and HTML."""
 
+from pathlib import Path
+
 import cloudViewer as cv
 
 if __package__ in (None, ""):
@@ -21,6 +23,8 @@ def main(argv=None):
     parser.add_argument("--minimum-region-score", type=float, default=0)
     parser.add_argument("--fallback-region-mask", type=int, default=0)
     parser.add_argument("--cell-join-mode", type=int, default=0)
+    parser.add_argument('--export-html', help='Explicit HTML output path')
+    parser.add_argument('--export-csv', help='Explicit CSV output path')
     args = parser.parse_args(argv)
     recipe = select_recipe(parser, args, "table")
     if recipe is None:
@@ -28,6 +32,8 @@ def main(argv=None):
     model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
                                          args.data_root)
     paths = input_paths(args, recipe)
+    if len(paths) != 1 and (args.export_html or args.export_csv):
+        parser.error("Explicit table export requires one input image")
     models = recipe["models"]
     detector = cv.aicore.prepare_model(models["detector"], args.data_root)
     recognizer = cv.aicore.prepare_model(models["recognizer"], args.data_root)
@@ -46,7 +52,28 @@ def main(argv=None):
                                  minimum_region_score=args.minimum_region_score,
                                  fallback_region_mask=args.fallback_region_mask,
                                  cell_join_mode=args.cell_join_mode)
-            show_result(args, recipe, result, [path], [image])
+            if args.export_html:
+                Path(args.export_html).write_text('\n'.join(
+                    item.html for item in result.tables),
+                                                  encoding='utf-8')
+            if args.export_csv:
+                Path(args.export_csv).write_text('\n'.join(
+                    item.csv for item in result.tables),
+                                                 encoding='utf-8-sig')
+
+            def export(directory):
+                outputs = []
+                for i, item in enumerate(result.tables):
+                    for suffix, content, encoding in (('html', item.html,
+                                                       'utf-8'),
+                                                      ('csv', item.csv,
+                                                       'utf-8-sig')):
+                        target = directory / f'{Path(path).stem}_table{i}.{suffix}'
+                        target.write_text(content, encoding=encoding)
+                        outputs.append(str(target))
+                return outputs
+
+            show_result(args, recipe, result, [path], [image], export=export)
     return 0
 
 

@@ -192,7 +192,10 @@ AICORE_CAPI int aicore_lingbot_skyseg_load(aicore_lingbot_ctx* ctx,
 AICORE_CAPI int aicore_lingbot_skyseg_ready(const aicore_lingbot_ctx* ctx);
 /** Provides external per-frame sky keep-masks (255 = keep, 0 = sky) for
  *  the NEXT aicore_lingbot_infer_stream call, tightly packed at
- *  [frame_count][width * height] in the stream's processed resolution.
+ *  [frame_count][width * height] at any positive mask resolution. The frame
+ *  count must match the stream. AICore resizes to the processed frame size
+ *  using its native skyseg mask resize, then normalizes nonzero bytes to 255.
+ *  Matching dimensions use the direct path with the same normalization.
  *  When set, the native skyseg pass is skipped and these masks drive the
  *  official --mask_sky confidence zeroing instead (upstream
  *  <scene>_sky_masks cache semantics). The masks are consumed once.

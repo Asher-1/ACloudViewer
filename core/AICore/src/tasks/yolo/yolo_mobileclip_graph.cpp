@@ -8,12 +8,11 @@
 #include "tasks/yolo/yolo_mobileclip_graph.hpp"
 
 #include <cstring>
-#include <thread>
 
-#include "common/ggml_backend_utils.hpp"
+#include "FileSystem.h"
+#include "aicore/runtime_capi.h"
 #include "common/gguf_file_io.hpp"
 #include "ggml-alloc.h"
-#include "ggml-cpu.h"
 #include "ggml.h"
 #include "gguf.h"
 
@@ -45,14 +44,18 @@ static bool resolve_block(ggml_context* wctx, Session::Block& blk, int i) {
     blk.mlp_proj_b = resolve("mlp.c_proj.bias");
     blk.ln_post_w = resolve("ln_post.weight");
     blk.ln_post_b = resolve("ln_post.bias");
-    return blk.attn_in_w != nullptr;
+    return blk.attn_in_w && blk.attn_in_b && blk.attn_out_w && blk.attn_out_b &&
+           blk.ln_mid_w && blk.ln_mid_b && blk.mlp_fc_w && blk.mlp_fc_b &&
+           blk.mlp_proj_w && blk.mlp_proj_b && blk.ln_post_w && blk.ln_post_b;
 }
 
-Session* create_session(const std::string& gguf_path, int threads) {
+Session* create_session(const std::string& gguf_path,
+                        int threads,
+                        const std::string& device) {
     ggml_context* weight_ctx = nullptr;
     std::string open_error;
     gguf_context* g = ggml_common::open_gguf_file(
-            gguf_path, /*no_alloc=*/false, &weight_ctx, "yolo_mobileclip",
+            gguf_path, /*no_alloc=*/true, &weight_ctx, "yolo_mobileclip",
             &open_error);
     if (!g) {
         YOLO_LOG_ERROR("%s", open_error.c_str());
@@ -62,18 +65,17 @@ Session* create_session(const std::string& gguf_path, int threads) {
     Session* s = new Session();
     s->wctx = weight_ctx;
 
-    // CPU-only backend bundle through the in-tree lease registry (the text
-    // tower encodes a handful of class prompts per process; see the
-    // embedding-cache note in capi.cpp).
-    int n_threads =
-            threads > 0 ? threads : (int)std::thread::hardware_concurrency();
-    if (n_threads <= 0) n_threads = 4;
-    s->backend = yolo::init_backend_ctx(n_threads, "cpu");
-    if (!s->backend.cpu) {
+    const int n_threads = threads > 0 ? threads : 4;
+    s->backend = aicore::runtime::acquire_backend_lease(device, n_threads,
+                                                        &open_error);
+    if (!s->backend) {
+        YOLO_LOG_ERROR("mobileclip: %s", open_error.c_str());
         free_session(s);
         gguf_free(g);
         return nullptr;
     }
+    auto lease = s->backend;
+    auto lock = lease.lock();
 
     s->embed_table = find_tensor(s->wctx, "mobileclip.token_embedding.weight");
     s->pos_embed = find_tensor(s->wctx, "mobileclip.positional_embedding");
@@ -103,8 +105,32 @@ Session* create_session(const std::string& gguf_path, int threads) {
         return nullptr;
     }
 
-    // Build the encoder graph. Weights stay on host memory (encoded once
-    // per session, same as CLIP).
+    s->weight_buffer = ggml_backend_alloc_ctx_tensors(s->wctx, lease.handle());
+    auto file = cloudViewer::utility::filesystem::OpenInputStream(
+            gguf_path, std::ios::binary);
+    if (!s->weight_buffer || !file) {
+        free_session(s);
+        gguf_free(g);
+        return nullptr;
+    }
+    ggml_backend_buffer_set_usage(s->weight_buffer,
+                                  GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    std::vector<char> bytes;
+    for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
+        auto* tensor = ggml_get_tensor(s->wctx, gguf_get_tensor_name(g, i));
+        bytes.resize(ggml_nbytes(tensor));
+        file.seekg(gguf_get_data_offset(g) + gguf_get_tensor_offset(g, i));
+        if (!file.read(bytes.data(), bytes.size())) {
+            YOLO_LOG_ERROR("mobileclip: truncated tensor %s", tensor->name);
+            free_session(s);
+            gguf_free(g);
+            return nullptr;
+        }
+        ggml_backend_tensor_set(tensor, bytes.data(), 0, bytes.size());
+    }
+
+    // The complete text graph runs on the same physical backend as the
+    // detector. Unsupported GPU operations fail without a CPU graph.
     {
         const size_t mem = 16u * 1024u * 1024u;  // graph intermediates
         ggml_context* gctx = ggml_init({mem, nullptr, /*no_alloc*/ true});
@@ -174,7 +200,24 @@ Session* create_session(const std::string& gguf_path, int threads) {
         ggml_build_forward_expand(s->graph, h);
         s->output_embed = h;
 
-        if (!yolo::backend_ctx_graph_alloc(s->backend, s->graph)) {
+        for (int i = 0; i < ggml_graph_n_nodes(s->graph); ++i) {
+            auto* node = ggml_graph_node(s->graph, i);
+            if (node->op == GGML_OP_MUL_MAT) {
+                ggml_prec_set_acc(node, GGML_PREC_F32);
+                ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+            }
+            if (!ggml_backend_supports_op(lease.handle(), node)) {
+                YOLO_LOG_ERROR("mobileclip: %s does not support %s",
+                               lease.device().c_str(), ggml_op_name(node->op));
+                free_session(s);
+                gguf_free(g);
+                return nullptr;
+            }
+        }
+        s->allocator = ggml_gallocr_new(
+                ggml_backend_get_default_buffer_type(lease.handle()));
+        if (!s->allocator ||
+            !ggml_gallocr_alloc_graph(s->allocator, s->graph)) {
             YOLO_LOG_ERROR("mobileclip: graph alloc failed");
             free_session(s);
             gguf_free(g);
@@ -183,12 +226,15 @@ Session* create_session(const std::string& gguf_path, int threads) {
     }
 
     gguf_free(g);
-    YOLO_LOG_INFO("mobileclip: session ready (%d threads)", n_threads);
+    YOLO_LOG_INFO("mobileclip: session ready (%s, %d threads)",
+                  lease.device().c_str(), n_threads);
     return s;
 }
 
 bool encode_tokens(Session* s, const int32_t* tokens, float* embed) {
     if (!s || !s->graph || !tokens || !embed) return false;
+    auto lock = s->backend.lock();
+    if (aicore_cancel_requested()) return false;
 
     ggml_backend_tensor_set(s->input_tokens, tokens, 0,
                             TEXT_CTX * sizeof(int32_t));
@@ -203,11 +249,12 @@ bool encode_tokens(Session* s, const int32_t* tokens, float* embed) {
     }
     ggml_backend_tensor_set(s->eot_idx, &eot, 0, sizeof(int32_t));
 
-    if (yolo::backend_ctx_graph_compute(s->backend, s->graph) !=
+    if (ggml_backend_graph_compute(s->backend.handle(), s->graph) !=
         GGML_STATUS_SUCCESS) {
         YOLO_LOG_ERROR("mobileclip: graph compute failed");
         return false;
     }
+    ggml_backend_synchronize(s->backend.handle());
     ggml_backend_tensor_get(s->output_embed, embed, 0,
                             EMBED_DIM * sizeof(float));
     return true;
@@ -222,7 +269,10 @@ bool encode_string(Session* s, const char* text, float* embed) {
 
 void free_session(Session* s) {
     if (!s) return;
-    yolo::free_backend_ctx(s->backend);
+    auto lease = s->backend;
+    auto lock = lease.lock();
+    if (s->allocator) ggml_gallocr_free(s->allocator);
+    if (s->weight_buffer) ggml_backend_buffer_free(s->weight_buffer);
     if (s->wctx) ggml_free(s->wctx);
     if (s->gctx) ggml_free(s->gctx);
     delete s;

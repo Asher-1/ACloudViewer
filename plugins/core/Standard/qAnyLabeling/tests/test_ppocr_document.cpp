@@ -791,6 +791,18 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
 
     // Real dialog with an isolated upstream-compatible on-disk workspace.
     const QString work = temporary.path() + "/workspace";
+    for (bool dark : {false, true}) {
+        QWidget owner;
+        QPalette palette = owner.palette();
+        palette.setColor(QPalette::Window,
+                         dark ? QColor("#1c1c1e") : QColor("#ffffff"));
+        owner.setPalette(palette);
+        PpocrDialog empty(&owner, temporary.path() + (dark ? "/empty-dark"
+                                                           : "/empty-light"));
+        auto* preview = empty.findChild<QGraphicsView*>("PpocrPreview");
+        REQUIRE(preview && preview->backgroundBrush().color() ==
+                                   palette.color(QPalette::Window));
+    }
     auto* dialog = new PpocrDialog(nullptr, work);
     REQUIRE(dialog->size() == QSize(1560, 920) &&
             dialog->minimumSize() == QSize(1200, 760));
@@ -927,6 +939,9 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
         if (reopenedRecords->item(i)->data(Qt::UserRole).toString() == name)
             reopenedRecords->setCurrentRow(i);
     REQUIRE(reopened->findChild<QListWidget*>("PpocrBlocks")->count() == 2);
+    REQUIRE(reopened->findChild<QGraphicsView*>("PpocrPreview")
+                    ->backgroundBrush()
+                    .color() == QColor(Qt::white));
     if (argc == 2) {
         reopened->show();
         QCoreApplication::processEvents();

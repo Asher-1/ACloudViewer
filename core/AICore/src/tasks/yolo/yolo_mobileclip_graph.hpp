@@ -1,6 +1,5 @@
 #pragma once
 
-
 // ----------------------------------------------------------------------------
 // -                        CloudViewer: www.cloudViewer.org                  -
 // ----------------------------------------------------------------------------
@@ -8,12 +7,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 // ----------------------------------------------------------------------------
 //
-// MobileCLIP2-B TEXT encoder inference on ggml (YOLOE's text tower) —
+// MobileCLIP-B / MobileCLIP2-B text encoder inference on ggml —
 // in-tree port of ultralytics-ggml cpp_ggml/src/mobileclip_graph.{hpp,cpp}.
 //
 // Usage:
-//   mobileclip::Session* s = mobileclip::create_session("mobileclip2_b-f16.gguf");
-//   float embed[512];
+//   mobileclip::Session* s =
+//   mobileclip::create_session("mobileclip2_b-f16.gguf"); float embed[512];
 //   mobileclip::encode_string(s, "person", embed);  // BPE + encode, end to end
 //   mobileclip::free_session(s);
 //
@@ -27,7 +26,7 @@
 
 namespace mobileclip {
 
-// MobileCLIP2-B constants (mirror scripts/convert_mobileclip_to_gguf.py).
+// Shared MobileCLIP-B and MobileCLIP2-B text dimensions.
 constexpr int EMBED_DIM = clip::EMBED_DIM;       // 512
 constexpr int TEXT_CTX = clip::TEXT_CTX;         // 77
 constexpr int N_LAYERS = 12;
@@ -35,10 +34,10 @@ constexpr int N_HEADS = 8;
 constexpr int VOCAB_SIZE = clip::VOCAB_SIZE;     // 49408
 
 struct Session {
-    ggml_context* wctx = nullptr;  // weight tensor structs (host data)
-    yolo::BackendCtx backend;      // PRIVATE CPU-only bundle (never leased;
-                                   // see yolo_clip_text_graph.hpp)
-    bool owns_cpu_backend = false; // backend.cpu created here (freed here)
+    ggml_context* wctx = nullptr;
+    aicore::runtime::BackendLease backend;
+    ggml_backend_buffer_t weight_buffer = nullptr;
+    ggml_gallocr_t allocator = nullptr;
 
     ggml_tensor* embed_table = nullptr;  // token_embedding.weight [49408, 512]
     ggml_tensor* pos_embed = nullptr;    // positional_embedding   [77, 512]
@@ -76,7 +75,9 @@ struct Session {
 };
 
 // Create a session from a MobileCLIP GGUF file. Returns nullptr on error.
-Session* create_session(const std::string& gguf_path, int threads = 0);
+Session* create_session(const std::string& gguf_path,
+                        int threads = 4,
+                        const std::string& device = "auto");
 
 // Free a session previously created with create_session. Safe on NULL.
 void free_session(Session* s);

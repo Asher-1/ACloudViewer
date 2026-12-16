@@ -492,7 +492,7 @@ void LightGlueDialog::populateModelCombo(const QString& keepFilename) {
     }
     m_modelCombo->insertSeparator(m_modelCombo->count());
     m_modelCombo->addItem(tr("Custom..."), "CUSTOM");
-    const QString defaultModel = QStringLiteral("sift-lightglue-f16.gguf");
+    const QString defaultModel = QStringLiteral("sift-lightglue-f32.gguf");
     selectModelByFilename(selected.isEmpty() ? defaultModel : selected);
     m_modelCombo->blockSignals(false);
     onModelComboChanged(m_modelCombo->currentIndex());

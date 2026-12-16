@@ -158,7 +158,13 @@ bool quantize_model(const std::string &input_gguf,
                 IsLinearWeight(name, last_layer) && ggml_n_dims(source) == 2;
         if (rewrite) {
             if (requested == GGML_TYPE_F16) {
-                destination_type = requested;
+                // Residual output projections retain full precision.
+                if (std::string(name).find(".output.weight") !=
+                    std::string::npos) {
+                    rewrite = false;
+                } else {
+                    destination_type = requested;
+                }
             } else if (source->ne[0] % 32 == 0) {
                 destination_type = requested;
             } else {

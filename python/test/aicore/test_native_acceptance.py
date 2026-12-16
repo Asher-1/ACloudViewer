@@ -147,7 +147,7 @@ def test_native_numeric_acceptance(request, tmp_path):
     release = config.getoption("--aicore-acceptance")
     command = [
         sys.executable,
-        str(repo / "core/AICore/scripts/validate_all.py"), "--build",
+        str(repo / "benchmarks/aicore/gates/validate_all.py"), "--build",
         str(Path(build).resolve()), "--backend",
         config.getoption("--aicore-device"), "--full", "--profile",
         "release" if release else "developer", "--output",

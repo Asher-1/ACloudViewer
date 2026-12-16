@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION ${CLOUDVIEWER_PLUGIN_CMAKE_MINIMUM_VERSION})
 
-option( PLUGIN_STANDARD_QRMBG "Install qRMBG (RMBG-2.0 background removal GGML) plugin" OFF )
+option( PLUGIN_STANDARD_QRMBG "Install qRMBG (GGML background removal) plugin" OFF )
 
 if( PLUGIN_STANDARD_QRMBG )
     project( QRMBG_PLUGIN )

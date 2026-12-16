@@ -159,6 +159,46 @@ cpp_test_only() {
      && GTEST_FILTER='-*Reduce*Sum*' GTEST_SHUFFLE=1 run_cpp_unit_tests . ${test_profile} \
     "
 
+    {
+        # Run the real native micro closure, not model/GPU acceptance. Preserve
+        # receipts and logs outside the disposable test container, even on failure.
+        local benchmark_output="${HOST_ACLOUDVIEWER_ROOT}/.ci-evidence/benchmarks/docker"
+        mkdir -p "${benchmark_output}"
+        ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
+            "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                # Atomic receipts are private to the writer; export them to the host owner.
+                trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
+                source util/ci_utils.sh
+                cp build/benchmarks/catalog-*.json build/benchmarks/runtime-*.json /opt/benchmark-results/
+                status=0
+                cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
+                    -DSUITE=all -DMODE=micro -DJOBS=4 \
+                    -DOUTPUT=/opt/benchmark-results/pr-fast.json \
+                    "-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;240" \
+                    -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/pr-fast.log || status=$?
+                if [[ -f /opt/benchmark-results/pr-fast.json ]]; then
+                    python3 benchmarks/core/runner.py --trend /opt/benchmark-results/pr-fast.json --output /opt/benchmark-results/trend-entry.json || status=$?
+                fi
+                exit "$status"
+            ' bash "$(id -u)" "$(id -g)"
+        if [[ "${docker_run}" == *"--gpus all"* ]]; then
+            ${docker_run} -i --rm -v "${benchmark_output}:/opt/benchmark-results" \
+                "${DOCKER_TAG}" /bin/bash -e -o pipefail -c '
+                    trap "chown -R $1:$2 /opt/benchmark-results || exit 1" EXIT
+                    status=0
+                    cmake -DBUILD_DIR="$PWD/build" -DCONFIG=Release \
+                        -DSUITE=cvviewer -DMODE=micro -DBACKEND=cuda -DJOBS=4 \
+                        -DOUTPUT=/opt/benchmark-results/cuda-pr-fast.json \
+                        "-DBENCH_ARGS=--preset;pr-fast;--threads;4;--lane-timeout;240" \
+                        -P benchmarks/Run.cmake 2>&1 | tee /opt/benchmark-results/cuda-pr-fast.log || status=$?
+                    if [[ -f /opt/benchmark-results/cuda-pr-fast.json ]]; then
+                        python3 benchmarks/core/runner.py --trend /opt/benchmark-results/cuda-pr-fast.json --output /opt/benchmark-results/cuda-trend-entry.json || status=$?
+                    fi
+                    exit "$status"
+                ' bash "$(id -u)" "$(id -g)"
+        fi
+    }
+
     # Python unit tests (whole python/test tree). The CI image installs the
     # python package (build_gui_app: BUILD_PYTHON_MODULE=ON + BUILD_
     # RECONSTRUCTION=ON + make install), so this covers the reconstruction

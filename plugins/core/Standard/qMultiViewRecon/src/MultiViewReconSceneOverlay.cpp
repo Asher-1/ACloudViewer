@@ -23,9 +23,8 @@
 
 namespace {
 
-// Official viewer chrome: dark translucent-looking panels (opaque native
-// child windows - a full-size transparent container cannot composite over
-// a QVTKOpenGLNativeWidget without an X compositor).
+// Child widgets participate in the QVTKOpenGLNativeWidget composition;
+// forcing native panel windows bypasses that composition on Qt6.
 const char* kPanelStyle =
         "QFrame#multiViewReconPanel {"
         " background: rgba(12, 16, 24, 235);"
@@ -57,7 +56,6 @@ QFrame* makePanel(QWidget* host) {
     auto* panel = new QFrame(host);
     panel->setObjectName(QStringLiteral("multiViewReconPanel"));
     panel->setStyleSheet(QLatin1String(kPanelStyle));
-    panel->setAttribute(Qt::WA_NativeWindow);
     panel->setAttribute(Qt::WA_TranslucentBackground, false);
     return panel;
 }
@@ -68,8 +66,8 @@ MultiViewReconSceneOverlay::MultiViewReconSceneOverlay(
         MultiViewReconSceneStudio* studio, QWidget* host)
     : QWidget(studio), m_studio(studio), m_host(host) {
     // The controller is owned by the studio (its lifetime owner) and never
-    // paints: the panels are independent native child windows of the GL
-    // host, stacked above its surface.
+    // paints: the panels are child widgets of the GL host, stacked above
+    // its surface.
     hide();
     resize(0, 0);
     buildUi();
@@ -91,7 +89,7 @@ MultiViewReconSceneOverlay::MultiViewReconSceneOverlay(
 
 MultiViewReconSceneOverlay::~MultiViewReconSceneOverlay() {
     detach();
-    // The panels are native children of the GL host, not of this
+    // The panels are children of the GL host, not of this
     // controller: delete them explicitly so studio teardown leaves no
     // chrome (or dangling studio pointers) on the render window.
     delete m_pipPanel;
@@ -192,7 +190,7 @@ void MultiViewReconSceneOverlay::rehost(QWidget* host) {
     if (m_host) m_host->removeEventFilter(this);
     m_host = host;
     if (m_host && !panelsAlive) {
-        // The previous host died together with its native panel children and
+        // The previous host died together with its panel children and
         // every widget inside them: the cached child pointers are dangling.
         // Rebuild the whole chrome on the new host instead of reparenting.
         m_thumbs.clear();
@@ -207,7 +205,6 @@ void MultiViewReconSceneOverlay::rehost(QWidget* host) {
     for (QFrame* panel : {m_pipPanel, m_timeline, m_counterPanel}) {
         if (!panel) continue;
         panel->setParent(host);
-        panel->setAttribute(Qt::WA_NativeWindow);
     }
     if (m_host) m_host->installEventFilter(this);
     // setParent() makes the panels invisible: restore the chrome state on the
@@ -255,7 +252,7 @@ void MultiViewReconSceneOverlay::resizeEvent(QResizeEvent* event) {
 void MultiViewReconSceneOverlay::syncGeometry() {
     if (!m_host) return;
     layoutPanels();
-    // Native siblings: keep every panel above the GL surface.
+    // Keep every panel above the GL surface.
     for (QFrame* panel : {m_counterPanel, m_timeline, m_pipPanel}) {
         if (panel && panel->isVisible()) panel->raise();
     }

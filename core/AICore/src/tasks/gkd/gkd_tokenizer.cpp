@@ -431,6 +431,10 @@ static void lower_ascii(std::string& s) {
 // ---------------------------------------------------------------------------
 bool SimpleTokenizer::init(const std::vector<std::string>& vocab,
                            const std::vector<std::string>& merges) {
+    encoder_.clear();
+    bpe_ranks_.clear();
+    cache_.clear();
+    sot_id_ = eot_id_ = -1;
     if (vocab.empty() || merges.empty()) {
         GKD_LOG_ERROR("tokenizer: empty vocab or merges");
         return false;
@@ -444,12 +448,16 @@ bool SimpleTokenizer::init(const std::vector<std::string>& vocab,
         if (sp == std::string::npos) continue;
         bpe_ranks_[m.substr(0, sp) + '\x01' + m.substr(sp + 1)] = (int32_t)r;
     }
-    sot_id_ = encoder_["<|startoftext|>"];
-    eot_id_ = encoder_["<|endoftext|>"];
-    if (sot_id_ < 0 || eot_id_ < 0) {
+    auto sot = encoder_.find("<|startoftext|>");
+    auto eot = encoder_.find("<|endoftext|>");
+    if (sot == encoder_.end()) sot = encoder_.find("<start_of_text>");
+    if (eot == encoder_.end()) eot = encoder_.find("<end_of_text>");
+    if (sot == encoder_.end() || eot == encoder_.end()) {
         GKD_LOG_ERROR("tokenizer: SOT/EOT tokens missing from vocab");
         return false;
     }
+    sot_id_ = sot->second;
+    eot_id_ = eot->second;
     // bytes_to_unicode()
     std::vector<int> bs, cs;
     for (int b = '!'; b <= '~'; b++) bs.push_back(b);
@@ -579,6 +587,20 @@ std::vector<int32_t> SimpleTokenizer::encode(
     };
 
     while (i < collapsed.size()) {
+        static const std::string special_tokens[] = {
+                "<|startoftext|>", "<|endoftext|>", "<start_of_text>",
+                "<end_of_text>"};
+        const auto special = std::find_if(
+                std::begin(special_tokens), std::end(special_tokens),
+                [&](const std::string& token) {
+                    return collapsed.compare(i, token.size(), token) == 0 &&
+                           encoder_.find(token) != encoder_.end();
+                });
+        if (special != std::end(special_tokens)) {
+            out.push_back(encoder_.at(*special));
+            i += special->size();
+            continue;
+        }
         size_t start = i;
         uint32_t cp = utf8_next(collapsed, i);
         Cat cat = category(cp);

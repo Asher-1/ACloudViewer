@@ -16,6 +16,9 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_common_Runtime(pybind11::module& ai) {
+    ai.def("shutdown", &aicore::Shutdown,
+           "Release unused runtime resources without destroying live sessions.",
+           py::call_guard<py::gil_scoped_release>());
     ai.def(
             "devices",
             [] {

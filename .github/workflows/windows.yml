@@ -109,7 +109,7 @@ jobs:
         id: cuda-toolkit
         with:
           cuda: "${{ env.CUDA_VERSION }}"
-          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
+          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "nvjitlink", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
           method: 'network'
           use-github-cache: 'false'
           use-local-cache: 'false'
@@ -324,6 +324,8 @@ jobs:
           $env:DEVELOPER_BUILD = "${{ env.DEVELOPER_BUILD }}"
           $env:BUILD_SHARED_LIBS = "${{ matrix.BUILD_SHARED_LIBS }}"
           $env:BUILD_CUDA_MODULE = "${{ matrix.BUILD_CUDA_MODULE }}"
+          # Native benchmarks are enabled for CPU and CUDA builds, like Open3D.
+          $env:CI_BUILD_BENCHMARKS = 'ON'
           # IGNORE_TEST: Set to ON to skip tests in build script (tests run separately in workflow)
           $env:IGNORE_TEST = "ON"
           echo "IGNORE_TEST=$env:IGNORE_TEST"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -397,6 +399,38 @@ jobs:
           Run-CppUnitTests -Config "${{ matrix.CONFIG }}" `
             -GtestExclude '*ReduceSum64bit2DCase0*:*ReduceSum64bit2DCase3*'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run native benchmark pr-fast (CPU, no models)
+        if: matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release'
+        timeout-minutes: 10
+        working-directory: ${{ env.SRC_DIR }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force .ci-evidence/benchmarks | Out-Null
+          cmake -DBUILD_DIR=build -DCONFIG=Release -DSUITE=all -DMODE=micro `
+            -DJOBS=4 "-DPYTHON_EXECUTABLE=$env:CONDA_PREFIX\python.exe" `
+            "-DOUTPUT=$env:SRC_DIR/.ci-evidence/benchmarks/pr-fast.json" `
+            '-DBENCH_ARGS=--preset;pr-fast;--backend;cpu;--exclude-labels;graphics;--threads;4;--lane-timeout;240' `
+            -P benchmarks/Run.cmake 2>&1 | Tee-Object .ci-evidence/benchmarks/pr-fast.log
+          $benchmarkStatus = $LASTEXITCODE
+          if (Test-Path .ci-evidence/benchmarks/pr-fast.json) {
+            & "$env:CONDA_PREFIX\python.exe" benchmarks/core/runner.py --trend .ci-evidence/benchmarks/pr-fast.json --output .ci-evidence/benchmarks/trend-entry.json
+            if ($LASTEXITCODE -ne 0) { $benchmarkStatus = $LASTEXITCODE }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              Get-Content .ci-evidence/benchmarks/trend-entry.md | Add-Content $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          exit $benchmarkStatus
+      - name: Upload native benchmark evidence
+        if: always() && matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-native-benchmarks-Release-cuda${{ matrix.BUILD_CUDA_MODULE }}
+          path: |
+            ${{ env.SRC_DIR }}/.ci-evidence/benchmarks/
+            ${{ env.SRC_DIR }}/build/benchmarks/catalog-*.json
+            ${{ env.SRC_DIR }}/build/benchmarks/runtime-*.json
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Upload build diagnostics
         # Persist the full build log (GitHub truncates very long step logs in
         # the UI) together with the profiling evidence (stage timings, sccache
@@ -511,7 +545,7 @@ jobs:
         id: cuda-toolkit
         with:
           cuda: "${{ env.CUDA_VERSION }}"
-          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
+          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "nvjitlink", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
           method: 'network'
           use-github-cache: 'false'
           use-local-cache: 'false'

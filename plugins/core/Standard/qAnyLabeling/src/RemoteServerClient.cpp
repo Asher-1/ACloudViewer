@@ -220,8 +220,7 @@ QString RemoteServerClient::dataUri(const QImage& image,
     // Upstream parity: the original file bytes travel out when available so
     // the remote service sees exactly what the user annotated.
     QFile file(imagePath);
-    if (!imagePath.isEmpty() && suffix.length() <= 5 &&
-        file.open(QIODevice::ReadOnly)) {
+    if (!imagePath.isEmpty() && file.open(QIODevice::ReadOnly)) {
         base64 = file.readAll().toBase64();
         mime = mimeBySuffix.value(suffix, QStringLiteral("image/jpeg"));
     } else {
@@ -421,6 +420,23 @@ QString RemoteServerClient::saveArtifacts(const QJsonArray& artifacts,
         if (entry.cutout.format() != QImage::Format_RGBA8888 &&
             entry.cutout.format() != QImage::Format_ARGB32)
             return {};
+        if (preview.isNull()) {
+            preview = entry.cutout;
+            continue;
+        }
+        if (entry.cutout.size() != preview.size()) return {};
+        if (preview.format() != QImage::Format_RGBA8888)
+            preview = preview.convertToFormat(QImage::Format_RGBA8888);
+        const QImage incoming =
+                entry.cutout.convertToFormat(QImage::Format_RGBA8888);
+        for (int y = 0; y < preview.height(); ++y) {
+            auto* target = reinterpret_cast<QRgb*>(preview.scanLine(y));
+            const auto* source =
+                    reinterpret_cast<const QRgb*>(incoming.constScanLine(y));
+            for (int x = 0; x < preview.width(); ++x)
+                if (qAlpha(source[x]) > qAlpha(target[x]))
+                    target[x] = source[x];
+        }
     }
     // tempfile.mkdtemp(prefix=...) analogue: a fresh folder per export.
     const QFileInfo source(imagePath);
@@ -443,29 +459,7 @@ QString RemoteServerClient::saveArtifacts(const QJsonArray& artifacts,
             file.write(images[i].content) != images[i].content.size())
             return {};
     }
-    bool hasCutout = false;
-    for (const Entry& entry : images) {
-        if (entry.kind != QLatin1String("cutout")) continue;
-        if (!hasCutout) {
-            preview = entry.cutout;
-            hasCutout = true;
-            continue;
-        }
-        if (entry.cutout.size() != preview.size()) return {};
-        if (preview.format() != QImage::Format_RGBA8888)
-            preview = preview.convertToFormat(QImage::Format_RGBA8888);
-        const QImage incoming =
-                entry.cutout.convertToFormat(QImage::Format_RGBA8888);
-        for (int y = 0; y < preview.height(); ++y) {
-            auto* target = reinterpret_cast<QRgb*>(preview.scanLine(y));
-            const auto* source =
-                    reinterpret_cast<const QRgb*>(incoming.constScanLine(y));
-            for (int x = 0; x < preview.width(); ++x)
-                if (qAlpha(source[x]) > qAlpha(target[x]))
-                    target[x] = source[x];
-        }
-    }
-    if (hasCutout) {
+    if (!preview.isNull()) {
         QFile file(QDir(output.path()).filePath(QStringLiteral("preview.png")));
         if (!file.open(QIODevice::WriteOnly)) return {};
         const QByteArray png = encodePng(preview);
@@ -571,7 +565,7 @@ void RemoteServerClient::videoPromptText(const QString& textPrompt,
     payload.insert(QStringLiteral("session_id"), m_videoSessionId);
     payload.insert(QStringLiteral("model"), modelId);
     payload.insert(QStringLiteral("text_prompt"),
-                   normalizedPrompt(modelId, textPrompt));
+                   stripPromptSuffix(textPrompt));
     payload.insert(QStringLiteral("frame_index"), frameIndex);
     QJsonObject paramsJson;
     for (auto it = params.constBegin(); it != params.constEnd(); ++it)
@@ -721,8 +715,11 @@ void RemoteServerClient::videoPropagate(const QString& modelId,
     QNetworkReply* reply = m_nam.post(
             jsonRequest(QStringLiteral("/v1/video/propagate/stream")),
             QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    QObject::connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+    const auto readStream = [this, reply](bool finished) {
         m_streamBuffer += reply->readAll();
+        if (finished && !m_streamBuffer.isEmpty() &&
+            !m_streamBuffer.endsWith('\n'))
+            m_streamBuffer.append('\n');
         int newline = -1;
         while ((newline = m_streamBuffer.indexOf('\n')) >= 0) {
             const QByteArray line = m_streamBuffer.left(newline).trimmed();
@@ -733,21 +730,27 @@ void RemoteServerClient::videoPropagate(const QString& modelId,
             if (!error.isEmpty()) continue;  // keep-alive/comment
             handleStreamEvent(event);
         }
-    });
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) {
-            const QString error =
-                    QStringLiteral("Propagation stream failed: %1")
-                            .arg(reply->errorString());
-            qany_log::log(QStringLiteral("[Error] Remote propagation: %1")
-                                  .arg(error));
-            resetVideoSession();
-            emit videoPropagateFinished({}, error);
-        }
-        // A clean stream already emitted videoPropagateFinished
-        // from the completed SSE event; nothing to do here.
-    });
+    };
+    QObject::connect(reply, &QNetworkReply::readyRead, this,
+                     [readStream]() { readStream(false); });
+    QObject::connect(
+            reply, &QNetworkReply::finished, this, [this, reply, readStream]() {
+                reply->deleteLater();
+                if (reply->error() != QNetworkReply::NoError) {
+                    const QString error =
+                            QStringLiteral("Propagation stream failed: %1")
+                                    .arg(reply->errorString());
+                    qany_log::log(
+                            QStringLiteral("[Error] Remote propagation: %1")
+                                    .arg(error));
+                    resetVideoSession();
+                    emit videoPropagateFinished({}, error);
+                } else {
+                    readStream(true);
+                }
+                // A clean stream already emitted videoPropagateFinished
+                // from the completed SSE event; nothing to do here.
+            });
 }
 
 void RemoteServerClient::resetVideoSession() {

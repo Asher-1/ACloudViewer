@@ -2130,7 +2130,7 @@ struct FullModel::Impl : TensorLoader {
                 ggml_reshape_2d(ctx, columns, 3 * patch * patch, patch_tokens));
         if (options.strict_f32 && options.backend == "cuda" &&
             kernel->type == GGML_TYPE_F32)
-            ggml_mul_mat_set_hint(patches, GGML_HINT_SERIAL_F32);
+            ggml_mul_mat_set_hint(patches, GGML_HINT_STRICT_F32);
         // GGML [C,N] has the same contiguous storage as PyTorch [N,C].
         patches = ggml_cont(ctx, patches);
         patches = ggml_add(ctx, patches,

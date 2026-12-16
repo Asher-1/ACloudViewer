@@ -15,12 +15,20 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "redwood/livingroom1-fragments-ply.zip",
-        "36e0eb23a66ccad6af52c05f8390d33e"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "redwood/livingroom1-fragments-ply.zip",
+            "36e0eb23a66ccad6af52c05f8390d33e"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 LivingRoomPointClouds::LivingRoomPointClouds(const std::string& data_root)
-    : DownloadDataset("LivingRoomPointClouds", data_descriptor, data_root) {
+    : DownloadDataset("LivingRoomPointClouds", GetDataDescriptor(), data_root) {
     paths_.reserve(57);
     for (int i = 0; i < 57; ++i) {
         paths_.push_back(GetExtractDir() + "/cloud_bin_" + std::to_string(i) +

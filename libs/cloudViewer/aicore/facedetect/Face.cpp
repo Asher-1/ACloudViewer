@@ -42,6 +42,134 @@ FaceSession::FaceSession(const std::string& model_path,
 
 FaceSession::~FaceSession() = default;
 
+std::string FaceSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("FaceSession is closed");
+    return aicore_facedetect_context_device(impl_->context.get());
+}
+
+FaceVerifyResult FaceSession::Verify(const aicore_image_view& image_a,
+                                     const aicore_image_view& image_b,
+                                     float threshold,
+                                     bool anti_spoof,
+                                     float min_detection_score) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("FaceSession is closed");
+    aicore_facedetect_verify_options options{threshold, min_detection_score,
+                                             anti_spoof};
+    aicore_facedetect_verify_result native{};
+    if (aicore_facedetect_verify_images(impl_->context.get(), &image_a,
+                                        &image_b, &options, &native))
+        throw std::runtime_error(nativeError(
+                aicore_facedetect_last_error(impl_->context.get())));
+    FaceVerifyResult r;
+    r.distance = native.distance;
+    r.threshold = native.threshold;
+    r.verified = native.verified != 0;
+    r.anti_spoof_passed = native.anti_spoof_passed;
+    aicore_facedetect_last_pipeline_timings(impl_->context.get(), &r.timings);
+    return r;
+}
+
+void FaceSession::SetDetectionThresholds(float confidence, float iou) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("FaceSession is closed");
+    if (aicore_facedetect_set_detection_thresholds(impl_->context.get(),
+                                                   confidence, iou))
+        throw std::runtime_error(nativeError(
+                aicore_facedetect_last_error(impl_->context.get())));
+}
+
+namespace {
+std::vector<uint8_t> packedFaceRgb(const aicore_image_view& image) {
+    const int channels =
+            image.format == AICORE_IMAGE_GRAY8
+                    ? 1
+                    : (image.format == AICORE_IMAGE_RGB8 ||
+                                       image.format == AICORE_IMAGE_BGR8
+                               ? 3
+                               : (image.format == AICORE_IMAGE_RGBA8 ||
+                                                  image.format ==
+                                                          AICORE_IMAGE_BGRA8
+                                          ? 4
+                                          : 0));
+    if (!channels || !image.data || image.width <= 0 || image.height <= 0 ||
+        image.row_stride_bytes < static_cast<size_t>(image.width) * channels)
+        throw std::invalid_argument("invalid face image");
+    std::vector<uint8_t> rgb(static_cast<size_t>(image.width) * image.height *
+                             3);
+    const bool bgr = image.format == AICORE_IMAGE_BGR8 ||
+                     image.format == AICORE_IMAGE_BGRA8;
+    for (int y = 0; y < image.height; ++y) {
+        const auto* row = image.data + y * image.row_stride_bytes;
+        for (int x = 0; x < image.width; ++x) {
+            for (int c = 0; c < 3; ++c)
+                rgb[(static_cast<size_t>(y) * image.width + x) * 3 + c] =
+                        row[x * channels +
+                            (channels == 1 ? 0 : (bgr ? 2 - c : c))];
+        }
+    }
+    return rgb;
+}
+}  // namespace
+
+std::vector<float> FaceSession::Embed(const aicore_image_view& image,
+                                      float min_detection_score) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("FaceSession is closed");
+    auto rgb = packedFaceRgb(image);
+    float* raw = nullptr;
+    int dim = 0;
+    const int status = aicore_facedetect_embed_rgb(
+            impl_->context.get(), rgb.data(), image.width, image.height,
+            min_detection_score, &raw, &dim);
+    std::unique_ptr<float, decltype(&aicore_facedetect_free_buffer)> owner(
+            raw, aicore_facedetect_free_buffer);
+    if (status)
+        throw std::runtime_error(nativeError(
+                aicore_facedetect_last_error(impl_->context.get())));
+    if (dim < 0) throw std::runtime_error("invalid embedding dimension");
+    return copyTensor(raw, static_cast<size_t>(dim));
+}
+
+std::vector<float> FaceSession::EmbedLandmarks(
+        const aicore_image_view& image,
+        const std::array<float, 10>& landmarks) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("FaceSession is closed");
+    auto rgb = packedFaceRgb(image);
+    float* raw = nullptr;
+    int dim = 0;
+    const int status = aicore_facedetect_embed_rgb_landmarks(
+            impl_->context.get(), rgb.data(), image.width, image.height,
+            landmarks.data(), &raw, &dim);
+    std::unique_ptr<float, decltype(&aicore_facedetect_free_buffer)> owner(
+            raw, aicore_facedetect_free_buffer);
+    if (status)
+        throw std::runtime_error(nativeError(
+                aicore_facedetect_last_error(impl_->context.get())));
+    if (dim < 0) throw std::runtime_error("invalid embedding dimension");
+    return copyTensor(raw, static_cast<size_t>(dim));
+}
+
+std::vector<float> FaceSession::CosineDistanceMatrix(
+        const std::vector<float>& queries,
+        int query_count,
+        const std::vector<float>& gallery,
+        int gallery_count,
+        int dim) {
+    if (query_count <= 0 || gallery_count <= 0 || dim <= 0 ||
+        queries.size() != static_cast<size_t>(query_count) * dim ||
+        gallery.size() != static_cast<size_t>(gallery_count) * dim)
+        throw std::invalid_argument("invalid embedding matrix dimensions");
+    std::vector<float> result(static_cast<size_t>(query_count) * gallery_count);
+    if (aicore_facedetect_cosine_distance_matrix(queries.data(), query_count,
+                                                 gallery.data(), gallery_count,
+                                                 dim, result.data()))
+        throw std::invalid_argument("invalid cosine distance input");
+    return result;
+}
+
 void FaceSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();

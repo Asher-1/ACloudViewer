@@ -3,6 +3,7 @@ target_sources(benchmarks PRIVATE
     HashMap.cpp
     Linalg.cpp
     MemoryManager.cpp
+    NearestNeighborSearch.cpp
     ParallelFor.cpp
     Reduction.cpp
     UnaryEW.cpp

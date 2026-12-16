@@ -52,6 +52,11 @@ smallest complete pipeline still requires substantial memory. Documented
 precision failures are replaced by qualified small alternatives where available;
 the remaining default recipes still need independent numerical qualification.
 Shared preparation retains partial downloads for resumption.
+The Phase 6A source catalog supersedes the earlier low-weight default profile:
+defaults now follow the corresponding GUI plugin's recommended model and demo.
+This includes full SAM 3 F16, YOLOv8 nano F16 detection, Tag2Text F16, the
+500M SmolVLM Q8 composition, and TRELLIS Standard 512 with PBR. These selections
+are source alignment, not a new numerical qualification of those weights.
 The WeVisOne mask-decoder recipe is also explicit-only: an installed-wheel CPU
 run reached about 30.5 GiB process RSS. This is host-memory evidence, not a
 Vulkan VRAM measurement; inspect the exact recipe before opting into it.
@@ -112,21 +117,23 @@ extractor dependency. The fixed 256-pixel original-checkpoint numerical gate
 passes on CPU and Vulkan. Q8 remains available explicitly but fails that gate;
 its smaller weight file alone does not qualify its accuracy or runtime memory.
 
-YOLO detection defaults to YOLO26 nano F32. Its original-checkpoint gate passes
+Before Phase 6A, YOLO detection defaulted to YOLO26 nano F32. Its original-checkpoint gate passes
 on CPU and Vulkan; nano Q8 fails the unchanged score-error gate on both, and
 F16 fails on Vulkan with the default accumulation policy. Those precisions
 remain explicit selections. Other YOLO heads and the full default task selection
 are not implied to have passed independent numerical acceptance.
 
-Default audit (2026-12-10): the float selections above are temporary numerical
+Historical default audit (2026-12-10, before Phase 6A): the float selections above are temporary numerical
 mitigations, not repaired quantization paths or dataset-level task-quality
 claims. Corrected DeepLSD Q8 candidates passed the unchanged CPU and Vulkan
 gates, but their reports mark them `release_qualified: false`; publication,
 catalog digest replacement and a fresh-cache run remain open. ALIKED Q8 stopped
 at the original/native feature-count mismatch (463 versus 470), before matched
 feature errors were measured, so that result does not establish unusable Q8
-matching quality. LightGlue's plugin still has a first-run SIFT F16 default,
-while its wheel recipe uses F32; those defaults are not yet fully aligned.
+matching quality. That audit recorded a SIFT F16/F32 default mismatch. The
+current LightGlue dialog explicitly selects SIFT F32 on first use, and Phase
+6A keeps SIFT F32 in the Python recipe; the published F16 accuracy finding
+does not justify changing it back to F16.
 The audit and preserved source-report digests are under
 `/tmp/opencode/aicore-default-audit-20261210/audit.json`.
 
@@ -285,16 +292,16 @@ to identify the installed candidate. `AICore_ENABLED` must be true. A CUDA
 CloudViewer wheel does not imply a ggml CUDA backend; query
 `cv.aicore.is_device_available("cuda")` before selecting it. `device="auto"`
 allows native fallback, while an explicitly unavailable backend raises an
-error. CPU and Vulkan are separate acceptance scopes.
+error. Current local acceptance explicitly selects a supported GPU backend;
+CPU fallback is not an acceptance substitute.
 
 On Linux systems where the NVIDIA Vulkan driver crashes during process
 teardown, an inference can write its result files and still exit with signal
 11. Treat that nonzero exit as a failed run; do not hide it because outputs
-exist. The local driver 550.144.03 reproduced this in ggml's Vulkan path, while
-the same wheel and models exited cleanly with `--device cpu`. See the upstream
+exist. The local driver 550.144.03 reproduced this in ggml's Vulkan path. See the upstream
 [ggml Vulkan cleanup report](https://github.com/ggml-org/llama.cpp/issues/10528).
-Use CPU for clean example runs on affected drivers and validate Vulkan on a
-driver without that teardown failure.
+Retain the failure and validate the Vulkan cleanup fix on the affected driver;
+do not switch acceptance to CPU.
 
 Builds including the ordered `0058-acv-vulkan-exit-cleanup.patch` release idle
 ggml Vulkan devices before the driver's exit handlers, including device-owned
@@ -599,6 +606,7 @@ Registered task demonstrations (snapshot of the tested wheel; `list` is authorit
 | [`gaussian`](./gaussian_inference.py) | `GaussianSession.infer()`, `GaussianResult.export_ply()` |
 | [`gkd`](./gkd_inference.py) | `GkdSession.detect()` |
 | [`grounding`](./grounding_inference.py) | `GroundingSession.infer()` |
+| UPN learned-prompt proposals (same grounding example) | `GroundingSession.propose()`; select `--model grounding_models/upn-large-source-f32.gguf --mode coarse` or `--mode fine`. Optional `--score-threshold` and `--iou-threshold` preserve explicit zero values. Zero IoU disables NMS. Current-candidate wheel and GPU acceptance remain pending. |
 | [`instantmesh`](./instantmesh_inference.py) | `InstantMeshSession.generate()` |
 | [`lightglue`](./lightglue_inference.py) | `LightGlueSession.match()` |
 | [`lingbot`](./lingbot_inference.py) | `LingbotSession.infer()` |
@@ -648,7 +656,7 @@ python examples/Python/aicore/aliked_inference.py \
 python examples/Python/aicore/lightglue_inference.py \
   --input first.jpg --input second.jpg --device vulkan --save-preview
 python examples/Python/aicore/sam3_inference.py \
-  --recipe sam3/sam2.1_hiera_tiny_q8_0.gguf --track \
+  --recipe sam3-visual/sam2.1_hiera_tiny_q8_0.gguf --track \
   --input first.jpg --input second.jpg --points '[[100,100]]' \
   --refine-points '[[110,110]]' --device vulkan --threads 4 --save-preview
 python examples/Python/aicore/dfine_inference.py \
@@ -676,7 +684,7 @@ and raises `RuntimeError` after close. Pass
 For `task.py` or `batch_task.py`, use the corresponding JSON session options. On the pinned YOLO26 nano F16 bus-image comparison,
 this option passes the existing Vulkan score-error gate; Q8 still fails on
 CPU and Vulkan. This selected result does not qualify every YOLO head,
-backend or input dataset, and does not change the F32 default model.
+backend or input dataset, and does not qualify the other default model choices.
 
 Use `--help` for named task parameters and `--list` for registered recipe IDs.
 Read each task file for the explicit pybind calls; method support depends on the
@@ -1420,7 +1428,7 @@ through the shared desktop heavy-task queue before being claimed complete.
 ### Plugin sample choices and Pi4 video replay
 
 Pi4 recipes use the plugin's verified `pi4-examples-test-data` bundle rather
-than the generic two-view ScanNet fixture. `--list` includes its default BMX
+than the generic two-view ScanNet fixture. `--list` includes its default Figure Skating
 video, and `--list-examples` prepares the small shared bundle and prints the
 seven official clip keys and their sampling presets. Both entry styles work:
 
@@ -1464,10 +1472,8 @@ or six-digit indices after video FPS sampling. For LingBot video input,
 `--max-frames` limits FPS-sampled frames before `--stride` is applied.
 The plugin's Oxford and University mask bundles are available as
 `lingbot-oxford_sky_masks` and `lingbot-university_sky_masks` respectively.
-When those masks need resizing, the Python example currently uses OpenCV
-linear interpolation while the Qt plugin uses Qt smooth scaling before
-thresholding. Sparse mask edges can therefore differ; these routes do not yet
-establish pixel-identical plugin preprocessing or reconstruction results.
+AICore now owns external sky-mask resizing for the Python example and Qt
+plugin. Full installed-wheel versus plugin numerical parity remains open.
 For OpenPCDet, `--frame kitti_000008` or `--frame nuscenes_n015` selects
 the corresponding plugin frame for a compatible model. Scene models also
 load that frame's camera images and calibration; PointRCNN uses its sampled
@@ -1480,9 +1486,13 @@ capture and selection workflow is not yet exposed by the Gaussian example.
 Selecting another input does not change a model's prompt or calibration needs;
 use the task's existing options for those. Plugin dataset availability, default
 recipe choice and numerical validation fixtures are distinct coverage surfaces.
-The ETH3D scene menu and LingBot scene/video menu still require separate
-catalog/sequence delivery; listing a few parity frames does not establish full
-plugin input-choice parity.
+The verified catalog also provides all 38 ETH3D courtyard images through
+`querysplat-fixture-courtyard`, the LingBot `courthouse`, `loop`, `oxford` and
+`university` image sequences, and the `lingbot-drive-frames` and
+`lingbot-lingbo-world-frames` videos. Use `--list-samples` for their exact
+identifiers and select one with `--sample`. All 13 multi-view ETH3D scenes are
+registered and selectable with `--scene`; registration does not establish full
+plugin/wheel numerical parity.
 
 The official Pi4 BMX clip contains 148 frames under the plugin's default
 sampling. A full CPU Qt-worker versus installed-wheel comparison was
@@ -1490,3 +1500,307 @@ interrupted before the native worker finished; it has no numerical verdict.
 The full-clip native GUI versus wheel replay comparison also remains open.
 The existing short-sequence CPU/Vulkan interaction checks do not establish
 either full-clip parity or independent upstream accuracy.
+
+
+### Pi4 long-run diagnosis (2026-12-11)
+
+Current local acceptance uses explicit supported GPU backends only, as required
+by the user on 2026-12-11. Earlier CPU receipts below are historical; CPU reruns
+are withdrawn. GPU errors remain failed/incomplete and must not trigger CPU
+fallback during acceptance. The Linux release-style wheel uses Vulkan; its
+`cloudviewer_cpu` package name describes the core extension, not the AICore
+inference device.
+
+The interrupted full-clip comparison explicitly selected CPU on both sides;
+it did not exercise the plugin's automatic backend selection. Its native Qt
+worker remained in the backbone, with four active CPU threads and no swap,
+before cancellation. This is incomplete evidence, not a deadlock diagnosis or
+a wheel inference failure. The wheel forward had not started. Compare the
+same explicit backend, sampled frames, resolution, tracking and query frame
+before attributing a duration difference to the Python binding. `auto` may
+resolve differently when an application supports CUDA and a release wheel
+supports Vulkan without CUDA.
+
+A same-backend check with the published Pi4 Q8 model, official BMX clip,
+stride 10, four frames at 512 x 288, tracking enabled and query frame 0 passed
+on both CPU and Vulkan. Decoded input pixels matched exactly. Pose, depth,
+tracks, visibility, track confidence, dynamic mask and 3D tracks matched
+exactly between the Qt worker and installed wheel on each backend.
+These are focused native/wheel checks, not independent upstream accuracy.
+
+The initial full 148-frame Vulkan attempt failed the native worker's memory
+admission before any inference: tracker stage T0 required approximately
+1876 MiB beyond resident allocations with 232 MiB free on this 12 GiB desktop
+GPU. The tracker shared its own arena, but the sequential backbone, point head
+and motion mask retained separate arenas. They now share the largest fixed
+phase allocation. Tracker features are staged by eight-frame chunk and
+cross-view tokens by 64-patch chunk; attention still spans all frames, without
+changing resolution, sampling, query rotation or model arithmetic. Dynamic
+point-reconstruction scratch is released before the motion mask consumes the
+shared arena. Preserve the earlier failure and interrupted CPU run as history;
+reducing the frame count is a separate diagnostic configuration.
+
+For a reproducible short interactive check, use an installed GUI-enabled wheel
+in an isolated environment and run:
+
+```bash
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --model pi4-q8_0.gguf --example figure_skating --device vulkan --threads 4 --stride 10 --max-frames 4
+```
+
+For the matching native plugin run, choose Pi4 Q8, the official Figure Skating video,
+Vulkan, four threads, stride 10, four maximum sampled frames, tracking enabled
+and query frame 0; retain the plugin's 512 maximum side. In the wheel viewer,
+check camera frusta, click a camera, use Previous/Next, play and scrub the
+timeline, then select a depth display channel. A successful short run does not
+close full-clip numerical or native Qt rendered-image/replay comparison.
+The shared Pi4 runtime now logs backbone, tracker iteration/block, point
+reconstruction and motion-mask stages so a long forward has an identifiable
+last active stage. No visualization renderer defaults or inference math were
+changed for these diagnostics.
+
+The same Vulkan numerical comparison also passed with 16 sampled frames at
+512 x 288: all seven checked output arrays matched exactly. An installed-wheel
+GUI check with four real 512-pixel frames passed camera selection/follow,
+frustum visibility, timeline pause/scrub/resume, depth selection, explicit
+export metadata and normal process exit. The initial mouse probe missed a
+checkbox by clicking blank space in its layout row; clicking the visible
+square passed without changing the shared GUI implementation. These checks
+retain the full-clip limitations above.
+
+The repaired native Qt worker completed all 148 official BMX frames at
+512 x 288 on Vulkan, with tracking query 0 and stride 10; all 148 decoded
+inputs also matched the wheel decoder. A 16-frame comparison against the
+pre-change wheel remained exact for all seven typed output arrays. These
+checks validate execution and numerical preservation, not a controlled
+performance comparison or independent upstream accuracy. Installation and
+full-sequence wheel/GUI acceptance have separate receipts.
+
+The 2026-12-11 installed-wheel Vulkan check completed the same 148-frame clip
+at 512 x 288: decoded inputs and all seven typed arrays matched the native Qt
+worker exactly. Real-pointer interaction on the complete cached GPU result
+passed camera convergence, rendered-camera selection, frustum scaling,
+previous/next, timeline pause/scrub/resume, end-of-clip replay and depth display.
+The unmodified installed module also completed the full clip, returned exit
+code zero after a normal native-window close, and created no default output
+files. On this desktop, run the command above through `paseo-heavy --` and
+replace `--max-frames 4` with `--max-frames 150` for this complete preset.
+These checks used explicit Vulkan and native NVIDIA OpenGL, with no CPU
+inference or fallback. An earlier intermittent GNOME not-responding/focus
+failure remains unlocated; a passing rerun does not establish its cause.
+Native Qt versus wheel rendered appearance/replay and independent upstream
+accuracy still require their own acceptance. Documentation added after the
+wheel was frozen does not change its runtime source or binary identity.
+
+
+## Phase 3 examples and offline visualization
+
+The task examples expose optional inference outputs through explicit flags.
+Zero-argument runs keep their existing recipe defaults and do not create output
+files or directories. `--help` only parses arguments and does not prepare models.
+
+`visualize_results.py` can open either a saved result ZIP or a native
+`pi4_scene_v1` scene ZIP. Multi-view Pi4 runs can export the interoperable scene
+format with `--export-pi4-zip PATH`; ETH3D inputs can be listed with
+`--list-scenes` and selected with `--scene NAME` across all multi-view
+architectures. Only `--export-pi4-zip` and `--example` require `--mode pi4`. The viewer
+shows point/frame/timestamp status and `H` toggles its sidebar and footer.
+
+OpenPCDet camera panels project LiDAR boxes using the plugin's augmentation and
+projection matrices, clipping edges behind the camera. The task-owned image and
+geometry adapters also display Phase 2 depth Gaussian, SAM3D, Gaussian cloud,
+grounding, mesh observation, verification and table results without changing
+shared visualization classes.
+
+Run focused offline coverage with `python -m pytest python/test/aicore/test_visualization.py
+python/test/aicore/test_examples.py`. These tests exercise ZIP schema and reload,
+box projection safety, result adapters, and example help/listing without model
+inference.
+
+## Phase 5A interactive workflows
+
+SAM's `--interactive` keeps one encoded image and its session alive while the
+result window accepts positive/negative points and box drags. Use Prompt mode
+or hold Shift in Pan & Zoom mode; Clear prompts, Multimask, Score threshold and
+Run AMG update the existing image panels. Multi-view results also provide First
+camera and Fit all controls.
+
+The overlay includes green positive points, red negative points and cyan box
+outlines, including in saved previews. Clear prompts removes these markers.
+
+Gaussian video runs accept `--min-parallax` in degrees and optional `--refine`
+and `--fuse` stages. A rejected pair retains the last accepted keyframe.
+`--sample friends-faces --video` selects the catalog's video member. SAM3D
+accepts repeated `--mask` arguments; multiple masks enable scene attributes and
+scene assembly automatically. `--assemble-scene` also enables assembly explicitly,
+and `--no-normalize` preserves scene scale. LLM `--interactive` streams a
+conversation with `/reset`, `/quit` and cancellation through Ctrl+C. Table HTML
+and CSV are written only with `--export-html PATH` or `--export-csv PATH`;
+multiple tables are exported in their native result order.
+
+Phase 5A repairs detector-only face embedding/verification error handling and
+22-channel 2DGS SPLAT/accumulator indexing in the native runtime. Its verification
+scope is compilation and offline mocked workflow tests. The focused tests above
+must use the current source helper and compatible bindings; an older installed
+wheel is not evidence for source-only changes. Phase 5B still owns rebuilding and
+installing the wheel, GPU real-model validation, non-Pi4 video checks and native
+C++ GUI versus wheel end-to-end parity. No CPU inference acceptance is implied
+by compiling the `build_aicore_wheel_cpu` tree.
+
+Detector-only SCRFD packs support detection and safely reject embedding and
+verification when recognizer weights are absent. Both 22-channel 2DGS and
+23-channel 3DGS use matching SPLAT export and accumulator layouts. YOLO's F32
+accumulation hints use the bundled ggml replacement `ggml_prec_set_acc` without
+changing their numerical meaning.
+
+Local Phase 5A evidence is recorded in the build tree's
+[verification receipt](../../../build_aicore_wheel_cpu/Testing/phase5a/report.json),
+[offline test report](../../../build_aicore_wheel_cpu/Testing/phase5a/offline-final.xml)
+and [final build log](../../../build_aicore_wheel_cpu/Testing/phase5a/build-final.log).
+These generated local receipts separate completed offline checks from the
+unverified Phase 5B acceptance items.
+
+## Phase 6A plugin-aligned defaults
+
+The catalog owns default model compositions, sample members, prompts and
+video members. Bare `--sample ASSET` selects the recipe's member within that
+asset; `--sample ASSET:MEMBER` and explicit input paths remain overrides.
+`--video` (with an optional local path) and `--track` choose the registered
+video member. SAM uses `sam_test_data/images/cand1.jpg` and the text prompt
+`watermelon`; its video is `sam_test_data/videos/test_video_market_4.mp4`.
+SAM visual-only architectures are separate, explicit recipes with a relative
+box, and remain included in `--models all`.
+
+```bash
+# Full SAM 3 F16, fruit stall, watermelon prompt.
+python -m cloudViewer.examples.aicore.sam3_inference --device vulkan --threads 4
+python -m cloudViewer.examples.aicore.sam3_inference --sample sam3-samples --video --track --device vulkan --threads 4
+# Figure Skating with the official Pi4 preset.
+python -m cloudViewer.examples.aicore.multi_view_recon_inference --mode pi4 --example figure_skating --device vulkan --threads 4
+```
+
+Other video defaults are `people-walking.mp4` for YOLO, `traffic.mp4` for
+RFDETR, `friends_faces/query/friends_demo.mp4` for face detection, RMBG and
+FreeSplatter, `ram_datasets/demo/ram_demo1_to_4.avi` for tagging, and
+`relate_datasets/demo_videos/r3c_adoption_54729571599.webm` for relations.
+Older BMX and Friends receipts above describe their original runs; they are
+not acceptance evidence for the newly selected defaults.
+
+Depth and FreeSplatter scene recipes use Monstree; non-Pi4 reconstruction uses
+four courtyard images; LingBot uses eight Courthouse frames. The image-to-mesh
+GUI's explicit selections take precedence over filename sorting: InstantMesh
+uses `cartoon_panda.png`, TRELLIS uses `T.png`, and SAM3D uses
+`sam3d_images/image.png`. That SAM3D image is RGB, not an alpha-mask fixture;
+its native generation accepts RGB, while the GUI's optional cached RMBG
+preprocessing still requires separate workflow parity verification.
+
+The horse relation boxes select the rider and horse by visual inspection;
+they are not published ground truth boxes or a numeric acceptance result.
+Some qAnyLabeling modes have no bundled official demo entry; their pinned
+source-model fixtures remain explicit recipes. Source catalog validation and
+mocked offline tests do not replace the Phase 6B workflow checks and Phase 6C
+rebuilt-wheel, GPU and Qt acceptance gates.
+
+## Phase 6B workflow exports and interchange
+
+An explicit `--output-dir` also writes the task's plugin-facing exports:
+OCR writes `*_ocr.txt`, tagging writes `ram-results.{json,csv,txt}`, relations
+write `relate-results.{json,csv,txt}`, and OpenPCDet writes
+`*_detections.csv`. Table CSV includes a UTF-8 BOM; its HTML and CSV can also
+be requested independently with `--export-html` and `--export-csv`.
+Depth's single-image `--export-glb` and `--export-colmap` use the native
+exporters. RFDETR and RMBG accept `--video [PATH]`; source frame indices,
+timestamps and FPS accompany the sequence results.
+
+Depth also accepts `--multi-view --export-colmap DIR`. It writes the existing
+multi-view depth and camera result through the native COLMAP writer, retaining
+the ordered input image names without repeating inference. GLB and Gaussian
+reconstruction require single-image mode; combining either with `--multi-view`
+reports an argument error before loading a model.
+
+Relations can obtain objects from `--detector yolo` or `--detector rfdetr`,
+with an explicit registered `--detector-model`. Supplied boxes, labels and
+masks remain an alternative input. Detector selection and actual session
+device are recorded in the JSON export.
+
+```bash
+python -m cloudViewer.examples.aicore.relation_inference --detector yolo --detector-model yolo_models/yolov8n-f16.gguf --device vulkan --threads 4 --output-dir relation-results --no-visualize
+python -m cloudViewer.examples.aicore.sam3_inference --video --track --text apple --stride 1 --max-frames 18 --device vulkan --threads 4 --output-dir sam-tracking --no-visualize
+python -m cloudViewer.examples.aicore.visualize_results sam-tracking/run-*/0/tracking/manifest.json
+```
+
+SAM tracking exports `tracking/manifest.json` and lossless per-instance PNG
+masks in the `acloudviewer_sam3_tracking_v1` format shared by qSAM3 and
+qAnyLabeling, inside the run and result directories printed by the example.
+Archive export requires one video with stride 1. The manifest
+retains source identity, dimensions, frame indices and instance IDs; after
+moving the source video, pass `--source-video PATH` when reloading. The
+explicit `apple` prompt above targets the first market-video frame; the
+default single-image prompt remains `watermelon`. Interactive SAM adds Text,
+Points, Box, Exemplar and AMG modes, positive/negative prompts, score and NMS
+controls, and multimask selection. Pan & Zoom changes the view without
+adding a prompt unless Shift is held.
+
+FreeSplatter writes `*_3dgs.ply` and `*_cameras.json`; QuerySplat writes
+`*_3dgs.ply`, `*_sibr_cameras.json` and its native camera JSON/NPZ. These
+Gaussian exports target qSIBR's PLY and camera readers. LingBot exports a
+point-cloud PLY and camera JSON: its output contains no Gaussian attributes.
+Pi4 continues to use `pi4_scene_v1` ZIP for scene interchange and retains
+frame playback, First camera, Fit all and sidebar visibility controls.
+
+Offline format tests, native-reader round trips, GPU inference, interactive
+GUI behavior and numeric accuracy are separate acceptance checks. A successful
+round trip establishes data preservation for its inputs; it does not establish
+rendering parity or agreement with an upstream framework.
+
+## D-FINE pose, lanes, classification and Chinese-CLIP
+
+The D-FINE family exposes these additional explicit recipe templates. The
+standalone pose template expands once for each of DWPose and RTMO, giving nine
+recipes across the eight templates below. They are excluded from automatic
+default batches and require the corresponding local, pinned GGUF assets in
+the native `dfine_models` directory. Model URLs remain unpublished.
+
+| Recipe prefix | Session method | Result |
+| --- | --- | --- |
+| `dfine-pose-dwpose/` | `detect_pose()` | YOLOX plus DWPose detections, keypoints and names |
+| `dfine-pose-rtmo/` | `detect_pose()` | RTMDet plus RTMO detections, keypoints and names |
+| `dfine-pose-stage/` | `pose(image, person_box)` | Standalone DWPose or RTMO for a source-pixel XYXY box |
+| `dfine-lane/` | `detect_lanes()` | CLRNet restored points and canonical spline samples |
+| `dfine-classify/` | `classify()` | InternImage class-ordered labels, probabilities and logits |
+| `dfine-clip/` | `set_classes()` then `classify()` | Ordered Chinese-CLIP labels and probabilities |
+| `dfine-clip-image/` | `encode_image()` | Owned image embedding with shape `(1, 512)` |
+| `dfine-clip-text/` | `encode_text()` | Owned text embedding with shape `(1, 512)`; no image input |
+
+```bash
+python examples/Python/aicore/dfine_inference.py --list
+python examples/Python/aicore/dfine_inference.py \
+  --recipe dfine-pose-rtmo/rtmdet_m_coco_person-source-f32.gguf \
+  --device vulkan --threads 4
+python examples/Python/aicore/dfine_inference.py \
+  --recipe dfine-lane/clrnet_tusimple_r18-source-f32.gguf \
+  --device vulkan --threads 4
+python examples/Python/aicore/dfine_inference.py \
+  --recipe dfine-clip-text/chinese_clip_vit_b16_image-source-f32.gguf \
+  --text 'a photograph of a cat' --device cuda --threads 4
+```
+
+Pose pipelines prepare both model roles and then use the native detector-to-pose
+catalog mapping. Direct session calls enable this with `pose_pipeline=True`.
+Standalone pose accepts `--person-box '[x1,y1,x2,y2]'`. Coordinates in pose
+results and lane `points` refer to the source image. Lane `spline_points` are
+the canonical 1280 by 720 samples, so the preview draws the first and last
+restored `points` to match the upstream line output.
+
+Chinese-CLIP sessions take both `model_path` and `text_model_path`. Use
+`--labels '["cat","dog","car"]'` with its classification recipe to replace the
+ordered class cache, or call `set_classes()` directly. Replacing the cache
+does not mutate earlier results; clearing it requires new labels before the
+next classification. CLIP exposes probabilities rather than logits.
+Embedding normalization defaults to enabled; `--no-normalized` selects raw
+embeddings. Text calls update `session.tokens` and carry no image-stage timing
+bits. All returned arrays remain valid after another call or `close()`.
+
+These source additions require a rebuilt and installed wheel. The metadata,
+mock-runner and overlay checks are recorded in
+`/tmp/opencode/wheel-dfine-73/report.json`; they do not establish GPU numerical
+acceptance or agreement with the Qt plugin.

@@ -236,5 +236,25 @@ void QuerySplatSession::ExportPly(const std::string& path) {
         throw std::runtime_error("QuerySplat PLY export failed");
 }
 
+std::string QuerySplatSession::ExportCamerasJson() {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    std::unique_ptr<char, decltype(&aicore_querysplat_free_buffer)> data(
+            aicore_querysplat_export_cameras_json(impl_->context.get()),
+            aicore_querysplat_free_buffer);
+    if (!data) throw std::runtime_error("QuerySplat camera export failed");
+    return data.get();
+}
+
+void QuerySplatSession::ExportCamerasNpz(const std::string& path) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    if (aicore_querysplat_export_cameras_npz(impl_->context.get(),
+                                             path.c_str()))
+        throw std::runtime_error("QuerySplat camera NPZ export failed");
+}
+
 }  // namespace aicore
 }  // namespace cloudViewer

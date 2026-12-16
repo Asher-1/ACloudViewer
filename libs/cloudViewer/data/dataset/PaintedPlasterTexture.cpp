@@ -15,13 +15,20 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() +
-                "20220301-data/PaintedPlasterTexture.zip",
-        "344096b29b06f14aac58f9ad73851dc2"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "20220301-data/PaintedPlasterTexture.zip",
+            "344096b29b06f14aac58f9ad73851dc2"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 PaintedPlasterTexture::PaintedPlasterTexture(const std::string& data_root)
-    : DownloadDataset("PaintedPlasterTexture", data_descriptor, data_root) {
+    : DownloadDataset("PaintedPlasterTexture", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
     map_filename_to_path_ = {
             {"albedo", extract_dir + "/PaintedPlaster017_Color.jpg"},

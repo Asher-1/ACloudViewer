@@ -21,24 +21,20 @@ namespace dfine {
 
 namespace {
 
-/* ONNX logical dims -> ggml ne (reversed, last four dims; a rank-5 leading
- * batch 1 is folded away). The byte order is unchanged. */
+/* Store the last three logical axes directly and fold preceding axes into
+ * ne3. This preserves row-major bytes; high-rank operators explicitly unfold
+ * their logical axes before applying a device operation. */
 bool shape_ne(const std::vector<int64_t>& s,
               int64_t ne[4],
               std::string* error) {
-    if (s.empty() || s.size() > 5) {
-        if (error)
-            *error = "unsupported tensor rank " + std::to_string(s.size());
-        return false;
-    }
-    if (s.size() == 5 && s[0] != 1) {
-        if (error) *error = "rank-5 tensor with non-unit batch";
-        return false;
-    }
     for (int i = 0; i < 4; ++i) ne[i] = 1;
-    const int r = static_cast<int>(s.size());
-    const int keep = std::min(r, 4);
-    for (int i = 0; i < keep; ++i) ne[i] = s[r - 1 - i];
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] <= 0) {
+            if (error) *error = "non-positive tensor dimension";
+            return false;
+        }
+        ne[std::min<size_t>(s.size() - 1 - i, 3)] *= s[i];
+    }
     return true;
 }
 
@@ -189,11 +185,10 @@ struct Lower {
     SegmentGraph& g;
     std::string err;
     std::map<std::string, bool> seg_input;
-    /* GELU fusion: the single audited Erf is the exact-erf GELU decomposition
-     * Div(x, sqrt2) -> Erf -> Add(1) -> Mul(x) -> Mul(0.5). ggml has no
-     * standalone erf op, so the chain lowers to one ggml_gelu_erf(x). */
-    std::map<int, bool> fused_skip;      // intermediate node idx -> skip
-    std::map<int, std::string> gelu_at;  // final Mul idx -> GELU input name
+    /* Fuse audited exact-erf GELU decompositions. The half-product may
+     * precede or follow the Erf branch. ggml has no standalone Erf op. */
+    std::map<int, bool> fused_skip;  // intermediate node idx -> skip
+    std::map<int, std::pair<std::string, float>> gelu_at;
 
     Lower(const Model& m_,
           const Segment& s_,
@@ -222,7 +217,10 @@ struct Lower {
         auto it = g.values.find(name);
         if (it != g.values.end()) return it->second;
         auto wit = weights.tensors.find(gguf_name(name));
-        if (wit != weights.tensors.end()) return wit->second;
+        if (wit != weights.tensors.end() &&
+            wit->second->type != GGML_TYPE_I64 &&
+            wit->second->type != GGML_TYPE_I32)
+            return wit->second;
         const TensorInfo* ti = info(name);
         if (!ti) {
             fail("no shape for value " + name);
@@ -237,7 +235,13 @@ struct Lower {
             g.values[name] = t;  // session uploads after alloc
             return t;
         }
+        HostConst integer;
         const HostConst* c = find_const(m, name);
+        if (!c && const_ints_of(m, name, &integer.i)) {
+            integer.shape = ti->shape;
+            integer.is_int = true;
+            c = &integer;
+        }
         if (!c) {
             fail("device input " + name +
                  " is neither weight, constant "
@@ -284,19 +288,53 @@ struct Lower {
         if (!a || !b) return nullptr;
         const TensorInfo* ti = info(nd.outputs[0]);
         int64_t one[4];
-        if (!shape_ne(ti->shape, one, &err)) return nullptr;
+        if (ti->shape.size() > 4) {
+            const auto& sa = info(nd.inputs[0])->shape;
+            const auto& sb = info(nd.inputs[1])->shape;
+            const size_t rank = ti->shape.size();
+            std::vector<int64_t> da(rank, 1), db(rank, 1);
+            std::copy(sa.begin(), sa.end(), da.end() - sa.size());
+            std::copy(sb.begin(), sb.end(), db.end() - sb.size());
+            std::vector<int64_t> ca, cb, co;
+            int previous = -1;
+            for (size_t i = 0; i < rank; ++i) {
+                if (ti->shape[i] == 1) continue;
+                const int pattern = (da[i] == 1 ? 1 : 0) | (db[i] == 1 ? 2 : 0);
+                if (pattern != previous) {
+                    ca.push_back(1);
+                    cb.push_back(1);
+                    co.push_back(1);
+                    previous = pattern;
+                }
+                ca.back() *= da[i];
+                cb.back() *= db[i];
+                co.back() *= ti->shape[i];
+            }
+            if (co.size() > 4)
+                return fail_null("broadcast needs more than four axis groups");
+            a = reshape_to(g.ctx, a, ca);
+            b = reshape_to(g.ctx, b, cb);
+            if (!shape_ne(co, one, &err)) return nullptr;
+        } else if (!shape_ne(ti->shape, one, &err))
+            return nullptr;
         if (kind == 0 || kind == 2) {  // Add / Mul: larger operand first
             if (ggml_nelements(a) < ggml_nelements(b)) std::swap(a, b);
+            // ONNX also broadcasts orthogonal unit axes, e.g. DWPose's
+            // [1,133,1] * [1,1,256]. Neither operand carries the output.
+            if (!ggml_can_repeat(b, a)) {
+                a = repeat_to(g.ctx, a, one);
+                b = repeat_to(g.ctx, b, one);
+            }
         } else {  // Sub / Div: left operand must carry the output shape
             a = repeat_to(g.ctx, a, one);
             if (b->ne[0] != a->ne[0])  // ggml_div requires equal rows
                 b = ggml_repeat_4d(g.ctx, b, a->ne[0], b->ne[1], b->ne[2],
                                    b->ne[3]);
         }
-        // ggml binary kernels require src0's innermost stride to equal the
-        // element size (nb00 == sizeof); src1 may stay broadcastable. Views
-        // from permute/reshape can be non-contiguous, so materialise a.
+        // ggml binary kernels require contiguous row inputs. ONNX Transpose
+        // views can reach either operand, so materialize both before lowering.
         a = cont(g.ctx, a);
+        b = cont(g.ctx, b);
         switch (kind) {
             case 0:
                 return ggml_add(g.ctx, a, b);
@@ -316,11 +354,29 @@ struct Lower {
             fail("conv input/weight missing");
             return nullptr;
         }
+        // ONNX Transpose is represented by a strided ggml view. Convolution
+        // kernels consume contiguous image planes, so materialize before any
+        // padding or convolution operation.
+        x = cont(g.ctx, x);
         ggml_tensor* w = wit->second;
         const auto strides = attr_ints(nd, "strides");
         const auto pads = attr_ints(nd, "pads");
         const auto dil = attr_ints(nd, "dilations");
         const int64_t group = attr_int(nd, "group", 1);
+        if (m.info.at(nd.inputs[0]).shape.size() == 3 &&
+            m.info.at(nd.inputs[1]).shape.size() == 3 && group == x->ne[1] &&
+            w->ne[0] == 1 && w->ne[1] == 1 && w->ne[2] == group &&
+            strides == std::vector<int64_t>{1} &&
+            pads == std::vector<int64_t>({0, 0}) &&
+            dil == std::vector<int64_t>{1}) {
+            auto* out =
+                    ggml_mul(g.ctx, x, ggml_reshape_3d(g.ctx, w, 1, group, 1));
+            if (nd.inputs.size() > 2)
+                out = ggml_add(
+                        g.ctx, out,
+                        ggml_reshape_3d(g.ctx, get(nd.inputs[2]), 1, group, 1));
+            return out;
+        }
         if (strides.size() != 2 || pads.size() != 4 || dil.size() != 2) {
             fail("conv attributes");
             return nullptr;
@@ -332,23 +388,52 @@ struct Lower {
         const int dw = static_cast<int>(pads[3] - pads[1]);
         const int dh = static_cast<int>(pads[2] - pads[0]);
         if (dw < 0 || dh < 0) return fail_null("conv negative pad");
-        if (dw || dh) x = ggml_pad(g.ctx, x, dw, dh, 0, 0);
+        if (dw || dh) x = cont(g.ctx, ggml_pad(g.ctx, x, dw, dh, 0, 0));
         ggml_tensor* out;
+        // GGML reverses the logical ONNX dimensions: an ONNX [OC, IC, KH, KW]
+        // initializer is already represented as [KW, KH, IC, OC] in memory,
+        // exactly the direct-convolution kernel contract. Do not permute it:
+        // that would reorder the raw row-major initializer a second time.
+        auto direct_kernel = [&]() { return w; };
         // The _direct conv ops keep the whole chain F32: ggml_conv_2d/_dw
         // funnel through ggml_im2col which forces an F16 patch matrix, and
         // the resulting F32-weight x F16-activation mul_mat is rejected by
         // the CUDA scheduler (rfdetr/yolo use the same _direct contract).
         if (group == 1) {
-            out = ggml_conv_2d_direct(g.ctx, w, x, (int)strides[0],
-                                      (int)strides[1], p0, p1, (int)dil[0],
-                                      (int)dil[1]);
+            out = ggml_conv_2d_direct(g.ctx, direct_kernel(), x,
+                                      (int)strides[0], (int)strides[1], p0, p1,
+                                      (int)dil[0], (int)dil[1]);
         } else if (group == x->ne[2] && w->ne[2] * w->ne[3] == group) {
+            // Reversed GGUF dimensions already map ONNX [C,1,KH,KW] to
+            // ggml's contiguous depthwise kernel [KW,KH,1,C]. A second
+            // permutation would reorder the initializer bytes incorrectly.
             out = ggml_conv_2d_dw_direct(g.ctx, w, x, (int)strides[0],
                                          (int)strides[1], p0, p1, (int)dil[0],
                                          (int)dil[1]);
+        } else if (group > 1 && x->ne[2] == group * w->ne[2] &&
+                   w->ne[3] % group == 0) {
+            // ONNX grouped convolution partitions input and output channels.
+            // Keep each partition on the selected device with F32 kernels.
+            out = nullptr;
+            const int64_t channels = w->ne[3] / group;
+            for (int64_t i = 0; i < group; ++i) {
+                auto* input = ggml_view_4d(
+                        g.ctx, x, x->ne[0], x->ne[1], w->ne[2], x->ne[3],
+                        x->nb[1], x->nb[2], x->nb[3], i * w->ne[2] * x->nb[2]);
+                auto* kernel = ggml_view_4d(
+                        g.ctx, w, w->ne[0], w->ne[1], w->ne[2], channels,
+                        w->nb[1], w->nb[2], w->nb[3], i * channels * w->nb[3]);
+                auto* part = ggml_conv_2d_direct(
+                        g.ctx, kernel, cont(g.ctx, input), int(strides[0]),
+                        int(strides[1]), p0, p1, int(dil[0]), int(dil[1]));
+                out = out ? ggml_concat(g.ctx, out, part, 2) : part;
+            }
         } else {
             return fail_null("unsupported conv group");
         }
+        // The direct depthwise op returns channel-interleaved CWHN storage.
+        // The following lowered ops use the regular contiguous logical layout.
+        if (group > 1) out = cont(g.ctx, out);
         if (nd.inputs.size() > 2 && !nd.inputs[2].empty()) {
             ggml_tensor* bias = get(nd.inputs[2]);
             if (!bias) return nullptr;
@@ -363,6 +448,7 @@ struct Lower {
         ggml_tensor* w = get(nd.inputs[1]);
         if (!x || !w)
             return fail_null("transpose convolution input/weight missing");
+        x = cont(g.ctx, x);
         const auto strides = attr_ints(nd, "strides");
         // Shape inference validates equal positive strides, zero padding,
         // unit dilation and one group before lowering this audited export.
@@ -482,7 +568,8 @@ struct Lower {
             return nullptr;
         // ggml_norm is mean-subtracted normalization over ne0 (the audited
         // axis=-1), matching ONNX LayerNormalization exactly.
-        ggml_tensor* y = ggml_norm(g.ctx, x, attr_float(nd, "epsilon", 1e-5f));
+        ggml_tensor* y = ggml_norm(g.ctx, cont(g.ctx, x),
+                                   attr_float(nd, "epsilon", 1e-5f));
         y = ggml_mul(g.ctx, y, scale);
         if (bias) y = ggml_add(g.ctx, y, bias);
         return y;
@@ -524,14 +611,21 @@ struct Lower {
         if (!x) return nullptr;
         const TensorInfo* ti = info(nd.inputs[0]);
         const int r = (int)ti->shape.size();
-        const int d = r - 1 - norm_axis(attr_int(nd, "axis", -1), r);
-        if (d == 0) return ggml_soft_max(g.ctx, cont(g.ctx, x));
-        // Move the softmax axis to ne0, normalize, move it back.
-        int ax[4] = {0, 1, 2, 3};
-        std::swap(ax[0], ax[d]);
-        ggml_tensor* t = ggml_permute(g.ctx, x, ax[0], ax[1], ax[2], ax[3]);
-        t = ggml_soft_max(g.ctx, cont(g.ctx, t));
-        return ggml_permute(g.ctx, t, ax[0], ax[1], ax[2], ax[3]);
+        const int axis = norm_axis(attr_int(nd, "axis", -1), r);
+        if (axis < 0 || axis >= r)
+            return fail_null("Softmax axis out of range");
+        int64_t outer = 1, inner = 1;
+        for (int i = 0; i < axis; ++i) outer *= ti->shape[i];
+        for (int i = axis + 1; i < r; ++i) inner *= ti->shape[i];
+        x = ggml_reshape_3d(g.ctx, cont(g.ctx, x), inner, ti->shape[axis],
+                            outer);
+        x = cont(g.ctx, ggml_permute(g.ctx, x, 1, 0, 2, 3));
+        // All rows are independent. Flatten them into ne1 so CUDA's grid.y
+        // does not overflow for large folded batch/spatial dimensions.
+        x = ggml_reshape_2d(g.ctx, x, ti->shape[axis], inner * outer);
+        x = ggml_soft_max(g.ctx, x);
+        x = ggml_reshape_3d(g.ctx, x, ti->shape[axis], inner, outer);
+        return ggml_permute(g.ctx, x, 1, 0, 2, 3);
     }
 
     ggml_tensor* grid_sample(const Node& nd) {
@@ -638,40 +732,70 @@ struct Lower {
         } else {
             axes = attr_ints(nd, "axes");
         }
-        if (axes.size() != 1 || norm_axis(axes[0], r) != r - 1)
-            return fail_null("reduce axes");
+        if (axes.empty())
+            for (int i = 0; i < r; ++i) axes.push_back(i);
+        auto dims = ti->shape;
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
-        ggml_tensor* y = mean ? ggml_mean(g.ctx, x) : ggml_sum_rows(g.ctx, x);
-        return y;  // store_output() reshapes to the audited keepdims output
+        auto sum_rows = [&](ggml_tensor* input) {
+            auto* reduced = ggml_sum_rows(g.ctx, cont(g.ctx, input));
+            // The strict CUDA sum kernel only accepts 256 columns. Preserve
+            // that numerical path where it is supported; other row lengths
+            // use the native general SUM_ROWS kernel.
+            if (reduced->src[0]->ne[0] == 256)
+                ggml_sum_rows_set_hint(reduced, GGML_HINT_STRICT_F32);
+            return reduced;
+        };
+        if (axes.size() == 1 && norm_axis(axes[0], r) == r - 1) {
+            auto* reduced = sum_rows(x);
+            return mean ? ggml_scale(g.ctx, reduced, 1.0f / float(dims.back()))
+                        : reduced;
+        }
+        for (int64_t axis : axes) {
+            const int a = norm_axis(axis, r);
+            if (a < 0 || a >= r) return fail_null("reduce axis out of range");
+            int64_t outer = 1, inner = 1;
+            for (int i = 0; i < a; ++i) outer *= dims[i];
+            for (int i = a + 1; i < r; ++i) inner *= dims[i];
+            x = ggml_reshape_3d(g.ctx, cont(g.ctx, x), inner, dims[a], outer);
+            x = cont(g.ctx, ggml_permute(g.ctx, x, 1, 0, 2, 3));
+            auto* reduced = sum_rows(x);
+            x = mean ? ggml_scale(g.ctx, reduced, 1.0f / float(dims[a]))
+                     : reduced;
+            dims[a] = 1;
+        }
+        return x;  // store_output restores the logical keepdims contract
     }
 
     ggml_tensor* gather(const Node& nd) {
-        // Every audited device Gather uses a scalar constant index, so it is
-        // an exact strided view along the axis plus a rank reshape.
         std::vector<int64_t> idx;
-        if (!const_ints_of(m, nd.inputs[1], &idx) || idx.size() != 1)
-            return fail_null("Gather index is not a scalar constant");
+        const bool scalar =
+                const_ints_of(m, nd.inputs[1], &idx) && idx.size() == 1;
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
-        const TensorInfo* ti = info(nd.inputs[0]);
-        const int r = (int)ti->shape.size();
-        // Logical dim a sits at ggml axis r-1-a (a folded rank-5 batch has
-        // no ggml axis; every audited device Gather is rank <= 4).
-        const int ax = norm_axis(attr_int(nd, "axis", 0), r);
-        if (r == 5 && ax == 0) return fail_null("Gather on folded batch");
-        const int d = r - 1 - ax;
-        int64_t ne[4] = {x->ne[0], x->ne[1], x->ne[2], x->ne[3]};
-        // ONNX permits negative indices (the audited export uses -1 on the
-        // unit batch axis).
-        if (idx[0] < 0) idx[0] += ne[d];
-        if (idx[0] < 0 || idx[0] >= ne[d])
+        const auto& dims = info(nd.inputs[0])->shape;
+        const int axis = norm_axis(attr_int(nd, "axis", 0), dims.size());
+        if (axis < 0 || axis >= int(dims.size()))
+            return fail_null("Gather axis out of range");
+        int64_t outer = 1, inner = 1;
+        for (int i = 0; i < axis; ++i) outer *= dims[i];
+        for (size_t i = axis + 1; i < dims.size(); ++i) inner *= dims[i];
+        if (!scalar) {
+            if (axis != 0)
+                return fail_null("non-scalar Gather requires axis zero");
+            auto* indices = get(nd.inputs[1]);
+            if (!indices) return nullptr;
+            indices = ggml_cast(g.ctx, cont(g.ctx, indices), GGML_TYPE_I32);
+            indices = ggml_reshape_1d(g.ctx, indices, ggml_nelements(indices));
+            x = ggml_reshape_2d(g.ctx, cont(g.ctx, x), inner, dims[0]);
+            return ggml_get_rows(g.ctx, x, indices);
+        }
+        if (idx[0] < 0) idx[0] += dims[axis];
+        if (idx[0] < 0 || idx[0] >= dims[axis])
             return fail_null("Gather index out of range");
-        const size_t offset = (size_t)idx[0] * x->nb[d];
-        ne[d] = 1;
-        ggml_tensor* v = ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3],
-                                      x->nb[1], x->nb[2], x->nb[3], offset);
-        return v;  // store_output() reshapes to the index-free output shape
+        x = ggml_reshape_3d(g.ctx, cont(g.ctx, x), inner, dims[axis], outer);
+        return ggml_view_3d(g.ctx, x, inner, 1, outer, x->nb[1], x->nb[2],
+                            size_t(idx[0]) * x->nb[1]);
     }
 
     ggml_tensor* slice(const Node& nd) {
@@ -701,32 +825,27 @@ struct Lower {
         if (starts.size() != axes.size() || ends.size() != axes.size() ||
             steps.size() != axes.size())
             return fail_null("Slice parameter sizes");
-        int64_t ne[4] = {x->ne[0], x->ne[1], x->ne[2], x->ne[3]};
-        size_t nb[4] = {x->nb[0], x->nb[1], x->nb[2], x->nb[3]};
-        size_t offset = 0;
+        auto dims = ti->shape;
         for (size_t k = 0; k < axes.size(); ++k) {
-            const int d = r - 1 - norm_axis(axes[k], r);
-            int64_t dim = ti->shape[norm_axis(axes[k], r)];
+            const int axis = norm_axis(axes[k], r);
+            if (axis < 0 || axis >= r)
+                return fail_null("Slice axis out of range");
+            const int64_t dim = dims[axis];
             int64_t st = starts[k] < 0 ? starts[k] + dim : starts[k];
             int64_t en = ends[k] < 0 ? ends[k] + dim : ends[k];
             st = std::max<int64_t>(0, std::min(st, dim));
             en = std::max<int64_t>(0, std::min(en, dim));
-            if (en < st) return fail_null("Slice negative range");
-            ne[d] = (en - st + steps[k] - 1) / steps[k];
-            offset += (size_t)st * x->nb[d];
-            nb[d] *= size_t(steps[k]);
+            if (en <= st) return fail_null("Slice empty or negative range");
+            int64_t outer = 1, inner = 1;
+            for (int i = 0; i < axis; ++i) outer *= dims[i];
+            for (int i = axis + 1; i < r; ++i) inner *= dims[i];
+            x = ggml_reshape_3d(g.ctx, cont(g.ctx, x), inner, dim, outer);
+            dims[axis] = (en - st + steps[k] - 1) / steps[k];
+            x = ggml_view_3d(g.ctx, x, inner, dims[axis], outer,
+                             x->nb[1] * size_t(steps[k]), x->nb[2],
+                             size_t(st) * x->nb[1]);
         }
-        if (nb[0] == x->nb[0])
-            return ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3], nb[1],
-                                nb[2], nb[3], offset);
-        // A scalar leading axis lets the public view API express a stepped
-        // innermost run without modifying tensor strides behind ggml's back.
-        if (ne[3] != 1)
-            return fail_null("stepped innermost Slice needs unit batch");
-        ggml_tensor* view = ggml_view_4d(g.ctx, x, 1, ne[0], ne[1], ne[2],
-                                         nb[0], nb[1], nb[2], offset);
-        return ggml_reshape_4d(g.ctx, ggml_cont(g.ctx, view), ne[0], ne[1],
-                               ne[2], ne[3]);
+        return x;
     }
 
     ggml_tensor* split(const Node& nd, int out_idx) {
@@ -735,7 +854,8 @@ struct Lower {
         x = cont(g.ctx, x);  // same view-layout contract as slice()
         const TensorInfo* ti = info(nd.inputs[0]);
         const int r = (int)ti->shape.size();
-        const int d = r - 1 - norm_axis(attr_int(nd, "axis", 0), r);
+        const int axis = norm_axis(attr_int(nd, "axis", 0), r);
+        if (axis < 0 || axis >= r) return fail_null("Split axis out of range");
         std::vector<int64_t> sizes;
         if (nd.inputs.size() > 1 && !nd.inputs[1].empty()) {
             if (!const_ints_of(m, nd.inputs[1], &sizes))
@@ -745,27 +865,34 @@ struct Lower {
         }
         if (sizes.empty()) {  // equal split across the outputs
             const int64_t n = (int64_t)nd.outputs.size();
-            if (x->ne[d] % n) return fail_null("Split uneven");
-            sizes.assign(n, x->ne[d] / n);
+            if (ti->shape[axis] % n) return fail_null("Split uneven");
+            sizes.assign(n, ti->shape[axis] / n);
         }
+        int64_t outer = 1, inner = 1;
+        for (int i = 0; i < axis; ++i) outer *= ti->shape[i];
+        for (int i = axis + 1; i < r; ++i) inner *= ti->shape[i];
+        x = ggml_reshape_3d(g.ctx, x, inner, ti->shape[axis], outer);
         int64_t cum = 0;
         for (int i = 0; i < out_idx; ++i) cum += sizes[i];
-        int64_t ne[4] = {x->ne[0], x->ne[1], x->ne[2], x->ne[3]};
-        ne[d] = sizes[out_idx];
-        return ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3], x->nb[1],
-                            x->nb[2], x->nb[3], (size_t)cum * x->nb[d]);
+        return ggml_view_3d(g.ctx, x, inner, sizes[out_idx], outer, x->nb[1],
+                            x->nb[2], size_t(cum) * x->nb[1]);
     }
 
     ggml_tensor* concat(const Node& nd) {
         const TensorInfo* to = info(nd.outputs[0]);
         const int r = (int)to->shape.size();
-        const int d = r - 1 - norm_axis(attr_int(nd, "axis", 0), r);
+        const int axis = norm_axis(attr_int(nd, "axis", 0), r);
+        if (axis < 0 || axis >= r) return fail_null("Concat axis out of range");
+        int64_t outer = 1, inner = 1;
+        for (int i = 0; i < axis; ++i) outer *= to->shape[i];
+        for (int i = axis + 1; i < r; ++i) inner *= to->shape[i];
         ggml_tensor* acc = nullptr;
         for (const auto& in : nd.inputs) {
             ggml_tensor* t = get(in);
             if (!t) return nullptr;
-            t = cont(g.ctx, t);
-            acc = acc ? ggml_concat(g.ctx, acc, t, d) : t;
+            t = ggml_reshape_3d(g.ctx, cont(g.ctx, t), inner,
+                                info(in)->shape[axis], outer);
+            acc = acc ? ggml_concat(g.ctx, acc, t, 1) : t;
         }
         return acc;
     }
@@ -777,19 +904,34 @@ struct Lower {
         const int r = (int)ti->shape.size();
         auto perm = attr_ints(nd, "perm");
         if ((int)perm.size() != r) return fail_null("Transpose perm rank");
-        // A rank-5 leading batch 1 is folded away by the layout contract:
-        // the permutation must keep that axis fixed, and the remaining
-        // entries re-index onto the folded rank-4 logical dims (minus 1).
-        int eff[4];
-        int er = r;
-        if (r == 5) {
-            if (perm[0] != 0)
-                return fail_null("Transpose permutes the folded batch axis");
-            for (int i = 0; i < 4; ++i) eff[i] = (int)perm[i + 1] - 1;
-            er = 4;
-        } else {
-            for (int i = 0; i < r; ++i) eff[i] = (int)perm[i];
+        if (r > 4) {
+            std::vector<int64_t> dims = ti->shape;
+            std::vector<int64_t> order(r);
+            for (int i = 0; i < r; ++i) order[i] = i;
+            for (int out = 0; out < r; ++out) {
+                auto at =
+                        std::find(order.begin() + out, order.end(), perm[out]);
+                if (at == order.end())
+                    return fail_null("invalid Transpose axes");
+                int position = int(at - order.begin());
+                while (position > out) {
+                    int64_t outer = 1, inner = 1;
+                    for (int i = 0; i < position - 1; ++i) outer *= dims[i];
+                    for (int i = position + 1; i < r; ++i) inner *= dims[i];
+                    x = ggml_reshape_4d(g.ctx, cont(g.ctx, x), inner,
+                                        dims[position], dims[position - 1],
+                                        outer);
+                    x = ggml_cont(g.ctx, ggml_permute(g.ctx, x, 0, 2, 1, 3));
+                    std::swap(dims[position], dims[position - 1]);
+                    std::swap(order[position], order[position - 1]);
+                    --position;
+                }
+            }
+            return x;
         }
+        int eff[4];
+        const int er = r;
+        for (int i = 0; i < r; ++i) eff[i] = int(perm[i]);
         // ONNX logical dim d sits at ggml axis er-1-d; output ggml axis j
         // receives input ggml axis src[j] = er-1-eff[er-1-j]. ggml_permute's
         // parameter axis_i means "old axis i moves to new axis axis_i"
@@ -814,9 +956,6 @@ struct Lower {
         std::vector<int64_t> pads;
         if (!const_ints_of(m, nd.inputs[1], &pads) || pads.size() != 8)
             return fail_null("Pad pads");
-        for (int i = 0; i < 4; ++i)
-            if (pads[i] != 0)
-                return fail_null("Pad begin padding not representable");
         if (nd.inputs.size() > 2 && !nd.inputs[2].empty()) {
             float v = 0.f;
             if (!const_scalar(m, nd.inputs[2], &v) || v != 0.f)
@@ -824,9 +963,10 @@ struct Lower {
         }
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
-        // ONNX end pads [d0..d3] map to ggml dims reversed.
-        return ggml_pad(g.ctx, x, (int)pads[7], (int)pads[6], (int)pads[5],
-                        (int)pads[4]);
+        // ONNX [begin0..3, end0..3] maps to reversed ggml dimensions.
+        return ggml_pad_ext(g.ctx, cont(g.ctx, x), (int)pads[3], (int)pads[7],
+                            (int)pads[2], (int)pads[6], (int)pads[1],
+                            (int)pads[5], (int)pads[0], (int)pads[4]);
     }
 
     ggml_tensor* clip(const Node& nd) {
@@ -839,7 +979,7 @@ struct Lower {
             return fail_null("Clip max not constant");
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
-        return ggml_clamp(g.ctx, x, lo, hi);
+        return ggml_clamp(g.ctx, cont(g.ctx, x), lo, hi);
     }
 
     /* Recognize the exact-erf GELU decomposition around each Erf node. */
@@ -858,7 +998,7 @@ struct Lower {
             float sq2 = 0.f;
             if (div.op != "Div" || div.inputs.size() != 2 ||
                 !const_scalar(m, div.inputs[1], &sq2) ||
-                std::fabs(sq2 - 1.41421356f) > 1e-4f)
+                std::fabs(sq2 - 1.41421356f) > 1e-3f)
                 return fail("Erf is not the GELU decomposition");
             const std::string x = div.inputs[0];
             // Chain: Erf -> Add(1) -> Mul(x) -> Mul(0.5), each single-use.
@@ -889,24 +1029,52 @@ struct Lower {
                 return fail("GELU Mul consumer");
             const Node& mul = m.nodes[mul_idx];
             if (mul.op != "Mul") return fail("GELU first Mul missing");
-            if (!single_consumer(mul.outputs[0], mul_idx, &fin_idx))
-                return fail("GELU final Mul consumer");
-            const Node& fin = m.nodes[fin_idx];
+            const std::string other = mul.inputs[0] == add.outputs[0]
+                                              ? mul.inputs[1]
+                                              : mul.inputs[0];
             float half = 0.f;
-            const bool x_first = mul.inputs[0] == x || mul.inputs[1] == x;
-            const Node& scale = x_first ? fin : mul;
-            const Node& product = x_first ? mul : fin;
-            if (fin.op != "Mul" ||
-                (product.inputs[0] != x && product.inputs[1] != x) ||
-                !(const_scalar(m, scale.inputs[0], &half) ||
-                  const_scalar(m, scale.inputs[1], &half)) ||
-                half != 0.5f)
-                return fail("GELU Mul(x)/Mul(0.5) chain missing");
+            if (other == x || (const_scalar(m, other, &half) && half == 0.5f)) {
+                if (!single_consumer(mul.outputs[0], mul_idx, &fin_idx))
+                    return fail("GELU final Mul consumer");
+                const Node& fin = m.nodes[fin_idx];
+                const std::string operand = fin.inputs[0] == mul.outputs[0]
+                                                    ? fin.inputs[1]
+                                                    : fin.inputs[0];
+                if (fin.op != "Mul" ||
+                    (other == x
+                             ? !const_scalar(m, operand, &half) || half != 0.5f
+                             : operand != x))
+                    return fail("GELU Mul(x)/Mul(0.5) chain missing");
+            } else {
+                // BERT exports the parallel product (x * 0.5) * (1 + erf).
+                int scale_idx = -1;
+                for (int j = seg.begin; j < mul_idx; ++j)
+                    if (!m.nodes[j].outputs.empty() &&
+                        m.nodes[j].outputs[0] == other)
+                        scale_idx = j;
+                if (scale_idx < 0) return fail("GELU half-product missing");
+                const Node& scale = m.nodes[scale_idx];
+                int consumer = -1;
+                if (scale.op != "Mul" ||
+                    (scale.inputs[0] != x && scale.inputs[1] != x) ||
+                    !const_scalar(m,
+                                  scale.inputs[0] == x ? scale.inputs[1]
+                                                       : scale.inputs[0],
+                                  &half) ||
+                    half != 0.5f ||
+                    !single_consumer(other, scale_idx, &consumer) ||
+                    consumer != mul_idx)
+                    return fail("GELU half-product differs");
+                fused_skip[scale_idx] = true;
+                fin_idx = mul_idx;
+            }
             fused_skip[div_idx] = true;
             fused_skip[i] = true;
             fused_skip[add_idx] = true;
-            fused_skip[mul_idx] = true;
-            gelu_at[fin_idx] = x;
+            if (mul_idx != fin_idx) fused_skip[mul_idx] = true;
+            // F16 exports round sqrt(2). Preserve that source constant:
+            // GELU(s*x)/s = x/2 * (1 + erf(x/source_sqrt2)).
+            gelu_at[fin_idx] = {x, 1.41421356f / sq2};
         }
         return true;
     }
@@ -915,13 +1083,39 @@ struct Lower {
         if (fused_skip.count(idx)) return true;
         auto git = gelu_at.find(idx);
         if (git != gelu_at.end()) {
-            ggml_tensor* x = get(git->second);
+            ggml_tensor* x = get(git->second.first);
             if (!x) return false;
-            return store_output(nd, ggml_gelu_erf(g.ctx, x)) != nullptr;
+            x = cont(g.ctx, x);
+            const float scale = git->second.second;
+            if (scale != 1.f) x = ggml_scale(g.ctx, x, scale);
+            x = ggml_gelu_erf(g.ctx, x);
+            if (scale != 1.f) x = ggml_scale(g.ctx, x, 1.f / scale);
+            return store_output(nd, x) != nullptr;
         }
         const std::string& op = nd.op;
         ggml_tensor* out = nullptr;
-        if (op == "Add")
+        if (op == "Identity")
+            out = get(nd.inputs[0]);
+        else if (op == "Cast") {
+            auto* x = get(nd.inputs[0]);
+            const auto to = attr_int(nd, "to", 1);
+            if (to == 1 || to == 10 || to == 6 || to == 7)
+                out = (to == 6 || to == 7)
+                              ? ggml_cast(g.ctx, cont(g.ctx, x), GGML_TYPE_I32)
+                              : ggml_cast(g.ctx, cont(g.ctx, x),
+                                          to == 10 ? GGML_TYPE_F16
+                                                   : GGML_TYPE_F32);
+            else
+                return fail("unsupported device Cast dtype");
+        } else if (op == "Equal") {
+            auto* delta = binop(nd, 1);
+            out = ggml_scale_bias(
+                    g.ctx, ggml_step(g.ctx, ggml_abs(g.ctx, delta)), -1.f, 1.f);
+        } else if (op == "Not") {
+            auto* x = cont(g.ctx, get(nd.inputs[0]));
+            out = ggml_scale_bias(g.ctx, ggml_step(g.ctx, ggml_abs(g.ctx, x)),
+                                  -1.f, 1.f);
+        } else if (op == "Add")
             out = binop(nd, 0);
         else if (op == "Sub")
             out = binop(nd, 1);
@@ -929,7 +1123,22 @@ struct Lower {
             out = binop(nd, 2);
         else if (op == "Div")
             out = binop(nd, 3);
-        else if (op == "Conv")
+        else if (op == "HardSigmoid") {
+            auto* x = cont(g.ctx, get(nd.inputs[0]));
+            out = ggml_clamp(
+                    g.ctx,
+                    ggml_scale_bias(g.ctx, x, attr_float(nd, "alpha", 0.2f),
+                                    attr_float(nd, "beta", 0.5f)),
+                    0.f, 1.f);
+        } else if (op == "GlobalAveragePool") {
+            auto* x = cont(g.ctx, get(nd.inputs[0]));
+            const int64_t spatial = x->ne[0] * x->ne[1];
+            out = ggml_scale(
+                    g.ctx,
+                    ggml_sum_rows(g.ctx, ggml_reshape_2d(g.ctx, x, spatial,
+                                                         x->ne[2] * x->ne[3])),
+                    1.0f / float(spatial));
+        } else if (op == "Conv")
             out = conv(nd);
         else if (op == "ConvTranspose")
             out = conv_transpose(nd);
@@ -982,17 +1191,25 @@ struct Lower {
         else if (op == "Expand" || op == "Tile") {
             auto* input = get(nd.inputs[0]);
             const auto* output = info(nd.outputs[0]);
-            int64_t ne[4];
-            if (!input || !output || !shape_ne(output->shape, ne, &err))
-                return false;
-            for (int i = 0; i < 4; ++i) {
-                if (ne[i] <= 0 || ne[i] % input->ne[i] != 0)
-                    return fail("repetition requires whole input axes");
-                if (op == "Expand" && input->ne[i] != 1 &&
-                    input->ne[i] != ne[i])
-                    return fail("Expand requires unit-axis broadcasting");
+            if (!input || !output) return false;
+            auto dims = info(nd.inputs[0])->shape;
+            dims.insert(dims.begin(), output->shape.size() - dims.size(), 1);
+            for (size_t axis = 0; axis < dims.size(); ++axis) {
+                const int64_t target = output->shape[axis];
+                if (dims[axis] == target) continue;
+                if (dims[axis] <= 0 || target % dims[axis] != 0 ||
+                    (op == "Expand" && dims[axis] != 1))
+                    return fail("repetition requires compatible input axes");
+                int64_t outer = 1, inner = 1;
+                for (size_t i = 0; i < axis; ++i) outer *= dims[i];
+                for (size_t i = axis + 1; i < dims.size(); ++i)
+                    inner *= dims[i];
+                input = ggml_reshape_3d(g.ctx, cont(g.ctx, input), inner,
+                                        dims[axis], outer);
+                input = ggml_repeat_4d(g.ctx, input, inner, target, outer, 1);
+                dims[axis] = target;
             }
-            out = repeat_to(g.ctx, input, ne);
+            out = input;
         } else if (op == "Clip")
             out = clip(nd);
         else if (op == "Reshape" || op == "Squeeze" || op == "Unsqueeze" ||
@@ -1000,29 +1217,38 @@ struct Lower {
             // store_output() reshapes to the output shape.
             out = get(nd.inputs[0]);
         else if (op == "Relu")
-            out = ggml_relu(g.ctx, get(nd.inputs[0]));
+            out = ggml_relu(g.ctx, cont(g.ctx, get(nd.inputs[0])));
+        else if (op == "Exp")
+            out = ggml_exp(g.ctx, cont(g.ctx, get(nd.inputs[0])));
+        else if (op == "Abs")
+            out = ggml_abs(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Neg")
-            out = ggml_neg(g.ctx, get(nd.inputs[0]));
+            out = ggml_neg(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Cos")
             out = ggml_cos(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Sin")
             out = ggml_sin(g.ctx, cont(g.ctx, get(nd.inputs[0])));
-        else if (op == "Sigmoid")
+        else if (op == "Tan") {
+            auto* x = cont(g.ctx, get(nd.inputs[0]));
+            out = ggml_div(g.ctx, ggml_sin(g.ctx, x), ggml_cos(g.ctx, x));
+        } else if (op == "Sigmoid")
             // A Transpose may leave the innermost row strided.
             out = ggml_sigmoid(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Log")
-            out = ggml_log(g.ctx, get(nd.inputs[0]));
+            out = ggml_log(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Sqrt")
-            out = ggml_sqrt(g.ctx, get(nd.inputs[0]));
+            out = ggml_sqrt(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Pow") {
             float exponent = 0.f;
-            if (!const_scalar(m, nd.inputs[1], &exponent) || exponent != 2.f)
+            if (!const_scalar(m, nd.inputs[1], &exponent) ||
+                (exponent != 2.f && exponent != 0.5f))
                 return fail("unsupported Pow exponent");
-            out = ggml_sqr(g.ctx, get(nd.inputs[0]));
+            auto* x = cont(g.ctx, get(nd.inputs[0]));
+            out = exponent == 2.f ? ggml_sqr(g.ctx, x) : ggml_sqrt(g.ctx, x);
         } else if (op == "Floor")
-            out = ggml_floor(g.ctx, get(nd.inputs[0]));
+            out = ggml_floor(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Ceil")
-            out = ggml_ceil(g.ctx, get(nd.inputs[0]));
+            out = ggml_ceil(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else
             return fail("unsupported device op " + op + " at " + nd.name);
         if (!out)

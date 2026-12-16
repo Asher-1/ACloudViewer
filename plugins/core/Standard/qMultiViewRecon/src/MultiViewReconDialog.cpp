@@ -556,6 +556,8 @@ void MultiViewReconDialog::populatePanels() {
                                 .arg(example.stride),
                         QString::fromLatin1(example.file));
             }
+            panel.exampleCombo->setCurrentIndex(panel.exampleCombo->findData(
+                    QStringLiteral("figure_skating.mp4")));
             auto* exampleRow = new QWidget(panel.page);
             auto* exampleLayout = new QHBoxLayout(exampleRow);
             exampleLayout->setContentsMargins(0, 0, 0, 0);
@@ -570,6 +572,13 @@ void MultiViewReconDialog::populatePanels() {
                        "frame 0, 150 frames. Click Run to reconstruct."));
             exampleLayout->addWidget(exampleBtn);
             form->addRow(tr("Official example:"), exampleRow);
+
+            auto* importScene =
+                    new QPushButton(tr("Import scene ZIP..."), panel.page);
+            importScene->setObjectName(QStringLiteral("mapPi4ImportScene"));
+            form->addRow(QString(), importScene);
+            connect(importScene, &QPushButton::clicked, this,
+                    &MultiViewReconDialog::pi4SceneImportRequested);
 
             // One-click Pi4 chrome switch: lives HERE (the control surface),
             // never on the render window - a persistent button there would

@@ -70,13 +70,21 @@ std::vector<std::pair<double, Eigen::Matrix4d>> LoadTUMTrajectory(
 
 }  // namespace
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() +
-                "doppler-icp-data/carla-town05-curved-walls.zip",
-        "73a9828fb7790481168124c02398ee01"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "doppler-icp-data/carla-town05-curved-walls.zip",
+            "73a9828fb7790481168124c02398ee01"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 DemoDopplerICPSequence::DemoDopplerICPSequence(const std::string& data_root)
-    : DownloadDataset("DemoDopplerICPSequence", data_descriptor, data_root) {
+    : DownloadDataset(
+              "DemoDopplerICPSequence", GetDataDescriptor(), data_root) {
     for (int i = 1; i <= 100; ++i) {
         std::stringstream ss;
         ss << std::setw(5) << std::setfill('0') << i;

@@ -57,7 +57,7 @@ uniform tier the table GT gate measures).
 ## Accuracy & performance evidence
 
 - Table GT gate: cropped-page TEDS/TEDS-S against the PaddleX reference
-  (`core/AICore/scripts/validate_all.py`, table task rows in
+  (`benchmarks/aicore/gates/validate_all.py`, table task rows in
   `validation_manifest.json`); the cell-join A/B is documented in
   `core/AICore/src/tasks/table/README.md`.
 - Sample-data showcase matrix (every recipe measured with `bench_ocr` /

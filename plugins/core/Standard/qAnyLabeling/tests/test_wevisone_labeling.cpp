@@ -216,7 +216,8 @@ TEST(WeVisOnePanel, WidgetMembershipFollowsTheUpstreamMetaWidgets) {
     // mask_fineness_slider: SAM 3, RF-DETR segmentation and the remote
     // server only (YOLOE declares neither slider nor contour refinement).
     for (const char* task :
-         {"sam3-pvs", "rfdetr-segment", "remote-server", "wevisone-matting"})
+         {"sam3-pvs", "grounding-sam", "grounding-sam2", "rfdetr-segment",
+          "remote-server", "wevisone-matting"})
         EXPECT_TRUE(annotationHasMaskFineness(QString::fromLatin1(task)))
                 << task;
     for (const char* task :

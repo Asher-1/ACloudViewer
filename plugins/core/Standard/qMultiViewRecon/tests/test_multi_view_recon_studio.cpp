@@ -359,7 +359,7 @@ TEST(MultiViewReconSceneStudioTest, BudgetSliderCapsSeededSample) {
     delete group;
 }
 
-// Overlay offscreen smoke: panels are native children of the host, the
+// Overlay offscreen smoke: panels are children of the host, the
 // geometry syncs on host resize, detach hides them (no GL assertions).
 TEST(MultiViewReconSceneStudioTest, OverlayGeometrySmoke) {
     NiceMock<MainAppInterfaceMock> app;
@@ -390,7 +390,7 @@ TEST(MultiViewReconSceneStudioTest, OverlayGeometrySmoke) {
     ASSERT_EQ(panels.size(), 3);
     for (QFrame* panel : panels) {
         EXPECT_TRUE(panel->isVisible());
-        EXPECT_TRUE(panel->testAttribute(Qt::WA_NativeWindow));
+        EXPECT_EQ(panel->parentWidget(), &host);
     }
     // Bottom timeline spans the host width minus margins.
     QFrame* timeline = nullptr;
@@ -993,7 +993,7 @@ TEST(MultiViewReconSceneStudioTest, RenderBudgetPresentationAndSingleStream) {
 }
 
 // Ownership: the overlay controller is a child of the studio (its lifetime
-// owner) while the panels are native children of the GL host; destroying
+// owner) while the panels are children of the GL host; destroying
 // the overlay must remove every panel from the host so studio teardown /
 // one-click chrome off leaves no dangling chrome behind.
 TEST(MultiViewReconSceneStudioTest, OverlayTeardownRemovesHostPanels) {
@@ -1027,7 +1027,7 @@ TEST(MultiViewReconSceneStudioTest, OverlayTeardownRemovesHostPanels) {
 }
 
 // The 3D view host can die while the studio lives (closing a view window):
-// its native panel children die with it, so re-hosting onto the next view
+// its panel children die with it, so re-hosting onto the next view
 // must REBUILD the chrome instead of reparenting dangling panels.
 TEST(MultiViewReconSceneStudioTest, OverlayRebuildsChromeAfterHostDies) {
     NiceMock<MainAppInterfaceMock> app;

@@ -19,6 +19,7 @@
 #include <QKeyEvent>
 #include <QLineF>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
@@ -979,7 +980,7 @@ void AnnotationCanvas::setGridOptions(bool enabled,
                                       int opacity,
                                       bool labels) {
     m_gridEnabled = enabled;
-    m_gridSize = std::max(10, size);
+    m_gridSize = std::clamp(size, 5, 1000);
     m_gridColor = QColor(color);
     if (!m_gridColor.isValid()) m_gridColor = Qt::white;
     m_gridOpacity = std::clamp(opacity, 0, 100);
@@ -1476,6 +1477,7 @@ void AnnotationCanvas::setTool(const QString& type) {
     clearMagicWand();
     m_promptBoxDragging = false;
     m_tool = type;
+    if (!type.startsWith(QStringLiteral("sam_"))) setAutoDecode(false);
     // Upstream set_editing leaves brush polygon mode with the edit tool.
     if (type == QStringLiteral("edit")) setBrushPolygonMode(false);
     emit toolChanged();
@@ -1494,13 +1496,49 @@ AnnotationPrompt AnnotationCanvas::prompt() const {
         else if (positive) {
             result.box = QRectF(mark.points[0], mark.points[2]).normalized();
             result.useBox = true;
+            result.exemplarBoxes.append(result.box);
         }
     }
     result.label = m_label.isEmpty() ? tr("object") : m_label;
     return result;
 }
 
+void AnnotationCanvas::setAutoDecode(bool enabled) {
+    if (m_autoDecode == enabled) return;
+    m_autoDecode = enabled;
+    if (!m_autoDecodeTimer) {
+        m_autoDecodeTimer = new QTimer(this);
+        m_autoDecodeTimer->setSingleShot(true);
+        m_autoDecodeTimer->setInterval(100);
+        connect(m_autoDecodeTimer, &QTimer::timeout, this, [this] {
+            if (!m_autoDecode || m_promptMarks.isEmpty() ||
+                (m_tool != QLatin1String("sam_point") &&
+                 m_tool != QLatin1String("sam_negative_point")))
+                return;
+            // Keep the latest pointer position while the worker completes.
+            // Do not invalidate every result during a continuous mouse move.
+            if (m_promptInferenceRunning) {
+                m_autoDecodeTimer->start();
+                return;
+            }
+            if (m_promptMarks.size() >= 42) m_promptMarks.removeFirst();
+            AnnotationShape mark;
+            mark.type = QStringLiteral("point");
+            mark.label = m_tool == QLatin1String("sam_point")
+                                 ? QStringLiteral("AUTOLABEL_ADD")
+                                 : QStringLiteral("AUTOLABEL_REMOVE");
+            mark.points = {m_autoDecodePosition};
+            m_promptMarks.append(mark);
+            emit promptChanged();
+            update();
+        });
+    }
+    if (!enabled) m_autoDecodeTimer->stop();
+    emit autoDecodeChanged(enabled);
+}
+
 void AnnotationCanvas::clearPrompt() {
+    setAutoDecode(false);
     m_promptMarks.clear();
     m_promptBoxDragging = false;
     emit promptChanged();
@@ -2376,12 +2414,13 @@ void AnnotationCanvas::paintBitmapShapes(QPainter& painter) const {
     painter.restore();
 }
 
-void AnnotationCanvas::paintEvent(QPaintEvent*) {
+void AnnotationCanvas::paintEvent(QPaintEvent* event) {
     QPainter painter(this);
     painter.fillRect(rect(), palette().color(QPalette::Window));
     if (m_image.isNull()) return;
     updateTransform();
     painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(m_origin, QSizeF(m_image.width() * m_scale,
                                               m_image.height() * m_scale)),
                       m_displayImage.isNull() ? m_image : m_displayImage);
@@ -2410,40 +2449,6 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
     painter.save();
     painter.translate(m_origin);
     painter.scale(m_scale, m_scale);
-    if (m_gridEnabled) {
-        // Fixed-size image-space grid (upstream canvas grid): draw only the
-        // visible cells and label cell coordinates once cells are large
-        // enough to carry text.
-        painter.save();
-        QColor grid = m_gridColor;
-        grid.setAlphaF(m_gridOpacity / 100.0);
-        painter.setPen(QPen(grid, 0));
-        painter.setBrush(Qt::NoBrush);
-        const QRectF view =
-                painter.transform().inverted().mapRect(QRectF(rect()));
-        const int size = m_gridSize;
-        const int width = m_image.width();
-        const int height = m_image.height();
-        for (int x = std::max(0, int(view.left()) / size * size);
-             x <= std::min(width, int(view.right()) + 1); x += size)
-            painter.drawLine(QPointF(x, 0), QPointF(x, height));
-        for (int y = std::max(0, int(view.top()) / size * size);
-             y <= std::min(height, int(view.bottom()) + 1); y += size)
-            painter.drawLine(QPointF(0, y), QPointF(width, y));
-        if (m_gridLabels && size * m_scale >= 24) {
-            QFont labelFont = painter.font();
-            labelFont.setPointSizeF(std::max(7.0, 10.0));
-            painter.setFont(labelFont);
-            painter.setPen(QPen(grid, 0));
-            for (int x = std::max(0, int(view.left()) / size * size);
-                 x <= std::min(width, int(view.right()) + 1); x += size)
-                for (int y = std::max(0, int(view.top()) / size * size);
-                     y <= std::min(height, int(view.bottom()) + 1); y += size)
-                    painter.drawText(QPointF(x + 2, y + 12),
-                                     QStringLiteral("%1,%2").arg(x).arg(y));
-        }
-        painter.restore();
-    }
     // The opacity slider adjusts annotation fills only (upstream fill
     // opacity); strokes and UI overlays stay fully opaque. Fill passes set
     // the opacity explicitly below.
@@ -2477,6 +2482,54 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
             drawGeometryMask(painter, shape, paintColor(shape, selected),
                              m_shapeLineWidth / m_scale, m_maskOpacity,
                              !(m_dragging && selected));
+        }
+        painter.restore();
+    }
+    if (m_gridEnabled) {
+        painter.save();
+        QColor grid = m_gridColor;
+        grid.setAlphaF(m_gridOpacity / 100.0);
+        painter.setPen(QPen(grid, 2.0 / m_scale));
+        painter.setBrush(Qt::NoBrush);
+        const int size = m_gridSize;
+        const int width = int(std::ceil(double(m_image.width()) / size)) * size;
+        const int height =
+                int(std::ceil(double(m_image.height()) / size)) * size;
+        const QRectF view =
+                painter.transform()
+                        .inverted()
+                        .mapRect(QRectF(event->rect()))
+                        .intersected(QRectF(0, 0, width + 1, height + 1));
+        for (int x = std::max(0, int(std::floor(view.left() / size))) * size;
+             x <= std::min(width, int(view.right())); x += size)
+            painter.drawLine(QPointF(x, 0), QPointF(x, height));
+        for (int y = std::max(0, int(std::floor(view.top() / size))) * size;
+             y <= std::min(height, int(view.bottom())); y += size)
+            painter.drawLine(QPointF(0, y), QPointF(width, y));
+        if (m_gridLabels && size * m_scale >= 24) {
+            QFont labelFont = painter.font();
+            labelFont.setPixelSize(
+                    std::max(1, int(std::nearbyint(12 / m_scale))));
+            painter.setFont(labelFont);
+            const double margin = 4 / m_scale;
+            for (int row = std::max(0, int(std::floor(view.top() / size)));
+                 row < std::min(height / size,
+                                int(std::floor(view.bottom() / size)) + 1);
+                 ++row) {
+                for (int col = std::max(0, int(std::floor(view.left() / size)));
+                     col < std::min(width / size,
+                                    int(std::floor(view.right() / size)) + 1);
+                     ++col) {
+                    QString letters;
+                    for (int index = col + 1; index; index = (index - 1) / 26)
+                        letters.prepend(QChar('A' + (index - 1) % 26));
+                    painter.drawText(
+                            QRectF(col * size + margin, row * size + margin,
+                                   size - margin, size - margin),
+                            Qt::AlignTop | Qt::AlignLeft,
+                            letters + QString::number(row + 1));
+                }
+            }
         }
         painter.restore();
     }
@@ -3780,6 +3833,18 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent* event) {
 
 void AnnotationCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (m_image.isNull()) return;
+    if (m_autoDecode && !m_promptMarks.isEmpty() &&
+        (m_tool == QLatin1String("sam_point") ||
+         m_tool == QLatin1String("sam_negative_point"))) {
+        const QPointF pos = toImage(qtCompatMouseEventPos(event));
+        if (QRectF(QPointF(), m_image.size()).contains(pos) &&
+            m_promptMarks.constLast().type == QLatin1String("point") &&
+            QLineF(m_promptMarks.constLast().points.first(), pos).length() >=
+                    5) {
+            m_autoDecodePosition = pos;
+            if (!m_autoDecodeTimer->isActive()) m_autoDecodeTimer->start();
+        }
+    }
     if (event->buttons() & Qt::RightButton) {
         // An armed right drag pans (source mouseMoveEvent). Ctrl+right is not
         // armed and moves the shadow copies; brush, magic wand and drawing
@@ -4405,8 +4470,13 @@ void AnnotationCanvas::keyPressEvent(QKeyEvent* event) {
             clearMagicWand();
         else if (m_tool.startsWith(QStringLiteral("sam_")))
             clearPrompt();
-        else
+        else if (!m_brushEditing) {
+            finishKeyboardEdit();
+            m_hoverVertex = m_hoverShape = -1;
+            emit vertexHovered(false);
+            setSelectedShapes({});
             setTool(QStringLiteral("edit"));
+        }
         event->accept();
         return;
     }

@@ -9,10 +9,13 @@
 from pathlib import Path
 
 import cloudViewer as cv
+import numpy as np
 
 if __package__ in (None, ""):
+    from geometry_visualization import export_sibr_cameras
     from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
+    from .geometry_visualization import export_sibr_cameras
     from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
@@ -104,9 +107,21 @@ def main(argv=None):
                       renders=renders,
                       height=prediction.height,
                       width=prediction.width)
-        directory = show_result(args, recipe, result, paths, images)
-        if directory is not None:
-            session.export_ply(str(directory / "gaussians.ply"))
+
+        def export(directory):
+            stem = Path(paths[0]).stem
+            session.export_ply(str(directory / f'{stem}_3dgs.ply'))
+            cameras = np.asarray(prediction.cam2world)
+            if not cameras.size:
+                cameras = np.linalg.inv(np.asarray(prediction.w2c))
+            (directory / f'{stem}_cameras.json').write_text(
+                session.export_cameras_json(), encoding='utf-8')
+            session.export_cameras_npz(str(directory / f'{stem}_cameras.npz'))
+            export_sibr_cameras(directory / f'{stem}_sibr_cameras.json',
+                                cameras, prediction.intrinsics,
+                                prediction.width, prediction.height, paths)
+
+        show_result(args, recipe, result, paths, images, export=export)
     return 0
 
 

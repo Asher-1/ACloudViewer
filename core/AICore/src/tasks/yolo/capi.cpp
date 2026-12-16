@@ -128,6 +128,7 @@ struct aicore_yolo_options {
     // per box; empty = text/vocabulary path. See
     // aicore_yolo_options_set_visual_prompts.
     std::vector<float> visual_boxes;
+    std::vector<int32_t> visual_classes;
     aicore_yolo_attention_accumulation attention_accumulation =
             AICORE_YOLO_ATTENTION_UPSTREAM;
 };
@@ -183,12 +184,9 @@ using aicore::capi::json_escape;
 
 namespace {
 
-// Process-level cache for open-vocabulary text encodings. Text encoding is
-// a pure function of (text-model GGUF, class list), and the cached embedding
-// also sidesteps an in-process re-encoding defect (the second
-// clip/mobileclip session in one process currently produces a different
-// embedding; under investigation — see test_yolo_world_optrace). Key:
-// text-model path + '\x1f' + joined class names.
+// Process-level cache for open-vocabulary text encodings. Keep physical
+// backends separate so a GPU session cannot reuse an embedding computed on
+// another device. Key: text-model path + backend + ordered class names.
 struct TextEmbedCacheEntry {
     std::vector<float> embed;
     int nc = 0;
@@ -203,25 +201,24 @@ void clear_text_embed_cache() {
     g_text_embed_cache.clear();
 }
 
-// Probe a text-encoder GGUF for the mclip architecture and its projection
-// target space (KVs "mclip.arch" / "mclip.target_space", written by
-// core/AICore/src/tasks/yolo/tools/convert_mclip_gguf.py). Header-only read, no
-// tensor data mapped. Returns "" when the file is not an mclip bridge;
-// otherwise the target space id ("clipb32" = OpenAI CLIP ViT-B/32 for World,
-// "mobileclip2b" = MobileCLIP2-B for YOLOE). Older bridge files without the key
-// default to "clipb32".
-std::string text_gguf_target_space(const std::string& path) {
+// Header-only text-space check. Original MobileCLIP-B and MobileCLIP2-B
+// have the same topology but distinct learned embedding spaces.
+std::string text_gguf_target_space(const std::string& path, bool* bridge) {
+    *bridge = false;
     // ctx=nullptr: header/metadata read only, no tensor mapping.
     gguf_context* g = ggml_common::open_gguf_file(path, /*no_alloc=*/true,
                                                   nullptr, "yolo");
     if (!g) return "";
-    const int arch = gguf_find_key(g, "mclip.arch");
-    if (arch < 0) {
+    *bridge = gguf_find_key(g, "mclip.arch") >= 0;
+    const bool mobileclip = gguf_find_key(g, "mobileclip.embed_dim") >= 0;
+    if (!*bridge && !mobileclip) {
         gguf_free(g);
         return "";
     }
-    std::string space = "clipb32";
-    const int kid = gguf_find_key(g, "mclip.target_space");
+    // Published legacy text files predate the explicit target-space key.
+    std::string space = *bridge ? "clipb32" : "mobileclip2b";
+    const int kid = gguf_find_key(
+            g, *bridge ? "mclip.target_space" : "mobileclip.target_space");
     if (kid >= 0 && gguf_get_kv_type(g, kid) == GGUF_TYPE_STRING) {
         const char* v = gguf_get_val_str(g, kid);
         if (v && v[0]) space = v;
@@ -249,9 +246,23 @@ bool encode_open_vocab_classes(aicore_yolo_ctx* ctx,
     }
     const int nc = s->world_nc;
     const size_t dim = 512;  // CLIP / MobileCLIP / M-CLIP embedding dim
+    const bool yoloe = !s->model.meta.text_model.empty();
+    const std::string target = !yoloe ? "clipb32"
+                               : s->model.meta.text_model == "mobileclip:blt"
+                                       ? "mobileclipb"
+                                       : "mobileclip2b";
+    bool mclip = false;
+    const std::string text_target =
+            text_gguf_target_space(opts->text_model_path, &mclip);
+    if (!text_target.empty() && text_target != target) {
+        ctx->last_error = "text encoder target space " + text_target +
+                          " differs from detector target space " + target;
+        return false;
+    }
 
     // Cache lookup (pure-function memoization; see the comment above).
-    std::string cache_key = opts->text_model_path + '\x1f';
+    std::string cache_key = opts->text_model_path + '\x1f' +
+                            s->backend.device_name + '\x1f' + target + '\x1f';
     for (const std::string& c : ctx->class_names_override) {
         cache_key += c;
         cache_key += '\x1f';
@@ -269,26 +280,7 @@ bool encode_open_vocab_classes(aicore_yolo_ctx* ctx,
     }
 
     std::vector<float> embed((size_t)nc * dim, 0.0f);
-    const bool yoloe = !s->model.meta.text_model.empty();
-    const std::string mclip_target =
-            text_gguf_target_space(opts->text_model_path);
-    const bool mclip = !mclip_target.empty();
     if (mclip) {
-        // Space gate: the bridge GGUF declares which text space its
-        // projection lands in ("clipb32" for World, "mobileclip2b" for
-        // YOLOE) — the detector head consumes that space and nothing else.
-        const bool compatible = yoloe ? (mclip_target == "mobileclip2b")
-                                      : (mclip_target == "clipb32");
-        if (!compatible) {
-            ctx->last_error =
-                    yoloe ? "YOLOE detectors require a text tower projecting "
-                            "into the MobileCLIP2-B space (mclip.target_space="
-                            "mobileclip2b)"
-                          : "YOLO-World detectors require a text tower "
-                            "projecting into the CLIP ViT-B/32 space "
-                            "(mclip.target_space=clipb32)";
-            return false;
-        }
         // Multilingual bridge: DistilBERT tower projected into the detector's
         // text space — the head consumes it unchanged.
         mclip::TextSession* ms =
@@ -310,8 +302,8 @@ bool encode_open_vocab_classes(aicore_yolo_ctx* ctx,
         }
         mclip::text_free_session(ms);
     } else if (yoloe) {
-        mobileclip::Session* ms =
-                mobileclip::create_session(opts->text_model_path, ctx->threads);
+        mobileclip::Session* ms = mobileclip::create_session(
+                opts->text_model_path, ctx->threads, s->backend.device_name);
         if (ms == nullptr) {
             ctx->last_error = "failed to load MobileCLIP text model: " +
                               opts->text_model_path;
@@ -476,7 +468,8 @@ AICORE_CAPI int aicore_yolo_options_set_mask_policy(
         aicore_yolo_options* opts, aicore_yolo_mask_policy policy) {
     if (!opts || (policy != AICORE_YOLO_MASK_NEAREST &&
                   policy != AICORE_YOLO_MASK_BILINEAR_LOGITS &&
-                  policy != AICORE_YOLO_MASK_BILINEAR_PROBABILITIES))
+                  policy != AICORE_YOLO_MASK_BILINEAR_PROBABILITIES &&
+                  policy != AICORE_YOLO_MASK_ULTRALYTICS))
         return -1;
     opts->mask_policy = policy;
     return 0;
@@ -555,6 +548,7 @@ AICORE_CAPI void aicore_yolo_options_set_visual_prompts(
         aicore_yolo_options* opts, const float* boxes_xyxy, int32_t count) {
     if (opts == nullptr) return;
     opts->visual_boxes.clear();
+    opts->visual_classes.clear();
     if (boxes_xyxy == nullptr || count <= 0) return;
     const int32_t n = std::min(count, kMaxVisualPrompts);
     for (int32_t i = 0; i < n; ++i) {
@@ -576,6 +570,30 @@ AICORE_CAPI void aicore_yolo_options_set_visual_prompts(
 AICORE_CAPI int32_t
 aicore_yolo_options_get_visual_prompt_count(const aicore_yolo_options* opts) {
     return opts != nullptr ? (int32_t)(opts->visual_boxes.size() / 4) : 0;
+}
+
+AICORE_CAPI int aicore_yolo_options_set_visual_prompt_classes(
+        aicore_yolo_options* opts, const int32_t* classes, int32_t count) {
+    if (opts == nullptr) return 0;
+    if (classes == nullptr && count == 0) {
+        opts->visual_classes.clear();
+        return 1;
+    }
+    if (classes == nullptr || count <= 0 ||
+        size_t(count) != opts->visual_boxes.size() / 4)
+        return 0;
+    std::vector<bool> seen(size_t(count), false);
+    int32_t last = 0;
+    for (int32_t i = 0; i < count; ++i) {
+        if (classes[i] < 0 || classes[i] >= count) return 0;
+        seen[size_t(classes[i])] = true;
+        last = std::max(last, classes[i]);
+    }
+    if (std::find(seen.begin(), seen.begin() + last + 1, false) !=
+        seen.begin() + last + 1)
+        return 0;
+    opts->visual_classes.assign(classes, classes + count);
+    return 1;
 }
 
 AICORE_CAPI int aicore_yolo_gguf_has_savpe(const char* gguf_path) {
@@ -642,7 +660,7 @@ AICORE_CAPI aicore_yolo_ctx* aicore_yolo_load_opts(
             if (!opts->classes.empty())
                 sopts.world_nc = (int)opts->classes.size();
             // Visual prompts take precedence over a class list: the head's
-            // cls_pe comes from the savpe encoder, nc = prompt count.
+            // cls_pe comes from the savpe encoder, nc = visual class count.
             if (!opts->visual_boxes.empty()) {
                 // Pre-flight the SAVPE KV only when the file actually opens:
                 // a missing/unresolvable path used to fail the header probe
@@ -661,6 +679,12 @@ AICORE_CAPI aicore_yolo_ctx* aicore_yolo_load_opts(
                 }
                 sopts.visual_count = (int)(opts->visual_boxes.size() / 4);
                 sopts.visual_boxes = opts->visual_boxes;
+                sopts.visual_classes = opts->visual_classes;
+                if (!sopts.visual_classes.empty())
+                    sopts.visual_count =
+                            *std::max_element(sopts.visual_classes.begin(),
+                                              sopts.visual_classes.end()) +
+                            1;
             }
         } else {
             sopts.threads = ctx->threads;
@@ -951,7 +975,7 @@ char* run_detect(aicore_yolo_ctx* ctx,
         }
         std::vector<float> raw;
         int no = 0, na = 0;
-        if (!yolo::session_read_output(s, raw, no, na)) {
+        if (!yolo::session_read_output(s, raw, no, na, ctx->conf_thres)) {
             ctx->last_error = "output readback failed";
             return nullptr;
         }
@@ -1157,7 +1181,7 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
         }
         std::vector<float> raw;
         int no = 0, na = 0;
-        if (!yolo::session_read_output(s, raw, no, na)) {
+        if (!yolo::session_read_output(s, raw, no, na, ctx->conf_thres)) {
             ctx->last_error = "output readback failed";
             return nullptr;
         }
@@ -1231,7 +1255,7 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         }
         std::vector<float> raw;
         int no = 0, na = 0;
-        if (!yolo::session_read_output(s, raw, no, na)) {
+        if (!yolo::session_read_output(s, raw, no, na, ctx->conf_thres)) {
             ctx->last_error = "output readback failed";
             return nullptr;
         }
@@ -1815,7 +1839,7 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         // Read detect output
         std::vector<float> raw;
         int no = 0, na = 0;
-        if (!yolo::session_read_output(s, raw, no, na)) {
+        if (!yolo::session_read_output(s, raw, no, na, ctx->conf_thres)) {
             ctx->last_error = "output readback failed";
             return nullptr;
         }
@@ -1848,7 +1872,8 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         // Keep only the cropped canvas windows needed by annotation callers.
         // Existing consumers retain their source-image mask contract.
         std::vector<yolo::SegMask> canvas_masks;
-        if (ctx->mask_policy == AICORE_YOLO_MASK_BILINEAR_PROBABILITIES)
+        if (ctx->mask_policy == AICORE_YOLO_MASK_BILINEAR_PROBABILITIES ||
+            ctx->mask_policy == AICORE_YOLO_MASK_ULTRALYTICS)
             canvas_masks = masks;
 
         // Unscale boxes to original image coordinates (clipped to the
@@ -1860,7 +1885,7 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         // the source image (canvas dims differ from source dims, and the
         // window origins are lost across the C API). Full-size source masks
         // make the typed result directly drawable at 1:1 with the boxes.
-        yolo::unscale_masks(masks, info, width, height);
+        yolo::unscale_masks(masks, info, width, height, ctx->mask_policy);
         compute_obj_feats(ctx, dets);
 
         auto* res = new (std::nothrow) aicore_yolo_segment_result();

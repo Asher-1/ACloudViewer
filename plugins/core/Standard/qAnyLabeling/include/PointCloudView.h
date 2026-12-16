@@ -9,9 +9,11 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QCursor>
 #include <QEvent>
 #include <QHash>
 #include <QImage>
+#include <QLabel>
 #include <QLineF>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
@@ -120,6 +122,12 @@ public:
     using ColorMode = PointCloudColorMode;
 
     explicit PointCloudView(QWidget* parent = nullptr) : QOpenGLWidget(parent) {
+        m_emptyOverlay.setText(PointCloudWindow::tr(
+                "Open a BIN, PLY, or PCD point cloud to begin."));
+        m_emptyOverlay.setAlignment(Qt::AlignCenter);
+        m_emptyOverlay.setStyleSheet(
+                "color: #cbd2df; background: transparent;");
+        m_emptyOverlay.setAttribute(Qt::WA_TransparentForMouseEvents);
         // The live upstream window uses CuboidViewport even for segmentation.
         m_camera.perspective = true;
         m_camera.minimumScale = m_camera.perspectiveMinimumScale();
@@ -189,6 +197,9 @@ public:
         setCursor(value ? Qt::CrossCursor : Qt::ArrowCursor);
         update();
         if (hadPreview && onCreationPreviewChanged) onCreationPreviewChanged();
+    }
+    void initializeCreationPreview() {
+        updateCreationPreview(mapFromGlobal(QCursor::pos()));
     }
     std::function<void(const QString&)> onSelectionError;
     // Emits "top"/"front"/"side" after a preset view and "" after any other
@@ -455,6 +466,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override {
         QOpenGLWidget::resizeEvent(event);
+        m_emptyOverlay.setGeometry(rect());
         if (onResized) onResized();
     }
     void initializeGL() override {
@@ -545,7 +557,12 @@ protected:
         glDisable(GL_BLEND);
         glDisable(GL_DITHER);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (!m_frame || m_frame->points.isEmpty()) return;
+        // Upstream paints the empty-cloud message in a separate QWidget
+        // overlay, leaving the GL framebuffer clear for capture and picking.
+        const bool empty = !m_frame || m_frame->points.isEmpty();
+        m_emptyOverlay.setVisible(empty &&
+                                  !property("captureGeometryOnly").toBool());
+        if (empty) return;
         if (m_upload) upload();
         drawPoints(false);
         drawCuboids();
@@ -818,6 +835,7 @@ protected:
     }
 
 private:
+    QLabel m_emptyOverlay{this};
     void rebuildIntensityRange() {
         m_intensityLow = 0;
         m_intensityHigh = 1;

@@ -41,9 +41,9 @@ def test_segmentation_retains_all_instance_masks(ai, data_root, model_execution,
     catalog = ai.example_catalog()
     recipe = next(
         r for r in catalog
-        if r["id"] == "wevisone-segmentation/wevisone-vlm-2b-q4_K_M.gguf")
+        if r["id"] == "wevisone-segmentation/wevisone-vlm-2b-q8_0.gguf")
     sample = next(r for r in catalog if r["id"] ==
-                  "wevisone-count_box/wevisone-vlm-2b-q4_K_M.gguf")["inputs"][0]
+                  "wevisone-count_box/wevisone-vlm-2b-q8_0.gguf")["inputs"][0]
     path = next(p for p in ai.prepare_sample(sample["asset"], data_root)
                 if Path(p).as_posix().endswith(sample["path"]))
     image = np.ascontiguousarray(np.asarray(cv.io.read_image(path))[:, :, :3])

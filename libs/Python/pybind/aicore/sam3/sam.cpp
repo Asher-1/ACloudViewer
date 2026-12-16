@@ -16,6 +16,20 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_sam3_Sam(pybind11::module& ai) {
+    py::class_<aicore::ExemplarCountingResult>(ai, "ExemplarCountingResult")
+            .def_readonly("boxes", &aicore::ExemplarCountingResult::boxes)
+            .def_readonly("candidate_boxes",
+                          &aicore::ExemplarCountingResult::candidate_boxes)
+            .def_property_readonly("scores",
+                                   [](const aicore::ExemplarCountingResult& r) {
+                                       return ScalarList<float>(r.scores);
+                                   })
+            .def_property_readonly(
+                    "candidate_scores",
+                    [](const aicore::ExemplarCountingResult& r) {
+                        return ScalarList<float>(r.candidate_scores);
+                    })
+            .def_readonly("timings", &aicore::ExemplarCountingResult::timings);
     py::class_<aicore::PromptSegmentationResult>(ai, "PromptSegmentationResult")
             .def_readonly("boxes", &aicore::PromptSegmentationResult::boxes)
             .def_property_readonly(
@@ -66,6 +80,91 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             "raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
 
+    sam.def_property_readonly("device", [](const aicore::SamSession& s) {
+        py::gil_scoped_release release;
+        return s.GetDevice();
+    });
+    sam.def_property_readonly("model_type", [](const aicore::SamSession& s) {
+        py::gil_scoped_release release;
+        return s.GetModelType();
+    });
+    sam.def_property_readonly("visual_only", [](const aicore::SamSession& s) {
+        py::gil_scoped_release release;
+        return s.GetVisualOnly();
+    });
+    sam.def_property_readonly("backend_name", [](const aicore::SamSession& s) {
+        py::gil_scoped_release release;
+        return s.GetDevice();
+    });
+    sam.def(
+            "encode",
+            [](aicore::SamSession& s, py::array image, bool pvs_only) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                s.Encode(input.view(), pvs_only);
+            },
+            "image"_a, "pvs_only"_a = true,
+            "Encode an image for later prompt-based segmentation.");
+    sam.def_property_readonly("has_encoded_image",
+                              [](const aicore::SamSession& s) {
+                                  py::gil_scoped_release release;
+                                  return s.HasEncodedImage();
+                              });
+    sam.def(
+            "count",
+            [](aicore::SamSession& s, py::array image,
+               const std::vector<std::array<float, 4>>& boxes) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return s.Count(input.view(), boxes);
+            },
+            "image"_a, "boxes"_a,
+            "GeCo counting from a uint8 RGB image and positive-area xyxy "
+            "exemplars in original-image pixels. Identical images reuse the "
+            "native encoder cache. Results own final pixel boxes/scores and "
+            "normalized candidates before relative thresholding and NMS.");
+    sam.def("count_exemplars", &aicore::SamSession::CountExemplars, "boxes"_a,
+            "Count with new exemplar boxes on the last encoded GeCo image. "
+            "Requires encode() or count() first; timings exclude that encode.",
+            py::call_guard<py::gil_scoped_release>());
+    sam.def("clear_image", &aicore::SamSession::ClearImage,
+            "Release cached image and tracking state, retaining the model.",
+            py::call_guard<py::gil_scoped_release>());
+    sam.def("set_score_threshold", &aicore::SamSession::SetScoreThreshold,
+            "score_threshold"_a, "Set the minimum prompt score threshold.",
+            py::call_guard<py::gil_scoped_release>());
+    sam.def(
+            "generate_masks",
+            [](aicore::SamSession& s, py::array image, int points, float iou,
+               float stability, float offset, float nms, float threshold,
+               int area) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return s.GenerateMasks(input.view(), points, iou, stability,
+                                       offset, nms, threshold, area);
+            },
+            "image"_a, "points_per_side"_a = 0, "pred_iou_threshold"_a = -1.0f,
+            "stability_threshold"_a = -1.0f, "stability_offset"_a = -1.0f,
+            "box_nms_threshold"_a = -1.0f,
+            "mask_threshold"_a = std::numeric_limits<float>::quiet_NaN(),
+            "min_region_area"_a = -1, "Generate automatic masks for an image.");
+    sam.def(
+            "segment_crop",
+            [](aicore::SamSession& s, py::array image,
+               const std::array<float, 4>& box,
+               const std::vector<std::array<float, 2>>& positive,
+               const std::vector<std::array<float, 2>>& negative,
+               bool multimask, double padding) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return s.SegmentCrop(input.view(), box, positive, negative,
+                                     multimask, padding);
+            },
+            "image"_a, "box"_a,
+            "positive_points"_a = std::vector<std::array<float, 2>>{},
+            "negative_points"_a = std::vector<std::array<float, 2>>{},
+            "multimask"_a = false, "padding_ratio"_a = 0.2,
+            "Segment a box crop with optional positive and negative points.");
     bindSessionLifetime(sam);
 
     sam.def(

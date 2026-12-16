@@ -1670,6 +1670,87 @@ TEST(QMultiViewReconSceneExport, SceneZipMatchesPi4SceneV1) {
     QImage image = QImage::fromData(jpg->data);
     EXPECT_FALSE(image.isNull());
     EXPECT_EQ(image.size(), QSize(W, H));
+
+    Scene imported;
+    ASSERT_TRUE(readSceneZip(path, &imported, &error)) << error.toStdString();
+    EXPECT_EQ(imported.width, scene.width);
+    EXPECT_EQ(imported.height, scene.height);
+    EXPECT_EQ(imported.sourceLabel, scene.sourceLabel);
+    EXPECT_EQ(imported.sourceFrameIndices, scene.sourceFrameIndices);
+    EXPECT_EQ(imported.timestamps, scene.timestamps);
+    EXPECT_EQ(imported.previewXyz, scene.previewXyz);
+    EXPECT_EQ(imported.previewRgb, scene.previewRgb);
+    EXPECT_EQ(imported.previewFinite, scene.previewFinite);
+    EXPECT_EQ(imported.previewEligible, scene.previewEligible);
+    EXPECT_EQ(imported.tracks.queryFrame, scene.tracks.queryFrame);
+    EXPECT_EQ(imported.tracks.queryUv, scene.tracks.queryUv);
+    EXPECT_EQ(imported.tracks.queryRgb, scene.tracks.queryRgb);
+    EXPECT_EQ(imported.tracks.worldXyz, scene.tracks.worldXyz);
+    EXPECT_EQ(imported.tracks.pixelXy, scene.tracks.pixelXy);
+    EXPECT_EQ(imported.tracks.visibility, scene.tracks.visibility);
+    EXPECT_EQ(imported.tracks.confidence, scene.tracks.confidence);
+    EXPECT_EQ(imported.tracks.valid, scene.tracks.valid);
+    ASSERT_EQ(imported.frames.size(), scene.frames.size());
+    for (int g = 0; g < T; ++g) {
+        EXPECT_EQ(imported.frames[g].xyz, scene.frames[g].xyz);
+        EXPECT_EQ(imported.frames[g].rgb, scene.frames[g].rgb);
+        EXPECT_EQ(imported.frames[g].conf, scene.frames[g].conf);
+        EXPECT_EQ(imported.frames[g].motion, scene.frames[g].motion);
+        EXPECT_EQ(imported.frames[g].start, scene.frames[g].start);
+        EXPECT_EQ(imported.images[g].size(), scene.images[g].size());
+        for (int k = 0; k < 16; ++k)
+            EXPECT_EQ(imported.frames[g].cameraToWorld[k],
+                      scene.frames[g].cameraToWorld[k]);
+    }
+    const QString roundTrip = dir.filePath(QStringLiteral("round-trip.zip"));
+    ASSERT_TRUE(writeSceneZip(imported, roundTrip, &error))
+            << error.toStdString();
+    Scene restored;
+    ASSERT_TRUE(readSceneZip(roundTrip, &restored, &error))
+            << error.toStdString();
+    EXPECT_EQ(restored.tracks.worldXyz, scene.tracks.worldXyz);
+
+    // Failed imports must leave the caller's existing scene intact.
+    for (int bad = 0; bad < 3; ++bad) {
+        QJsonObject broken = root;
+        if (bad == 0) {
+            QJsonObject v = viewer;
+            QJsonArray cc = chunks;
+            QJsonObject chunk = cc[0].toObject();
+            QJsonObject aa = chunk.value(QStringLiteral("arrays")).toObject();
+            QJsonObject position =
+                    aa.value(QStringLiteral("position")).toObject();
+            position.insert(QStringLiteral("offset"), 2147483644);
+            aa.insert(QStringLiteral("position"), position);
+            chunk.insert(QStringLiteral("arrays"), aa);
+            cc[0] = chunk;
+            v.insert(QStringLiteral("chunks"), cc);
+            broken.insert(QStringLiteral("viewer"), v);
+        } else {
+            QJsonArray ff = frames;
+            QJsonObject frame = ff[0].toObject();
+            frame.insert(bad == 1 ? QStringLiteral("image")
+                                  : QStringLiteral("camera_to_world"),
+                         bad == 1 ? QJsonValue(QStringLiteral("../outside.jpg"))
+                                  : QJsonValue(QJsonArray()));
+            ff[0] = frame;
+            broken.insert(QStringLiteral("frames"), ff);
+        }
+        const QString badImport =
+                dir.filePath(QStringLiteral("bad-import-%1.zip").arg(bad));
+        ZipWriter writer(badImport);
+        ASSERT_TRUE(writer.isOpen());
+        for (const ZipMember& entry : zip)
+            ASSERT_TRUE(writer.addFile(
+                    entry.name, entry.name == QStringLiteral("scene.json")
+                                        ? QJsonDocument(broken).toJson()
+                                        : entry.data));
+        ASSERT_TRUE(writer.finish(&error));
+        imported.sourceLabel = QStringLiteral("unchanged");
+        EXPECT_FALSE(readSceneZip(badImport, &imported, &error));
+        EXPECT_FALSE(error.isEmpty());
+        EXPECT_EQ(imported.sourceLabel, QStringLiteral("unchanged"));
+    }
     // The camera poses must be finite.
     Scene nan = scene;
     nan.frames[4].cameraToWorld[7] = std::numeric_limits<float>::quiet_NaN();

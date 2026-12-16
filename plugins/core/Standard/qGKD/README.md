@@ -1,5 +1,9 @@
 # qGKD — General Keypoint Detection (GKDT)
 
+## Benchmark ownership
+
+AICore numerical acceptance and benchmark orchestration live in root `benchmarks/aicore/`, enabled with `BUILD_BENCHMARKS=ON`. Plugin tests remain correctness tests; performance and A/B tools belong in the root benchmark suite.
+
 General (open-world) keypoint detection on still and DB images with the
 **GKDT-L** transformer (ECCV 2026), running through the in-tree ggml runtime
 in `core/AICore/src/tasks/gkd/` — no Python at runtime.
@@ -224,7 +228,7 @@ otherwise).
 # One-click AICore gate (light tier downloads + runs gkd_fullset-q4_K.gguf)
 cmake --build build_app --target aicore-validate-all -j1
 # Complete quantization matrix (all five GGUF files)
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda --full
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda --full
 ```
 
 ## License

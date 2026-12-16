@@ -15,15 +15,23 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() +
-                "20220201-data/DemoFeatureMatchingPointClouds.zip",
-        "02f0703ce0cbf4df78ce2602ae33fc79"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "20220201-data/DemoFeatureMatchingPointClouds.zip",
+            "02f0703ce0cbf4df78ce2602ae33fc79"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 DemoFeatureMatchingPointClouds::DemoFeatureMatchingPointClouds(
         const std::string& data_root)
-    : DownloadDataset(
-              "DemoFeatureMatchingPointClouds", data_descriptor, data_root) {
+    : DownloadDataset("DemoFeatureMatchingPointClouds",
+                      GetDataDescriptor(),
+                      data_root) {
     const std::string extract_dir = GetExtractDir();
     point_cloud_paths_ = {extract_dir + "/cloud_bin_0.pcd",
                           extract_dir + "/cloud_bin_1.pcd"};

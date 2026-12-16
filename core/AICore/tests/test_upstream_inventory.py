@@ -261,6 +261,21 @@ class InventoryTests(unittest.TestCase):
         self.assertCountEqual(errors, ["missing inference consumer: anylabeling/florence-large",
                                        "missing inference consumer: anylabeling/tiny-ocr"])
 
+    def test_complete_dependencies_do_not_qualify_runtime_or_delivery(self):
+        manifest = self.manifest()
+        row = self.rows()[1]
+        # Remove the unpinned local dictionary to make the declaration complete.
+        del row["assets"]["rec_char_dict_path"]
+        result, = self.inventory.derive_manifest_coverage([row], manifest)
+        self.assertEqual(result["declared_consumer"], "manifest:tiny-pipeline")
+        self.assertIsNone(result["consumer"])
+        self.assertEqual(result["qualification"], {
+            "source_binding": "declared",
+            "production_consumer": "not_established",
+            "gpu_numerical": "not_established",
+            "plugin": "not_established",
+            "installed_wheel": "not_established",
+            "release": "not_established"})
     def test_input_ids_alone_never_prove_an_inference_consumer(self):
         declared, errors = self.derive(self.manifest())
         self.assertIsNone(declared["anylabeling/tiny-ocr"]["consumer"])

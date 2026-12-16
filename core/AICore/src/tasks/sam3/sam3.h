@@ -79,6 +79,10 @@ enum sam3_model_type {
     SAM3_MODEL_SAM_HQ = 3,       // SAM-HQ ViT-B/L/H, no text/tracking
     SAM3_MODEL_SAM2 = 2,         // SAM2 (Hiera + tracker, no text/detector)
     SAM3_MODEL_SAM = 4,          // Original SAM ViT, no text/tracking
+    SAM3_MODEL_SAM_MED2D = 5,    // SAM-Med2D ViT-B, no text/tracking
+    SAM3_MODEL_EDGE_SAM = 6,     // EdgeSAM RepViT-M1, no text/tracking
+    SAM3_MODEL_EFFICIENTVIT_SAM = 7,  // EfficientViT-SAM L0/L1, image only
+    SAM3_MODEL_GECO = 8,              // SAM-HQ ViT-H exemplar counting
 };
 
 /*****************************************************************************
@@ -98,6 +102,20 @@ struct sam3_box {
     float x1;  // bottom-right x
     float y1;  // bottom-right y
 };
+
+struct sam3_count_result {
+    std::vector<sam3_box> boxes;
+    std::vector<float> scores;
+    std::vector<sam3_box> candidates;  // normalized decoder outputs, before NMS
+    std::vector<float> candidate_scores;
+};
+
+// Decode multiple exemplar boxes against the cached GeCo image features.
+SAM3_API bool sam3_count_exemplars(sam3_state& state,
+                                   const sam3_model& model,
+                                   const std::vector<sam3_box>& boxes,
+                                   sam3_count_result& result,
+                                   aicore_pipeline_timings& timings);
 
 struct sam3_image {
     int width = 0;
@@ -298,6 +316,8 @@ SAM3_API bool sam3_encode_image(sam3_state& state,
 ** tracking. For full SAM3 checkpoints this skips the detector neck; use
 ** sam3_encode_image() when sam3_segment_pcs() will consume the image.
 */
+SAM3_API aicore_pipeline_timings
+sam3_last_encoder_timings(const sam3_state& state);
 SAM3_API bool sam3_encode_image_pvs(sam3_state& state,
                                     const sam3_model& model,
                                     const sam3_image& image);
@@ -468,6 +488,13 @@ SAM3_API std::vector<int32_t> sam3_test_tokenize(const std::string& text);
 SAM3_API bool sam3_get_state_tensor_info(const sam3_state& state,
                                          const std::string& tensor_name,
                                          sam3_tensor_info& info);
+
+/* Copy a retained, contiguous F32 state tensor for independent numeric gates.
+ */
+SAM3_API bool sam3_copy_state_tensor_f32(const sam3_state& state,
+                                         const std::string& tensor_name,
+                                         sam3_tensor_info& info,
+                                         std::vector<float>& data);
 
 /* Query metadata for a named model tensor. */
 SAM3_API bool sam3_get_model_tensor_info(const sam3_model& model,

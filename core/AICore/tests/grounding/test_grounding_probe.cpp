@@ -23,6 +23,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "aicore/grounding_capi.h"
@@ -171,25 +172,61 @@ QJsonObject prediction(const aicore_grounding_result& result) {
     return {{"tokens", tokens}, {"detections", detections}};
 }
 
+int execute(aicore_grounding_ctx* ctx,
+            const aicore_image_view* image,
+            const aicore_grounding_request* request,
+            aicore_grounding_result** result) {
+    return aicore_grounding_infer_image(ctx, image, request, result);
+}
+
+int execute(aicore_grounding_ctx* ctx,
+            const aicore_image_view* image,
+            const aicore_grounding_proposal_request* request,
+            aicore_grounding_result** result) {
+    return aicore_grounding_propose_image(ctx, image, request, result);
+}
+
+template <typename Request>
 Result infer(aicore_grounding_ctx* ctx,
              const aicore_image_view& image,
-             const aicore_grounding_request& request) {
+             const Request& request) {
+    constexpr bool proposal =
+            std::is_same_v<Request, aicore_grounding_proposal_request>;
     aicore_grounding_result* raw = nullptr;
-    const int rc = aicore_grounding_infer_image(ctx, &image, &request, &raw);
+    const int rc = execute(ctx, &image, &request, &raw);
     require(rc == 0 && raw, std::string("inference failed: ") +
                                     aicore_grounding_last_error(ctx));
     Result result(raw, aicore_grounding_result_free);
     require(raw->struct_size == sizeof(*raw) &&
                     raw->abi_version == AICORE_GROUNDING_ABI_VERSION &&
-                    raw->query_count == 900 && raw->token_count > 0 &&
-                    raw->token_count <= 256,
+                    raw->query_count == 900 && raw->boxes_cxcywh &&
+                    raw->token_logits &&
+                    (raw->detection_count == 0 || raw->detections) &&
+                    (proposal ? raw->token_count == 0 && !raw->token_ids
+                              : raw->token_count > 0 &&
+                                        raw->token_count <= 256 &&
+                                        raw->token_ids),
             "invalid grounding result header");
     for (size_t i = 0; i < raw->query_count * 4; ++i)
         require(std::isfinite(raw->boxes_cxcywh[i]) &&
                         raw->boxes_cxcywh[i] >= 0 && raw->boxes_cxcywh[i] <= 1,
                 "non-finite/out-of-range normalized box");
-    for (size_t i = 0; i < raw->query_count * raw->token_count; ++i)
+    for (size_t i = 0; i < raw->query_count * (proposal ? 1 : raw->token_count);
+         ++i)
         require(std::isfinite(raw->token_logits[i]), "non-finite logits");
+    if (proposal)
+        for (size_t i = 0; i < raw->detection_count; ++i) {
+            const auto& detection = raw->detections[i];
+            require(detection.label &&
+                            std::strcmp(detection.label, "OBJECT") == 0 &&
+                            std::isfinite(detection.score) &&
+                            detection.score >= 0 && detection.score <= 1,
+                    "invalid UPN detection");
+            for (float value : {detection.box.x1, detection.box.y1,
+                                detection.box.x2, detection.box.y2})
+                require(std::isfinite(value) && value == std::trunc(value),
+                        "UPN box is not an integer source-image coordinate");
+        }
     aicore_pipeline_timings timings{};
     require(aicore_grounding_last_pipeline_timings(ctx, &timings) == 0 &&
                     timings.valid_fields ==
@@ -205,10 +242,11 @@ Result infer(aicore_grounding_ctx* ctx,
     return result;
 }
 
+template <typename Request>
 void contracts(aicore_grounding_ctx* ctx,
                const aicore_grounding_options& options,
                const QImage& rgb,
-               const aicore_grounding_request& request,
+               const Request& request,
                const QJsonObject& expected) {
     aicore_image_view view{rgb.constBits(), rgb.width(), rgb.height(),
                            size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
@@ -259,29 +297,46 @@ void contracts(aicore_grounding_ctx* ctx,
         aicore_grounding_rect bad_box{0, 0, -1, 1};
         if (mode == 0) invalid.struct_size -= 1;
         if (mode == 1) invalid.abi_version += 1;
-        if (mode == 2) invalid.box_threshold = -1;
-        if (mode == 3)
-            invalid.box_threshold = std::numeric_limits<float>::quiet_NaN();
-        if (mode == 4) invalid.text_threshold = 2;
         if (mode == 5) bad_image.row_stride_bytes = 1;
         if (mode == 6) bad_image.data = nullptr;
-        if (mode == 7) {
-            invalid.text = "";
-            invalid.exemplar_count = 0;
+        if constexpr (std::is_same_v<Request,
+                                     aicore_grounding_proposal_request>) {
+            if (mode == 2) invalid.score_threshold = -1;
+            if (mode == 3)
+                invalid.score_threshold =
+                        std::numeric_limits<float>::quiet_NaN();
+            if (mode == 4) invalid.iou_threshold = 2;
+            if (mode == 7)
+                invalid.mode = static_cast<aicore_grounding_proposal_mode>(2);
+            if (mode == 8) invalid.score_threshold = 2;
+            if (mode == 9) invalid.iou_threshold = -1;
+            if (mode == 10)
+                invalid.iou_threshold = std::numeric_limits<float>::quiet_NaN();
+            if (mode == 11)
+                invalid.score_threshold =
+                        std::numeric_limits<float>::infinity();
+        } else {
+            if (mode == 2) invalid.box_threshold = -1;
+            if (mode == 3)
+                invalid.box_threshold = std::numeric_limits<float>::quiet_NaN();
+            if (mode == 4) invalid.text_threshold = 2;
+            if (mode == 7) {
+                invalid.text = "";
+                invalid.exemplar_count = 0;
+            }
+            if (mode == 8) {
+                invalid.exemplar_count = 1;
+                invalid.exemplars = nullptr;
+            }
+            if (mode == 9) invalid.exemplar_count = 257;
+            if (mode == 10) {
+                invalid.exemplar_count = 1;
+                invalid.exemplars = &bad_box;
+            }
+            if (mode == 11) invalid.keywords = "word-absent-from-caption";
         }
-        if (mode == 8) {
-            invalid.exemplar_count = 1;
-            invalid.exemplars = nullptr;
-        }
-        if (mode == 9) invalid.exemplar_count = 257;
-        if (mode == 10) {
-            invalid.exemplar_count = 1;
-            invalid.exemplars = &bad_box;
-        }
-        if (mode == 11) invalid.keywords = "word-absent-from-caption";
         auto* rejected = reinterpret_cast<aicore_grounding_result*>(1);
-        require(aicore_grounding_infer_image(ctx, &bad_image, &invalid,
-                                             &rejected) == -1 &&
+        require(execute(ctx, &bad_image, &invalid, &rejected) == -1 &&
                         !rejected,
                 "invalid inference did not clear its result");
         aicore_pipeline_timings timings{};
@@ -293,8 +348,7 @@ void contracts(aicore_grounding_ctx* ctx,
     aicore_cancel_token_request(token);
     aicore_cancel_scope_begin(token);
     auto* cancelled = reinterpret_cast<aicore_grounding_result*>(1);
-    const int rc =
-            aicore_grounding_infer_image(ctx, &view, &request, &cancelled);
+    const int rc = execute(ctx, &view, &request, &cancelled);
     aicore_cancel_scope_end(token);
     aicore_cancel_token_free(token);
     require(rc == 1 && !cancelled, "cancellation did not clear the result");
@@ -326,6 +380,9 @@ int main(int argc, char** argv) {
                                        segmenter_path;
         std::string reference, reference_sha, model_sha, segmenter_sha;
         auto request = aicore_grounding_default_request();
+        auto proposal_request = aicore_grounding_default_proposal_request();
+        std::string proposal_mode;
+        bool text_thresholds = false, proposal_thresholds = false;
         std::vector<aicore_grounding_rect> exemplars;
         std::vector<aicore_sam3_point> positive, negative;
         aicore_sam3_box prompt_box{};
@@ -358,7 +415,15 @@ int main(int argc, char** argv) {
                 text = value;
             else if (argument == "--keywords")
                 keywords = value;
-            else if (argument == "--reference")
+            else if (argument == "--proposal-mode")
+                proposal_mode = value;
+            else if (argument == "--score-threshold") {
+                proposal_request.score_threshold = std::stof(value);
+                proposal_thresholds = true;
+            } else if (argument == "--iou-threshold") {
+                proposal_request.iou_threshold = std::stof(value);
+                proposal_thresholds = true;
+            } else if (argument == "--reference")
                 reference = value;
             else if (argument == "--reference-sha256")
                 reference_sha = value;
@@ -387,11 +452,13 @@ int main(int argc, char** argv) {
                 warmups = std::stoi(value);
             else if (argument == "--threads")
                 threads = std::stoi(value);
-            else if (argument == "--box-threshold")
+            else if (argument == "--box-threshold") {
                 request.box_threshold = std::stof(value);
-            else if (argument == "--text-threshold")
+                text_thresholds = true;
+            } else if (argument == "--text-threshold") {
                 request.text_threshold = std::stof(value);
-            else if (argument == "--exemplar" || argument == "--box") {
+                text_thresholds = true;
+            } else if (argument == "--exemplar" || argument == "--box") {
                 std::istringstream parser(value);
                 aicore_grounding_rect box{};
                 char separator;
@@ -418,6 +485,20 @@ int main(int argc, char** argv) {
                 "required; warmups must be nonnegative");
         require(reference.empty() == reference_sha.empty(),
                 "reference path and SHA-256 must be supplied together");
+        const bool proposing = !proposal_mode.empty();
+        require(!proposing || proposal_mode == "coarse" ||
+                        proposal_mode == "fine",
+                "--proposal-mode must be coarse or fine");
+        require(!proposal_thresholds || proposing,
+                "UPN score/IoU thresholds require --proposal-mode");
+        require(!proposing || (text.empty() && keywords.empty() &&
+                               exemplars.empty() && positive.empty() &&
+                               negative.empty() && !use_box && !crop &&
+                               segmenter_path.empty() && !text_thresholds),
+                "UPN proposals do not accept text, exemplar or SAM options");
+        proposal_request.mode = proposal_mode == "fine"
+                                        ? AICORE_GROUNDING_PROPOSAL_FINE
+                                        : AICORE_GROUNDING_PROPOSAL_COARSE;
         const auto model_hash = file_hash(model);
         if (!model_sha.empty())
             require(model_sha.size() == 64 &&
@@ -508,33 +589,57 @@ int main(int argc, char** argv) {
                     source_masks.push_back(std::move(bytes));
                 }
             } else {
-                const bool counting = expected.contains("text");
-                QString caption =
-                        QString::fromStdString(text).trimmed().toLower();
-                if (!caption.endsWith('.')) caption += '.';
-                QJsonArray boxes;
-                for (const auto& box : exemplars)
-                    boxes.append(QJsonArray{box.x1, box.y1, box.x2, box.y2});
-                QJsonArray source_boxes;
-                for (const auto& mark : expected["exemplars"].toArray())
-                    source_boxes.append(mark.toObject()["data"].toArray());
-                require((counting
-                                 ? expected["text"].toString() ==
-                                           QString::fromStdString(text)
-                                 : expected["caption"].toString() == caption) &&
-                                expected["keywords"].toString() ==
-                                        QString::fromStdString(keywords) &&
-                                source_boxes == boxes &&
-                                std::abs(expected["box_threshold"].toDouble() -
-                                         request.box_threshold) < 1e-6 &&
-                                (counting ||
-                                 std::abs(
-                                         expected["text_threshold"].toDouble() -
-                                         request.text_threshold) < 1e-6) &&
-                                expected["detections"].isArray(),
-                        "reference image, request or upstream identity does "
-                        "not "
-                        "match");
+                if (proposing) {
+                    require(expected["proposal_mode"].toString() ==
+                                            QString::fromStdString(
+                                                    proposal_mode) &&
+                                    expected["model_sha256"] == model_hash &&
+                                    expected["score_threshold"].isDouble() &&
+                                    std::abs(expected["score_threshold"]
+                                                     .toDouble() -
+                                             proposal_request.score_threshold) <
+                                            1e-6 &&
+                                    expected["iou_threshold"].isDouble() &&
+                                    std::abs(expected["iou_threshold"]
+                                                     .toDouble() -
+                                             proposal_request.iou_threshold) <
+                                            1e-6 &&
+                                    expected["detections"].isArray() &&
+                                    expected["logits_kind"] == "raw",
+                            "UPN reference model, mode or thresholds do not "
+                            "match");
+                } else {
+                    const bool counting = expected.contains("text");
+                    QString caption =
+                            QString::fromStdString(text).trimmed().toLower();
+                    if (!caption.endsWith('.')) caption += '.';
+                    QJsonArray boxes;
+                    for (const auto& box : exemplars)
+                        boxes.append(
+                                QJsonArray{box.x1, box.y1, box.x2, box.y2});
+                    QJsonArray source_boxes;
+                    for (const auto& mark : expected["exemplars"].toArray())
+                        source_boxes.append(mark.toObject()["data"].toArray());
+                    require((counting ? expected["text"].toString() ==
+                                                QString::fromStdString(text)
+                                      : expected["caption"].toString() ==
+                                                caption) &&
+                                    expected["keywords"].toString() ==
+                                            QString::fromStdString(keywords) &&
+                                    source_boxes == boxes &&
+                                    std::abs(expected["box_threshold"]
+                                                     .toDouble() -
+                                             request.box_threshold) < 1e-6 &&
+                                    (counting ||
+                                     std::abs(expected["text_threshold"]
+                                                      .toDouble() -
+                                              request.text_threshold) < 1e-6) &&
+                                    expected["detections"].isArray(),
+                            "reference image, request or upstream identity "
+                            "does "
+                            "not "
+                            "match");
+                }
                 for (const auto* name : {"boxes", "logits"}) {
                     const auto raw =
                             expected["raw"].toObject()[name].toObject();
@@ -571,6 +676,11 @@ int main(int argc, char** argv) {
                     else
                         source_logit_width = shape[2].toInt();
                 }
+                require(!proposing || (source_boxes_raw.size() == 900 * 4 &&
+                                       source_logits_raw.size() == 900 &&
+                                       source_logit_width == 1),
+                        "UPN reference must contain raw boxes and one logit "
+                        "per query in original source order");
             }
         }
         const QImage rgb = QImage(QString::fromStdString(image_path))
@@ -843,90 +953,116 @@ int main(int argc, char** argv) {
             std::cout << json.constData();
             return 0;
         }
-        Result first(nullptr, aicore_grounding_result_free);
-        QJsonArray timings;
-        for (int i = 0; i < warmups + repeats; ++i) {
-            auto result = infer(context.get(), view, request);
-            if (i >= warmups)
-                timings.append(QJsonObject{
-                        {"preprocess_ms", result->timings.preprocess_ms},
-                        {"inference_ms", result->timings.inference_ms},
-                        {"postprocess_ms", result->timings.postprocess_ms},
-                        {"e2e_ms", result->timings.e2e_ms}});
-            if (!first)
-                first = std::move(result);
-            else
-                require(prediction(*first) == prediction(*result) &&
-                                std::memcmp(first->boxes_cxcywh,
-                                            result->boxes_cxcywh,
-                                            900 * 4 * sizeof(float)) == 0 &&
-                                std::memcmp(first->token_logits,
+        const auto run = [&](const auto& active_request) {
+            constexpr bool proposal =
+                    std::is_same_v<std::decay_t<decltype(active_request)>,
+                                   aicore_grounding_proposal_request>;
+            Result first(nullptr, aicore_grounding_result_free);
+            QJsonArray timings;
+            for (int i = 0; i < warmups + repeats; ++i) {
+                auto result = infer(context.get(), view, active_request);
+                if (i >= warmups)
+                    timings.append(QJsonObject{
+                            {"preprocess_ms", result->timings.preprocess_ms},
+                            {"inference_ms", result->timings.inference_ms},
+                            {"postprocess_ms", result->timings.postprocess_ms},
+                            {"e2e_ms", result->timings.e2e_ms}});
+                if (!first)
+                    first = std::move(result);
+                else
+                    require(prediction(*first) == prediction(*result) &&
+                                    std::memcmp(first->boxes_cxcywh,
+                                                result->boxes_cxcywh,
+                                                900 * 4 * sizeof(float)) == 0 &&
+                                    std::memcmp(
+                                            first->token_logits,
                                             result->token_logits,
-                                            900 * first->token_count *
+                                            900 *
+                                                    (proposal
+                                                             ? 1
+                                                             : first->token_count) *
                                                     sizeof(float)) == 0,
-                        "repeated inference changed the raw or typed result");
-        }
-        if (verify_contracts)
-            contracts(context.get(), options, rgb, request, prediction(*first));
-        auto report = prediction(*first);
-        summarize(report, timings);
-        if (!expected.isEmpty()) {
-            const auto truth = expected["detections"].toArray();
-            const auto actual = report["detections"].toArray();
-            compare_detections(report, actual, truth);
-            report["reference_sha256"] = QString::fromStdString(reference_sha);
-            if (!source_boxes_raw.empty()) {
-                double maximum = 0;
-                for (size_t i = 0; i < source_boxes_raw.size(); ++i) {
-                    require(std::isfinite(source_boxes_raw[i]),
-                            "non-finite reference box");
-                    maximum = std::max(maximum,
-                                       double(std::abs(first->boxes_cxcywh[i] -
-                                                       source_boxes_raw[i])));
-                }
-                report["raw_box_max_abs"] = maximum;
+                            "repeated inference changed the raw or typed "
+                            "result");
             }
-            if (!source_logits_raw.empty()) {
-                require(source_logit_width >= int(first->token_count),
-                        "reference has fewer token logits than the native "
-                        "result");
-                double maximum = 0;
-                const bool probabilities =
-                        expected["logits_kind"] == "probabilities";
-                for (size_t row = 0; row < first->query_count; ++row)
-                    for (size_t token = 0; token < first->token_count;
-                         ++token) {
-                        double value =
-                                first->token_logits[row * first->token_count +
-                                                    token];
-                        if (probabilities) value = 1. / (1. + std::exp(-value));
-                        const float truth_value =
-                                source_logits_raw[row * source_logit_width +
-                                                  token];
-                        require(std::isfinite(truth_value),
-                                "non-finite active reference logit");
-                        maximum = std::max(maximum,
-                                           std::abs(value - truth_value));
+            if (verify_contracts)
+                contracts(context.get(), options, rgb, active_request,
+                          prediction(*first));
+            auto report = prediction(*first);
+            const size_t logit_width = proposal ? 1 : first->token_count;
+            report["query_count"] = double(first->query_count);
+            report["logit_width"] = double(logit_width);
+            if constexpr (proposal) {
+                report["proposal_mode"] = QString::fromStdString(proposal_mode);
+                report["score_threshold"] = proposal_request.score_threshold;
+                report["iou_threshold"] = proposal_request.iou_threshold;
+            }
+            summarize(report, timings);
+            if (!expected.isEmpty()) {
+                const auto truth = expected["detections"].toArray();
+                const auto actual = report["detections"].toArray();
+                compare_detections(report, actual, truth);
+                report["reference_sha256"] =
+                        QString::fromStdString(reference_sha);
+                if (!source_boxes_raw.empty()) {
+                    double maximum = 0;
+                    for (size_t i = 0; i < source_boxes_raw.size(); ++i) {
+                        require(std::isfinite(source_boxes_raw[i]),
+                                "non-finite reference box");
+                        maximum = std::max(
+                                maximum,
+                                double(std::abs(first->boxes_cxcywh[i] -
+                                                source_boxes_raw[i])));
                     }
-                report["raw_logit_max_abs"] = maximum;
+                    report["raw_box_max_abs"] = maximum;
+                }
+                if (!source_logits_raw.empty()) {
+                    require(source_logit_width >= int(logit_width),
+                            "reference has fewer token logits than the native "
+                            "result");
+                    double maximum = 0;
+                    const bool probabilities =
+                            expected["logits_kind"] == "probabilities";
+                    for (size_t row = 0; row < first->query_count; ++row)
+                        for (size_t token = 0; token < logit_width; ++token) {
+                            double value =
+                                    first->token_logits[row * logit_width +
+                                                        token];
+                            if (probabilities)
+                                value = 1. / (1. + std::exp(-value));
+                            const float truth_value =
+                                    source_logits_raw[row * source_logit_width +
+                                                      token];
+                            require(std::isfinite(truth_value),
+                                    "non-finite active reference logit");
+                            maximum = std::max(maximum,
+                                               std::abs(value - truth_value));
+                        }
+                    report["raw_logit_max_abs"] = maximum;
+                }
             }
-        }
-        report["model_sha256"] = model_hash;
-        report["family"] = aicore_grounding_context_family(context.get());
-        report["device"] = aicore_grounding_context_device(context.get());
-        report["image_width"] = rgb.width();
-        report["image_height"] = rgb.height();
-        report["contracts"] = verify_contracts;
-        const QString path = QString::fromStdString(output);
-        write(path + ".boxes.f32",
-              reinterpret_cast<const char*>(first->boxes_cxcywh),
-              900 * 4 * sizeof(float));
-        write(path + ".logits.f32",
-              reinterpret_cast<const char*>(first->token_logits),
-              900 * first->token_count * sizeof(float));
-        const auto json = QJsonDocument(report).toJson(QJsonDocument::Indented);
-        write(path, json.constData(), json.size());
-        std::cout << json.constData();
+            report["model_sha256"] = model_hash;
+            report["family"] = aicore_grounding_context_family(context.get());
+            report["device"] = aicore_grounding_context_device(context.get());
+            report["image_width"] = rgb.width();
+            report["image_height"] = rgb.height();
+            report["contracts"] = verify_contracts;
+            const QString path = QString::fromStdString(output);
+            write(path + ".boxes.f32",
+                  reinterpret_cast<const char*>(first->boxes_cxcywh),
+                  900 * 4 * sizeof(float));
+            write(path + ".logits.f32",
+                  reinterpret_cast<const char*>(first->token_logits),
+                  900 * logit_width * sizeof(float));
+            const auto json =
+                    QJsonDocument(report).toJson(QJsonDocument::Indented);
+            write(path, json.constData(), json.size());
+            std::cout << json.constData();
+        };
+        if (proposing)
+            run(proposal_request);
+        else
+            run(request);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -35,11 +35,31 @@ def main(argv=None):
         default=True,
         help="Enable Pi4 motion trajectories (ignored by other models)")
     parser.add_argument("--query-frame", type=int, default=0)
-    parser.add_argument('--video', help='Video input instead of ordered images')
+    parser.add_argument('--video',
+                        nargs='?',
+                        const=True,
+                        help='Video path, or the recipe default video')
     parser.add_argument('--example',
                         help='Official Pi4 clip key; see --list-examples')
     parser.add_argument('--list-examples', action='store_true')
+    parser.add_argument('--scene',
+                        choices=('courtyard', 'delivery_area', 'electro',
+                                 'facade', 'kicker', 'meadow', 'office',
+                                 'pipes', 'playground', 'relief', 'relief_2',
+                                 'terrace', 'terrains'))
+    parser.add_argument('--list-scenes', action='store_true')
+    parser.add_argument('--export-pi4-zip', type=Path)
     args = parser.parse_args(argv)
+    scenes = {'courtyard': 'querysplat-fixture-courtyard'}
+    scenes.update({
+        name: f'multi-view-recon-eth3d-{name}'
+        for name in ('delivery_area', 'electro', 'facade', 'kicker', 'meadow',
+                     'office', 'pipes', 'playground', 'relief', 'relief_2',
+                     'terrace', 'terrains')
+    })
+    if args.list_scenes:
+        print('\n'.join(f'{name}: {asset}' for name, asset in scenes.items()))
+        return 0
     if args.list_examples:
         paths = cv.aicore.prepare_sample('pi4-examples-test-data',
                                          args.data_root)
@@ -51,7 +71,15 @@ def main(argv=None):
         return 0
     resize_mode = args.resize_mode or ("max_size_nocrop" if "pi4-"
                                        in recipe["id"] else "balanced")
-    if args.video and (args.inputs or args.sample or args.example):
+    if args.scene and (args.video or args.inputs or args.sample or
+                       args.example):
+        parser.error('--scene cannot be combined with other input selectors')
+    if args.export_pi4_zip and recipe.get('mode') != 'pi4':
+        parser.error('--export-pi4-zip requires --mode pi4')
+    if args.scene:
+        args.sample = [scenes[args.scene]]
+    if isinstance(args.video, str) and (args.inputs or args.sample or
+                                        args.example):
         parser.error('--video cannot be combined with other input selectors')
     if args.example and (args.inputs or args.sample):
         parser.error('--example cannot be combined with other input selectors')
@@ -70,12 +98,11 @@ def main(argv=None):
             parser.error('Unknown official video; inspect --list-examples')
         paths = [next(p for p in members if Path(p).name == clip['file'])]
     else:
-        paths = [str(Path(args.video).resolve())
-                ] if args.video else input_paths(args, recipe)
+        paths = input_paths(args, recipe)
     metadata = {}
     if len(paths) == 1 and Path(paths[0]).suffix.lower() in VIDEO_SUFFIXES:
-        preset = {} if args.video else _video_preset(cv.aicore, recipe,
-                                                     paths[0], args.data_root)
+        preset = {} if isinstance(args.video, str) else _video_preset(
+            cv.aicore, recipe, paths[0], args.data_root)
         options = recipe.get('input_options', {})
         images, metadata = _read_video(
             paths[0],
@@ -120,6 +147,12 @@ def main(argv=None):
         result = session.infer(images)
     data = multi_view_data(result, images, resize_mode)
     data.update(metadata)
+    if args.export_pi4_zip:
+        if __package__ in (None, ""):
+            from geometry_visualization import export_pi4_scene_zip
+        else:
+            from .geometry_visualization import export_pi4_scene_zip
+        export_pi4_scene_zip(data, args.export_pi4_zip)
     show_result(args, recipe, data, paths, images)
     return 0
 

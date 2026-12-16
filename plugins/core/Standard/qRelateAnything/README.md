@@ -201,7 +201,7 @@ worker lifecycle used by qRAM.
 
 ```bash
 export AICORE_TEST_RELATE_UPSTREAM=/path/to/pinned/RelateAnything-GGML
-python3 core/AICore/scripts/validate_all.py --build build_app \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app \
   --tasks relation --backend cuda --full \
   --output build_app/Testing/relation-cuda.json
 QT_QPA_PLATFORM=offscreen ./build_app/bin/plugin_test/test_relate_workflow \

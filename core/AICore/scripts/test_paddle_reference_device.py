@@ -11,9 +11,9 @@ from types import ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
-
 SCRIPTS = Path(__file__).resolve().parent
-BENCH = SCRIPTS.parent / "tools/bench_paddle_ocr_graph.py"
+BENCH = Path(__file__).resolve(
+).parents[3] / "benchmarks/aicore/tasks/ocr/bench_paddle_ocr_graph.py"
 LAYOUT = SCRIPTS / "run_paddle_layout_reference.py"
 
 
@@ -22,6 +22,7 @@ class BeforeInference(Exception):
 
 
 class PaddleReferenceDeviceTests(unittest.TestCase):
+
     def check_entry(self, entry, compiled, enabled):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -32,22 +33,32 @@ class PaddleReferenceDeviceTests(unittest.TestCase):
                 files[name] = path
             report = root / "report.json"
             if entry == BENCH:
-                arguments = [str(entry), "--device", "cuda", "--warmups", "0",
-                             "--runs", "1", "--threads", "1", "--report", str(report)]
+                arguments = [
+                    str(entry), "--device", "cuda", "--warmups", "0", "--runs",
+                    "1", "--threads", "1", "--report",
+                    str(report)
+                ]
                 for name, path in files.items():
-                    arguments += ["--" + name, str(path), "--" + name + "-sha256",
-                                  hashlib.sha256(path.read_bytes()).hexdigest()]
+                    arguments += [
+                        "--" + name,
+                        str(path), "--" + name + "-sha256",
+                        hashlib.sha256(path.read_bytes()).hexdigest()
+                    ]
             else:
                 post = root / "postprocess.py"
                 # The upstream constructor consumes its label file immediately.
                 post.write_text("from pathlib import Path\n"
-                    "class PicoDetPostProcess:\n"
-                    "    def __init__(self, labels, **kwargs):\n"
-                    "        Path(labels).read_text()\n"
-                    "        Path(labels).unlink()\n")
-                arguments = [str(entry), "--device", "gpu", "--model-dir", str(root),
-                             "--postprocess-py", str(post), "--output", str(report),
-                             str(files["input"])]
+                                "class PicoDetPostProcess:\n"
+                                "    def __init__(self, labels, **kwargs):\n"
+                                "        Path(labels).read_text()\n"
+                                "        Path(labels).unlink()\n")
+                arguments = [
+                    str(entry), "--device", "gpu", "--model-dir",
+                    str(root), "--postprocess-py",
+                    str(post), "--output",
+                    str(report),
+                    str(files["input"])
+                ]
             paddle = ModuleType("paddle")
             inference = ModuleType("paddle.inference")
             paddle.is_compiled_with_cuda = Mock(return_value=compiled)
@@ -68,7 +79,8 @@ class PaddleReferenceDeviceTests(unittest.TestCase):
                     patch.dict(os.environ, {"NVIDIA_TF32_OVERRIDE": "1"}), \
                     patch.object(importlib.metadata, "version", return_value="3.0.0"):
                 if not compiled:
-                    with self.assertRaisesRegex(RuntimeError, "CPU fallback is forbidden"):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "CPU fallback is forbidden"):
                         runpy.run_path(str(entry), run_name="__main__")
                     inference.Config.assert_not_called()
                 elif not enabled:
@@ -83,7 +95,8 @@ class PaddleReferenceDeviceTests(unittest.TestCase):
                 inference.create_predictor.assert_not_called()
             self.assertFalse(report.exists())
 
-    def test_cpu_library_cannot_certify_cuda_even_with_gpu_package_metadata(self):
+    def test_cpu_library_cannot_certify_cuda_even_with_gpu_package_metadata(
+            self):
         for entry in (BENCH, LAYOUT):
             with self.subTest(entry=entry.name):
                 self.check_entry(entry, compiled=False, enabled=False)

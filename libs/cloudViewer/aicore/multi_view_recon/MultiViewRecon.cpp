@@ -60,6 +60,13 @@ MultiViewReconSession::MultiViewReconSession(const std::string& model_path,
 
 MultiViewReconSession::~MultiViewReconSession() = default;
 
+std::string MultiViewReconSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("MultiViewReconSession is closed");
+    return aicore_multi_view_recon_context_device(impl_->context.get());
+}
+
 void MultiViewReconSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->context.reset();

@@ -189,9 +189,9 @@ TEST(AICoreAssetsCAPI,
         }
         if (recipe.value("task").toString() == QStringLiteral("lightglue")) {
             EXPECT_EQ(recipe.value("default").toBool(),
-                      recipe.value("primary_model")
-                              .toString()
-                              .endsWith(QStringLiteral("-f32.gguf")));
+                      recipe.value("primary_model").toString() ==
+                              QStringLiteral("lightglue_models/"
+                                             "sift-lightglue-f32.gguf"));
         }
         if (id == QStringLiteral("loma-b128/loma_matcher_B128.f32.gguf")) {
             EXPECT_EQ(recipe.value("models")
@@ -221,7 +221,7 @@ TEST(AICoreAssetsCAPI,
         }
         if (id.startsWith(QStringLiteral("instantmesh/"))) {
             EXPECT_EQ(recipe.value("default").toBool(),
-                      id.endsWith(QStringLiteral("dino_q8.gguf")));
+                      id == QStringLiteral("instantmesh/dino_f16.gguf"));
         }
         if (id == QStringLiteral("loma-b128/loma_matcher_B128.f16.gguf") ||
             id.startsWith(QStringLiteral("loma-b128-q8/")) ||

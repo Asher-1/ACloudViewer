@@ -108,7 +108,7 @@ TEST(DfineCApiContract, ClassFilterOptionsAndFailedLoadIntrospection) {
 }
 
 TEST(DfineCApiContract, CatalogPublishedAndLocalModels) {
-    EXPECT_EQ(aicore_dfine_model_count(), 38);
+    EXPECT_EQ(aicore_dfine_model_count(), 46);
     EXPECT_EQ(aicore_dfine_model_at(-1), nullptr);
     EXPECT_EQ(aicore_dfine_model_at(aicore_dfine_model_count()), nullptr);
     EXPECT_EQ(aicore_dfine_model_default_index(), 0);
@@ -297,4 +297,149 @@ TEST(DfineCApiContract, OwnedModelCacheDirectory) {
     char* dir = aicore_dfine_model_cache_dir();
     EXPECT_TRUE(dir != nullptr && std::strlen(dir) > 0);
     aicore_dfine_free_buffer(dir);
+}
+
+TEST(DfineCApiContract, WholeBodyPoseAdditiveContract) {
+    EXPECT_EQ(aicore_dfine_pose_pipeline_by_detector(nullptr), nullptr);
+    EXPECT_EQ(aicore_dfine_pose_pipeline_by_detector("yolox_s-source-f32.gguf"),
+              nullptr);
+    const auto* pipeline =
+            aicore_dfine_pose_pipeline_by_detector("yolox_l-source-f32.gguf");
+    ASSERT_NE(pipeline, nullptr);
+    EXPECT_STREQ(pipeline->id, "yolox_l_dwpose_ucoco-r20230820");
+    for (const char* filename :
+         {pipeline->detector_filename, pipeline->pose_filename}) {
+        const auto* entry = aicore_dfine_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(entry->download_url, nullptr);
+    }
+    EXPECT_EQ(aicore_dfine_model_is_pose(pipeline->pose_filename), 1);
+    EXPECT_EQ(aicore_dfine_model_is_pose(pipeline->detector_filename), 0);
+    EXPECT_EQ(aicore_dfine_context_has_pose(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_load_pose_pipeline_opts(nullptr, nullptr), nullptr);
+    EXPECT_EQ(aicore_dfine_pose_image(nullptr, nullptr, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_detection_keypoint_count(nullptr, 0), -1);
+    EXPECT_EQ(aicore_dfine_detection_keypoint_name(nullptr, 0, 0), nullptr);
+    aicore_dfine_keypoint point{};
+    EXPECT_EQ(aicore_dfine_detection_keypoint_at(nullptr, 0, 0, &point), -1);
+    EXPECT_EQ(aicore_dfine_detection_simcc(nullptr, 0, 0, nullptr, 0), -1);
+}
+
+TEST(DfineCApiContract, RTMDetRTMOAdditiveContract) {
+    const auto* pipeline = aicore_dfine_pose_pipeline_by_detector(
+            "rtmdet_m_coco_person-source-f32.gguf");
+    ASSERT_NE(pipeline, nullptr);
+    EXPECT_STREQ(pipeline->id, "rtmdet_m_coco_person_rtmo_m-r20240112");
+    EXPECT_STREQ(pipeline->pose_filename, "rtmo_m-source-f32.gguf");
+    for (const char* filename :
+         {pipeline->detector_filename, pipeline->pose_filename}) {
+        const auto* entry = aicore_dfine_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(entry->download_url, nullptr);
+    }
+    EXPECT_EQ(aicore_dfine_model_is_pose(pipeline->pose_filename), 1);
+    EXPECT_EQ(aicore_dfine_model_is_pose(pipeline->detector_filename), 0);
+    EXPECT_EQ(aicore_dfine_detection_pose_raw(nullptr, 0, 0, nullptr, 0), -1);
+}
+
+TEST(DfineCApiContract, TypedLanes) {
+    const auto* entry = aicore_dfine_model_by_filename(
+            "clrnet_tusimple_r18-source-f32.gguf");
+    ASSERT_NE(entry, nullptr);
+    EXPECT_EQ(entry->download_url, nullptr);
+    EXPECT_FLOAT_EQ(entry->confidence_threshold, .4f);
+    EXPECT_EQ(aicore_dfine_model_is_lane(entry->filename), 1);
+    EXPECT_EQ(aicore_dfine_model_is_pose(entry->filename), 0);
+    EXPECT_EQ(aicore_dfine_model_is_lane(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_model_is_lane("rtmo_m-source-f32.gguf"), 0);
+    EXPECT_EQ(aicore_dfine_context_has_lanes(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_detect_lanes_image(nullptr, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_lane_count(nullptr), -1);
+    EXPECT_EQ(aicore_dfine_lane_score(nullptr, 0), -1.f);
+    EXPECT_EQ(aicore_dfine_lane_point_count(nullptr, 0), -1);
+    EXPECT_EQ(aicore_dfine_lane_spline_point_count(nullptr, 0), -1);
+    aicore_dfine_lane_point point{};
+    EXPECT_EQ(aicore_dfine_lane_point_at(nullptr, 0, 0, &point), -1);
+    EXPECT_EQ(aicore_dfine_lane_spline_point_at(nullptr, 0, 0, &point), -1);
+    EXPECT_EQ(aicore_dfine_lane_raw(nullptr, nullptr, 0), -1);
+}
+
+TEST(DfineCApiContract, TypedClassification) {
+    const auto* entry = aicore_dfine_model_by_filename(
+            "internimage_l_22kto1k_384-source-f32.gguf");
+    ASSERT_NE(entry, nullptr);
+    EXPECT_EQ(entry->download_url, nullptr);
+    EXPECT_EQ(entry->segmentation_capable, 0);
+    EXPECT_EQ(aicore_dfine_model_is_classification(entry->filename), 1);
+    EXPECT_EQ(aicore_dfine_model_is_classification(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_model_is_classification("dfine_s_obj2coco.gguf"), 0);
+    EXPECT_EQ(aicore_dfine_model_is_lane(entry->filename), 0);
+    EXPECT_EQ(aicore_dfine_model_is_pose(entry->filename), 0);
+    EXPECT_EQ(aicore_dfine_context_has_classification(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_classify_image(nullptr, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_classification_count(nullptr), -1);
+    aicore_dfine_classification item{};
+    EXPECT_EQ(aicore_dfine_classification_at(nullptr, 0, &item), -1);
+    EXPECT_EQ(aicore_dfine_classification_logits(nullptr, nullptr, 0), -1);
+    auto* options = aicore_dfine_options_new();
+    aicore_dfine_options_set_device(options, "cpu");
+    auto* context =
+            aicore_dfine_load_opts("/nonexistent/classifier.gguf", options);
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(aicore_dfine_context_has_classification(context), 0);
+    EXPECT_EQ(aicore_dfine_classify_image(context, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_classification_count(context), -1);
+    EXPECT_EQ(aicore_dfine_classification_at(context, 0, &item), -1);
+    EXPECT_EQ(aicore_dfine_classification_logits(context, nullptr, 0), -1);
+    aicore_pipeline_timings timings{};
+    EXPECT_EQ(aicore_dfine_last_pipeline_timings(context, &timings), -1);
+    aicore_dfine_free(context);
+    aicore_dfine_options_free(options);
+}
+
+TEST(DfineCApiContract, ChineseClipRolesAndInvalidInputs) {
+    EXPECT_EQ(aicore_dfine_model_clip_role(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_model_clip_role("edge-sam-source-f32.gguf"), 0);
+    const char* names[] = {"chinese_clip_vit_b16_image-source-f32.gguf",
+                           "chinese_clip_vit_b16_text-source-f32.gguf"};
+    for (int i = 0; i < 2; ++i) {
+        const auto* entry = aicore_dfine_model_by_filename(names[i]);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(entry->download_url, nullptr);
+        EXPECT_EQ(aicore_dfine_model_clip_role(names[i]), i + 1);
+        EXPECT_EQ(aicore_dfine_model_is_classification(names[i]), 0);
+    }
+    EXPECT_EQ(aicore_dfine_load_clip_opts(nullptr, nullptr, nullptr), nullptr);
+    EXPECT_EQ(aicore_dfine_context_has_clip(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_clip_encode_text(nullptr, ""), -1);
+    EXPECT_EQ(aicore_dfine_clip_encode_image(nullptr, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_clip_tokens(nullptr, nullptr, 0), -1);
+    EXPECT_EQ(aicore_dfine_clip_set_classes(nullptr, nullptr, 0), -1);
+    EXPECT_EQ(aicore_dfine_clip_classify_image(nullptr, nullptr), -1);
+    size_t count = 123;
+    EXPECT_EQ(aicore_dfine_clip_embedding(nullptr, 0, 0, &count), nullptr);
+    EXPECT_EQ(count, 0u);
+    count = 123;
+    EXPECT_EQ(aicore_dfine_clip_probabilities(nullptr, &count), nullptr);
+    EXPECT_EQ(count, 0u);
+    auto* options = aicore_dfine_options_new();
+    ASSERT_NE(options, nullptr);
+    aicore_dfine_options_set_device(options, "cuda:0");
+    auto* ctx = aicore_dfine_load_clip_opts("/nonexistent/image.gguf",
+                                            "/nonexistent/text.gguf", options);
+    aicore_dfine_options_free(options);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(aicore_dfine_is_ready(ctx), 0);
+    EXPECT_EQ(aicore_dfine_context_has_clip(ctx), 0);
+    EXPECT_NE(aicore_dfine_last_error(ctx), nullptr);
+    EXPECT_EQ(aicore_dfine_clip_encode_text(ctx, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_clip_encode_image(ctx, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_clip_tokens(ctx, nullptr, 0), -1);
+    EXPECT_EQ(aicore_dfine_clip_set_classes(ctx, names, 2), -1);
+    EXPECT_EQ(aicore_dfine_clip_classify_image(ctx, nullptr), -1);
+    EXPECT_EQ(aicore_dfine_clip_embedding(ctx, 1, 1, &count), nullptr);
+    EXPECT_EQ(count, 0u);
+    EXPECT_EQ(aicore_dfine_clip_probabilities(ctx, &count), nullptr);
+    EXPECT_EQ(count, 0u);
+    aicore_dfine_free(ctx);
 }

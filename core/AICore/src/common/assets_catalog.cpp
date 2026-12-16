@@ -546,7 +546,6 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                         recipe.insert("class_names", names);
                     }
                     recipe.remove("selector");
-                    recipe.remove("default_model");
                     recipe.remove("default_enabled");
                     recipe.remove("batch_default_enabled");
                     recipe.insert("primary_model", model);

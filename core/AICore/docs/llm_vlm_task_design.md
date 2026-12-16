@@ -120,7 +120,7 @@ controlled A/B rule (same host/model/input/backend, `--baseline-build`).
 
 ```bash
 python3 core/AICore/tests/llm/prepare_upstream_reference.py --build build_app
-python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda \
   --tasks llm --reference llama_upstream=build_app/Testing/framework-references/llama-upstream/build/bin
 ```
 

@@ -15,12 +15,20 @@
 namespace cloudViewer {
 namespace data {
 
-const static DataDescriptor data_descriptor = {
-        CloudViewerDownloadsPrefix() + "20220301-data/FlightHelmetModel.zip",
-        "597c3aa8b46955fff1949a8baa768bb4"};
+namespace {
+
+const DataDescriptor& GetDataDescriptor() {
+    static const DataDescriptor data_descriptor = {
+            CloudViewerDownloadsPrefix() +
+                    "20220301-data/FlightHelmetModel.zip",
+            "597c3aa8b46955fff1949a8baa768bb4"};
+    return data_descriptor;
+}
+
+}  // namespace
 
 FlightHelmetModel::FlightHelmetModel(const std::string& data_root)
-    : DownloadDataset("FlightHelmetModel", data_descriptor, data_root) {
+    : DownloadDataset("FlightHelmetModel", GetDataDescriptor(), data_root) {
     const std::string extract_dir = GetExtractDir();
     map_filename_to_path_ = {
             {"flight_helmet", extract_dir + "/FlightHelmet.gltf"},

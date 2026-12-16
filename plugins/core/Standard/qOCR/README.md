@@ -482,8 +482,8 @@ The entries below are chronological diagnostics. They may describe withdrawn can
   or dropping the host-buffered view at the AICore build site) is
   tracked separately before the tagging gate opens for VK.
 - **Benchmark vs official** — same-host A/B against the official PaddleOCR
-  pipeline (tools in `core/AICore/tools/bench_ocr.cpp` +
-  `core/AICore/scripts/bench_paddle_official.py`, protocol 3 warmups + 10
+  pipeline (tools in `benchmarks/aicore/tasks/ocr/bench_ocr.cpp` +
+  `benchmarks/aicore/tasks/ocr/bench_paddle_official.py`, protocol 3 warmups + 10
   timed end-to-end runs, PP-OCRv4 mobile, dense 74-box image):
 
   | pipeline | device | e2e p50 |

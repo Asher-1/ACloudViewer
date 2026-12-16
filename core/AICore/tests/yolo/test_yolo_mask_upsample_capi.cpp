@@ -58,10 +58,16 @@ TEST(YoloMaskUpsampleCApi, ExplicitPolicyPreservesLegacyBooleanSemantics) {
                       opts, static_cast<aicore_yolo_mask_policy>(-1)),
               -1);
     EXPECT_EQ(aicore_yolo_options_set_mask_policy(
-                      opts, static_cast<aicore_yolo_mask_policy>(3)),
+                      opts, static_cast<aicore_yolo_mask_policy>(4)),
               -1);
     EXPECT_EQ(aicore_yolo_options_get_mask_policy(opts),
               AICORE_YOLO_MASK_BILINEAR_PROBABILITIES);
+    EXPECT_EQ(aicore_yolo_options_set_mask_policy(opts,
+                                                  AICORE_YOLO_MASK_ULTRALYTICS),
+              0);
+    EXPECT_EQ(aicore_yolo_options_get_mask_policy(opts),
+              AICORE_YOLO_MASK_ULTRALYTICS);
+    EXPECT_EQ(aicore_yolo_options_get_mask_upsample(opts), 1);
     aicore_yolo_options_set_mask_upsample(opts, 7);
     EXPECT_EQ(aicore_yolo_options_get_mask_policy(opts),
               AICORE_YOLO_MASK_BILINEAR_LOGITS);

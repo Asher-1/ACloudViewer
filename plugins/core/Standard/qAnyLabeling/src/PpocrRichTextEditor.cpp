@@ -549,7 +549,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override {
         if (event->button() == Qt::LeftButton) {
             const int previous = m_selectedImage;
-            m_selectedImage = imageAt(event->pos());
+            m_selectedImage = imageAt(qtCompatMouseEventPosInt(event));
             if (previous != m_selectedImage) viewport()->update();
             if (m_selectedImage >= 0) {
                 event->accept();

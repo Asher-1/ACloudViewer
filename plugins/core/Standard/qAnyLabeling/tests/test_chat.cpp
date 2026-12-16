@@ -43,6 +43,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStyle>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -580,6 +581,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     // dialogs' propagation and pixel checks covered without accepting a menu
     // change as an immediate application of the saved theme.
     QMap<QString, QPair<QPalette, QString>> startupThemes;
+    const auto hostPalette = QApplication::palette();
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
         delete window;
         window = nullptr;
@@ -590,6 +592,19 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                 window = qobject_cast<QMainWindow*>(widget);
         REQUIRE(window);
         startupThemes.insert(mode, {window->palette(), window->styleSheet()});
+        auto* action = window->findChild<QAction*>("AnnotationOpenVQA");
+        REQUIRE(action && action->isEnabled());
+        action->trigger();
+        auto* dialog = window->findChild<QDialog*>("AnnotationVQA");
+        REQUIRE(dialog && dialog->isVisible());
+        QCoreApplication::processEvents();
+        auto* scroll = dialog->findChild<QScrollArea*>();
+        REQUIRE(scroll && scroll->widget());
+        const auto surface =
+                scroll->widget()->grab().toImage().pixelColor(1, 1);
+        REQUIRE(surface == window->palette().color(QPalette::Window) &&
+                QApplication::palette() == hostPalette);
+        delete dialog;
     }
     const auto previewTheme = [&](const QString& mode) {
         const auto theme = startupThemes.value(mode);
@@ -811,10 +826,13 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     auto* vqaRefresh = vqa->findChild<QPushButton*>("VQARefresh");
     auto* vqaRefreshRight = vqa->findChild<QPushButton*>("VQARefreshRight");
     auto* vqaPage = vqa->findChild<QLineEdit*>("VQAPageInput");
+    auto* vqaFilename = vqa->findChild<QLabel*>("VQAFilename");
     auto* vqaPrevious = vqa->findChild<QPushButton*>("VQAPrevious");
     auto* vqaNext = vqa->findChild<QPushButton*>("VQANext");
     REQUIRE(vqaSplitter && vqaToggle && vqaRestore && vqaRefresh &&
             vqaRefreshRight && !vqaRefreshRight->isVisible() && vqaPage &&
+            vqaFilename &&
+            vqaFilename->text() == QFileInfo(imagePath).fileName() + " (1/2)" &&
             vqaPrevious && vqaNext && !vqaPrevious->isEnabled() &&
             vqaNext->isEnabled() && vqaPage->text() == "1" &&
             vqaPage->size() == QSize(68, 32) && !vqaRestore->isVisible());
@@ -825,6 +843,8 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     vqaPage->setText("2");
     QCoreApplication::sendEvent(vqaPage, &vqaEnter);
     REQUIRE(vqaPage->text() == "2" && vqaPrevious->isEnabled() &&
+            vqaFilename->text() ==
+                    QFileInfo(secondPath).fileName() + " (2/2)" &&
             !vqaNext->isEnabled() && caption->toPlainText().isEmpty() &&
             vqaSplitter->sizes().first() == 0);
     vqaPage->setText("99");
@@ -834,6 +854,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(vqaPage->text() == "2");
     vqaPrevious->click();
     REQUIRE(vqaPage->text() == "1" && !vqaPrevious->isEnabled() &&
+            vqaFilename->text() == QFileInfo(imagePath).fileName() + " (1/2)" &&
             vqaNext->isEnabled() &&
             caption->toPlainText() == "manual caption" &&
             vqaSplitter->sizes().first() == 0);
@@ -859,6 +880,26 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     vqaRestore->click();
     REQUIRE(vqaSplitter->sizes().first() > 0 && !vqaRestore->isVisible() &&
             !vqaRefreshRight->isVisible());
+    auto* vqaPreview = vqa->findChild<QLabel*>("VQAImagePreview");
+    REQUIRE(vqaPreview);
+    const auto dialogSize = vqa->size();
+    QSize previousPreviewSize;
+    for (const int width : {350, 650}) {
+        vqaSplitter->setSizes({width, 1200 - width});
+        REQUIRE(waitFor([&]() {
+            const auto available = vqaPreview->size() - QSize(10, 10);
+            return available.width() > 0 && available.height() > 0 &&
+                   qtCompatLabelPixmap(vqaPreview).size() ==
+                           image.size().scaled(available, Qt::KeepAspectRatio);
+        }));
+        REQUIRE(vqa->size() == dialogSize &&
+                vqaPreview->size() != previousPreviewSize);
+        previousPreviewSize = vqaPreview->size();
+    }
+    vqa->resize(1300, 750);
+    REQUIRE(waitFor([&]() { return vqa->size() == QSize(1300, 750); }));
+    vqa->resize(1000, 650);
+    REQUIRE(waitFor([&]() { return vqa->size() == QSize(1200, 700); }));
     QJsonArray vqaThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
         previewTheme(mode);
@@ -1566,7 +1607,40 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatSplitter && chatSplitter->count() == 3 && rightSplitter &&
             rightSplitter->count() == 2 && settingsTabs &&
             settingsTabs->count() == 2 && chatPreview &&
-            !chatPreview->property("pixmap").value<QPixmap>().isNull());
+            chatPreview->property("pixmap").value<QPixmap>().isNull() &&
+            chat->findChildren<QWidget*>("ChatMessage").isEmpty());
+    auto* chatPrevious = chat->findChild<QPushButton*>("ChatPreviousImage");
+    auto* chatNext = chat->findChild<QPushButton*>("ChatNextImage");
+    auto* chatBatch = chat->findChild<QPushButton*>("ChatAutoRun");
+    auto* chatDataset = chat->findChild<QPushButton*>("ChatImportExport");
+    REQUIRE(chatPrevious && chatNext && chatBatch && chatDataset &&
+            chatPrevious->isHidden() && chatNext->isHidden() &&
+            chatBatch->isHidden() && chatDataset->isHidden());
+    const auto openChatMedia = [&](const char* name, const QString& path) {
+        bool chosen = false;
+        QTimer choose;
+        QObject::connect(&choose, &QTimer::timeout, &choose, [&]() {
+            auto* file = qobject_cast<QFileDialog*>(
+                    QApplication::activeModalWidget());
+            if (!file || chosen) return;
+            chosen = true;
+            file->setDirectory(QFileInfo(path).absolutePath());
+            file->findChild<QLineEdit*>("fileNameEdit")->setText(path);
+            QMetaObject::invokeMethod(file, "accept", Qt::QueuedConnection);
+        });
+        choose.start(10);
+        chat->findChild<QPushButton*>(name)->click();
+        return chosen;
+    };
+    REQUIRE(openChatMedia("ChatOpenImage", imagePath));
+    REQUIRE(!chatPreview->property("pixmap").value<QPixmap>().isNull() &&
+            chatPrevious->isVisible() && chatNext->isVisible() &&
+            chatBatch->isHidden() && chatDataset->isHidden());
+    REQUIRE(openChatMedia("ChatOpenFolder", temp.path()));
+    REQUIRE(chatBatch->isVisible() && chatDataset->isVisible());
+    chatNext->click();
+    REQUIRE(vqaFiles->currentItem()->data(Qt::UserRole).toString() ==
+            secondPath);
     auto* providersPanel = chatSplitter->widget(0);
     auto* conversationPanel = chatSplitter->widget(1);
     auto* previewSettingsPanel = chatSplitter->widget(2);
@@ -1613,10 +1687,28 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatKey->echoMode() == QLineEdit::Password);
     // Keep both startup themes covered while the child window is open,
     // including the subsequent inherited stylesheet update.
+    const auto iconHasColor = [](const QIcon& icon, const QColor& expected,
+                                 QIcon::Mode state = QIcon::Normal) {
+        const auto image = icon.pixmap(QSize(32, 32), state).toImage();
+        int opaque = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const auto pixel = image.pixelColor(x, y);
+                if (pixel.alpha() != 255) continue;
+                if (pixel != expected) return false;
+                ++opaque;
+            }
+        return opaque > 0;
+    };
     QJsonArray themeSamples;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
         previewTheme(mode);
         QCoreApplication::processEvents();
+        auto* tabBar = settingsTabs->tabBar();
+        REQUIRE(tabBar->expanding() &&
+                tabBar->width() == settingsTabs->width() &&
+                tabBar->tabRect(0).width() + tabBar->tabRect(1).width() ==
+                        tabBar->width());
         const auto providerColor =
                 providersPanel->grab().toImage().pixelColor(5, 5);
         const auto middleColor =
@@ -1634,6 +1726,26 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                          qPrintable(providerText.name()),
                          qPrintable(ollamaButton->styleSheet()));
         REQUIRE(providerText == QColor(mode == "dark" ? "#f5f5f7" : "#1d1d1f"));
+        const QColor foreground(mode == "dark" ? "#f5f5f7" : "#1d1d1f");
+        const QColor secondary(mode == "dark" ? "#aeaeb2" : "#86868b");
+        for (const char* name : {"ChatSend", "ChatClear", "ChatOpenImage",
+                                 "ChatOpenFolder", "ChatApiKeyVisibility"}) {
+            auto* button = chat->findChild<QPushButton*>(name);
+            REQUIRE(button && iconHasColor(button->icon(), foreground));
+        }
+        for (const char* name :
+             {"api_help_btn", "api_key_help_btn", "model_help_btn"}) {
+            auto* button = chat->findChild<QPushButton*>(name);
+            REQUIRE(button && iconHasColor(button->icon(), secondary) &&
+                    iconHasColor(button->icon(), secondary, QIcon::Disabled));
+        }
+        visibility->click();
+        REQUIRE(chatKey->echoMode() == QLineEdit::Normal &&
+                iconHasColor(visibility->icon(), foreground) &&
+                iconHasColor(visibility->icon(), foreground, QIcon::Disabled));
+        visibility->click();
+        REQUIRE(chatKey->echoMode() == QLineEdit::Password &&
+                iconHasColor(visibility->icon(), foreground));
         themeSamples.append(
                 QJsonObject{{"mode", mode},
                             {"provider_surface", providerColor.name()},
@@ -1663,6 +1775,9 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                 {"root_spacing", chat->layout()->spacing()},
                 {"settings_tabs", QJsonArray{settingsTabs->tabText(0),
                                              settingsTabs->tabText(1)}},
+                {"settings_tab_widths",
+                 QJsonArray{settingsTabs->tabBar()->tabRect(0).width(),
+                            settingsTabs->tabBar()->tabRect(1).width()}},
                 {"theme_samples", themeSamples},
                 {"preview_minimum_height", chatPreview->minimumHeight()},
                 {"temperature_range",
@@ -2225,8 +2340,10 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(waitFor([&]() { return requests > before; }));
     REQUIRE(!input->isEnabled() && send->isEnabled() &&
             send->toolTip() == "Stop");
+    REQUIRE(iconHasColor(send->icon(), QColor("#1d1d1f")));
     send->click();
     REQUIRE(input->isEnabled() && !send->isEnabled());
+    REQUIRE(iconHasColor(send->icon(), QColor("#1d1d1f")));
     input->setPlainText("Stale answer");
     before = requests;
     send->click();
@@ -2731,6 +2848,11 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(clearChat);
     const auto beforeClear = readJson(sidecar.fileName());
     REQUIRE(!beforeClear.value("chat_history").toArray().isEmpty());
+    REQUIRE(clearChat->findChildren<QWidget*>("ChatMessage").isEmpty() &&
+            clearChat->findChild<QLabel*>("ChatImagePreview")
+                    ->property("pixmap")
+                    .value<QPixmap>()
+                    .isNull());
     const auto confirmClear = [&](QMessageBox::StandardButton answer) {
         bool valid = false;
         QTimer::singleShot(0, clearChat, [&]() {

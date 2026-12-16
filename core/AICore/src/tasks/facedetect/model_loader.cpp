@@ -23,6 +23,12 @@
 #include "tasks/facedetect/graph_ops.hpp"
 namespace fd {
 
+bool ModelLoader::has_recognizer() const {
+    if (cfg_.recognizer.empty() || cfg_.recognizer == "none") return false;
+    if (cfg_.recognizer == "sface") return !cfg_.rec_graph.empty();
+    return !cfg_.rec_graph.empty() || tensor("rec.685") != nullptr;
+}
+
 // --- KV helpers (tolerant: return the default when a key is absent) ----------
 static uint32_t kv_u32(gguf_context* g, const char* k, uint32_t d = 0) {
     int64_t id = gguf_find_key(g, k);

@@ -338,7 +338,8 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
         else if (argument.startsWith("--task="))
             task = argument.mid(7);
     }
-    REQUIRE(exportFormat == "torchscript" || exportFormat == "coreml" ||
+    REQUIRE(exportFormat == "torchscript" || exportFormat == "onnx" ||
+            exportFormat == "engine" || exportFormat == "coreml" ||
             exportFormat == "tfjs" || exportFormat == "paddle");
     const QString evidence = QString::fromLocal8Bit(probeArgv[3]);
     REQUIRE(!QFileInfo::exists(evidence));
@@ -508,7 +509,11 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
     REQUIRE(!exportTimedOut);
     REQUIRE(requested);
     QString exported = QStringLiteral("weights/best.torchscript");
-    if (exportFormat == "coreml")
+    if (exportFormat == "onnx")
+        exported = QStringLiteral("weights/best.onnx");
+    else if (exportFormat == "engine")
+        exported = QStringLiteral("weights/best.engine");
+    else if (exportFormat == "coreml")
         exported = QStringLiteral(
                 "weights/best.mlpackage/Data/"
                 "com.apple.CoreML/model.mlmodel");

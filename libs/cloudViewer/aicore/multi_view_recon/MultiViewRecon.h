@@ -29,6 +29,7 @@ public:
                           int query_frame = 0);
     ~MultiViewReconSession();
     MultiViewResult Infer(const std::vector<aicore_image_view>& images);
+    std::string GetDevice() const;
     void Close();
 
 private:

@@ -39,14 +39,13 @@ QString chatStyle(const char* name, bool dark) {
     return {};
 }
 
-QIcon annotationIcon(const QString& name, bool dark) {
+QIcon annotationIcon(const QString& name, bool dark, const char* colorRole) {
     const QString path =
             QStringLiteral(":/CC/plugin/qAnyLabeling/images/") + name;
     QFile svg(path + QStringLiteral(".svg"));
     if (svg.open(QIODevice::ReadOnly)) {
         QByteArray data = svg.readAll();
-        data.replace("currentColor",
-                     chatStyle("pointcloud_theme_text", dark).toUtf8());
+        data.replace("currentColor", chatStyle(colorRole, dark).toUtf8());
         QSvgRenderer renderer(data);
         if (renderer.isValid()) {
             QPixmap pixmap(96, 96);

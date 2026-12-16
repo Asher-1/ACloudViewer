@@ -35,6 +35,10 @@ def main(argv=None):
     parser.add_argument("--iou", type=float)
     parser.add_argument("--classes", type=json.loads)
     parser.add_argument("--visual-prompts", type=json.loads)
+    parser.add_argument(
+        "--visual-prompt-classes",
+        type=json.loads,
+        help="JSON class IDs for visual boxes; equal IDs share a union mask")
     parser.add_argument("--fixed-canvas", action="store_true")
     parser.add_argument("--mask-policy", type=int, choices=(0, 1, 2))
     parser.add_argument("--attention-accumulation",
@@ -99,6 +103,9 @@ def main(argv=None):
                 if args.classes is not None else options.get("classes", []),
                 visual_prompts=args.visual_prompts if args.visual_prompts
                 is not None else options.get("visual_prompts", []),
+                visual_prompt_classes=args.visual_prompt_classes
+                if args.visual_prompt_classes is not None else options.get(
+                    "visual_prompt_classes", []),
                 letterbox_auto=False if args.fixed_canvas else options.get(
                     "letterbox_auto", True),
                 mask_policy=args.mask_policy if args.mask_policy is not None

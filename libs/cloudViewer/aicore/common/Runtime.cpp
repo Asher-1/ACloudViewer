@@ -10,11 +10,12 @@
 #include <stdexcept>
 
 #include "aicore/backend_capi.h"
+#include "aicore/runtime_capi.h"
 
 namespace cloudViewer {
 namespace aicore {
 
-// namespace
+void Shutdown() { aicore_runtime_shutdown(); }
 
 std::vector<DeviceInfo> GetDevices() {
     const int count = aicore_device_count();

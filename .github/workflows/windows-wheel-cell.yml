@@ -75,7 +75,7 @@ jobs:
         id: cuda-toolkit
         with:
           cuda: "${{ env.CUDA_VERSION }}"
-          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
+          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "nvjitlink", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
           method: 'network'
           use-github-cache: 'false'
           use-local-cache: 'false'

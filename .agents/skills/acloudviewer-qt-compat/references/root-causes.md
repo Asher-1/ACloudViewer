@@ -193,6 +193,13 @@ a same-cause follow-up stays a `###` sub-entry under its parent.
   syntax compilation on Qt 5.12.8, 5.15.2, 6.4.2 and 6.10.2. A focused JSON
   round-trip executable verifies equality and rejects changed shapes on Qt
   5.12.8, 5.15.2 and 6.10.2. Full native plugin CI remains a separate gate.
+- **Follow-up (2026-12-14)**: the InternImage repeat-run assertion reintroduced
+  the proxy/array comparison; macOS and Windows CI at `ce6a9909291a84477d550fc5fa2c2b3e1bed00b5`
+  fail at `test_run_path.cpp:3723`. Compare `.value("flags")` / `.value("shapes")`
+  with explicit `QJsonValue(flags)` / `QJsonValue(shapes)` to retain type-and-value
+  equality without proxy conversions. Six strict runtime comparisons pass Qt
+  5.15.2 and Qt 6.9.2; syntax/header probes also pass Qt 6.2.4 and 6.12.1.
+  Full Qt6 application and target-platform builds remain separate verification.
 
 ## 13. Qt 6.10 canonicalizes HTTP header names (case)
 

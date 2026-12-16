@@ -4,6 +4,7 @@ globs:
   - 3rdparty/llama/**
   - build*/llama/**
   - core/AICore/**
+  - benchmarks/**
   - docker/docker_test.sh
   - docker/test_wheel_runtime.sh
   - util/vulkan/install_vulkan_linux.sh
@@ -13,6 +14,16 @@ alwaysApply: false
 ---
 
 # ACloudViewer ggml / AICore Build Rules
+
+## Benchmark boundary (fail fast)
+
+Never add benchmark, performance, backend-acceptance, speed-matrix, A/B or
+numerical gate code/targets under `core/AICore/` or another production library.
+Place it in root `benchmarks/`, gated by `BUILD_BENCHMARKS`, following
+`.agents/skills/acloudviewer-benchmarks/SKILL.md`. Production headers/src own
+inference and catalogs; AICore tests own correctness; tools own offline
+artifacts. Run `python3 benchmarks/contracts/check_benchmark_boundaries.py
+--root .` before review. Historical llama validation receipts remain immutable.
 
 ## AICore Integration Ownership (mandatory)
 
@@ -179,7 +190,7 @@ replay -> contract -> independent ground-truth/backend verification ->
 controlled performance A/B. Version labels are re-derived from the same
 archive.
 
-- One-click verification: `scripts/ggml_upgrade_verify.py --baseline <dir> --candidate <dir>`
+- One-click verification: `benchmarks/aicore/gates/ggml_upgrade_verify.py --baseline <dir> --candidate <dir>`
   (regression threshold +5%, noise floor 3%, prints coverage of (task, backend) pairs).
 - AI reference skill: `.agents/skills/ggml-upgrade/SKILL.md`.
 - Known pre-existing defects (never classify as upgrade regression):

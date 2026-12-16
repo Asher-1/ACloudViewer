@@ -38,7 +38,6 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/PpocrDialog.h
         ${CMAKE_CURRENT_LIST_DIR}/PpocrTableEditor.h
         ${CMAKE_CURRENT_LIST_DIR}/PpocrRichTextEditor.h
-        ${CMAKE_CURRENT_LIST_DIR}/PpocrHtmlEntities.inc
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationMask.h
         ${CMAKE_CURRENT_LIST_DIR}/VideoSidecar.h
         ${CMAKE_CURRENT_LIST_DIR}/VideoSegmentExporter.h

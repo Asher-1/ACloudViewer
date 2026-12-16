@@ -18,6 +18,7 @@
 #include "aicore/pipeline_timing.h"
 #include "cloudViewer/Macro.h"
 #include "cloudViewer/aicore/common/DetectionResult.h"
+#include "cloudViewer/aicore/sam3/Sam.h"
 
 namespace cloudViewer {
 namespace aicore {
@@ -27,6 +28,13 @@ struct GroundingResult {
     size_t query_count = 0;
     std::vector<int32_t> token_ids;
     std::vector<float> raw_boxes, token_logits;
+    aicore_pipeline_timings timings{};
+};
+
+struct GroundingSegmentResult {
+    YoloResult detections;
+    std::vector<float> mask_scores;
+    std::vector<MatteResult> masks;
     aicore_pipeline_timings timings{};
 };
 
@@ -43,6 +51,26 @@ public:
             float box_threshold = 0.3f,
             float text_threshold = 0.25f,
             const std::vector<std::array<float, 4>>& exemplars = {});
+    GroundingResult Propose(const aicore_image_view& image,
+                            const std::string& mode = "coarse",
+                            float score_threshold = 0.45f,
+                            float iou_threshold = 0.25f);
+    std::string GetDevice() const;
+    std::string GetFamily() const;
+    GroundingSegmentResult Segment(
+            SamSession& segmenter,
+            const aicore_image_view& image,
+            const std::string& text = "",
+            const std::string& keywords = "",
+            float box_threshold = 0.3f,
+            float text_threshold = 0.25f,
+            const std::vector<std::array<float, 4>>& exemplars = {},
+            const std::vector<std::array<float, 2>>& positive_points = {},
+            const std::vector<std::array<float, 2>>& negative_points = {},
+            const std::vector<float>& box = {},
+            bool multimask = false,
+            bool crop_to_box = false,
+            double crop_padding_ratio = 0.2);
     void Close();
 
 private:

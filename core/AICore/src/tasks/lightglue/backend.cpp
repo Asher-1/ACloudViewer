@@ -71,11 +71,11 @@ bool engine_backend::supports_fused_attention() const {
     ggml_backend_dev_t dev = ggml_backend_get_device(be);
     ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
     const char* name = reg ? ggml_backend_reg_name(reg) : nullptr;
-    // ggml-vulkan's fused flash-attention path currently produces invalid
-    // LightGlue assignment scores for the ALIKED model. Keep the mathematically
-    // equivalent manual attention graph until that backend advertises a
-    // numerically conformant implementation.
-    return name != nullptr && ggml_common::to_lower(name) != "vulkan";
+    // CUDA fused attention narrows K/V even with F32 accumulation; Vulkan's
+    // fused path also fails the independent LightGlue score contract. Use the
+    // explicit F32 attention graph on both backends.
+    const std::string backend = name ? ggml_common::to_lower(name) : "";
+    return !backend.empty() && backend != "vulkan" && backend != "cuda";
 }
 
 }  // namespace lightglue

@@ -25,7 +25,8 @@ from cloudViewer._aicore_examples import _read_video, _save_result
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
 VIDEO_SUFFIXES = {'.mp4', '.avi', '.mov', '.mkv', '.webm'}
 VIDEO_TASKS = {
-    'sam3', 'yolo', 'tagging', 'relation', 'lingbot', 'multi_view_recon'
+    'sam3', 'yolo', 'tagging', 'relation', 'lingbot', 'multi_view_recon',
+    'gaussian', 'rfdetr', 'rmbg', 'facedetect'
 }
 
 if __package__ in (None, ""):
@@ -56,8 +57,7 @@ def parser_for(task, description):
     parser.add_argument(
         "--sample",
         action="append",
-        help="Verified ASSET_ID[:MEMBER_OR_GLOB]; bare ID selects ordered images"
-    )
+        help="Verified ASSET_ID[:MEMBER_OR_GLOB]; bare ID uses recipe defaults")
     parser.add_argument("--input",
                         dest="inputs",
                         action="append",
@@ -65,6 +65,11 @@ def parser_for(task, description):
     parser.add_argument("--device", default="auto")
     parser.add_argument("--threads", type=int, choices=range(1, 7), default=4)
     parser.add_argument("--data-root", default="")
+    if task in VIDEO_TASKS - {'gaussian', 'multi_view_recon'}:
+        parser.add_argument('--video',
+                            nargs='?',
+                            const=True,
+                            help='Local video, or the recipe default video')
     parser.add_argument('--stride',
                         type=int,
                         default=None,
@@ -199,6 +204,11 @@ def select_recipe(parser, args, task):
     else:
         matches = [r for r in recipes if r["default"]]
         if not matches and (mode or model):
+            matches = [
+                r for r in recipes
+                if r.get("primary_model") == r.get("default_model")
+            ]
+        if not matches and (mode or model):
             # Catalog defaults remain authoritative. For an explicitly narrowed
             # family without a default, prefer its smallest published precision.
             def precision(row):
@@ -218,8 +228,19 @@ def select_recipe(parser, args, task):
     return matches[0]
 
 
-def input_paths(args, recipe):
+def input_paths(args, recipe, *, prefer_video=False):
     """Resolve only sample assets; callers visibly prepare each model role."""
+    video = getattr(args, 'video', None)
+    prefer_video = prefer_video or bool(video) or getattr(args, 'track', False)
+    if isinstance(video, str):
+        if args.inputs or getattr(args, 'sample', None):
+            raise ValueError('Select a video path or other input selectors')
+        path = Path(video).resolve()
+        if not path.is_file():
+            raise ValueError('Video must be an existing file')
+        return [str(path)]
+    defaults = recipe.get('video_inputs',
+                          ()) if prefer_video else recipe.get('inputs', ())
     if getattr(args, 'sample', None):
         if args.inputs is not None:
             raise ValueError('Select --sample or --input, not both')
@@ -237,6 +258,16 @@ def input_paths(args, recipe):
             ] if separator else [
                 p for p in members if Path(p).suffix.lower() in IMAGE_SUFFIXES
             ])
+            if not separator:
+                preferred = [
+                    i['path'] for i in defaults if i['asset'] == identity
+                ]
+                if preferred:
+                    selected = preferred
+                elif prefer_video:
+                    selected = sorted(
+                        p for p in members
+                        if Path(p).suffix.lower() in VIDEO_SUFFIXES)[:1]
             if not separator and not selected and len(members) == 1:
                 selected = members
             if not selected:
@@ -244,6 +275,8 @@ def input_paths(args, recipe):
             inputs.extend(
                 dict(asset=identity, path=p) for p in sorted(selected))
         recipe = dict(recipe, inputs=inputs)
+    elif prefer_video and defaults and args.inputs is None:
+        recipe = dict(recipe, inputs=defaults)
     if args.inputs is not None:
         paths = [str(Path(p).resolve()) for p in args.inputs]
         if not paths or any(not Path(p).is_file() for p in paths):
@@ -266,8 +299,18 @@ def input_paths(args, recipe):
 
 
 def read_image(path, *, background=None):
-    """Decode through the public I/O API, including older installed wheels."""
-    image = np.asarray(cv.io.read_image(str(path)))
+    """Decode native PNG/JPEG and Pillow WebP/BMP with older wheels too."""
+    if Path(path).suffix.lower() in (".webp", ".bmp"):
+        from PIL import Image
+
+        try:
+            with Image.open(path) as source:
+                image = np.asarray(source.convert("RGBA"))
+        except OSError as error:
+            raise ValueError("Example image could not be decoded: " +
+                             str(path)) from error
+    else:
+        image = np.asarray(cv.io.read_image(str(path)))
     if image.dtype != np.uint8 or image.size == 0:
         raise ValueError("Example image must decode as nonempty uint8: " +
                          str(path))
@@ -306,17 +349,22 @@ def read_inputs(args, paths, *, limit_before_stride=False):
                    timestamps=np.arange(len(indices)) / 10)
 
 
-def show_sequence(args, recipe, results, paths, images, metadata):
+def show_sequence(args, recipe, results, paths, images, metadata, **options):
     """Keep video predictions, source identity and playback in one window."""
     if len(results) == 1:
-        return show_result(args, recipe, results[0], paths, images)
+        return show_result(args, recipe, results[0], paths, images, **options)
     return show_result(
         args, recipe,
         dict(sequence_results=results, input_images=images, **metadata), paths,
-        images)
+        images, **options)
 
 
-def show_result(args, recipe, result, paths, images=(),
+def show_result(args,
+                recipe,
+                result,
+                paths,
+                images=(),
+                export=None,
                 **visualization_options):
     """Display by default; write predictions only after an export request."""
     if isinstance(result, dict) and "class_names" in recipe:
@@ -333,7 +381,9 @@ def show_result(args, recipe, result, paths, images=(),
         outputs = _save_result(result, directory)
         if isinstance(result, dict) and 'world_points' in result:
             export_multi_view(result, directory)
-            outputs = sorted(str(path) for path in directory.iterdir())
+        if export is not None:
+            export(directory)
+        outputs = sorted(str(path) for path in directory.iterdir())
     row = dict(
         task=recipe["task"],
         recipe=recipe["id"],

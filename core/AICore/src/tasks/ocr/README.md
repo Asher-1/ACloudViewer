@@ -1,5 +1,9 @@
 # AICore OCR: models, correctness and end-to-end evidence
 
+## Benchmark ownership
+
+Runtime speed benchmarks and official-framework timing harnesses are owned by `benchmarks/aicore/tasks/ocr/`. Enable `BUILD_BENCHMARKS=ON` to build `bench_ocr` under `bin/benchmarks/`. Production OCR and offline converters remain in AICore.
+
 This directory implements model loading, graph construction and the C ABI of the
 AICore `ocr` task. The Qt workflow and the download UI belong to
 [qOCR](../../../../../plugins/core/Standard/qOCR/README.md).
@@ -236,7 +240,7 @@ semantic-accuracy claim. How to run it:
 python3 core/AICore/scripts/run_ocr_gt_matrix.py \
   --ground-truth GT_LABELS.jsonl --ground-truth-sha256 GT_SHA256 \
   --dataset-revision icdar2015-<official-revision> --image-root GT_IMAGES \
-  --bench build_app/bin/bench_ocr --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
+  --bench build_app/bin/benchmarks/bench_ocr --models-dir "$HOME/cloudViewer_data/extract/ocr_models" \
   --languages ch en --backends cuda vulkan --require-performance-governor \
   --output build_app/Testing/ocr_gt
 ```
@@ -448,7 +452,7 @@ CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R "probe_ocr|ocr" --out
 # Single-image end-to-end difference report against Paddle
 LD_LIBRARY_PATH="build_app/external/lib:build_app/bin:$LD_LIBRARY_PATH" \
 python3 core/AICore/scripts/run_ocr_official_alignment.py \
-  build_app/bin/bench_ocr INPUT.png \
+  build_app/bin/benchmarks/bench_ocr INPUT.png \
   "$HOME/cloudViewer_data/extract/ocr_models/ppocr-det-ch-f32.gguf" \
   "$HOME/cloudViewer_data/extract/ocr_models/ppocr-rec-ch-f32.gguf" \
   --devices cuda vulkan --warmups 3 --iters 10 --details
@@ -519,7 +523,7 @@ python3 core/AICore/tools/convert_onnx_ocr_gguf.py SOURCE.onnx OUTPUT_STEM \
 # onnx/onnxruntime/numpy/opencv-python/PyYAML/pyclipper/shapely/six installed.
 # --reference points at the pinned commit above; without it the source-flow
 # check is skipped and the strict gate fails.
-python3 core/AICore/scripts/validate_all.py --build build_app --full \
+python3 benchmarks/aicore/gates/validate_all.py --build build_app --full \
   --backend cuda --tasks ocr,table \
   --reference xanylabeling=/path/to/X-AnyLabeling-GGML \
   --output build_app/Testing/ocr-table-full-cuda.json

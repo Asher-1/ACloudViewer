@@ -29,6 +29,10 @@ struct RelationResult {
     std::vector<uint8_t> predicate_spatial;
     std::vector<std::string> predicates;
     aicore_pipeline_timings timings{};
+    float calibration_a = 1, calibration_b = 0;
+    std::vector<aicore_relation_picked_edge> SelectEdges(
+            const aicore_relation_decode_options& options,
+            const std::vector<float>& confidences = {}) const;
 };
 
 class CLOUDVIEWER_API RelationSession {
@@ -50,6 +54,7 @@ public:
                          const std::vector<float>& scores = {},
                          const std::vector<uint8_t>& masks = {});
     EmbeddingResult EncodeText(const std::vector<std::string>& texts);
+    std::string GetDevice() const;
     void Close();
 
 private:

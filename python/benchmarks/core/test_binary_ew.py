@@ -15,7 +15,7 @@ import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.realpath(__file__)) + "/..")
-from cloudViewer_benchmark import list_tensor_sizes, list_non_bool_dtypes, to_numpy_dtype
+from cloudViewer_benchmark import list_devices, list_tensor_sizes, list_non_bool_dtypes, to_numpy_dtype
 
 
 class BinaryEWOps:
@@ -73,13 +73,14 @@ def to_numpy_binary_op(op):
 @pytest.mark.parametrize("size", list_tensor_sizes())
 @pytest.mark.parametrize("dtype", list_non_bool_dtypes())
 @pytest.mark.parametrize("op", list_binary_ops())
-def test_binary_ew_ops(benchmark, size, dtype, op):
+@pytest.mark.parametrize("device", list_devices())
+def test_binary_ew_ops(benchmark, size, dtype, op, device):
     np_a = np.array(np.random.uniform(1, 127, size),
                     dtype=to_numpy_dtype(dtype))
     np_b = np.array(np.random.uniform(1, 127, size),
                     dtype=to_numpy_dtype(dtype))
-    a = o3c.Tensor(np_a, dtype=dtype, device=o3c.Device("CPU:0"))
-    b = o3c.Tensor(np_b, dtype=dtype, device=o3c.Device("CPU:0"))
+    a = o3c.Tensor(np_a, dtype=dtype, device=device)
+    b = o3c.Tensor(np_b, dtype=dtype, device=device)
     benchmark(op, a, b)
 
 

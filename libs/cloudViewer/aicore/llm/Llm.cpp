@@ -17,6 +17,7 @@ using namespace detail;
 
 struct LlmSession::Impl {
     std::mutex mutex;
+    std::mutex lifetime_mutex;
     NativeOwner<aicore_llm_ctx, aicore_llm_free> context{nullptr,
                                                          aicore_llm_free};
 };
@@ -25,7 +26,10 @@ LlmSession::LlmSession(const std::string& model_path,
                        const std::string& device,
                        int threads,
                        const std::string& mmproj_path,
-                       uint32_t context_tokens)
+                       uint32_t context_tokens,
+                       uint32_t batch_tokens,
+                       int flash_attn,
+                       int image_max_tokens)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -36,6 +40,9 @@ LlmSession::LlmSession(const std::string& model_path,
     options.device = device.c_str();
     options.threads = threads;
     options.context_tokens = context_tokens;
+    options.batch_tokens = batch_tokens;
+    options.flash_attn = flash_attn;
+    options.image_max_tokens = image_max_tokens;
     impl_->context.reset(aicore_llm_create(&options));
     if (!aicore_llm_ready(impl_->context.get()))
         throw std::runtime_error(
@@ -44,8 +51,29 @@ LlmSession::LlmSession(const std::string& model_path,
 
 LlmSession::~LlmSession() = default;
 
+std::string LlmSession::GetDevice() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("LlmSession is closed");
+    return aicore_llm_context_device(impl_->context.get());
+}
+
+bool LlmSession::SupportsVision() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("LlmSession is closed");
+    return aicore_llm_supports_vision(impl_->context.get()) != 0;
+}
+
+std::string LlmSession::MediaMarker() { return aicore_llm_media_marker(); }
+
+void LlmSession::Cancel() {
+    std::lock_guard<std::mutex> lock(impl_->lifetime_mutex);
+    if (!impl_->context) throw std::runtime_error("LlmSession is closed");
+    aicore_llm_cancel(impl_->context.get());
+}
+
 void LlmSession::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    std::lock_guard<std::mutex> lifetime_lock(impl_->lifetime_mutex);
     impl_->context.reset();
 }
 
@@ -56,7 +84,8 @@ TextResult LlmSession::Generate(
         float temperature,
         float top_p,
         uint32_t seed,
-        const std::vector<std::string>& stop_sequences) {
+        const std::vector<std::string>& stop_sequences,
+        const std::function<bool(const std::string&)>& stream_callback) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->context) throw std::runtime_error("LlmSession is closed");
     std::vector<aicore_llm_message> native_messages;
@@ -76,11 +105,29 @@ TextResult LlmSession::Generate(
     request.seed = seed;
     request.stop_sequences = stops.data();
     request.stop_count = stops.size();
+    struct StreamState {
+        const std::function<bool(const std::string&)>* callback;
+        std::exception_ptr error;
+    } stream{&stream_callback, {}};
+    if (stream_callback) {
+        request.stream_user_data = &stream;
+        request.stream_cb = [](const char* chunk, size_t bytes,
+                               void* data) noexcept -> int {
+            auto& state = *static_cast<StreamState*>(data);
+            try {
+                return (*state.callback)(std::string(chunk, bytes)) ? 0 : 1;
+            } catch (...) {
+                state.error = std::current_exception();
+                return 1;
+            }
+        };
+    }
     aicore_llm_result* output = nullptr;
     const int status =
             aicore_llm_generate(impl_->context.get(), &request, &output);
     NativeOwner<aicore_llm_result, aicore_llm_result_free> owner(
             output, aicore_llm_result_free);
+    if (stream.error) std::rethrow_exception(stream.error);
     if (status < 0 || !output)
         throw std::runtime_error(
                 nativeError(aicore_llm_last_error(impl_->context.get())));

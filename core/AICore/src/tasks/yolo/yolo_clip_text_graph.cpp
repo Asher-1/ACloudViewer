@@ -8,12 +8,9 @@
 #include "tasks/yolo/yolo_clip_text_graph.hpp"
 
 #include <algorithm>
-#include <cctype>
-#include <climits>
 #include <cmath>
 #include <cstring>
 #include <thread>
-#include <unordered_map>
 
 #include "common/gguf_file_io.hpp"
 #include "ggml-alloc.h"
@@ -217,264 +214,6 @@ static ggml_tensor* transformer_block(ggml_context* ctx,
 // BPE tokenizer (CLIP SimpleTokenizer)
 // ---------------------------------------------------------------------------
 
-// The reversible byte<->unicode mapping from GPT-2 / CLIP: printable ASCII
-// and Latin-1 stay identity; the remaining 163 bytes map to chr(256 + n).
-static const std::unordered_map<unsigned char, std::string>& byte_to_unicode() {
-    static std::unordered_map<unsigned char, std::string> table = [] {
-        std::unordered_map<unsigned char, std::string> t;
-        std::vector<int> bs;
-        auto add_range = [&](int lo, int hi) {
-            for (int i = lo; i <= hi; i++) bs.push_back(i);
-        };
-        add_range('!', '~');
-        add_range(0xA1, 0xAC);
-        add_range(0xAE, 0xFF);
-        std::vector<int> cs = bs;
-        int n = 0;
-        for (int b = 0; b < 256; b++) {
-            if (std::find(bs.begin(), bs.end(), b) == bs.end()) {
-                bs.push_back(b);
-                cs.push_back(256 + n++);
-            }
-        }
-        for (size_t i = 0; i < bs.size(); i++) {
-            t[(unsigned char)bs[i]] = std::string(1, (char)cs[i]);
-        }
-        return t;
-    }();
-    return table;
-}
-
-// Decode the next UTF-8 code point; advances `p`. Returns -1 on invalid
-// input.
-static int32_t utf8_decode(const unsigned char* s, size_t len, size_t* p) {
-    const unsigned char c = s[*p];
-    if (c < 0x80) {
-        (*p)++;
-        return c;
-    }
-    int32_t cp = 0;
-    int extra = 0;
-    if ((c & 0xE0) == 0xC0) {
-        cp = c & 0x1F;
-        extra = 1;
-    } else if ((c & 0xF0) == 0xE0) {
-        cp = c & 0x0F;
-        extra = 2;
-    } else if ((c & 0xF8) == 0xF0) {
-        cp = c & 0x07;
-        extra = 3;
-    } else {
-        (*p)++;
-        return -1;
-    }
-    if (*p + extra >= len + 1 || *p + extra > len) {
-        (*p)++;
-        return -1;
-    }
-    for (int i = 1; i <= extra; i++) {
-        const unsigned char cc = s[*p + i];
-        if ((cc & 0xC0) != 0x80) {
-            (*p)++;
-            return -1;
-        }
-        cp = (cp << 6) | (cc & 0x3F);
-    }
-    *p += 1 + extra;
-    return cp;
-}
-
-// Unicode letter / number classification covering the code ranges that occur
-// in practice (Latin, Greek, Cyrillic, Hebrew, Arabic, CJK, kana, hangul).
-static bool is_unicode_letter(int32_t cp) {
-    if (cp < 0) return false;
-    if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) return true;
-    if (cp < 0xC0) return false;
-    return (cp >= 0xC0 && cp <= 0x2AF) ||     // Latin-1 supp .. Latin Extended
-           (cp >= 0x370 && cp <= 0x52F) ||    // Greek + Cyrillic
-           (cp >= 0x531 && cp <= 0x58F) ||    // Armenian
-           (cp >= 0x590 && cp <= 0x5F4) ||    // Hebrew
-           (cp >= 0x600 && cp <= 0x6FF) ||    // Arabic
-           (cp >= 0x900 && cp <= 0x97F) ||    // Devanagari
-           (cp >= 0x1E00 && cp <= 0x1FFF) ||  // Latin Extended Additional
-           (cp >= 0x2C60 && cp <= 0x2C7F) ||  // Latin Extended-C
-           (cp >= 0x3040 && cp <= 0x30FF) ||  // hiragana + katakana
-           (cp >= 0x3400 && cp <= 0x9FFF) ||  // CJK
-           (cp >= 0xAC00 && cp <= 0xD7AF);    // hangul
-}
-static bool is_unicode_number(int32_t cp) {
-    return cp >= 0 &&
-           ((cp >= '0' && cp <= '9') ||
-            (cp >= 0x660 && cp <= 0x669) ||  // Arabic-Indic
-            (cp >= 0x6F0 && cp <= 0x6F9) || (cp >= 0x96F && cp <= 0x96F) ||
-            (cp >= 0xFF10 && cp <= 0xFF19));  // fullwidth
-}
-static bool is_unicode_space(int32_t cp) {
-    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xA0 ||
-           cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200B) || cp == 0x2028 ||
-           cp == 0x2029 || cp == 0x3000;
-}
-
-// Tokenize `text` into BPE subword tokens matching the Python
-// SimpleTokenizer regex: <|startoftext|> | <|endoftext|> | 's|'t|'re|'ve|'m|
-// 'll|'d | letters+ | one digit | runs of other non-space chars.
-static std::vector<std::string> regex_split(const std::string& text) {
-    std::vector<std::string> out;
-    const unsigned char* s = (const unsigned char*)text.data();
-    const size_t len = text.size();
-    size_t p = 0;
-    auto literal = [&](const char* lit) -> bool {
-        const size_t n = strlen(lit);
-        if (p + n <= len && memcmp(s + p, lit, n) == 0) {
-            out.emplace_back(lit);
-            p += n;
-            return true;
-        }
-        return false;
-    };
-    while (p < len) {
-        if (literal("<|startoftext|>") || literal("<|endoftext|>")) continue;
-        if (p + 3 <= len &&
-            (memcmp(s + p, "'re", 3) == 0 || memcmp(s + p, "'ve", 3) == 0 ||
-             memcmp(s + p, "'ll", 3) == 0)) {
-            out.emplace_back(text.substr(p, 3));
-            p += 3;
-            continue;
-        }
-        if (p + 2 <= len &&
-            (memcmp(s + p, "'s", 2) == 0 || memcmp(s + p, "'t", 2) == 0 ||
-             memcmp(s + p, "'m", 2) == 0 || memcmp(s + p, "'d", 2) == 0)) {
-            out.emplace_back(text.substr(p, 2));
-            p += 2;
-            continue;
-        }
-        size_t q = p;
-        const int32_t cp = utf8_decode(s, len, &q);
-        if (cp > 0 && is_unicode_letter(cp)) {
-            size_t e = q;
-            while (e < len) {
-                size_t q2 = e;
-                int32_t c2 = utf8_decode(s, len, &q2);
-                if (!(c2 > 0 && is_unicode_letter(c2))) break;
-                e = q2;
-            }
-            out.push_back(text.substr(p, e - p));
-            p = e;
-        } else if (cp > 0 && is_unicode_number(cp)) {
-            out.emplace_back(text.substr(p, q - p));
-            p = q;
-        } else if (cp > 0 && is_unicode_space(cp)) {
-            p = q;
-        } else {
-            size_t e = q;
-            while (e < len) {
-                size_t q2 = e;
-                int32_t c2 = utf8_decode(s, len, &q2);
-                if (c2 > 0 && (is_unicode_space(c2) || is_unicode_letter(c2) ||
-                               is_unicode_number(c2)))
-                    break;
-                e = q2;
-            }
-            out.push_back(text.substr(p, e - p));
-            p = e;
-        }
-    }
-    return out;
-}
-
-// whitespace_clean: collapse runs of whitespace into a single space.
-static std::string whitespace_clean(std::string t) {
-    std::string out;
-    bool pending_space = false;
-    for (unsigned char c : t) {
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-            pending_space = true;
-        } else {
-            if (pending_space && !out.empty()) out += ' ';
-            pending_space = false;
-            out += (char)c;
-        }
-    }
-    return out;
-}
-
-// basic_clean approximation: strip control chars (ftfy + html.unescape
-// rarely fire on prompts).
-static std::string basic_clean(std::string t) {
-    std::string out;
-    for (unsigned char c : t) {
-        if (c < 0x20 && c != '\t' && c != '\n' && c != '\r') continue;
-        out += (char)c;
-    }
-    return out;
-}
-
-// Byte-encode a token: map each UTF-8 byte through byte_to_unicode.
-static std::string byte_encode(const std::string& tok) {
-    const auto& table = byte_to_unicode();
-    std::string out;
-    for (unsigned char b : tok) out += table.at(b);
-    return out;
-}
-
-// GPT-2 BPE merge of a single byte-encoded token (SimpleTokenizer.bpe).
-static std::string bpe_merge(ClipBpe& bpe, const std::string& token) {
-    auto it = bpe.bpe_cache.find(token);
-    if (it != bpe.bpe_cache.end()) return it->second;
-    // word = tuple(token[:-1]) + (token[-1] + '</w>',)
-    std::vector<std::string> word;
-    for (size_t i = 0; i + 1 < token.size(); i++)
-        word.push_back(token.substr(i, 1));
-    word.push_back(token.substr(token.size() - 1) + "</w>");
-    auto pairs_of = [](const std::vector<std::string>& w) {
-        std::vector<std::pair<std::string, std::string>> ps;
-        for (size_t i = 0; i + 1 < w.size(); i++)
-            ps.emplace_back(w[i], w[i + 1]);
-        return ps;
-    };
-    auto ranks = [&](const std::string& a, const std::string& b) {
-        for (size_t i = 0; i < bpe.merges.size(); i++) {
-            if (bpe.merges[i].first == a && bpe.merges[i].second == b)
-                return (int)i;
-        }
-        return INT_MAX;
-    };
-    std::vector<std::pair<std::string, std::string>> pairs = pairs_of(word);
-    while (!pairs.empty()) {
-        int best = INT_MAX;
-        size_t bi = 0;
-        for (size_t i = 0; i < pairs.size(); i++) {
-            const int r = ranks(pairs[i].first, pairs[i].second);
-            if (r < best) {
-                best = r;
-                bi = i;
-            }
-        }
-        if (best == INT_MAX) break;
-        const std::string& f = pairs[bi].first;
-        const std::string& sc = pairs[bi].second;
-        std::vector<std::string> nw;
-        for (size_t i = 0; i < word.size();) {
-            if (i + 1 < word.size() && word[i] == f && word[i + 1] == sc) {
-                nw.push_back(f + sc);
-                i += 2;
-            } else {
-                nw.push_back(word[i]);
-                i++;
-            }
-        }
-        word.swap(nw);
-        pairs = pairs_of(word);
-    }
-    std::string joined;
-    for (size_t i = 0; i < word.size(); i++) {
-        if (i) joined += ' ';
-        joined += word[i];
-    }
-    bpe.bpe_cache[token] = joined;
-    return joined;
-}
-
 bool clip_bpe_load(ClipBpe& bpe,
                    const gguf_context* g,
                    const char* vocab_key,
@@ -482,33 +221,18 @@ bool clip_bpe_load(ClipBpe& bpe,
                    int expect_vocab) {
     const int64_t vid = gguf_find_key(g, vocab_key);
     const int64_t mid = gguf_find_key(g, merges_key);
-    if (vid < 0 || mid < 0) {
-        YOLO_LOG_ERROR("bpe: GGUF has no %s / %s", vocab_key, merges_key);
+    if (vid < 0 || mid < 0 ||
+        gguf_get_arr_n(g, vid) != static_cast<size_t>(expect_vocab)) {
+        YOLO_LOG_ERROR("bpe: missing or invalid vocabulary %s / %s", vocab_key,
+                       merges_key);
         return false;
     }
-    const size_t nv = gguf_get_arr_n(g, vid);
-    const size_t nm = gguf_get_arr_n(g, mid);
-    if (nv != (size_t)expect_vocab) {
-        YOLO_LOG_ERROR("bpe: unexpected vocab size %zu (expected %d)", nv,
-                       expect_vocab);
-        return false;
-    }
-    bpe.vocab.resize(nv);
-    for (size_t i = 0; i < nv; i++) {
-        bpe.vocab[i] = gguf_get_arr_str(g, vid, i);
-        bpe.encoder[bpe.vocab[i]] = (int)i;
-    }
-    bpe.merges.reserve(nm);
-    for (size_t i = 0; i < nm; i++) {
-        std::string pair = gguf_get_arr_str(g, mid, i);
-        const size_t sp = pair.find(' ');
-        if (sp == std::string::npos) {
-            YOLO_LOG_ERROR("bpe: bad merge entry %zu: '%s'", i, pair.c_str());
-            return false;
-        }
-        bpe.merges.emplace_back(pair.substr(0, sp), pair.substr(sp + 1));
-    }
-    return true;
+    std::vector<std::string> vocab, merges;
+    for (size_t i = 0; i < gguf_get_arr_n(g, vid); ++i)
+        vocab.emplace_back(gguf_get_arr_str(g, vid, i));
+    for (size_t i = 0; i < gguf_get_arr_n(g, mid); ++i)
+        merges.emplace_back(gguf_get_arr_str(g, mid, i));
+    return bpe.init(vocab, merges);
 }
 
 int clip_bpe_tokenize(ClipBpe& bpe,
@@ -516,41 +240,10 @@ int clip_bpe_tokenize(ClipBpe& bpe,
                       int ctx_len,
                       int32_t* tokens) {
     if (!text || !tokens || ctx_len <= 0) return 0;
-    std::string t = text;
-    std::transform(t.begin(), t.end(), t.begin(),
-                   [](unsigned char c) { return (char)std::tolower(c); });
-    t = whitespace_clean(basic_clean(t));
-
-    std::vector<int32_t> ids;
-    ids.push_back(49406);  // <|startoftext|>
-    for (const std::string& tok : regex_split(t)) {
-        const std::string enc = byte_encode(tok);
-        const std::string merged = bpe_merge(bpe, enc);
-        size_t pos = 0;
-        while (pos <= merged.size()) {
-            const size_t sp = merged.find(' ', pos);
-            const std::string sub = sp == std::string::npos
-                                            ? merged.substr(pos)
-                                            : merged.substr(pos, sp - pos);
-            auto entry = bpe.encoder.find(sub);
-            if (entry == bpe.encoder.end()) {
-                // Unknown subword: skip (CLIP <unk>-like behaviour).
-                pos = sp == std::string::npos ? merged.size() + 1 : sp + 1;
-                continue;
-            }
-            ids.push_back(entry->second);
-            if (sp == std::string::npos) break;
-            pos = sp + 1;
-        }
-    }
-    ids.push_back(49407);  // <|endoftext|>
-    if ((int)ids.size() > ctx_len) {
-        ids.resize(ctx_len);
-        ids.back() = 49407;
-    }
-    for (int i = 0; i < ctx_len; i++)
-        tokens[i] = i < (int)ids.size() ? ids[i] : 0;
-    return (int)ids.size();
+    const auto ids = bpe.tokenize(text, ctx_len);
+    std::copy(ids.begin(), ids.end(), tokens);
+    const auto end = std::find(ids.begin(), ids.end(), bpe.eot_token());
+    return end == ids.end() ? ctx_len : static_cast<int>(end - ids.begin()) + 1;
 }
 
 // ---------------------------------------------------------------------------

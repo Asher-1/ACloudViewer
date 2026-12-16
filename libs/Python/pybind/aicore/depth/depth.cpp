@@ -16,6 +16,35 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_depth_Depth(pybind11::module& ai) {
+    py::class_<aicore::DepthGaussianResult> gaussian(ai, "DepthGaussianResult");
+    gaussian.def_readonly("height", &aicore::DepthGaussianResult::height)
+            .def_readonly("width", &aicore::DepthGaussianResult::width)
+            .def_readonly("count", &aicore::DepthGaussianResult::count)
+            .def_readonly("timings", &aicore::DepthGaussianResult::timings);
+    gaussian.def_property_readonly("means",
+                                   [](const aicore::DepthGaussianResult& r) {
+                                       auto a = planeArray(r.means, r.count, 3);
+                                       a.resize({r.count, 3});
+                                       return a;
+                                   });
+    gaussian.def_property_readonly(
+            "scales", [](const aicore::DepthGaussianResult& r) {
+                auto a = planeArray(r.scales, r.count, 3);
+                a.resize({r.count, 3});
+                return a;
+            });
+    gaussian.def_property_readonly(
+            "harmonics", [](const aicore::DepthGaussianResult& r) {
+                auto a = planeArray(r.harmonics, r.count, 27);
+                a.resize({r.count, 3, 9});
+                return a;
+            });
+    gaussian.def_property_readonly(
+            "opacities", [](const aicore::DepthGaussianResult& r) {
+                auto a = planeArray(r.opacities, r.count, 1);
+                a.resize({r.count});
+                return a;
+            });
     auto depth = py::class_<aicore::DepthSession>(
             ai, "DepthSession",
             "Reusable depth estimation session. Load local GGUF weights once "
@@ -72,6 +101,55 @@ void pybind_aicore_depth_Depth(pybind11::module& ai) {
             "row-major world-to-camera pose (N,12), w2c/cam2world (N,4,4) and "
             "intrinsics (N,4) in fx,fy,cx,cy order. No temporary image files.");
 
+    depth.def(
+            "reconstruct",
+            [](aicore::DepthSession& s, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return s.Reconstruct(input.view());
+            },
+            "image"_a, "Reconstruct an owned Gaussian scene from one image.");
+    depth.def(
+            "export_glb",
+            [](aicore::DepthSession& s, py::array image,
+               const std::string& path) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                s.ExportGlb(input.view(), path);
+            },
+            "image"_a, "output_path"_a,
+            "Export the reconstructed image as GLB.");
+    depth.def(
+            "export_colmap",
+            [](aicore::DepthSession& s, py::array image,
+               const std::string& directory, const std::string& name,
+               bool binary) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                s.ExportColmap(input.view(), directory, name, binary);
+            },
+            "image"_a, "output_dir"_a, "image_name"_a = "image.png",
+            "binary"_a = true,
+            "Export the image reconstruction in COLMAP format.");
+    depth.def("export_colmap_multi", &aicore::DepthSession::ExportColmapMulti,
+              "result"_a, "image_paths"_a, "output_dir"_a, "binary"_a = true,
+              "Write a DepthSession.infer_multi result as a COLMAP sparse "
+              "model without repeating inference. Ordered original image "
+              "paths provide colors and image names; preserve the session's "
+              "resize target until export completes.",
+              py::call_guard<py::gil_scoped_release>());
+    depth.def("set_img_resize_target",
+              &aicore::DepthSession::SetImgResizeTarget, "target"_a,
+              "Set the target image resize dimension.",
+              py::call_guard<py::gil_scoped_release>());
+    depth.def("cap_img_resize_target",
+              &aicore::DepthSession::CapImgResizeTarget, "requested"_a,
+              "Cap the image resize dimension at the requested value.",
+              py::call_guard<py::gil_scoped_release>());
+    depth.def("release_gpu_working_memory",
+              &aicore::DepthSession::ReleaseGpuWorkingMemory,
+              "Release reusable GPU working memory.",
+              py::call_guard<py::gil_scoped_release>());
     bindSessionLifetime(depth);
 }
 

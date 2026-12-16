@@ -51,7 +51,7 @@ public:
     /** Export the selected segment as img_00001.jpg raw frames. */
     bool exportSelectedSegmentFrames(const QString& outputDirectory,
                                      QString* error = nullptr);
-    /** Rebuilds the dialog-scoped QSS from the host palette (dark/light). */
+    /** Rebuilds the dialog-scoped QSS from the owning workspace palette. */
     void applyTheme();
 
 protected:
