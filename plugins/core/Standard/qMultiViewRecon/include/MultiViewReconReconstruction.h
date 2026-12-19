@@ -96,6 +96,9 @@ struct Chunk {
     size_t correspondences = 0;  // dense pixel pairs used by the fit
     float residualMedian = 0.0f;
     double e2eMs = 0.0;
+    double preprocessMs = 0.0;
+    double inferenceMs = 0.0;
+    double postprocessMs = 0.0;
     /** count*3 camera centers of ALL the chunk's views (shared ones
      *  included) in the chunk's own model frame, before toGlobal; NaN for
      *  unposed views. The per-chunk reference anchor fits these. */
@@ -161,6 +164,13 @@ struct Result {
      *  every chunk from its own (now stale) chunk-frame centers. */
     bool posesRefined = false;
     double e2eMs = 0.0;
+    double preprocessMs = 0.0;
+    double inferenceMs = 0.0;
+    double postprocessMs = 0.0;
+    /** Runtime-measured memory facts of the largest forward pass (chunk 0):
+     *  the backend buffers actually allocated for its geometry and the
+     *  device free/total memory (valid_fields gates each field). */
+    aicore_multi_view_recon_memory_info memory{};
 };
 
 struct ChunkView {

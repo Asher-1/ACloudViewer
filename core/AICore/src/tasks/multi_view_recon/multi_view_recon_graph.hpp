@@ -142,6 +142,19 @@ struct VGGTOutputs {
     std::map<std::string, double> timing_ms;
 };
 
+// Runtime-measured memory facts of one built VGGTRuntime geometry: the
+// backend buffers actually allocated (not a static model estimate) and the
+// device's current free/total memory when the backend reports it.
+struct MemoryInfo {
+    int n_views = 0;
+    uint64_t weights_bytes = 0;        // staged weight buffer(s)
+    uint64_t graph_bytes = 0;          // gallocr compute buffer for n_views
+    uint64_t tracker_bytes = 0;        // pi4 tracking stage buffer (optional)
+    uint64_t scratch_bound_bytes = 0;  // per-op backend scratch upper bound
+    uint64_t device_free_bytes = 0;    // 0 when the backend reports no memory
+    uint64_t device_total_bytes = 0;   // 0 when the backend reports no memory
+};
+
 class VGGTRuntime {
 public:
     // Does not take ownership of the GGUFModel; it must outlive the runtime.
@@ -160,6 +173,9 @@ public:
     // False when construction failed (unknown architecture / init error);
     // run() would return false as well.
     bool valid() const { return impl_ != nullptr; }
+    // Memory facts of the built runtime (zeroed when invalid). Queries the
+    // live backend buffers and current device memory.
+    MemoryInfo memory_info() const;
     // When !valid(): true if the device could not hold this geometry (the
     // caller may retry with fewer views), and the reason ("" if unknown).
     bool out_of_memory() const { return out_of_memory_; }

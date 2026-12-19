@@ -541,6 +541,71 @@ demo_image2 (ocr-det proposals, target 0) after ebike -> "FANTASY [obj0]"
 (was garbage "1993 [obj0]"); reasoning_detection demo_image2 after ebike ->
 2 boxes (was 0 / ebike reasoning).
 
+### 3.14 multi_view_recon vggt_omega / vggt Metal pass and prep rewrite
+
+Measured on M2 Max with `vggt-omega-1b-512-q8_0.gguf`, ETH3D courtyard
+38 views, `resize_mode=balanced` (512 -> 624x416), Metal:
+
+- **Per-op profile (16f, ACV_OPTIME=1 per-node)**: FLASH_ATTN_EXT 39.5%
+  (19 global attention nodes over 16496 tokens = 2.62 s of 3.08 s), MUL_MAT
+  36.9%, CONV_TRANSPOSE_2D 6.6% (one F32 k==s==4 4x4 pixel-shuffle node =
+  460 ms), ADD/MUL elementwise 9.1%, IM2COL 2.0% (F32 3x3 conv, 2.4 GB
+  materialized per call), CONT 1.7% (the 3 permute+cont copies per
+  attention), CONCAT 1.3% (rope). No GET_ROWS or separate SOFT_MAX nodes
+  (flash-attention folds softmax), so the small-row dispatch pathologies do
+  not occur in this graph.
+- **Bit-identical fixes**: strided q/k/v views into fa_steel (drop 3 cont
+  per attention); fused F32 rope custom op `acv_vggt_rope` (two layouts:
+  mode 0 omega pair halves, mode 1 original VGGT four 16-wide segments;
+  volatile F32 products preserve per-op rounding); F32 k==s==4
+  conv_transpose_2d threadgroup-staged kernel
+  (`kernel_acv_conv_transpose_2d_ks4_f32`: coalesced float4 weight staging,
+  2 adjacent input pixels per lane, same ascending in_c accumulation).
+  All three keep the 16-frame hash `5d839ea724188a38` unchanged.
+- **Metal F16 attention K/V** (pi4 parity): cast contiguous {dh,nh,T,B}
+  k/v BEFORE the permute so the cast is coalesced, then feed the strided
+  F16 views to fa_steel (F32 Q x F16 KV). Casting after the permute (strided
+  source) cost 1.15 s/38f in CPY; pre-permute casting is ~3x cheaper. Recorded
+  hash offset: 16f `5d839ea724188a38` -> `be979ba5728e65b3`, 38f
+  `a04d973f155d1262` -> `9abb840fdb298bc1`; drift vs F32-KV baseline:
+  depth rel-L2 9.2e-4, depth_conf 8.0e-4, pose 5.6e-5, all finite.
+- **im2col F16 rejected for this model**: despite the pi4 contract, feeding
+  F16 im2col into the F32-weight conv GEMM changed the output (depth rel-L2
+  4.0e-5, conf 9.9e-5, hash `4fa1348300effbc7`) for only ~1% speedup; kept
+  F32 im2col to preserve bit-exact geometry.
+- **38-frame result**: prep 11263 -> 568-664 ms, infer 27713 -> 21321-21689
+  ms, wall 39507 -> 22257-22465 ms.
+- **Prep root cause**: the 11.3 s was not Qt decoding (`QtConcurrent::blockingMap`
+  is genuinely parallel); it was AICore `preprocess_official` -> single-thread
+  `resize_rgb_catmullrom`, which rebuilt the full Catmull-Rom tap table for
+  every source row (4135x per 6201x4135 PNG), transposed two float staging
+  buffers, and grew the padded CHW tensor with per-float push_back. Rewrote
+  it to precompute the 1D tap plans once, resample rows/columns with the same
+  per-element accumulation order (bit-identical uint8), fill the padded CHW
+  tensor once (white default) and parallelize independent views with OpenMP.
+  16-frame `run_images` hash stayed `5d839ea724188a38` with GPU changes off.
+- **n_cb**: the same fusion-safe adaptive watchdog scheduler from 0059 is
+  used automatically because the vggt graph contains long-KV attention nodes
+  (`acv_node_fa_work` > 0); no vggt-specific scheduling is needed. The
+  `n_cb > 2` warning is expected and benign in this path.
+- **GUI visible-window verification**: build_app/bin/ACloudViewer.app (plus
+  the deployqt/app bundles) Frameworks synced with build_app/bin
+  libAICore.dylib + libggml-metal.so + libggml CPU backends and re-signed
+  (`codesign --force --deep --sign -`, strict verify rc=0). Launched the
+  bundle binary directly with display awake/unlocked
+  (IOConsoleLocked=No, caffeinate -d -i), 1728x1029 layer-0 window onscreen
+  and frontmost, skipped AGX_RELAX_CDM_CTXSTORE_TIMEOUT in the environment;
+  RPC trigger-action -> MultiViewReconDialog::onUseTestData (courtyard, 38
+  views) -> onRun (vggt_omega, metal, 12 threads). Result: prep 620 ms,
+  infer 22727 ms, post 595 ms, Done in 23942 ms (onRun -> Results grouped
+  31 s); same dialog baseline was prep 11321 ms, infer 35895 ms, post 538
+  ms, Done in 47755 ms (Model loaded -> Results grouped 55 s), i.e. -49.9%
+  Done total, -36.7% infer, -94.5% prep and -45.5% GUI wall. Zero status 5 /
+  Impacting Interactivity / Task failed / [Error] lines. GUI output: 4,768,190
+  points vs baseline 4,768,112 (+78, +0.0016%), 38 depth rasters, 38 camera
+  sensors, Sim3 scale 11.2591 vs 11.2594, median camera residual 0.03967 vs
+  0.03994.
+
 ---
 
 ## 4. Pitfall Checklist (must avoid)

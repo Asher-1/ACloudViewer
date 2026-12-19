@@ -14,9 +14,25 @@
 #include <string>
 #include <thread>
 
+#include "ggml-backend.h"
+#include "ggml.h"
 #include "tasks/multi_view_recon/multi_view_recon_common.hpp"
 
 namespace multi_view_recon {
+
+namespace {
+
+// ggml-metal is the only backend that reports a killed command buffer through
+// the NEXT submission (ggml_metal_synchronize sets has_error and
+// ggml_metal_graph_compute returns GGML_STATUS_FAILED from then on). The empty
+// probe graph exists for that deferred report, so it is built for Metal only:
+// an empty submission is a no-op there and has never been exercised on the
+// other backends. The lease device id is canonical ("metal", "metal:1", ...).
+bool defers_failure_report(const std::string& name) {
+    return name.rfind("metal", 0) == 0;
+}
+
+}  // namespace
 
 Backend init_backend(const std::string& device_request,
                      int n_threads,
@@ -48,6 +64,38 @@ void free_backend(Backend& be) {
     be.handle = nullptr;
     be.name.clear();
     be.lease.reset();
+}
+
+bool Backend::compute(struct ggml_cgraph* graph, const char* stage) {
+    const enum ggml_status status = ggml_backend_graph_compute(handle, graph);
+    if (status != GGML_STATUS_SUCCESS) {
+        log_error("%s: device submission failed (%s)", stage,
+                  ggml_status_to_string(status));
+        return false;
+    }
+    return true;
+}
+
+bool Backend::healthy() {
+    // The probe graph lives for this call only: the main runtime owns a
+    // Backend without ever calling free_backend (only the encoder runtime
+    // does), so nothing here may outlive the call.
+    if (handle == nullptr || !defers_failure_report(name)) return true;
+    struct ggml_init_params params = {ggml_graph_overhead(), nullptr, true};
+    struct ggml_context* probe_ctx = ggml_init(params);
+    if (probe_ctx == nullptr) return true;
+    struct ggml_cgraph* probe_graph = ggml_new_graph(probe_ctx);
+    const enum ggml_status status =
+            probe_graph != nullptr
+                    ? ggml_backend_graph_compute(handle, probe_graph)
+                    : GGML_STATUS_SUCCESS;
+    ggml_free(probe_ctx);
+    if (status != GGML_STATUS_SUCCESS) {
+        log_error("device submission failed (%s)",
+                  ggml_status_to_string(status));
+        return false;
+    }
+    return true;
 }
 
 }  // namespace multi_view_recon

@@ -79,22 +79,26 @@ inline float catmullrom_kernel(float x) {
     return 0.0f;
 }
 
-// One 1-D resample of a float row/column set with half-pixel-centered
-// sample mapping, weight normalization and EDGE_CLAMP (the stbir default
-// contract). filter_scale widens the support when downscaling so every
-// input pixel contributes with total weight 1.
-//
-// Complexity: O(out_n * taps) per pass with taps <= 4 * filter_scale + 1;
-// the two separable passes replace stbir's fused ring-buffer traversal at
-// one extra (width*height*3) float staging buffer.
-void resample_1d(const float* src,
-                 int src_n,
-                 int channels,
-                 int src_stride,  // floats between consecutive lines
-                 int dst_n,
-                 int dst_stride,  // floats between consecutive lines
-                 int line_count,
-                 float* dst) {
+// One 1-D resample plan: half-pixel-centered sample mapping, weight
+// normalization and EDGE_CLAMP (the stbir default contract). filter_scale
+// widens the support when downscaling so every input pixel contributes with
+// total weight 1. The taps are computed once per output size and reused for
+// every row/column; the previous implementation rebuilt and renormalized the
+// full tap table for every source row (4135x for a 6201x4135 courtyard
+// image), which dominated preprocessing.
+struct ResampleTap {
+    int32_t idx;
+    float w;
+};
+
+struct ResamplePlan {
+    std::vector<int32_t> offsets;  // dst_n + 1
+    std::vector<ResampleTap> taps;
+};
+
+ResamplePlan make_resample_plan(int src_n, int dst_n) {
+    ResamplePlan plan;
+    plan.offsets.resize((size_t)dst_n + 1);
     const bool downscaling = dst_n < src_n;
     const float scale = (float)dst_n / (float)src_n;
     const float filter_scale = downscaling ? 1.0f / scale : 1.0f;
@@ -106,6 +110,7 @@ void resample_1d(const float* src,
     indices.reserve((size_t)(2 * support + 2));
 
     for (int o = 0; o < dst_n; ++o) {
+        plan.offsets[(size_t)o] = (int32_t)plan.taps.size();
         const float center = ((float)o + 0.5f) / scale - 0.5f;
         const int first = (int)std::ceil(center - support);
         const int last = (int)std::floor(center + support);
@@ -122,31 +127,49 @@ void resample_1d(const float* src,
             total += w;
         }
         if (total == 0.0f || indices.empty()) {
-            // Degenerate support (never reached with the Catmull-Rom
-            // kernel, but keeps the pass total-weight safe).
             const int clamped =
                     std::min(src_n - 1, std::max(0, (int)std::lround(center)));
-            for (int l = 0; l < line_count; ++l) {
-                for (int c = 0; c < channels; ++c) {
-                    dst[(size_t)l * dst_stride + (size_t)o * channels + c] =
-                            src[(size_t)l * src_stride +
-                                (size_t)clamped * channels + c];
-                }
-            }
+            plan.taps.push_back({clamped, 1.0f});
             continue;
         }
         const float inv_total = 1.0f / total;
-        for (int l = 0; l < line_count; ++l) {
-            float* dst_line =
-                    dst + (size_t)l * dst_stride + (size_t)o * channels;
-            float acc[3] = {0.0f, 0.0f, 0.0f};
-            for (size_t k = 0; k < indices.size(); ++k) {
-                const float w = weights[k] * inv_total;
-                const float* src_px = src + (size_t)l * src_stride +
-                                      (size_t)indices[k] * channels;
-                for (int c = 0; c < channels; ++c) acc[c] += w * src_px[c];
+        for (size_t k = 0; k < indices.size(); ++k) {
+            plan.taps.push_back({indices[k], weights[k] * inv_total});
+        }
+    }
+    plan.offsets[(size_t)dst_n] = (int32_t)plan.taps.size();
+    return plan;
+}
+
+// Horizontal pass: uint8 RGB source rows -> float RGB rows (sh, dw, 3).
+// The per-element accumulation order (k ascending over the taps) and the
+// float multiply/add sequence are identical to resample_1d, so the values
+// are bit-identical; only the per-row plan rebuild and the uint8->float row
+// staging copy are gone.
+void resample_horiz_u8(const unsigned char* src,
+                       int sw,
+                       int sh,
+                       float* tmp,
+                       int dw,
+                       const ResamplePlan& plan) {
+    for (int y = 0; y < sh; ++y) {
+        const unsigned char* row = src + (size_t)y * sw * 3;
+        float* dstrow = tmp + (size_t)y * dw * 3;
+        for (int o = 0; o < dw; ++o) {
+            float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+            const int k0 = plan.offsets[(size_t)o];
+            const int k1 = plan.offsets[(size_t)o + 1];
+            for (int k = k0; k < k1; ++k) {
+                const ResampleTap& t = plan.taps[(size_t)k];
+                const unsigned char* p = row + (size_t)t.idx * 3;
+                const float w = t.w;
+                a0 += w * (float)p[0];
+                a1 += w * (float)p[1];
+                a2 += w * (float)p[2];
             }
-            for (int c = 0; c < channels; ++c) dst_line[c] = acc[c];
+            dstrow[o * 3 + 0] = a0;
+            dstrow[o * 3 + 1] = a1;
+            dstrow[o * 3 + 2] = a2;
         }
     }
 }
@@ -154,6 +177,33 @@ void resample_1d(const float* src,
 inline unsigned char to_uint8(float v) {
     const long rounded = std::lroundf(v);
     return (unsigned char)std::min(255L, std::max(0L, rounded));
+}
+
+// Vertical pass: float (sh, dw, 3) -> quantized uint8 (dh, dw, 3). Walking
+// one output row at a time keeps every tap row contiguous (vectorizable)
+// while preserving the per-element accumulation order (tap k ascending) and
+// the lroundf quantization of resample_1d.
+void resample_vert_f32(const float* tmp,
+                       int dw,
+                       int sh,
+                       unsigned char* dst,
+                       int dh,
+                       const ResamplePlan& plan) {
+    const int row_n = dw * 3;
+    std::vector<float> row((size_t)row_n);
+    for (int o = 0; o < dh; ++o) {
+        std::fill(row.begin(), row.end(), 0.0f);
+        const int k0 = plan.offsets[(size_t)o];
+        const int k1 = plan.offsets[(size_t)o + 1];
+        for (int k = k0; k < k1; ++k) {
+            const ResampleTap& t = plan.taps[(size_t)k];
+            const float* srcrow = tmp + (size_t)t.idx * row_n;
+            const float w = t.w;
+            for (int i = 0; i < row_n; ++i) row[(size_t)i] += w * srcrow[i];
+        }
+        unsigned char* drow = dst + (size_t)o * row_n;
+        for (int i = 0; i < row_n; ++i) drow[i] = to_uint8(row[(size_t)i]);
+    }
 }
 
 // stbir_resize replacement: uint8 RGB -> uint8 RGB, separable
@@ -165,51 +215,18 @@ void resize_rgb_catmullrom(const unsigned char* src,
                            unsigned char* dst,
                            int dw,
                            int dh) {
-    const int channels = 3;
-    // Horizontal: (sh, sw, 3) -> (sh, dw, 3) floats.
-    std::vector<float> tmp((size_t)sh * dw * channels);
-    std::vector<float> src_row;
-    src_row.reserve((size_t)sw * channels);
-    for (int y = 0; y < sh; ++y) {
-        // resample_1d walks "lines" of samples; build one row view by
-        // transposing in-place would cost extra bandwidth — instead feed
-        // the single-line variant: source line = row y, stride = sw*3.
-        src_row.assign((size_t)sw * channels, 0.0f);
-        for (int x = 0; x < sw; ++x) {
-            for (int c = 0; c < channels; ++c) {
-                src_row[(size_t)x * channels + c] =
-                        src[((size_t)y * sw + x) * channels + c];
-            }
-        }
-        resample_1d(src_row.data(), sw, channels, sw * channels, dw,
-                    dw * channels, 1, tmp.data() + (size_t)y * dw * channels);
+    if (sw == dw && sh == dh) {
+        // Identity: the only surviving Catmull-Rom tap has weight 1.0f
+        // (kernel(0) = 1, kernel(+-1) = kernel(+-2) = 0), so the old path
+        // was an exact byte copy.
+        std::memcpy(dst, src, (size_t)sw * (size_t)sh * 3);
+        return;
     }
-    // Vertical: (sh, dw, 3) -> (dh, dw, 3) floats, quantized to uint8.
-    // The 1-D pass works line-by-line over columns: transpose the tmp
-    // buffer column-major into (dw, sh, 3) so a line == one column.
-    std::vector<float> cols((size_t)dw * sh * channels);
-    for (int y = 0; y < sh; ++y) {
-        for (int x = 0; x < dw; ++x) {
-            for (int c = 0; c < channels; ++c) {
-                cols[((size_t)x * sh + y) * channels + c] =
-                        tmp[((size_t)y * dw + x) * channels + c];
-            }
-        }
-    }
-    // Output staging must hold dh rows (a tall target resamples dw->dh
-    // with dh > dw; sizing it by dw overflows the heap for portrait
-    // inputs).
-    std::vector<float> out_col((size_t)dh * channels);
-    for (int x = 0; x < dw; ++x) {
-        resample_1d(cols.data() + (size_t)x * sh * channels, sh, channels,
-                    channels, dh, channels, 1, out_col.data());
-        for (int y = 0; y < dh; ++y) {
-            for (int c = 0; c < channels; ++c) {
-                dst[((size_t)y * dw + x) * channels + c] =
-                        to_uint8(out_col[(size_t)y * channels + c]);
-            }
-        }
-    }
+    const ResamplePlan hplan = make_resample_plan(sw, dw);
+    const ResamplePlan vplan = make_resample_plan(sh, dh);
+    std::vector<float> tmp((size_t)sh * (size_t)dw * 3);
+    resample_horiz_u8(src, sw, sh, tmp.data(), dw, hplan);
+    resample_vert_f32(tmp.data(), dw, sh, dst, dh, vplan);
 }
 
 }  // namespace
@@ -248,13 +265,12 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
     const int token_number =
             (image_resolution / patch_size) * (image_resolution / patch_size);
 
-    struct Plane {
+    struct Target {
         int w = 0, h = 0;
-        std::vector<float> px;  // (h, w, c) rows in [0,1]
     };
-    std::vector<Plane> planes;
-
-    for (ImageBuf& im : ims) {
+    std::vector<Target> targets(ims.size());
+    for (size_t ii = 0; ii < ims.size(); ++ii) {
+        ImageBuf& im = ims[ii];
         // load_and_preprocess_images_square pads any aspect to the square
         // and never crops; the aspect crop belongs to the other loaders.
         // The Pi4 Space load_images keeps the full frame as well.
@@ -276,6 +292,16 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                     1, round_half_even((double)token_number / w_patches_f));
             target_w = w_patches * patch_size;
             target_h = h_patches * patch_size;
+        } else if (mode == "square") {
+            // Official VGGT load_and_preprocess_images_square: paste the
+            // source centered on a BLACK square canvas (Image.new("RGB",
+            // (max_dim, max_dim), (0, 0, 0))), then resize the whole square
+            // to (R, R). The valid content rect keeps the original aspect
+            // centered in the square. (demo_colmap loads at 1024 and
+            // bilinearly re-samples to 518; this resizes once, straight to
+            // R.)
+            target_w = image_resolution;
+            target_h = image_resolution;
         } else {
             // official _max_size_target_shape + _round_to_patch_multiple:
             // longest side = image_resolution, other side rounded to a
@@ -294,15 +320,37 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                 target_h = round_to_patch(image_resolution * ar);
             }
         }
+        targets[ii] = {target_w, target_h};
+    }
 
+    // official _pad_images_to_common_size: white padding (value 1.0),
+    // centered (pad_top = (maxh-h)//2 etc.). Output layout must match the
+    // graph input ggml ne{W,H,3,S} == (S,3,H,W) C-order: channel before
+    // height/width per frame. Fill the padded tensor directly instead of
+    // growing it one float at a time through push_back and an intermediate
+    // (h,w,c) float plane copy.
+    int max_h = 0, max_w = 0;
+    for (const Target& t : targets) {
+        max_h = std::max(max_h, t.h);
+        max_w = std::max(max_w, t.w);
+    }
+    const size_t plane = (size_t)max_w * (size_t)max_h;
+    out.assign(ims.size() * 3 * plane, 1.0f);
+    if (valid_sizes != nullptr) valid_sizes->resize(ims.size());
+
+    const int n = (int)ims.size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int ii = 0; ii < n; ++ii) {
+        const ImageBuf& im = ims[(size_t)ii];
+        const int tw = targets[(size_t)ii].w;
+        const int th = targets[(size_t)ii].h;
+        // The resampler writes quantized uint8 (the stb contract this path
+        // keeps); the uint8 -> float /255 conversion happens while copying
+        // into the padded CHW tensor below.
+        std::vector<unsigned char> out8((size_t)tw * (size_t)th * 3);
         if (mode == "square") {
-            // Official VGGT load_and_preprocess_images_square: paste the
-            // source centered on a BLACK square canvas (Image.new("RGB",
-            // (max_dim, max_dim), (0, 0, 0))), then resize the whole square
-            // to (R, R). The valid content rect keeps the original aspect
-            // centered in the square. (demo_colmap loads at 1024 and
-            // bilinearly re-samples to 518; this resizes once, straight to
-            // R.)
             const int side = std::max(im.w, im.h);
             std::vector<unsigned char> sq((size_t)side * side * 3, 0);
             const int ox = (side - im.w) / 2, oy = (side - im.h) / 2;
@@ -311,18 +359,8 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                             im.px.data() + (size_t)y * im.w * 3,
                             (size_t)im.w * 3);
             }
-            target_w = image_resolution;
-            target_h = image_resolution;
-            std::vector<unsigned char> out8((size_t)target_w * target_h * 3);
-            resize_rgb_catmullrom(sq.data(), side, side, out8.data(), target_w,
-                                  target_h);
-            Plane sqp;
-            sqp.w = target_w;
-            sqp.h = target_h;
-            sqp.px.resize((size_t)target_w * target_h * 3);
-            for (size_t i = 0; i < sqp.px.size(); i++)
-                sqp.px[i] = out8[i] / 255.0f;
-            planes.push_back(std::move(sqp));
+            resize_rgb_catmullrom(sq.data(), side, side, out8.data(), tw,
+                                  th);
             if (valid_sizes != nullptr) {
                 const double ar = (double)im.h / (double)std::max(im.w, 1);
                 int cw = image_resolution, ch = image_resolution;
@@ -333,62 +371,33 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                     cw = image_resolution;
                     ch = std::max(1, (int)std::lround(image_resolution * ar));
                 }
-                valid_sizes->emplace_back(cw, ch);
+                (*valid_sizes)[(size_t)ii] = {cw, ch};
             }
-            continue;
+        } else {
+            resize_rgb_catmullrom(im.px.data(), im.w, im.h, out8.data(), tw,
+                                  th);
+            if (valid_sizes != nullptr) {
+                (*valid_sizes)[(size_t)ii] = {tw, th};
+            }
         }
-        Plane pl;
-        pl.w = target_w;
-        pl.h = target_h;
-        // The resampler writes quantized uint8 (the stb contract this path
-        // keeps); stage through a byte buffer — writing floats straight in
-        // would reinterpret every 4 bytes as one float.
-        std::vector<unsigned char> out8((size_t)target_w * target_h * 3);
-        resize_rgb_catmullrom(im.px.data(), im.w, im.h, out8.data(), target_w,
-                              target_h);
-        pl.px.resize((size_t)target_w * target_h * 3);
-        for (size_t i = 0; i < pl.px.size(); i++) pl.px[i] = out8[i] / 255.0f;
-        planes.push_back(std::move(pl));
-    }
-    // square already recorded each view's letterboxed content rect; the
-    // plane itself is the full (R, R) canvas.
-    if (valid_sizes != nullptr && mode != "square") {
-        valid_sizes->clear();
-        valid_sizes->reserve(planes.size());
-        for (const auto& pl : planes) valid_sizes->emplace_back(pl.w, pl.h);
+
+        const int pad_top = (max_h - th) / 2;
+        const int pad_left = (max_w - tw) / 2;
+        float* base = out.data() + (size_t)ii * 3 * plane;
+        for (int c = 0; c < 3; ++c) {
+            float* dstplane = base + (size_t)c * plane;
+            for (int y = 0; y < th; ++y) {
+                const unsigned char* srow =
+                        out8.data() + (size_t)y * tw * 3;
+                float* drow =
+                        dstplane + (size_t)(pad_top + y) * max_w + pad_left;
+                for (int x = 0; x < tw; ++x) {
+                    drow[x] = (float)srow[(size_t)x * 3 + c] / 255.0f;
+                }
+            }
+        }
     }
 
-    // official _pad_images_to_common_size: white padding (value 1.0),
-    // centered (pad_top = (maxh-h)//2 etc.). Output layout must match the
-    // graph input ggml ne{W,H,3,S} == (S,3,H,W) C-order: channel before
-    // height/width per frame (the previous (h,w,c) layout produced finite
-    // but WRONG pixels — the model never saw the real image).
-    int max_h = 0, max_w = 0;
-    for (const auto& pl : planes) {
-        max_h = std::max(max_h, pl.h);
-        max_w = std::max(max_w, pl.w);
-    }
-    for (const auto& pl : planes) {
-        const int pad_top = (max_h - pl.h) / 2;
-        const int pad_bottom = (max_h - pl.h) - pad_top;
-        const int pad_left = (max_w - pl.w) / 2;
-        const int pad_right = (max_w - pl.w) - pad_left;
-        const auto push_white = [&](int pixels) {
-            for (int i = 0; i < pixels; i++) out.push_back(1.0f);
-        };
-        for (int c = 0; c < 3; c++) {
-            push_white(pad_top * max_w);
-            for (int y = 0; y < pl.h; y++) {
-                push_white(pad_left);
-                const float* row = &pl.px[(size_t)y * pl.w * 3];
-                for (int x = 0; x < pl.w; x++) {
-                    out.push_back(row[(size_t)x * 3 + c]);
-                }
-                push_white(pad_right);
-            }
-            push_white(pad_bottom * max_w);
-        }
-    }
     height = max_h;
     width = max_w;
     // (h, w, c) per image matches (H, W, C) = ggml {W, H, 3, S} rows.

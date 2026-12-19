@@ -534,6 +534,15 @@ int HandleQuickFlags(int argc, char* argv[]) {
 }
 
 int main(int argc, char* argv[]) {
+#if defined(Q_OS_MAC)
+    // macOS 26 IOGPU/AGX can abort long foreground command buffers with
+    // kIOGPUCommandBufferCallbackErrorImpactingInteractivity while the
+    // display is active. Relax the driver context-store timeout before Qt or
+    // Metal initializes; keep any explicit user setting.
+    if (getenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT") == nullptr) {
+        setenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", "1", 0);
+    }
+#endif
 #ifdef _WIN32
     // Set UTF-8 code page for console output to properly display Chinese
     // characters CP_UTF8 = 65001

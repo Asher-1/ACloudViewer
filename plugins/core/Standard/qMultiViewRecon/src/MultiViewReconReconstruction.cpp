@@ -450,8 +450,28 @@ int run(aicore_multi_view_recon_ctx* ctx,
         chunk.count = count;
         aicore_pipeline_timings timings{};
         if (aicore_multi_view_recon_last_pipeline_timings(ctx, &timings) == 0) {
-            chunk.e2eMs = timings.e2e_ms;
-            out->e2eMs += timings.e2e_ms;
+            if (timings.valid_fields & AICORE_TIMING_E2E) {
+                chunk.e2eMs = timings.e2e_ms;
+                out->e2eMs += timings.e2e_ms;
+            }
+            if (timings.valid_fields & AICORE_TIMING_PREPROCESS) {
+                chunk.preprocessMs = timings.preprocess_ms;
+                out->preprocessMs += timings.preprocess_ms;
+            }
+            if (timings.valid_fields & AICORE_TIMING_INFERENCE) {
+                chunk.inferenceMs = timings.inference_ms;
+                out->inferenceMs += timings.inference_ms;
+            }
+            if (timings.valid_fields & AICORE_TIMING_POSTPROCESS) {
+                chunk.postprocessMs = timings.postprocess_ms;
+                out->postprocessMs += timings.postprocess_ms;
+            }
+        }
+        if (ci == 0) {
+            aicore_multi_view_recon_memory_info memory{};
+            if (aicore_multi_view_recon_last_memory_info(ctx, &memory) == 0) {
+                out->memory = memory;
+            }
         }
 
         // ---- boundary fit: raw shared-frame points -> their aligned copy

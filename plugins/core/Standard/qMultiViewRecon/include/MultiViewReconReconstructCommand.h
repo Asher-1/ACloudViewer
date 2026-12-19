@@ -32,6 +32,7 @@
 
 #include "MultiViewReconGeometry.h"
 #include "MultiViewReconModelCatalog.h"
+#include "MultiViewReconWorker.h"
 #include "ecvCommandLineInterface.h"
 
 #ifdef AICore_ENABLED
@@ -195,8 +196,8 @@ struct CommandMultiViewReconReconstruct
             return cmd.error(
                     QObject::tr("MULTI_VIEW_RECONSTRUCT needs >= 2 IMAGE "
                                 "entries and an OUT_DIR (single-pass budget: "
-                                "~118 MiB/frame f16@512; larger sets stream "
-                                "in MAX_FRAMES_PER_PASS chunks)"));
+                                "MAX_FRAMES_PER_PASS views; larger sets "
+                                "stream in chunks)"));
         }
         if (bundleAdjust && !MultiViewReconBundleAdjust::available()) {
             // A build-time gate, not a scene property: failing loudly beats
@@ -294,6 +295,17 @@ struct CommandMultiViewReconReconstruct
         if (minConf < 0.0f) minConf = modelEntry.defaultMinConf;
         if (resizeMode.isEmpty()) resizeMode = modelEntry.defaultResizeMode;
         if (resizeMode.isEmpty()) resizeMode = QStringLiteral("balanced");
+        // pi4 parity with the dialog: the worker feeds the official Pi4 Space
+        // load_images target and AICore passes it through untouched. The
+        // catalog default "balanced" would resample a 512x288 frame to
+        // 688x384 (43x24 patches instead of 32x18), which both costs ~3x the
+        // joint attention and makes this command's result geometry differ
+        // from the dialog's for the same input.
+        if (modelEntry.variant == QStringLiteral("pi4")) {
+            imageSize = MultiViewReconWorker::kPi4ImageSize;
+            resizeMode =
+                    QString::fromLatin1(MultiViewReconWorker::kPi4ResizeMode);
+        }
 
         if (modelEntry.variant == QStringLiteral("dust3r") &&
             images.size() != 2) {
