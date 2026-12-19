@@ -359,8 +359,7 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                             im.px.data() + (size_t)y * im.w * 3,
                             (size_t)im.w * 3);
             }
-            resize_rgb_catmullrom(sq.data(), side, side, out8.data(), tw,
-                                  th);
+            resize_rgb_catmullrom(sq.data(), side, side, out8.data(), tw, th);
             if (valid_sizes != nullptr) {
                 const double ar = (double)im.h / (double)std::max(im.w, 1);
                 int cw = image_resolution, ch = image_resolution;
@@ -387,8 +386,7 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
         for (int c = 0; c < 3; ++c) {
             float* dstplane = base + (size_t)c * plane;
             for (int y = 0; y < th; ++y) {
-                const unsigned char* srow =
-                        out8.data() + (size_t)y * tw * 3;
+                const unsigned char* srow = out8.data() + (size_t)y * tw * 3;
                 float* drow =
                         dstplane + (size_t)(pad_top + y) * max_w + pad_left;
                 for (int x = 0; x < tw; ++x) {
