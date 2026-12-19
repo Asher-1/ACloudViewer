@@ -208,6 +208,14 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
                 "inference failed (see the [MultiViewRecon] log lines)";
         return -2;
     }
+    // A command buffer the driver killed on the LAST graph of the run has no
+    // next submission to report it, so this probe is the last place where that
+    // failure can still surface before its all-zero tensors become a result.
+    if (!ctx->backend.healthy()) {
+        ctx->last_error =
+                "device submission failed (see the [MultiViewRecon] log lines)";
+        return -2;
+    }
     const double inference_ms = steady_ms() - t_inf0;
 
     ctx->out = std::move(out);
