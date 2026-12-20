@@ -13,7 +13,9 @@
 
 #include "MultiViewReconWorker.h"
 
+#include "MultiViewReconEvaluation.h"
 #include "MultiViewReconGeometry.h"
+#include "MultiViewReconLoopSlam.h"
 #include "MultiViewReconModelCatalog.h"
 #include "MultiViewReconPi4Sampling.h"
 #include "MultiViewReconReconstruction.h"
@@ -28,17 +30,33 @@
 
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtConcurrent>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
 namespace {
 
 #ifdef AICore_ENABLED
+
+// Owns a temporary AICore LoopMapState handle across early returns.
+struct LoopStateGuard {
+    aicore_multi_view_recon_loop_state* state = nullptr;
+    ~LoopStateGuard() { reset(); }
+    void reset() {
+        if (state != nullptr) {
+            aicore_multi_view_recon_loop_state_free(state);
+            state = nullptr;
+        }
+    }
+};
 
 // Turbo-style colorization (near = blue, far = red), the same visual
 // convention the YOLO depth panels use. Values outside [min,max] clamp.
@@ -124,6 +142,12 @@ void MultiViewReconWorker::releaseContextOnMainThread() {
         m_pendingCtx = nullptr;
     }
 #endif
+}
+
+aicore_multi_view_recon_ctx* MultiViewReconWorker::takeContextOnMainThread() {
+    aicore_multi_view_recon_ctx* ctx = m_pendingCtx;
+    m_pendingCtx = nullptr;
+    return ctx;
 }
 
 #ifdef AICore_ENABLED
@@ -228,15 +252,60 @@ void MultiViewReconWorker::appendViewRasters(aicore_multi_view_recon_ctx* ctx,
 }
 
 bool MultiViewReconWorker::runInference() {
+    const auto totalStart = std::chrono::steady_clock::now();
+    auto msSince = [](std::chrono::steady_clock::time_point t0) {
+        return std::chrono::duration<double, std::milli>(
+                       std::chrono::steady_clock::now() - t0)
+                .count();
+    };
+    double loadMs = 0.0, decodeMs = 0.0, reconstructMs = 0.0;
     // pi4 page inputs: a video replaces the image list (sampled exactly like
     // the official Space: every stride-th source frame, capped at
     // maxFrames); without one the same sampling applies to the list.
+    const bool continuing = m_settings.loopResume.enabled;
+    const MultiViewReconLoopState::MultiViewReconLoopResume& resumeInfo =
+            m_settings.loopResume;
+    LoopStateGuard loopStateGuard;
     QStringList inputPaths = m_settings.imagePaths;
     QVector<QImage> videoFrames;
     QVector<int> sourceIndices;
     double sourceFps = 0.0;
     QString sourceLabel;
-    if (!m_settings.videoPath.isEmpty()) {
+    // LoopMap demo-aligned input metadata: optional video input and the
+    // keyframe-SLAM sequence timeline.
+    bool loopSlamSequence = false;
+    int loopSourceFrames = 0;
+    int loopStride = 0;
+    int loopLongSide = 0;
+    int loopInferenceHeight = 0;
+    int loopInferenceWidth = 0;
+    QVector<int> loopKeyframes;
+    QVector<double> loopTimestamps;
+    QString loopTimestampSource;
+    QStringList loopSequenceLabels;
+    QString loopSourceNote;
+    double loopStreamHzValue = 0.0;
+    if (continuing) {
+        // Continue the loop: reuse the retained run metadata and processed
+        // RGB8 frames; no disk/video decode and no keyframe re-selection.
+        inputPaths = resumeInfo.frameLabels;
+        if (inputPaths.isEmpty()) inputPaths = m_settings.imagePaths;
+        videoFrames = resumeInfo.loopImages;
+        sourceIndices = resumeInfo.sourceFrameIndices;
+        sourceFps = resumeInfo.sourceFps;
+        sourceLabel = resumeInfo.sourceLabel;
+        loopSlamSequence = resumeInfo.loopSlam;
+        loopSourceFrames = resumeInfo.loopSourceFrameCount;
+        loopStride = resumeInfo.loopKeyframeStride;
+        loopKeyframes = resumeInfo.loopKeyframePositions;
+        loopTimestamps = resumeInfo.loopTimestamps;
+        loopTimestampSource = resumeInfo.loopTimestampSource;
+        loopSequenceLabels = resumeInfo.loopSequenceLabels;
+        loopInferenceHeight = resumeInfo.denseHeight;
+        loopInferenceWidth = resumeInfo.denseWidth;
+        loopStreamHzValue = resumeInfo.loopStreamHz;
+        loopSourceNote = loopSlamSequence ? tr("retained state") : QString();
+    } else if (!m_settings.videoPath.isEmpty()) {
         emit logMessage(
                 tr("[MultiViewRecon] Sampling every %1 frame(s) of %2 "
                    "(limit %3)...")
@@ -263,6 +332,182 @@ bool MultiViewReconWorker::runInference() {
                                .arg(index, 6, 10, QLatin1Char('0'));
         }
         sourceLabel = QFileInfo(m_settings.videoPath).fileName();
+    } else if (!m_settings.loopVideoPath.isEmpty()) {
+        // LoopMap page video input (upstream demo): Reconstruction samples
+        // at video_fps; SLAM keeps every source frame in the timeline and
+        // decodes only the chosen keyframes.
+        const QString videoName =
+                QFileInfo(m_settings.loopVideoPath).fileName();
+        if (!m_settings.loopSlam) {
+            emit logMessage(tr("[MultiViewRecon] Sampling %1 at %2 frames/s...")
+                                    .arg(videoName)
+                                    .arg(m_settings.loopVideoFps, 0, 'g', 4));
+            QString videoError;
+            if (!MultiViewReconLoopSlam::sampleVideoAtFps(
+                        m_settings.loopVideoPath, m_settings.loopVideoFps,
+                        &videoFrames, &sourceIndices, &sourceFps,
+                        &videoError)) {
+                emit logMessage(
+                        tr("[Error] Video %1: %2")
+                                .arg(m_settings.loopVideoPath, videoError));
+                return false;
+            }
+            inputPaths.clear();
+            for (int index : sourceIndices) {
+                inputPaths << QStringLiteral("video_%1.png")
+                                      .arg(index, 6, 10, QLatin1Char('0'));
+            }
+            sourceLabel = videoName;
+        } else {
+            int numFrames = 0;
+            double fps = 0.0;
+            int width = 0;
+            int height = 0;
+            QVector<double> presentationTimes;
+            QString videoError;
+            if (!MultiViewReconLoopSlam::scanVideo(
+                        m_settings.loopVideoPath, &numFrames, &fps, &width,
+                        &height, &presentationTimes, &videoError)) {
+                emit logMessage(
+                        tr("[Error] Video %1: %2")
+                                .arg(m_settings.loopVideoPath, videoError));
+                return false;
+            }
+            const double rawFps = fps;
+            const int longSide = m_settings.imageSize > 0
+                                         ? m_settings.imageSize
+                                         : MultiViewReconLoopSlam::kLongSide;
+            MultiViewReconLoopSlam::VideoTimelineOptions timelineOptions;
+            timelineOptions.fallbackRateHz =
+                    m_settings.loopSlamFps > 0.0 ? m_settings.loopSlamFps : 0.0;
+            MultiViewReconLoopSlam::SequenceTimeline timeline;
+            if (!MultiViewReconLoopSlam::buildVideoTimeline(
+                        numFrames, rawFps, presentationTimes, timelineOptions,
+                        &timeline, &videoError)) {
+                emit logMessage(
+                        tr("[Error] Video %1: %2")
+                                .arg(m_settings.loopVideoPath, videoError));
+                return false;
+            }
+            MultiViewReconLoopSlam::KeyframeSelectionOptions selectionOptions;
+            selectionOptions.numFrames = numFrames;
+            selectionOptions.sourceHeight = height;
+            selectionOptions.sourceWidth = width;
+            selectionOptions.longSide = longSide;
+            selectionOptions.tokenBudget = m_settings.loopSlamTokenBudget;
+            selectionOptions.maxKeyframes = m_settings.loopSlamMaxKeyframes;
+            selectionOptions.streamHz = timeline.streamHz;
+            selectionOptions.keyframeHz = m_settings.loopSlamKeyframeHz;
+            selectionOptions.minKeyframeHz = m_settings.loopSlamMinKeyframeHz;
+            MultiViewReconLoopSlam::KeyframeSelection selection;
+            if (!MultiViewReconLoopSlam::selectKeyframes(
+                        selectionOptions, &selection, &videoError)) {
+                emit logMessage(
+                        tr("[Error] Keyframe selection: %1").arg(videoError));
+                return false;
+            }
+            loopInferenceHeight = selection.height;
+            loopInferenceWidth = selection.width;
+            loopStride = selection.stride;
+            loopKeyframes = selection.positions;
+            loopSourceFrames = numFrames;
+            loopLongSide = longSide;
+            loopTimestamps = timeline.timestamps;
+            loopTimestampSource = timeline.source;
+            const double streamHz = timeline.streamHz;
+            loopStreamHzValue = streamHz;
+            loopSequenceLabels.clear();
+            loopSequenceLabels.reserve(numFrames);
+            for (int i = 0; i < numFrames; ++i) {
+                loopSequenceLabels
+                        << QStringLiteral("%1").arg(i, 6, 10, QLatin1Char('0'));
+            }
+            if (!MultiViewReconLoopSlam::extractVideoFrames(
+                        m_settings.loopVideoPath, loopKeyframes, &videoFrames,
+                        &videoError)) {
+                emit logMessage(
+                        tr("[Error] Video %1: %2")
+                                .arg(m_settings.loopVideoPath, videoError));
+                return false;
+            }
+            inputPaths.clear();
+            sourceIndices.clear();
+            for (int position : loopKeyframes) {
+                inputPaths << loopSequenceLabels.value(position);
+                sourceIndices.append(position);
+            }
+            sourceLabel = videoName;
+            sourceFps = fps;
+            loopSlamSequence = true;
+            loopSourceNote =
+                    streamHz > 0.0 ? tr("video, %1 Hz").arg(streamHz, 0, 'g', 5)
+                                   : tr("video");
+        }
+    } else if (m_settings.loopSlam && !inputPaths.isEmpty()) {
+        // Keyframe SLAM over an image sequence.
+        const int numFrames = inputPaths.size();
+        const int longSide = m_settings.imageSize > 0
+                                     ? m_settings.imageSize
+                                     : MultiViewReconLoopSlam::kLongSide;
+        int sourceWidth = 0;
+        int sourceHeight = 0;
+        QString sizeError;
+        if (!MultiViewReconLoopSlam::orientedImageSize(
+                    inputPaths.first(), &sourceWidth, &sourceHeight,
+                    &sizeError)) {
+            emit logMessage(tr("[Error] Cannot read the first image size: %1 "
+                               "(%2)")
+                                    .arg(inputPaths.first(), sizeError));
+            return false;
+        }
+        const MultiViewReconLoopSlam::SequenceTimeline timeline =
+                MultiViewReconLoopSlam::buildImageTimeline(
+                        numFrames, m_settings.loopSlamFps);
+        const double streamHz = timeline.streamHz;
+        loopStreamHzValue = streamHz;
+        MultiViewReconLoopSlam::KeyframeSelectionOptions selectionOptions;
+        selectionOptions.numFrames = numFrames;
+        selectionOptions.sourceHeight = sourceHeight;
+        selectionOptions.sourceWidth = sourceWidth;
+        selectionOptions.longSide = longSide;
+        selectionOptions.tokenBudget = m_settings.loopSlamTokenBudget;
+        selectionOptions.maxKeyframes = m_settings.loopSlamMaxKeyframes;
+        selectionOptions.streamHz = streamHz;
+        selectionOptions.keyframeHz = m_settings.loopSlamKeyframeHz;
+        selectionOptions.minKeyframeHz = m_settings.loopSlamMinKeyframeHz;
+        MultiViewReconLoopSlam::KeyframeSelection selection;
+        QString keyError;
+        if (!MultiViewReconLoopSlam::selectKeyframes(selectionOptions,
+                                                     &selection, &keyError)) {
+            emit logMessage(tr("[Error] Keyframe selection: %1").arg(keyError));
+            return false;
+        }
+        loopInferenceHeight = selection.height;
+        loopInferenceWidth = selection.width;
+        loopStride = selection.stride;
+        loopKeyframes = selection.positions;
+        loopSourceFrames = numFrames;
+        loopLongSide = longSide;
+        loopTimestamps = timeline.timestamps;
+        loopTimestampSource = timeline.source;
+        const QStringList allPaths = inputPaths;
+        loopSequenceLabels.clear();
+        loopSequenceLabels.reserve(numFrames);
+        for (const QString& path : allPaths) {
+            loopSequenceLabels << QFileInfo(path).fileName();
+        }
+        inputPaths.clear();
+        sourceIndices.clear();
+        for (int position : loopKeyframes) {
+            inputPaths << allPaths.value(position);
+            sourceIndices.append(position);
+        }
+        sourceLabel = QStringLiteral("uploaded images");
+        sourceFps = streamHz;
+        loopSlamSequence = true;
+        loopSourceNote = streamHz > 0.0
+                                 ? tr("images, %1 Hz").arg(streamHz, 0, 'g', 5)
+                                 : tr("images");
     } else if (m_settings.stride > 1 || m_settings.maxFrames > 0) {
         QStringList sampled;
         for (int i = 0; i < inputPaths.size();
@@ -273,6 +518,16 @@ bool MultiViewReconWorker::runInference() {
             sampled.append(inputPaths.at(i));
         }
         inputPaths = sampled;
+    }
+    if (!continuing && loopSlamSequence) {
+        emit logMessage(tr("[MultiViewRecon] SLAM keyframes: %1 frames (%2) at "
+                           "%3x%4 -> stride %5, %6 keyframes.")
+                                .arg(loopSourceFrames)
+                                .arg(loopSourceNote)
+                                .arg(loopInferenceHeight)
+                                .arg(loopInferenceWidth)
+                                .arg(loopStride)
+                                .arg(loopKeyframes.size()));
     }
     m_result.frameLabels = inputPaths;
     // Scene studio / export metadata (official Space load_images contract).
@@ -286,7 +541,32 @@ bool MultiViewReconWorker::runInference() {
             m_result.sourceFrameIndices[i] = sourceIndices.value(i, 0);
         }
     }
-    const int viewCount = inputPaths.size();
+    const int viewCount = continuing && !videoFrames.isEmpty()
+                                  ? videoFrames.size()
+                                  : inputPaths.size();
+    if (continuing && viewCount > 0) {
+        if (m_result.frameLabels.size() < viewCount) {
+            for (int i = m_result.frameLabels.size(); i < viewCount; ++i) {
+                m_result.frameLabels
+                        << QStringLiteral("frame_%1.png")
+                                   .arg(i + 1, 6, 10, QLatin1Char('0'));
+            }
+        }
+        inputPaths = m_result.frameLabels;
+        m_result.sourceLabel = sourceLabel.isEmpty()
+                                       ? QStringLiteral("uploaded images")
+                                       : sourceLabel;
+        m_result.sourceFps = sourceFps;
+        m_result.sourceFrameIndices = sourceIndices;
+        if (m_result.sourceFrameIndices.size() < viewCount) {
+            m_result.sourceFrameIndices.resize(viewCount);
+            for (int i = 0; i < viewCount; ++i) {
+                if (m_result.sourceFrameIndices[i] == 0) {
+                    m_result.sourceFrameIndices[i] = sourceIndices.value(i, 0);
+                }
+            }
+        }
+    }
     if (viewCount <= 0) {
         emit logMessage(tr("[Error] No input images."));
         return false;
@@ -337,7 +617,9 @@ bool MultiViewReconWorker::runInference() {
     // file wins over a discovered benchmark scene_meta.json.
     MultiViewReconSceneMeta::ReferenceCenters reference;
     QString referencePath;
-    if (!m_settings.refImagesPath.isEmpty()) {
+    if (continuing) {
+        referencePath = resumeInfo.referenceFrame;
+    } else if (!m_settings.refImagesPath.isEmpty()) {
         referencePath = m_settings.refImagesPath;
         QString refError;
         if (!MultiViewReconSceneMeta::loadColmapReferences(
@@ -360,87 +642,205 @@ bool MultiViewReconWorker::runInference() {
     // Steps: 1 model load, 1 decode, one per view (emitted by the shared
     // driver's first-cover hook, so overlap frames never count twice), 1
     // scene filter.
+    // GT evaluation path: explicit GT_META wins; otherwise the WAI scene
+    // beside images/ is discovered automatically (independent of anchoring).
+    const QString evalGtPath =
+            continuing ? QString()
+                       : MultiViewReconEvaluation::discoverGtPath(
+                                 inputPaths, m_settings.gtMetaPath);
     const int totalSteps = viewCount + 3;
     int step = 0;
 
-    aicore_multi_view_recon_options* opts =
-            aicore_multi_view_recon_options_new();
-    aicore_multi_view_recon_options_set_device(
-            opts, m_settings.device.toUtf8().constData());
-    aicore_multi_view_recon_options_set_threads(opts, m_settings.threads);
-    // pi4 page: the frames are already at the official loader target, so
-    // AICore must not resample them a second time (the catalog's
-    // "balanced" default turned a 512x288 video frame into 688x384, i.e.
-    // 43x24 patches instead of the Space's 32x18, and tripled the memory
-    // of the joint forward). See kPi4ImageSize.
-    const bool pi4Flow = m_settings.keepFramePoints;
-    aicore_multi_view_recon_options_set_image_size(
-            opts, pi4Flow ? kPi4ImageSize : m_settings.imageSize);
-    const QString resizeMode = pi4Flow ? QString::fromLatin1(kPi4ResizeMode)
-                                       : m_settings.resizeMode;
-    aicore_multi_view_recon_options_set_resize_mode(
-            opts, resizeMode.toUtf8().constData());
-    aicore_multi_view_recon_options_set_tracking(
-            opts, m_settings.tracking ? 1 : 0, m_settings.queryFrame);
-    int outHeight = m_settings.outHeight;
-    int outWidth = m_settings.outWidth;
-    if (m_settings.outSizeOriginal) {
-        QSize original;
-        if (!videoFrames.isEmpty()) {
-            original = videoFrames.first().size();
-        } else if (!inputPaths.isEmpty()) {
-            original = QImageReader(inputPaths.first()).size();
+    const bool reuseCachedContext =
+            continuing && m_settings.loopReuseContext != nullptr;
+    QString resizeMode;
+    if (reuseCachedContext) {
+        m_pendingCtx = m_settings.loopReuseContext;
+        if (m_pendingCtx == nullptr ||
+            aicore_multi_view_recon_is_ready(m_pendingCtx) == 0) {
+            emit logMessage(tr("[Error] Cached LoopMap context is not ready."));
+            return false;
         }
-        if (original.isValid() && original.width() > 0 &&
-            original.height() > 0) {
-            outHeight = original.height();
-            outWidth = original.width();
-        } else {
-            emit logMessage(
-                    tr("[Warning] Cannot read the original image size; "
-                       "keeping the model input grid for the MoGe output."));
-            outHeight = outWidth = 0;
+        emit progressUpdate(++step, totalSteps);
+    } else {
+        aicore_multi_view_recon_options* opts =
+                aicore_multi_view_recon_options_new();
+        aicore_multi_view_recon_options_set_device(
+                opts, m_settings.device.toUtf8().constData());
+        aicore_multi_view_recon_options_set_threads(opts, m_settings.threads);
+        // pi4 page: the frames are already at the official loader target, so
+        // AICore must not resample them a second time (the catalog's
+        // "balanced" default turned a 512x288 video frame into 688x384, i.e.
+        // 43x24 patches instead of the Space's 32x18, and tripled the memory
+        // of the joint forward). See kPi4ImageSize.
+        const bool pi4Flow = m_settings.keepFramePoints;
+        // Keyframe SLAM computes its token budget against the resolved grid;
+        // pin the preprocessing long side to the one used for the budget so
+        // patches_per_frame always matches inference.
+        aicore_multi_view_recon_options_set_image_size(
+                opts, loopSlamSequence ? loopLongSide
+                                       : (pi4Flow ? kPi4ImageSize
+                                                  : m_settings.imageSize));
+        resizeMode = pi4Flow ? QString::fromLatin1(kPi4ResizeMode)
+                             : m_settings.resizeMode;
+        aicore_multi_view_recon_options_set_resize_mode(
+                opts, resizeMode.toUtf8().constData());
+        aicore_multi_view_recon_options_set_tracking(
+                opts, m_settings.tracking ? 1 : 0, m_settings.queryFrame);
+        int outHeight = m_settings.outHeight;
+        int outWidth = m_settings.outWidth;
+        if (m_settings.outSizeOriginal) {
+            QSize original;
+            if (!videoFrames.isEmpty()) {
+                original = videoFrames.first().size();
+            } else if (!inputPaths.isEmpty()) {
+                int originalWidth = 0;
+                int originalHeight = 0;
+                if (MultiViewReconLoopSlam::orientedImageSize(
+                            inputPaths.first(), &originalWidth,
+                            &originalHeight)) {
+                    original = QSize(originalWidth, originalHeight);
+                }
+            }
+            if (original.isValid() && original.width() > 0 &&
+                original.height() > 0) {
+                outHeight = original.height();
+                outWidth = original.width();
+            } else {
+                emit logMessage(
+                        tr("[Warning] Cannot read the original image size; "
+                           "keeping the model input grid for the MoGe "
+                           "output."));
+                outHeight = outWidth = 0;
+            }
+        }
+        aicore_multi_view_recon_options_set_out_size(opts, outHeight, outWidth);
+        // LoopMap only: adaptive refinement loop controls (other architectures
+        // ignore them).
+        aicore_multi_view_recon_options_set_max_steps(opts,
+                                                      m_settings.loopMaxSteps);
+        aicore_multi_view_recon_options_set_cutoff(opts, m_settings.loopCutoff);
+        aicore_multi_view_recon_options_set_patience(opts,
+                                                     m_settings.loopPatience);
+        aicore_multi_view_recon_options_set_f32_accuracy(
+                opts, m_settings.loopF32Accuracy ? 1 : 0);
+        if (!m_settings.loopDecodeSteps.empty()) {
+            aicore_multi_view_recon_options_set_decode_steps(
+                    opts, m_settings.loopDecodeSteps.data(),
+                    (int)m_settings.loopDecodeSteps.size());
+        }
+        aicore_multi_view_recon_options_set_accelerate(
+                opts, m_settings.loopAccelerate.toUtf8().constData());
+        aicore_multi_view_recon_options_set_accelerate_backend(
+                opts, m_settings.loopAccelerateBackend.toUtf8().constData());
+        aicore_multi_view_recon_options_set_memory_preset(
+                opts, m_settings.loopMemoryPreset.toUtf8().constData());
+        if (m_settings.loopQuantizeWeights >= 0) {
+            aicore_multi_view_recon_options_set_quantize_weights(
+                    opts, m_settings.loopQuantizeWeights);
+        }
+        if (m_settings.loopChunkTokens > 0) {
+            aicore_multi_view_recon_options_set_chunk_tokens(
+                    opts, m_settings.loopChunkTokens);
+        }
+        aicore_multi_view_recon_options_set_retained_outputs(
+                opts, m_settings.loopRetainedOutputs);
+        aicore_multi_view_recon_options_set_num_gpus(opts,
+                                                     m_settings.loopNumGpus);
+
+        emit progressUpdate(++step, totalSteps);
+        const auto loadT0 = std::chrono::steady_clock::now();
+        m_pendingCtx = aicore_multi_view_recon_load_opts(
+                m_settings.modelPath.toUtf8().constData(), opts);
+        loadMs = msSince(loadT0);
+        aicore_multi_view_recon_options_free(opts);
+        if (m_pendingCtx == nullptr ||
+            aicore_multi_view_recon_is_ready(m_pendingCtx) == 0) {
+            const char* err =
+                    m_pendingCtx
+                            ? aicore_multi_view_recon_last_error(m_pendingCtx)
+                            : nullptr;
+            emit logMessage(tr("[Error] Model load failed: %1")
+                                    .arg(err != nullptr
+                                                 ? QString::fromUtf8(err)
+                                                 : QStringLiteral("unknown")));
+            return false;
         }
     }
-    aicore_multi_view_recon_options_set_out_size(opts, outHeight, outWidth);
-
-    emit progressUpdate(++step, totalSteps);
-    m_pendingCtx = aicore_multi_view_recon_load_opts(
-            m_settings.modelPath.toUtf8().constData(), opts);
-    aicore_multi_view_recon_options_free(opts);
-    if (m_pendingCtx == nullptr ||
-        aicore_multi_view_recon_is_ready(m_pendingCtx) == 0) {
-        const char* err =
-                m_pendingCtx ? aicore_multi_view_recon_last_error(m_pendingCtx)
-                             : nullptr;
-        emit logMessage(tr("[Error] Model load failed: %1")
-                                .arg(err != nullptr
-                                             ? QString::fromUtf8(err)
-                                             : QStringLiteral("unknown")));
-        return false;
+    const QString loadedArch = QString::fromUtf8(
+            aicore_multi_view_recon_result_architecture(m_pendingCtx));
+    if (reuseCachedContext) {
+        emit logMessage(
+                tr("[MultiViewRecon] Continue the loop: reusing the cached "
+                   "LoopMap context (%1, device %2).")
+                        .arg(loadedArch,
+                             QString::fromUtf8(
+                                     aicore_multi_view_recon_context_device(
+                                             m_pendingCtx))));
+    }
+    if (loadedArch == QStringLiteral("loopmap") && m_settings.loopDecodeAll &&
+        !continuing) {
+        // Upstream demo "Decode all passes": every pass 1..max_steps is
+        // decoded/retained (validated against max_steps by the context).
+        const int maxSteps = std::max(1, m_settings.loopMaxSteps);
+        std::vector<int> allSteps;
+        allSteps.reserve((size_t)maxSteps);
+        for (int s = 1; s <= maxSteps; ++s) allSteps.push_back(s);
+        aicore_multi_view_recon_ctx_set_decode_steps(
+                m_pendingCtx, allSteps.data(), (int)allSteps.size());
     }
     emit modelInfoReady(
             tr("[MultiViewRecon] Model loaded (%1, device %2, "
                "%3 threads).")
-                    .arg(QString::fromUtf8(
-                                 aicore_multi_view_recon_result_architecture(
-                                         m_pendingCtx)),
+                    .arg(loadedArch,
                          QString::fromUtf8(
                                  aicore_multi_view_recon_context_device(
                                          m_pendingCtx)))
                     .arg(aicore_multi_view_recon_context_threads(
                             m_pendingCtx)));
+    if (loadedArch == QStringLiteral("loopmap")) {
+        const QString accelPreset = QString::fromLatin1(
+                aicore_multi_view_recon_context_accelerate_preset(
+                        m_pendingCtx));
+        const QString accelBackend = QString::fromLatin1(
+                aicore_multi_view_recon_context_accelerate_backend(
+                        m_pendingCtx));
+        const QString memoryPreset = QString::fromLatin1(
+                aicore_multi_view_recon_context_memory_preset(m_pendingCtx));
+        emit logMessage(
+                tr("[MultiViewRecon] LoopMap schedule: accelerate=%1 "
+                   "(accelerated=%2), accelerate_backend=%3, "
+                   "memory_preset=%4, quantize_weights=%5, "
+                   "retained_outputs=%6, f32_accuracy=%7).")
+                        .arg(accelPreset)
+                        .arg(aicore_multi_view_recon_context_accelerated(
+                                m_pendingCtx))
+                        .arg(accelBackend)
+                        .arg(memoryPreset)
+                        .arg(aicore_multi_view_recon_context_quantize_weights(
+                                m_pendingCtx))
+                        .arg(aicore_multi_view_recon_context_retained_outputs(
+                                m_pendingCtx))
+                        .arg(m_settings.loopF32Accuracy ? 1 : 0));
+    }
 
     // Decode + borrow every view. Courtyard-class scenes are 38 x 6201x4135
     // PNGs and serial decoding alone costs tens of seconds of wall time
     // that reads as a hang; the images are independent, so the pool maps
     // cleanly over views.
+    const auto decodeT0 = std::chrono::steady_clock::now();
     QVector<QImage> sources;
     sources.reserve(viewCount);
     std::vector<aicore_image_view> views;
     views.reserve(viewCount);
     if (!videoFrames.isEmpty()) {
         sources = videoFrames;
+    } else if (continuing) {
+        // Resume from a cached state without retained preview images: the
+        // state carries everything the model needs.
+        emit logMessage(
+                tr("[MultiViewRecon] Continue the loop: no retained image "
+                   "previews; resuming from the cached loop state."));
     } else {
         emit logMessage(tr("[MultiViewRecon] Decoding %1 views (parallel)...")
                                 .arg(viewCount));
@@ -452,8 +852,10 @@ bool MultiViewReconWorker::runInference() {
         // threads would race on detach() and corrupt the heap.
         const QStringList& paths = inputPaths;
         QtConcurrent::blockingMap(decodeIdx, [&](int i) {
+            QImageReader reader(paths.at(i));
+            reader.setAutoTransform(true);
             decoded[(size_t)i] =
-                    QImage(paths.at(i)).convertToFormat(QImage::Format_RGB888);
+                    reader.read().convertToFormat(QImage::Format_RGB888);
         });
         for (int i = 0; i < viewCount; ++i) {
             if (decoded[(size_t)i].isNull()) {
@@ -474,29 +876,46 @@ bool MultiViewReconWorker::runInference() {
         }
     }
     if (m_settings.keepFramePoints) m_result.frameImages = sources;
-    for (int i = 0; i < viewCount; ++i) {
-        // Shared AICore QImage->borrowed-view mapping (stride-aware, format
-        // checked) - no per-worker reimplementation.
-        const aicore_image_view view =
-                ecvAICoreRuntime::makeImageView(sources[i]);
-        if (view.data == nullptr) {
-            emit logMessage(tr("[Error] Unsupported image format: %1")
-                                    .arg(inputPaths.at(i)));
-            return false;
+    if ((int)sources.size() == viewCount) {
+        for (int i = 0; i < viewCount; ++i) {
+            // Shared AICore QImage->borrowed-view mapping (stride-aware,
+            // format checked) - no per-worker reimplementation.
+            const aicore_image_view view =
+                    ecvAICoreRuntime::makeImageView(sources[i]);
+            if (view.data == nullptr) {
+                emit logMessage(tr("[Error] Unsupported image format: %1")
+                                        .arg(inputPaths.value(i)));
+                return false;
+            }
+            views.push_back(view);
         }
-        views.push_back(view);
     }
+    const aicore_image_view* viewPtr = views.empty() ? nullptr : views.data();
+    decodeMs = msSince(decodeT0);
     emit progressUpdate(++step, totalSteps);
 
     // ---- one shared driver for GUI and headless ---------------------------
-    // Single pass is the default and the best-quality path (~118 MiB/frame
-    // f16@512, upstream VRAM-measured). Larger sets, or the responsive
-    // toggle, stream sliding windows (overlap 2) aligned by a dense
-    // per-pixel Sim3 on the shared frames.
+    // Single pass is the default and the best-quality path. Larger sets, or
+    // the responsive toggle, stream sliding windows (overlap 2) aligned by a
+    // dense per-pixel Sim3 on the shared frames; a pass the device cannot hold
+    // is halved automatically (see Result::framesPerPass).
     MultiViewReconReconstruction::Options ro;
     // Tracking is one joint forward over every sampled frame (the driver
     // enforces it); the log below must agree with the pass it announces.
-    ro.maxFramesPerPass = m_settings.tracking ? viewCount
+    // LoopMap's memory-efficient schedule (on/offload) chunks internally
+    // while keeping one joint attention, so the shared driver keeps all
+    // views in a single forward instead of applying its own overlapping
+    // sliding windows.
+    const bool loopmapJoint =
+            loadedArch == QStringLiteral("loopmap") &&
+            !m_settings.responsiveStreaming &&
+            (QString::fromLatin1(
+                     aicore_multi_view_recon_context_accelerate_preset(
+                             m_pendingCtx)) != QStringLiteral("off") ||
+             QString::fromLatin1(aicore_multi_view_recon_context_memory_preset(
+                     m_pendingCtx)) != QStringLiteral("off"));
+    ro.maxFramesPerPass = continuing                            ? viewCount
+                          : m_settings.tracking || loopmapJoint ? viewCount
                           : m_settings.responsiveStreaming
                                   ? 16
                                   : std::max(2, m_settings.maxFramesPerPass);
@@ -506,7 +925,35 @@ bool MultiViewReconWorker::runInference() {
     ro.tracking = m_settings.tracking;
     ro.queryFrame = m_settings.queryFrame;
     ro.keepFramePoints = m_settings.keepFramePoints;
+    ro.captureLoopPasses = loadedArch == QStringLiteral("loopmap");
     ro.bundleAdjust = m_settings.bundleAdjust;
+    ro.loopProgress = [this](int chunk, int step, int maxSteps,
+                             double signalRmse, bool endpoint, double passMs,
+                             double elapsedMs) {
+        const QString signalText = signalRmse >= 0.0
+                                           ? QString::number(signalRmse, 'g', 7)
+                                           : tr("n/a");
+        emit logMessage(tr("[MultiViewRecon] LoopMap chunk %1 pass %2/%3: "
+                           "latent_rmse\u2193=%4 (unitless, cutoff=%5), "
+                           "pass_ms=%6 ms, elapsed_ms=%7 ms%8")
+                                .arg(chunk)
+                                .arg(step)
+                                .arg(maxSteps)
+                                .arg(signalText)
+                                .arg(m_settings.loopCutoff, 0, 'g', 4)
+                                .arg(passMs, 0, 'f', 1)
+                                .arg(elapsedMs, 0, 'f', 1)
+                                .arg(endpoint ? tr(" [K_stop]") : QString()));
+    };
+    if (continuing) {
+        // The continuation only consumes the new decoded passes: skip the
+        // cloud/filter/BA work that belongs to the first run.
+        ro.buildCloud = false;
+        ro.keepFramePoints = false;
+        ro.bundleAdjust = false;
+        ro.tracking = false;
+        ro.maxFramesPerPass = viewCount;
+    }
     const int K = std::min(viewCount, ro.maxFramesPerPass);
     const size_t passes =
             MultiViewReconGeometry::plan_chunk_starts(viewCount, K, ro.overlap)
@@ -527,21 +974,293 @@ bool MultiViewReconWorker::runInference() {
     }
     emit logMessage(
             tr("[MultiViewRecon] Running %1 forward(s) over %2 frames - each "
-               "forward is one blocking GPU call (~118 MiB/frame).")
+               "forward is one blocking GPU call; memory scales with the "
+               "architecture and view count (an oversized pass halves "
+               "automatically).")
                     .arg(passes)
                     .arg(viewCount));
 
     MultiViewReconReconstruction::Result rec;
     std::string error;
-    const int rc = MultiViewReconReconstruction::run(
-            m_pendingCtx, views.data(), viewCount, ro, &rec, &error,
-            [&](const MultiViewReconReconstruction::ChunkView& cv, int i,
-                int g) {
-                if (m_settings.addDepthRasters) appendViewRasters(cv.ctx, i, g);
-                emit progressUpdate(++step, totalSteps);
-            },
-            [](int, int) { return aicore_cancel_requested() == 0; },
-            []() { return aicore_cancel_requested() != 0; });
+    int rc = MultiViewReconReconstruction::kError;
+    bool stateReused = false;
+    QString continueModeLabel =
+            continuing ? QStringLiteral("continue") : QStringLiteral("fresh");
+    const auto invokeDriver =
+            [&](MultiViewReconReconstruction::Options& options,
+                MultiViewReconReconstruction::Result* outRec,
+                std::string* outError, bool withRasters,
+                bool reportProgress) -> int {
+        return MultiViewReconReconstruction::run(
+                m_pendingCtx, viewPtr, viewCount, options, outRec, outError,
+                [&](const MultiViewReconReconstruction::ChunkView& cv, int i,
+                    int g) {
+                    if (withRasters && m_settings.addDepthRasters) {
+                        appendViewRasters(cv.ctx, i, g);
+                    }
+                    if (reportProgress) {
+                        emit progressUpdate(++step, totalSteps);
+                    }
+                },
+                [](int, int) { return aicore_cancel_requested() == 0; },
+                []() { return aicore_cancel_requested() != 0; },
+                [this](const std::string& note) {
+                    emit logMessage(tr("[MultiViewRecon] Device memory: %1 -> "
+                                       "halving the pass size.")
+                                            .arg(QString::fromStdString(note)));
+                });
+    };
+    const auto reconstructT0 = std::chrono::steady_clock::now();
+    if (continuing) {
+        const int totalMaxSteps = std::max(1, m_settings.loopMaxSteps);
+        const int prevExecuted = std::max(1, resumeInfo.prevExecutedSteps);
+        int prevMaxDecoded = resumeInfo.prevStopStep;
+        for (int stepValue : resumeInfo.prevDecodedSteps) {
+            prevMaxDecoded = std::max(prevMaxDecoded, stepValue);
+        }
+        const auto setCtxLoop = [&](int maxSteps,
+                                    const std::vector<int>& decode) {
+            aicore_multi_view_recon_ctx_set_max_steps(m_pendingCtx,
+                                                      std::max(1, maxSteps));
+            aicore_multi_view_recon_ctx_set_decode_steps(
+                    m_pendingCtx, decode.empty() ? nullptr : decode.data(),
+                    (int)decode.size());
+        };
+        const auto newDecodeSteps = [&](int stateStepsDone) {
+            const int firstAllowed =
+                    std::max(stateStepsDone + 1, prevMaxDecoded + 1);
+            return MultiViewReconLoopState::continuationDecodeSteps(
+                    resumeInfo.loopDecodeAll, firstAllowed,
+                    resumeInfo.prevDecodedSteps, m_settings.loopDecodeSteps,
+                    totalMaxSteps);
+        };
+        const auto decodeStepsText = [](const std::vector<int>& decode) {
+            QStringList parts;
+            for (int value : decode) parts << QString::number(value);
+            return parts.join(QLatin1Char(','));
+        };
+        const bool hasRetainedImages = (int)sources.size() == viewCount;
+        const auto tryResumeState = [&]() -> bool {
+            loopStateGuard.reset();
+            loopStateGuard.state = aicore_multi_view_recon_loop_state_load(
+                    resumeInfo.statePath.toUtf8().constData());
+            if (loopStateGuard.state == nullptr) {
+                emit logMessage(
+                        tr("[Warning] LoopMap state cache could not be loaded: "
+                           "%1")
+                                .arg(resumeInfo.statePath));
+                return false;
+            }
+            const int stateDone = aicore_multi_view_recon_loop_state_steps_done(
+                    loopStateGuard.state);
+            if (totalMaxSteps <= stateDone) {
+                emit logMessage(
+                        tr("[Warning] LoopMap state cache already covers pass "
+                           "%1 (target %2).")
+                                .arg(stateDone)
+                                .arg(totalMaxSteps));
+                loopStateGuard.reset();
+                return false;
+            }
+            const std::vector<int> decode = newDecodeSteps(stateDone);
+            if (decode.empty()) {
+                loopStateGuard.reset();
+                return false;
+            }
+            setCtxLoop(totalMaxSteps, decode);
+            MultiViewReconReconstruction::Options ro2 = ro;
+            ro2.resumeState = loopStateGuard.state;
+            ro2.captureLoopState = nullptr;
+            ro2.maxFramesPerPass = viewCount;
+            MultiViewReconReconstruction::Result delta;
+            std::string deltaError;
+            const int r = invokeDriver(ro2, &delta, &deltaError, false, true);
+            if (r != MultiViewReconReconstruction::kOk) {
+                emit logMessage(
+                        tr("[Warning] LoopMap state resume failed (%1); "
+                           "falling back.")
+                                .arg(QString::fromStdString(deltaError)));
+                loopStateGuard.reset();
+                return false;
+            }
+            rec = std::move(delta);
+            error = deltaError;
+            rc = r;
+            stateReused = true;
+            continueModeLabel = QStringLiteral("resume_state");
+            emit logMessage(
+                    tr("[MultiViewRecon] LoopMap continue: resumed GPU loop "
+                       "state at pass %1 -> %2 (resume_state, delta decode "
+                       "steps [%3]).")
+                            .arg(stateDone)
+                            .arg(totalMaxSteps)
+                            .arg(decodeStepsText(decode)));
+            return true;
+        };
+        const auto tryRebuildThenResume = [&]() -> bool {
+            if (!hasRetainedImages) return false;
+            loopStateGuard.reset();
+            setCtxLoop(prevExecuted, {});
+            MultiViewReconReconstruction::Options ro1 = ro;
+            ro1.captureLoopPasses = false;
+            ro1.buildCloud = false;
+            ro1.keepFramePoints = false;
+            ro1.bundleAdjust = false;
+            ro1.tracking = false;
+            ro1.maxFramesPerPass = viewCount;
+            ro1.captureLoopState = &loopStateGuard.state;
+            ro1.resumeState = nullptr;
+            ro1.loopProgress = {};
+            MultiViewReconReconstruction::Result rebuildRec;
+            std::string rebuildError;
+            const int r1 =
+                    invokeDriver(ro1, &rebuildRec, &rebuildError, false, false);
+            if (r1 != MultiViewReconReconstruction::kOk ||
+                loopStateGuard.state == nullptr) {
+                emit logMessage(
+                        tr("[Warning] LoopMap state rebuild from retained "
+                           "images failed (%1).")
+                                .arg(QString::fromStdString(
+                                        rebuildError.empty()
+                                                ? std::string("no state "
+                                                              "captured")
+                                                : rebuildError)));
+                loopStateGuard.reset();
+                return false;
+            }
+            const int stateDone = aicore_multi_view_recon_loop_state_steps_done(
+                    loopStateGuard.state);
+            if (totalMaxSteps <= stateDone) {
+                loopStateGuard.reset();
+                return false;
+            }
+            const std::vector<int> decode = newDecodeSteps(stateDone);
+            if (decode.empty()) {
+                loopStateGuard.reset();
+                return false;
+            }
+            setCtxLoop(totalMaxSteps, decode);
+            MultiViewReconReconstruction::Options ro2 = ro;
+            ro2.resumeState = loopStateGuard.state;
+            ro2.captureLoopState = nullptr;
+            ro2.maxFramesPerPass = viewCount;
+            MultiViewReconReconstruction::Result delta;
+            std::string deltaError;
+            const int r2 = invokeDriver(ro2, &delta, &deltaError, false, true);
+            if (r2 != MultiViewReconReconstruction::kOk) {
+                emit logMessage(
+                        tr("[Warning] LoopMap resume after state rebuild "
+                           "failed (%1); falling back.")
+                                .arg(QString::fromStdString(deltaError)));
+                loopStateGuard.reset();
+                return false;
+            }
+            rec = std::move(delta);
+            error = deltaError;
+            rc = r2;
+            stateReused = true;
+            continueModeLabel = QStringLiteral("rebuild_state_resume");
+            emit logMessage(
+                    tr("[MultiViewRecon] LoopMap continue: state cache "
+                       "unavailable; rebuilt the state from retained "
+                       "processed images to pass %1 then resumed to %2 "
+                       "(rebuild_state_resume, delta decode steps [%3]).")
+                            .arg(stateDone)
+                            .arg(totalMaxSteps)
+                            .arg(decodeStepsText(decode)));
+            return true;
+        };
+        const auto tryFullRerun = [&]() -> bool {
+            if (!hasRetainedImages) {
+                error = "no retained processed images for a full rerun";
+                emit logMessage(tr("[Warning] LoopMap full rerun skipped: %1")
+                                        .arg(QString::fromStdString(error)));
+                return false;
+            }
+            loopStateGuard.reset();
+            const std::vector<int> decode =
+                    MultiViewReconLoopState::continuationDecodeSteps(
+                            resumeInfo.loopDecodeAll, prevMaxDecoded + 1,
+                            resumeInfo.prevDecodedSteps,
+                            m_settings.loopDecodeSteps, totalMaxSteps);
+            setCtxLoop(totalMaxSteps, decode);
+            MultiViewReconReconstruction::Options ro2 = ro;
+            ro2.captureLoopState = &loopStateGuard.state;
+            ro2.resumeState = nullptr;
+            ro2.maxFramesPerPass = viewCount;
+            MultiViewReconReconstruction::Result delta;
+            std::string deltaError;
+            const int r = invokeDriver(ro2, &delta, &deltaError, false, true);
+            if (r != MultiViewReconReconstruction::kOk) {
+                error = deltaError;
+                rc = r;
+                emit logMessage(
+                        tr("[Warning] LoopMap full rerun from retained "
+                           "images failed (%1).")
+                                .arg(QString::fromStdString(deltaError)));
+                return false;
+            }
+            rec = std::move(delta);
+            error = deltaError;
+            rc = r;
+            continueModeLabel = QStringLiteral("full_rerun_retained_images");
+            emit logMessage(
+                    tr("[MultiViewRecon] LoopMap continue: full rerun from "
+                       "retained processed images to pass %1 "
+                       "(full_rerun_retained_images, decode steps [%2]).")
+                            .arg(totalMaxSteps)
+                            .arg(decodeStepsText(decode)));
+            return true;
+        };
+        int mode = resumeInfo.mode;
+        bool okMode = false;
+        if (mode ==
+            static_cast<int>(
+                    MultiViewReconLoopState::ContinueMode::ResumeState)) {
+            okMode = tryResumeState();
+            if (!okMode) {
+                mode = static_cast<int>(MultiViewReconLoopState::ContinueMode::
+                                                RebuildStateThenResume);
+                okMode = tryRebuildThenResume();
+            }
+            if (!okMode) {
+                mode = static_cast<int>(
+                        MultiViewReconLoopState::ContinueMode::FullRerun);
+                okMode = tryFullRerun();
+            }
+        } else if (mode ==
+                   static_cast<int>(MultiViewReconLoopState::ContinueMode::
+                                            RebuildStateThenResume)) {
+            okMode = tryRebuildThenResume();
+            if (!okMode) {
+                mode = static_cast<int>(
+                        MultiViewReconLoopState::ContinueMode::FullRerun);
+                okMode = tryFullRerun();
+            }
+        } else {
+            okMode = tryFullRerun();
+            if (!okMode && !resumeInfo.statePath.isEmpty()) {
+                okMode = tryResumeState();
+            }
+        }
+        if (!okMode) {
+            if (rc != MultiViewReconReconstruction::kCancelled &&
+                rc != MultiViewReconReconstruction::kOk) {
+                emit logMessage(tr("[Error] Continue the loop failed: %1")
+                                        .arg(QString::fromStdString(error)));
+            }
+            reconstructMs = msSince(reconstructT0);
+            return false;
+        }
+    } else {
+        if (loadedArch == QStringLiteral("loopmap") &&
+            !m_settings.loopStatePath.isEmpty()) {
+            ro.captureLoopState = &loopStateGuard.state;
+            ro.maxFramesPerPass = viewCount;
+        }
+        rc = invokeDriver(ro, &rec, &error, true, true);
+    }
+    reconstructMs = msSince(reconstructT0);
     if (rc == MultiViewReconReconstruction::kCancelled) {
         emit logMessage(tr("[MultiViewRecon] Cancelled between chunks."));
         return false;
@@ -550,11 +1269,6 @@ bool MultiViewReconWorker::runInference() {
         emit logMessage(tr("[Error] Inference failed: %1")
                                 .arg(QString::fromStdString(error)));
         return false;
-    }
-    for (const std::string& note : rec.memoryNotes) {
-        emit logMessage(tr("[MultiViewRecon] Device memory: %1 -> halving the "
-                           "pass size.")
-                                .arg(QString::fromStdString(note)));
     }
     if (m_settings.bundleAdjust) {
         const MultiViewReconBundleAdjust::Report& ba = rec.ba;
@@ -592,13 +1306,99 @@ bool MultiViewReconWorker::runInference() {
                                 .arg(c.correspondences)
                                 .arg(c.residualMedian, 0, 'g', 4));
     }
+    size_t loopChunkCount = 0, loopExecutedPasses = 0;
+    double loopInferenceMs = 0.0;
+    for (size_t ci = 0; ci < rec.chunks.size(); ++ci) {
+        const MultiViewReconReconstruction::Chunk& c = rec.chunks[ci];
+        if (c.loopPassCount <= 0) continue;
+        ++loopChunkCount;
+        loopExecutedPasses += (size_t)std::max(0, c.loopExecutedSteps);
+        loopInferenceMs += c.loopTiming.inferenceTotalMs;
+        emit logMessage(
+                tr("[MultiViewRecon] LoopMap chunk %1: K_stop\u2193 %2 passes "
+                   "(%3) executed=%4 passes, decoded=%5 pass(es), signals=%6 "
+                   "(max_steps=%7 passes, cutoff=%8 unitless, patience=%9).")
+                        .arg(ci)
+                        .arg(c.loopStopStep)
+                        .arg(c.loopStopped ? tr("rule fired") : tr("max_steps"))
+                        .arg(c.loopExecutedSteps)
+                        .arg(c.loopPassCount)
+                        .arg(c.loopSignals.size())
+                        .arg(m_settings.loopMaxSteps)
+                        .arg(m_settings.loopCutoff, 0, 'g', 4)
+                        .arg(m_settings.loopPatience));
+        QStringList signalList;
+        for (float s : c.loopSignals) {
+            signalList << QString::number((double)s, 'g', 7);
+        }
+        emit logMessage(
+                tr("[MultiViewRecon] LoopMap chunk %1 latent_rmse signals "
+                   "(unitless): [%2]")
+                        .arg(ci)
+                        .arg(signalList.join(QStringLiteral(", "))));
+        if (!c.loopPassMs.empty()) {
+            QStringList passList;
+            for (size_t pi = 0; pi < c.loopPassMs.size(); ++pi) {
+                const int step = pi < c.loopTimingSteps.size()
+                                         ? c.loopTimingSteps[pi]
+                                         : int(pi + 1);
+                passList << tr("#%1 %2 ms")
+                                    .arg(step)
+                                    .arg(c.loopPassMs[pi], 0, 'f', 1);
+            }
+            emit logMessage(tr("[MultiViewRecon] LoopMap chunk %1 "
+                               "pass_ms: %2")
+                                    .arg(ci)
+                                    .arg(passList.join(QStringLiteral(", "))));
+        }
+        emit logMessage(
+                tr("[MultiViewRecon] LoopMap chunk %1 timing: "
+                   "build_graphs=%2 ms, encode=%3 ms, refine_total=%4 ms, "
+                   "decode_total=%5 ms, inference_total=%6 ms, e2e=%7 ms.")
+                        .arg(ci)
+                        .arg(c.loopTiming.buildGraphsMs, 0, 'f', 1)
+                        .arg(c.loopTiming.encodeMs, 0, 'f', 1)
+                        .arg(c.loopTiming.refineTotalMs, 0, 'f', 1)
+                        .arg(c.loopTiming.decodeTotalMs, 0, 'f', 1)
+                        .arg(c.loopTiming.inferenceTotalMs, 0, 'f', 1)
+                        .arg(c.e2eMs, 0, 'f', 1));
+    }
+    if (loopChunkCount > 0) {
+        emit logMessage(tr("[MultiViewRecon] LoopMap total: %1 chunk(s), %2 "
+                           "executed pass(es), inference_total=%3 ms.")
+                                .arg(loopChunkCount)
+                                .arg(loopExecutedPasses)
+                                .arg(loopInferenceMs, 0, 'f', 1));
+    }
 
     // Reference frame (benchmark scene_meta.json: upstream e2e_full_scene.py
     // --align gt, the frame of the published upstream e2e PLYs; or the
     // user's model_aligner file). Before the cameras and the cloud are
-    // copied out, so every output shares it.
+    // copied out, so every output shares it. A continuation applies the
+    // stored Sim3 to the new passes instead of fitting a second frame.
     bool anchored = false;
-    if (!referencePath.isEmpty()) {
+    if (continuing) {
+        if (resumeInfo.anchored && resumeInfo.anchorR.size() == 9 &&
+            resumeInfo.anchorT.size() == 3) {
+            MultiViewReconGeometry::Sim3 anchor;
+            anchor.s = resumeInfo.anchorS;
+            std::memcpy(anchor.R, resumeInfo.anchorR.constData(),
+                        9 * sizeof(float));
+            std::memcpy(anchor.t, resumeInfo.anchorT.constData(),
+                        3 * sizeof(float));
+            MultiViewReconReconstruction::transform_result(rec, anchor);
+            anchored = true;
+        }
+        m_result.referenceFrame = resumeInfo.referenceFrame;
+        m_result.referenceScale = resumeInfo.referenceScale;
+        for (int k = 0; k < 3; ++k) {
+            m_result.referenceOffset[k] = resumeInfo.referenceOffset[k];
+        }
+        m_result.loopAnchored = resumeInfo.anchored;
+        m_result.loopAnchorR = resumeInfo.anchorR;
+        m_result.loopAnchorT = resumeInfo.anchorT;
+        m_result.loopAnchorS = resumeInfo.anchorS;
+    } else if (!referencePath.isEmpty()) {
         bool hasPosedView = false;
         for (int v = 0; v < rec.views && !hasPosedView; ++v) {
             const size_t base = (size_t)v * 16;
@@ -642,6 +1442,16 @@ bool MultiViewReconWorker::runInference() {
             m_result.referenceScale = anchor.sim3.s;
             for (int k = 0; k < 3; ++k)
                 m_result.referenceOffset[k] = reference.offset[k];
+            m_result.loopAnchored = true;
+            m_result.loopAnchorR.resize(9);
+            for (int k = 0; k < 9; ++k) {
+                m_result.loopAnchorR[k] = anchor.sim3.R[k];
+            }
+            m_result.loopAnchorT.resize(3);
+            for (int k = 0; k < 3; ++k) {
+                m_result.loopAnchorT[k] = anchor.sim3.t[k];
+            }
+            m_result.loopAnchorS = anchor.sim3.s;
             emit logMessage(
                     tr("[MultiViewRecon] Anchored to the reference frame "
                        "(%1): Sim3 scale %2 from %3 cameras, median "
@@ -692,10 +1502,169 @@ bool MultiViewReconWorker::runInference() {
         }
     }
 
+    // Ground-truth/reference camera trajectory for the LoopMap Studio
+    // overlay (official project page: charcoal GT path vs red reconstructed
+    // paths). Anchored results already live in the reference frame; with the
+    // anchor off, fit one display-only robust Sim3 from the primary cameras
+    // to the GT centers and pull the GT path into the model frame. Metrics,
+    // exports and camera/cloud data stay untouched.
+    if (!continuing && loadedArch == QStringLiteral("loopmap") &&
+        viewCount >= 2) {
+        std::vector<float> gtCenters;
+        bool haveGt = false;
+        bool inResultFrame = false;
+        if (anchored && !referencePath.isEmpty() &&
+            reference.centers.size() >= (size_t)viewCount * 3) {
+            gtCenters = reference.centers;
+            haveGt = true;
+            inResultFrame = true;
+        } else {
+            const QString overlayMeta =
+                    !evalGtPath.isEmpty() ? evalGtPath : referencePath;
+            if (!overlayMeta.isEmpty()) {
+                QString overlayError;
+                if (MultiViewReconSceneMeta::loadCenters(overlayMeta,
+                                                         inputPaths, &gtCenters,
+                                                         &overlayError)) {
+                    haveGt = true;
+                } else {
+                    emit logMessage(tr("[MultiViewRecon] GT trajectory overlay "
+                                       "skipped: %1")
+                                            .arg(overlayError));
+                }
+            }
+        }
+        if (haveGt) {
+            const auto finitePoint = [](const float* p) {
+                return std::isfinite(p[0]) && std::isfinite(p[1]) &&
+                       std::isfinite(p[2]);
+            };
+            if (!inResultFrame) {
+                std::vector<float> src, dst;
+                const int nViews =
+                        std::min<int>(viewCount, (int)(gtCenters.size() / 3));
+                for (int v = 0; v < nViews; ++v) {
+                    if ((size_t)v * 16 + 16 > rec.c2w.size()) continue;
+                    const float* pose = &rec.c2w[(size_t)v * 16];
+                    const float c[3] = {pose[3], pose[7], pose[11]};
+                    const float* g = &gtCenters[(size_t)v * 3];
+                    if (!finitePoint(c) || !finitePoint(g)) continue;
+                    src.insert(src.end(), c, c + 3);
+                    dst.insert(dst.end(), g, g + 3);
+                }
+                if (src.size() / 3 >= 3) {
+                    MultiViewReconGeometry::Sim3 fit;
+                    if (MultiViewReconGeometry::robust_sim3(
+                                src.data(), dst.data(), src.size() / 3, &fit.s,
+                                fit.R, fit.t) == 0) {
+                        const auto inv =
+                                MultiViewReconGeometry::sim3_inverse(fit);
+                        MultiViewReconGeometry::apply_sim3(
+                                inv.R, inv.t, inv.s, gtCenters.data(),
+                                gtCenters.size() / 3, gtCenters.data());
+                        emit logMessage(
+                                tr("[MultiViewRecon] GT trajectory aligned "
+                                   "to the model frame for display (Sim3 "
+                                   "scale %1, %2 camera pairs).")
+                                        .arg(inv.s, 0, 'f', 4)
+                                        .arg((int)(src.size() / 3)));
+                    } else {
+                        haveGt = false;
+                        emit logMessage(
+                                tr("[MultiViewRecon] GT trajectory overlay "
+                                   "skipped: degenerate display alignment"));
+                    }
+                } else {
+                    haveGt = false;
+                    emit logMessage(tr(
+                            "[MultiViewRecon] GT trajectory overlay skipped: "
+                            "fewer than 3 matched reference cameras"));
+                }
+            }
+            if (haveGt) {
+                int finiteCount = 0;
+                for (size_t v = 0; v * 3 + 3 <= gtCenters.size(); ++v) {
+                    if (finitePoint(&gtCenters[v * 3])) ++finiteCount;
+                }
+                if (finiteCount >= 2) {
+                    m_result.gtTrajectoryPoints =
+                            qtCompatQVectorFromStdVector(gtCenters);
+                    emit logMessage(
+                            tr("[MultiViewRecon] GT trajectory overlay: %1 "
+                               "camera(s)%2.")
+                                    .arg(finiteCount)
+                                    .arg(inResultFrame
+                                                 ? tr(" (reference frame)")
+                                                 : tr(" (model frame)")));
+                }
+            }
+        }
+    }
+
     m_result.viewCount = viewCount;
     m_result.architecture = QString::fromStdString(rec.architecture);
     m_result.resolvedDevice = QString::fromStdString(rec.device);
     m_result.e2eMs = rec.e2eMs;
+    m_result.modelPath = m_settings.modelPath;
+    m_result.sourcePath =
+            continuing && !resumeInfo.sourcePath.isEmpty()
+                    ? resumeInfo.sourcePath
+            : !m_settings.loopVideoPath.isEmpty() ? m_settings.loopVideoPath
+            : !m_settings.videoPath.isEmpty()
+                    ? m_settings.videoPath
+                    : (!inputPaths.isEmpty()
+                               ? QFileInfo(inputPaths.first()).absolutePath()
+                               : QString());
+
+    // Ground-truth accuracy evaluation (console table + RESULT_JSON
+    // accuracy_metrics). No GT is an informational skip, never an Error.
+    QJsonObject accuracyMetricsJson;
+    bool hasAccuracyMetrics = false;
+    if (continuing) {
+        // The continuation delta carries no accuracy metrics; the merged
+        // result keeps the first run's evaluation.
+    } else if (evalGtPath.isEmpty()) {
+        emit logMessage(
+                QString::fromLatin1(MultiViewReconEvaluation::kNoGtNotice));
+    } else {
+        const QString memoryLabel =
+                loadedArch == QStringLiteral("loopmap")
+                        ? QString::fromLatin1(
+                                  aicore_multi_view_recon_context_memory_preset(
+                                          m_pendingCtx))
+                        : QString();
+        const int chunkCount = (int)rec.chunks.size();
+        const int loopStopStep =
+                rec.chunks.empty() ? 0 : rec.chunks.front().loopStopStep;
+        const int loopPassCount =
+                rec.chunks.empty() ? 0 : rec.chunks.front().loopPassCount;
+        const double inferenceMs =
+                !rec.chunks.empty() &&
+                                rec.chunks.front().loopTiming.inferenceTotalMs >
+                                        0
+                        ? rec.chunks.front().loopTiming.inferenceTotalMs
+                        : rec.e2eMs;
+        const MultiViewReconEvaluation::Report evalReport =
+                MultiViewReconEvaluation::evaluateScene(
+                        rec, loadedArch, m_pendingCtx, inputPaths, evalGtPath,
+                        loadedArch == QStringLiteral("loopmap"));
+        if (evalReport.ok) {
+            const QStringList lines = MultiViewReconEvaluation::formatConsole(
+                    evalReport,
+                    QFileInfo(m_settings.modelPath).completeBaseName(),
+                    memoryLabel, resizeMode, loopStopStep,
+                    m_settings.loopMaxSteps, loopPassCount, chunkCount,
+                    inferenceMs);
+            for (const QString& line : lines) emit logMessage(line);
+            accuracyMetricsJson = MultiViewReconEvaluation::toJson(evalReport);
+            hasAccuracyMetrics = true;
+        } else {
+            emit logMessage(
+                    tr("[MultiViewRecon] Accuracy evaluation failed: %1")
+                            .arg(evalReport.error));
+        }
+    }
+
     m_result.hasMetricScale = rec.hasMetricScale;
     m_result.metricScale = rec.metricScale;
     if (rec.intrinsics.size() == (size_t)viewCount * 4) {
@@ -734,6 +1703,267 @@ bool MultiViewReconWorker::runInference() {
     // pi4 tracking outputs + the scene studio's per-frame dense arrays.
     m_result.denseWidth = rec.width;
     m_result.denseHeight = rec.height;
+    if (loadedArch == QStringLiteral("loopmap") && !rec.loopPasses.empty()) {
+        m_result.loopStopStep = rec.loopStopStep;
+        m_result.loopStopped = rec.loopStopped;
+        m_result.loopExecutedSteps = rec.loopExecutedSteps;
+        m_result.loopMaxSteps = m_settings.loopMaxSteps;
+        m_result.loopSignals = qtCompatQVectorFromStdVector(rec.loopSignals);
+        m_result.loopPasses.reserve((int)rec.loopPasses.size());
+        for (const auto& srcPass : rec.loopPasses) {
+            MultiViewReconLoopPass pass;
+            pass.step = srcPass.step;
+            pass.isStop = srcPass.isStop;
+            pass.camPoses16 =
+                    qtCompatQVectorFromStdVector(srcPass.cameraToWorld);
+            pass.intrinsics = qtCompatQVectorFromStdVector(srcPass.intrinsics);
+            pass.depth = qtCompatQVectorFromStdVector(srcPass.depth);
+            pass.points = qtCompatQVectorFromStdVector(srcPass.points);
+            for (size_t v = 0; v < srcPass.previewXyz.size(); ++v) {
+                pass.previewPoints +=
+                        qtCompatQVectorFromStdVector(srcPass.previewXyz[v]);
+                pass.previewColors +=
+                        qtCompatQVectorFromStdVector(srcPass.previewRgb[v]);
+            }
+            pass.previewCount = pass.previewPoints.size() / 3;
+            pass.passMs = srcPass.passMs;
+            pass.signalRmse = std::numeric_limits<double>::quiet_NaN();
+            if (srcPass.step >= 2 &&
+                (size_t)(srcPass.step - 2) < rec.loopSignals.size()) {
+                pass.signalRmse = rec.loopSignals[(size_t)srcPass.step - 2];
+            }
+            m_result.loopPasses.append(pass);
+        }
+        if (continuing) {
+            // Keep only newly decoded passes; the plugin preserves the old
+            // pass records and relabels K_stop to the merged maximum step.
+            QVector<MultiViewReconLoopPass> fresh;
+            for (const MultiViewReconLoopPass& pass : m_result.loopPasses) {
+                if (resumeInfo.prevDecodedSteps.contains(pass.step)) continue;
+                fresh.append(pass);
+            }
+            m_result.loopPasses = fresh;
+            int maxStep = 0;
+            for (const MultiViewReconLoopPass& pass : m_result.loopPasses) {
+                maxStep = std::max(maxStep, pass.step);
+            }
+            if (maxStep <= 0) maxStep = m_settings.loopMaxSteps;
+            for (MultiViewReconLoopPass& pass : m_result.loopPasses) {
+                pass.isStop = pass.step == maxStep;
+            }
+            m_result.loopStopStep = maxStep;
+            m_result.loopExecutedSteps = std::max(
+                    {rec.loopExecutedSteps, m_settings.loopMaxSteps, maxStep});
+            m_result.loopMaxSteps = m_settings.loopMaxSteps;
+            m_result.loopStopped = rec.loopStopped;
+        }
+        if (loopSlamSequence) {
+            // Keyframe-SLAM trajectory: interpolate every decoded pass's
+            // keyframe cameras (slerp + linear translation/intrinsics) onto
+            // the full source sequence timeline.
+            m_result.loopSlam = true;
+            m_result.loopSourceFrameCount = loopSourceFrames;
+            m_result.loopKeyframePositions = loopKeyframes;
+            m_result.loopTimestamps = loopTimestamps;
+            m_result.loopTimestampSource = loopTimestampSource;
+            m_result.loopSequenceLabels = loopSequenceLabels;
+            for (MultiViewReconLoopPass& pass : m_result.loopPasses) {
+                QVector<float> poses;
+                QVector<float> interpIntrinsics;
+                QString interpError;
+                if (!MultiViewReconLoopSlam::interpolateCameraToWorld(
+                            loopKeyframes, pass.camPoses16, loopSourceFrames,
+                            loopTimestamps, &poses, &interpError) ||
+                    !MultiViewReconLoopSlam::interpolateIntrinsics(
+                            loopKeyframes, pass.intrinsics, loopSourceFrames,
+                            loopTimestamps, &interpIntrinsics, &interpError)) {
+                    emit logMessage(tr("[Error] SLAM camera interpolation: %1")
+                                            .arg(interpError));
+                    return false;
+                }
+                pass.trajectoryPoses16 = poses;
+                pass.trajectoryIntrinsics = interpIntrinsics;
+            }
+            emit logMessage(
+                    tr("[MultiViewRecon] SLAM: %1 frames (%2) at %3x%4: "
+                       "stride %5 -> %6 keyframes; K_stop = %7 (%8); the "
+                       "other %9 frames' cameras are interpolated "
+                       "(timestamp source: %10).")
+                            .arg(loopSourceFrames)
+                            .arg(loopSourceNote)
+                            .arg(loopInferenceWidth)
+                            .arg(loopInferenceHeight)
+                            .arg(loopStride)
+                            .arg(loopKeyframes.size())
+                            .arg(rec.loopStopStep)
+                            .arg(rec.loopStopped ? tr("rule fired")
+                                                 : tr("max_steps"))
+                            .arg(loopSourceFrames - loopKeyframes.size())
+                            .arg(loopTimestampSource));
+        }
+        m_result.loopImages.resize(viewCount);
+        if (continuing && resumeInfo.loopImages.size() == viewCount) {
+            m_result.loopImages = resumeInfo.loopImages;
+        } else {
+            for (int i = 0; i < viewCount; ++i) {
+                if ((size_t)i < rec.processedImages.size() &&
+                    rec.processedImages[(size_t)i].size() ==
+                            (size_t)rec.width * rec.height * 3) {
+                    QImage image(rec.width, rec.height, QImage::Format_RGB888);
+                    for (int y = 0; y < rec.height; ++y) {
+                        std::memcpy(
+                                image.scanLine(y),
+                                &rec.processedImages[(size_t)i]
+                                                    [(size_t)y * rec.width * 3],
+                                (size_t)rec.width * 3);
+                    }
+                    m_result.loopImages[i] = image;
+                } else if (i < sources.size() && !sources[i].isNull()) {
+                    m_result.loopImages[i] =
+                            sources[i]
+                                    .scaled(rec.width, rec.height,
+                                            Qt::IgnoreAspectRatio,
+                                            Qt::SmoothTransformation)
+                                    .convertToFormat(QImage::Format_RGB888);
+                }
+            }
+        }
+    }
+    if (loadedArch == QStringLiteral("loopmap")) {
+        m_result.loopNumGpus = m_settings.loopNumGpus;
+        m_result.loopCutoff = m_settings.loopCutoff;
+        m_result.loopPatience = m_settings.loopPatience;
+        m_result.loopDecodeAll = m_settings.loopDecodeAll;
+        m_result.loopKeyframeStride = loopStride;
+        m_result.loopKeyframeTokenBudget = m_settings.loopSlamTokenBudget;
+        m_result.loopKeyframeMaxKeyframes = m_settings.loopSlamMaxKeyframes;
+        m_result.loopKeyframeHz = m_settings.loopSlamKeyframeHz;
+        m_result.loopKeyframeMinKeyframeHz = m_settings.loopSlamMinKeyframeHz;
+        m_result.loopStreamHz = loopStreamHzValue;
+        m_result.loopAccelerateResolved = QString::fromLatin1(
+                aicore_multi_view_recon_context_accelerate_preset(
+                        m_pendingCtx));
+        m_result.loopMemoryResolved = QString::fromLatin1(
+                aicore_multi_view_recon_context_memory_preset(m_pendingCtx));
+        const int patch =
+                aicore_multi_view_recon_context_patch_size(m_pendingCtx);
+        m_result.loopPatchesPerFrame =
+                patch > 0 && rec.width > 0 && rec.height > 0
+                        ? (rec.width / patch) * (rec.height / patch)
+                        : 0;
+        m_result.loopStateReused = stateReused;
+        m_result.loopContinueMode = continueModeLabel;
+        m_result.loopLoadSeconds =
+                (continuing ? resumeInfo.prevLoadSeconds : 0.0) +
+                (continuing ? 0.0 : loadMs / 1000.0) +
+                std::max(0.0, rec.preprocessMs) / 1000.0;
+        m_result.loopLoopSeconds =
+                (continuing ? resumeInfo.prevLoopSeconds : 0.0) +
+                std::max(0.0, rec.e2eMs - rec.preprocessMs) / 1000.0;
+
+        const QString stateOutPath = !m_settings.loopStatePath.isEmpty()
+                                             ? m_settings.loopStatePath
+                                             : resumeInfo.statePath;
+        const QString metaOutPath = !m_settings.loopStateMetaPath.isEmpty()
+                                            ? m_settings.loopStateMetaPath
+                                            : resumeInfo.metaPath;
+        if (loopStateGuard.state != nullptr && !stateOutPath.isEmpty()) {
+            const QString tempState = stateOutPath + QStringLiteral(".tmp");
+            QFile::remove(tempState);
+            const bool savedRaw =
+                    aicore_multi_view_recon_loop_state_save(
+                            loopStateGuard.state,
+                            QFile::encodeName(tempState).constData()) == 0;
+            QString stateError;
+            bool stateSaved = false;
+            if (savedRaw) {
+                stateSaved = MultiViewReconLoopState::replaceFileAtomic(
+                        tempState, stateOutPath, &stateError);
+            } else {
+                stateError = QStringLiteral("loop_state_save failed");
+            }
+            if (!stateSaved) {
+                QFile::remove(tempState);
+                emit logMessage(
+                        tr("[Warning] LoopMap state cache not saved: %1")
+                                .arg(stateError));
+            } else {
+                MultiViewReconLoopState::StateMetadata meta;
+                meta.version = 1;
+                QString digestError;
+                meta.modelDigest =
+                        !resumeInfo.modelDigest.isEmpty()
+                                ? resumeInfo.modelDigest
+                                : MultiViewReconLoopState::modelDigest(
+                                          m_settings.modelPath, &digestError);
+                if (meta.modelDigest.isEmpty()) {
+                    emit logMessage(
+                            tr("[Warning] LoopMap model digest failed: %1")
+                                    .arg(digestError));
+                }
+                meta.inputDigest =
+                        !resumeInfo.inputDigest.isEmpty()
+                                ? resumeInfo.inputDigest
+                                : MultiViewReconLoopState::inputDigest(
+                                          m_result.loopImages, rec.height,
+                                          rec.width);
+                meta.viewCount = viewCount;
+                meta.height = rec.height;
+                meta.width = rec.width;
+                meta.accelerate = m_settings.loopAccelerate;
+                meta.accelerateBackend = m_settings.loopAccelerateBackend;
+                meta.memoryPreset = m_settings.loopMemoryPreset;
+                meta.quantizeWeights = m_settings.loopQuantizeWeights;
+                meta.chunkTokens = m_settings.loopChunkTokens;
+                meta.retainedOutputs = m_settings.loopRetainedOutputs;
+                meta.f32Accuracy = m_settings.loopF32Accuracy;
+                meta.numGpus = m_settings.loopNumGpus;
+                meta.cutoff = m_settings.loopCutoff;
+                meta.patience = m_settings.loopPatience;
+                meta.accelerateResolved = m_result.loopAccelerateResolved;
+                meta.memoryResolved = m_result.loopMemoryResolved;
+                meta.maxSteps = m_settings.loopMaxSteps;
+                meta.stepsDone = aicore_multi_view_recon_loop_state_steps_done(
+                        loopStateGuard.state);
+                meta.stopStep = aicore_multi_view_recon_loop_state_stop_step(
+                        loopStateGuard.state);
+                meta.stopped = aicore_multi_view_recon_loop_state_stopped(
+                                       loopStateGuard.state) != 0;
+                bool metaSaved = metaOutPath.isEmpty();
+                if (!metaOutPath.isEmpty()) {
+                    QString metaError;
+                    metaSaved = MultiViewReconLoopState::writeMetadataAtomic(
+                            metaOutPath, meta, &metaError);
+                    if (!metaSaved) {
+                        emit logMessage(
+                                tr("[Warning] LoopMap state metadata not "
+                                   "saved: %1")
+                                        .arg(metaError));
+                    }
+                }
+                m_result.loopStateSaved = metaSaved;
+                m_result.loopStatePath = stateOutPath;
+                m_result.loopStateMetaPath = metaOutPath;
+                m_result.loopModelDigest = meta.modelDigest;
+                m_result.loopInputDigest = meta.inputDigest;
+                if (metaSaved) {
+                    emit logMessage(
+                            tr("[MultiViewRecon] LoopMap state cached at "
+                               "pass %1 (mode %2, steps_done %3, "
+                               "stop_step %4).")
+                                    .arg(m_settings.loopMaxSteps)
+                                    .arg(continueModeLabel)
+                                    .arg(meta.stepsDone)
+                                    .arg(meta.stopStep));
+                }
+            }
+        } else if (!stateOutPath.isEmpty() || continuing) {
+            emit logMessage(
+                    tr("[Warning] LoopMap state cache unavailable for this "
+                       "run; Continue the loop will rebuild from retained "
+                       "processed images."));
+        }
+    }
     m_result.tracking = rec.tracking;
     m_result.queryFrame = rec.queryFrame;
     if (rec.tracking) {
@@ -750,14 +1980,23 @@ bool MultiViewReconWorker::runInference() {
                         .arg(rec.queryFrame)
                         .arg(viewCount));
     }
-    if (!rec.framePoints.empty()) {
+    // Scene studio inputs are Pi4-only: only keepFramePoints (the Pi4 page)
+    // requests per-frame dense arrays. BA may retain framePoints internally,
+    // but copying them into the GUI result for other pages is dead weight and
+    // used to trigger a misleading scene-studio warning.
+    if (m_settings.keepFramePoints && !rec.framePoints.empty()) {
         m_result.framePoints.resize(viewCount);
         m_result.frameConf.resize(viewCount);
         for (int g = 0; g < viewCount; ++g) {
             m_result.framePoints[g] =
-                    qtCompatQVectorFromStdVector(rec.framePoints[g]);
-            m_result.frameConf[g] =
-                    qtCompatQVectorFromStdVector(rec.frameConf[g]);
+                    g < (int)rec.framePoints.size()
+                            ? qtCompatQVectorFromStdVector(
+                                      rec.framePoints[(size_t)g])
+                            : QVector<float>();
+            m_result.frameConf[g] = rec.frameConf.size() == (size_t)viewCount
+                                            ? qtCompatQVectorFromStdVector(
+                                                      rec.frameConf[(size_t)g])
+                                            : QVector<float>();
         }
     }
 
@@ -829,12 +2068,66 @@ bool MultiViewReconWorker::runInference() {
                               .arg(c.count)
                               .arg(c.toGlobal.s, 0, 'g', 7);
     }
+    QString loopJson;
+    if (!rec.chunks.empty() && rec.chunks.front().loopPassCount > 0) {
+        const MultiViewReconReconstruction::Chunk& c = rec.chunks.front();
+        QStringList signalList;
+        for (float s : c.loopSignals) {
+            signalList << QString::number((double)s, 'g', 7);
+        }
+        QStringList passSteps;
+        for (int step : c.loopPassSteps) {
+            passSteps << QString::number(step);
+        }
+        QStringList timingSteps;
+        for (int step : c.loopTimingSteps) {
+            timingSteps << QString::number(step);
+        }
+        QStringList passMsList;
+        for (double ms : c.loopPassMs) {
+            passMsList << QString::number(ms, 'f', 3);
+        }
+        const QString loopTimingJson =
+                QStringLiteral(
+                        "\"timing_ms\":{\"build_graphs\":%1,\"encode\":%2,"
+                        "\"refine_total\":%3,\"decode_total\":%4,"
+                        "\"inference_total\":%5}")
+                        .arg(c.loopTiming.buildGraphsMs, 0, 'f', 3)
+                        .arg(c.loopTiming.encodeMs, 0, 'f', 3)
+                        .arg(c.loopTiming.refineTotalMs, 0, 'f', 3)
+                        .arg(c.loopTiming.decodeTotalMs, 0, 'f', 3)
+                        .arg(c.loopTiming.inferenceTotalMs, 0, 'f', 3);
+        loopJson = QStringLiteral(
+                           ",\"loop\":{\"stop_step\":%1,"
+                           "\"stopped\":%2,\"executed_steps\":%3,"
+                           "\"passes\":%4,\"pass_steps\":[%5],"
+                           "\"signals\":[%6],\"pass_ms\":[%7],"
+                           "\"pass_timing_steps\":[%8],%9}")
+                           .arg(c.loopStopStep)
+                           .arg(c.loopStopped ? QStringLiteral("true")
+                                              : QStringLiteral("false"))
+                           .arg(c.loopExecutedSteps)
+                           .arg(c.loopPassCount)
+                           .arg(passSteps.join(QLatin1Char(',')))
+                           .arg(signalList.join(QLatin1Char(',')))
+                           .arg(passMsList.join(QLatin1Char(',')))
+                           .arg(timingSteps.join(QLatin1Char(',')))
+                           .arg(loopTimingJson);
+    }
+    const QString accuracyJson =
+            hasAccuracyMetrics
+                    ? QStringLiteral(",\"accuracy_metrics\":%1")
+                              .arg(QString::fromUtf8(
+                                      QJsonDocument(accuracyMetricsJson)
+                                              .toJson(QJsonDocument::Compact)))
+                    : QString();
     m_result.resultJson =
-            QString(QStringLiteral("{\"architecture\":\"%1\",\"views\":%2,"
-                                   "\"height\":%3,\"width\":%4,"
-                                   "\"e2e_ms\":%5,\"points\":%6,"
-                                   "\"chunks\":[%7],\"frames_per_pass\":%8,"
-                                   "\"tracking\":%9,\"query_frame\":%10}"))
+            QString(QStringLiteral(
+                            "{\"architecture\":\"%1\",\"views\":%2,"
+                            "\"height\":%3,\"width\":%4,"
+                            "\"e2e_ms\":%5,\"points\":%6,"
+                            "\"chunks\":[%7],\"frames_per_pass\":%8,"
+                            "\"tracking\":%9,\"query_frame\":%10%11%12}"))
                     .arg(m_result.architecture)
                     .arg(m_result.viewCount)
                     .arg(rec.height)
@@ -846,7 +2139,22 @@ bool MultiViewReconWorker::runInference() {
                     .arg(m_result.tracking ? QStringLiteral("true")
                                            : QStringLiteral("false"))
                     .arg(m_result.queryFrame)
+                    .arg(loopJson)
+                    .arg(accuracyJson)
                     .toUtf8();
+    const double totalMs = msSince(totalStart);
+    emit logMessage(
+            tr("[MultiViewRecon] Timing: load_model=%1 ms, decode=%2 ms, "
+               "reconstruct=%3 ms, postprocess=%4 ms, total=%5 ms "
+               "(chunks e2e=%6 ms).")
+                    .arg(loadMs, 0, 'f', 1)
+                    .arg(decodeMs, 0, 'f', 1)
+                    .arg(reconstructMs, 0, 'f', 1)
+                    .arg(std::max(0.0,
+                                  totalMs - loadMs - decodeMs - reconstructMs),
+                         0, 'f', 1)
+                    .arg(totalMs, 0, 'f', 1)
+                    .arg(rec.e2eMs, 0, 'f', 1));
     return true;
 }
 

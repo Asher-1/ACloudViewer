@@ -30,7 +30,9 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QVariant>
 #include <QVector>
+#include <vector>
 
 #include "MultiViewReconModelCatalog.h"
 #include "MultiViewReconWorker.h"
@@ -65,6 +67,36 @@ struct MultiViewReconPanel {
     QCheckBox* addPerViewCheck = nullptr;
     QCheckBox* responsiveCheck = nullptr;
     QDoubleSpinBox* minConfSpin = nullptr;
+    // LoopMap page only (nullptr otherwise): adaptive refinement-loop
+    // controls (upstream loopmap.models.adaptive_stopping).
+    QSpinBox* loopMaxStepsSpin = nullptr;
+    QDoubleSpinBox* loopCutoffSpin = nullptr;
+    QSpinBox* loopPatienceSpin = nullptr;
+    QLineEdit* loopDecodeStepsEdit = nullptr;
+    QCheckBox* loopF32AccuracyCheck = nullptr;
+    QComboBox* loopAccelerateCombo = nullptr;
+    QComboBox* loopAccelerateBackendCombo = nullptr;
+    QComboBox* loopMemoryModeCombo = nullptr;
+    QComboBox* loopQuantizeCombo = nullptr;
+    QSpinBox* loopChunkTokensSpin = nullptr;
+    QComboBox* loopRetainedOutputsCombo = nullptr;
+    QSpinBox* loopNumGpusSpin = nullptr;
+    QCheckBox* loopAutoSaveCheck = nullptr;
+    QWidget* loopAutoSaveRow = nullptr;
+    QLineEdit* loopAutoSaveDirEdit = nullptr;
+    QPushButton* loopAutoSaveBrowseButton = nullptr;
+    // LoopMap demo-aligned controls: Decode all passes, optional video input
+    // with its sampling rate, and the keyframe-SLAM settings group.
+    QCheckBox* loopDecodeAllCheck = nullptr;
+    QComboBox* loopModeCombo = nullptr;  // 0 = Reconstruction, 1 = SLAM
+    QLineEdit* loopVideoPathEdit = nullptr;
+    QDoubleSpinBox* loopVideoFpsSpin = nullptr;
+    QWidget* loopSlamGroup = nullptr;  // visible in SLAM mode
+    QDoubleSpinBox* loopSlamFpsSpin = nullptr;
+    QSpinBox* loopSlamMaxKeyframesSpin = nullptr;
+    QSpinBox* loopSlamTokenBudgetSpin = nullptr;
+    QDoubleSpinBox* loopSlamKeyframeHzSpin = nullptr;
+    QDoubleSpinBox* loopSlamMinKeyframeHzSpin = nullptr;
 
     // pi4 page only (official Pi4 Space contract); nullptr otherwise.
     QComboBox* inputTypeCombo = nullptr;  // 0 = Video, 1 = Images
@@ -126,6 +158,30 @@ public:
         int maxFrames = 0;      // sampled-frame limit (0 = all)
         bool tracking = false;  // dense motion tracking head
         int queryFrame = 0;     // tracked query frame (after sampling)
+        // LoopMap refinement loop (ignored by the other architectures).
+        int loopMaxSteps = 8;
+        double loopCutoff = 0.2;
+        int loopPatience = 1;
+        std::vector<int> loopDecodeSteps;
+        bool loopF32Accuracy = true;
+        QString loopAccelerate = QStringLiteral("auto");
+        QString loopAccelerateBackend = QStringLiteral("auto");
+        QString loopMemoryPreset = QStringLiteral("auto");
+        int loopQuantizeWeights = -1;
+        int loopChunkTokens = 0;       // 0 follows the resolved memory preset
+        int loopRetainedOutputs = -1;  // -1 auto, 0 dense, 1 camera, 2 none
+        int loopNumGpus = 1;           // sequence-parallel rank/device count
+        bool loopAutoSave = false;     // auto-save the LoopMap run folder
+        QString loopAutoSaveDir;
+        bool loopDecodeAll = false;
+        bool loopSlam = false;
+        QString loopVideoPath;
+        double loopVideoFps = 1.0;       // Reconstruction video sampling (fps)
+        double loopSlamFps = 20.0;       // image sequence rate (Hz)
+        int loopSlamMaxKeyframes = 200;  // 0 = no limit
+        long long loopSlamTokenBudget = 1147968;  // 0 = no limit
+        double loopSlamKeyframeHz = 0.0;          // 0 = off
+        double loopSlamMinKeyframeHz = 0.0;       // 0 = off
         // Optional bundle-adjustment post-processing of the finished scene
         // (shared toggle; default off, greyed out without the 3D
         // Reconstruction library).
@@ -148,6 +204,18 @@ public:
     void setPi4ChromeVisible(bool visible);
     /** Wanted chrome state held by the toggle before the studio exists. */
     bool pi4ChromeWanted() const;
+    /** RPC/test driving (agent integration): configures the LoopMap page
+     *  through its real controls (model, image list or video, Decode all,
+     *  SLAM keyframe settings) and clicks the REAL Run button. \p config is
+     *  a QVariantMap or a JSON object string; pure driver, no behavior change
+     *  for normal UI use. */
+    Q_INVOKABLE void rpcRunLoopMap(const QVariant& config);
+    /** RPC/test driving: writes a "[MultiViewRecon][RPC] state: {...}" line
+     *  to the console log (CVLog) for automation polling. */
+    Q_INVOKABLE void rpcReportState();
+    /** Mirrors the LoopMap auto-save controls without emitting the user
+     *  signal (used by the plugin when LoopStudio toggles the config). */
+    void setLoopAutoSaveConfig(bool enabled, const QString& dir);
 
     static QString modelCacheDir();
 
@@ -156,6 +224,8 @@ signals:
     void cancelRequested();
     void refreshDbImagesRequested();
     void importDbImagesRequested();
+    /** The LoopMap auto-save checkbox/folder changed interactively. */
+    void loopAutoSaveChanged(bool enabled, const QString& dir);
     /** The pi4 page's chrome toggle was clicked (the plugin forwards it to
      *  the scene studio, the chrome-state owner). */
     void pi4ChromeVisibilityRequested(bool visible);
@@ -179,6 +249,8 @@ private slots:
     // pi4 page: video picker, input-type switch, tracking toggle and the
     // official example loader (catalog preset + cached video).
     void onBrowseVideo();
+    void onBrowseLoopVideo();
+    void onBrowseLoopAutoSaveDir();
     void onPi4InputTypeChanged(int index);
     void onPi4TrackingToggled(bool checked);
     void onLoadPi4Example();

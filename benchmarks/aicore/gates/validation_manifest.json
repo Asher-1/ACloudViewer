@@ -9723,6 +9723,9 @@
         "multi_view_recon_models/*.gguf"
       ],
       "model_glob": "multi_view_recon_models/*.gguf",
+      "model_glob_exclude": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
       "light_globs": [
         "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
       ],
@@ -9758,7 +9761,7 @@
         "{scenario_report}.upstream.d"
       ],
       "env": {},
-      "accuracy_gate": "upstream truth: the same f32 (S,3,H,W) tensor through aicore_multi_view_recon_run_frames and the pinned upstream reference vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/normal/intrinsics/text_embedding; MoGe normalized intrinsics compared in the public C API pixel contract) inside its comparator profile bound with no uncompared candidate output, including the MoGe-2/MoGe-3 rows at atol 0 on CPU/CUDA/Vulkan: atol 0 (bit-exact) wherever the two ggml builds implement the row's operator path identically (measured: every f16/q8_0 row on CUDA/Vulkan, every f16/q8_0 row outside pi3x/vggt-1b on CPU, the dust3r/pi3/omega K-quant rows on CUDA/Vulkan, pi3x-q8_0 on Vulkan); frames-ggml-drift mean/within-tolerance bounds for the measured non-bit-exact rows listed in run_multi_view_recon_upstream_parity.GGML_DRIFT_ROWS (every K-quant row on CPU: decoder/head q5_K/q6_K keep the native vec_dot whose Q8_K activation quantization differs; pi3x on CUDA: the reference ggml-cuda is compiled -use_fast_math and its approximate expf feeds pi3x's exp(z) point map; pi3x and vggt-1b on CPU: F32 vectorized reduction order; mapanything-q5_K on CUDA/Vulkan and pi3x f16/q6_K on Vulkan: ULP-level residues); frames-pi4 for the pi4 checkpoint, whose iterative depth refiner is numerically chaotic (the reference disagrees with itself across backends by more than AICore disagrees with it); routing owner: run_multi_view_recon_upstream_parity.parity_profile",
+      "accuracy_gate": "upstream truth: the same f32 (S,3,H,W) tensor through aicore_multi_view_recon_run_frames and the pinned upstream reference vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/normal/intrinsics/text_embedding; MoGe normalized intrinsics compared in the public C API pixel contract) inside its comparator profile bound with no uncompared candidate output, including the MoGe-2/MoGe-3 rows at atol 0 on CPU/CUDA/Vulkan: atol 0 (bit-exact) wherever the two ggml builds implement the row's operator path identically (measured: every f16/q8_0 row on CUDA/Vulkan, every f16/q8_0 row outside pi3x/vggt-1b on CPU, the dust3r/pi3/omega K-quant rows on CUDA/Vulkan, pi3x-q8_0 on Vulkan); frames-ggml-drift mean/within-tolerance bounds for the measured non-bit-exact rows listed in run_multi_view_recon_upstream_parity.GGML_DRIFT_ROWS (every K-quant row on CPU: decoder/head q5_K/q6_K keep the native vec_dot whose Q8_K activation quantization differs; pi3x on CUDA: the reference ggml-cuda is compiled -use_fast_math and its approximate expf feeds pi3x's exp(z) point map; pi3x and vggt-1b on CPU: F32 vectorized reduction order; mapanything-q5_K on CUDA/Vulkan and pi3x f16/q6_K on Vulkan: ULP-level residues); frames-pi4 for the pi4 checkpoint, whose iterative depth refiner is numerically chaotic (the reference disagrees with itself across backends by more than AICore disagrees with it); LoopMap models are consumed by the dedicated multi_view_recon-upstream-frames-loopmap scenario against the loopmap-ggml loopmap-cli (ggml v1.2.0), with frames (atol 0) on CPU and frames-loopmap calibrated bounds on CUDA/Vulkan; routing owner: run_multi_view_recon_upstream_parity.parity_profile",
       "accuracy": {
         "reference": "upstream_multi_view_recon_ggml_cli",
         "reference_id": "multi_view_recon_ggml@4d95fea530aff7be0262a7d1a5325cfddfc1e0a8 root vggt-cli --bin, ggml v0.27.0 (a05c9922) + ggml-patches 0001 generic / 0002 cuda / 0003 vulkan / 0004 cpu (working-tree diff sha256 80075fbd...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native; CUDA/Vulkan probes mirror upstream's default TF32/coopmat2-off profile); 3 views (dust3r 2) from sacre_coeur1/2, views>=3 mirrored; comparator profile frames (atol 0), frames-ggml-drift, or frames-pi4 per parity_profile",
@@ -9788,6 +9791,892 @@
         "sacre-coeur-1",
         "sacre-coeur-2"
       ]
+    },
+    {
+      "id": "multi_view_recon-upstream-frames-loopmap",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/loopmap-*.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_multi_view_recon_upstream_parity.py",
+        "--probe",
+        "{binary:test_multi_view_recon_upstream_frames}",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--views",
+        "3",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--expect-revision",
+        "07309b3792fef01547f9c3ce9c4b785a3d91de93",
+        "--expect-ggml-revision",
+        "4b326040f9303c302abf1ab9703261be2286b167",
+        "--expect-ggml-diff-sha256",
+        "4b9c2fdd550dbb4f320727a2f339ca588e7ab933395ad043fff6845da6810f2f",
+        "--out",
+        "{scenario_report}.upstream.d"
+      ],
+      "env": {},
+      "accuracy_gate": "upstream truth for LoopMap: the same f32 (S,3,H,W) tensor through aicore_multi_view_recon_run_frames and the pinned upstream loopmap-ggml loopmap-cli --bin on the same backend kind; every typed output (pose/depth/points/intrinsics/signals plus camera_to_world pose stats) inside its comparator profile bound with no uncompared candidate output, and the adaptive stopping metadata (stop_step / stopped / executed_steps / decoded pass set / signal count) identical between the candidate geometry.json and the reference meta.json; CPU rows are bit-exact (frames, atol 0) and the CUDA/Vulkan rows take frames-loopmap (calibrated mean/inlier bounds for the ggml v0.27.0 vs v1.2.0 operator-path difference); routing owner: run_multi_view_recon_upstream_parity.parity_profile",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_cli",
+        "reference_id": "loopmap_ggml@07309b3792fef01547f9c3ce9c4b785a3d91de93 cpp_ggml loopmap-cli --bin (default F32-accuracy profile), ggml v1.2.0 (4b326040f9303c302abf1ab9703261be2286b167) + ggml-patches loopmap-ggml-{cpu,cuda,vulkan,alloc} (working-tree diff sha256 4b9c2fdd...), build-<backend> with the upstream default ggml build options; 3 views (sacre_coeur1/2, views>=3 mirrored) at the candidate's 512-long-side grid; comparator profile frames on CPU (atol 0) or frames-loopmap on CUDA/Vulkan",
+        "checks": [
+          {
+            "metric": "bound_ratio",
+            "op": "<=",
+            "value": 1.0,
+            "label": "worst normalized margin of every common typed output against its comparator bound (inf for any residual under the atol-0 frames CPU profile)"
+          },
+          {
+            "metric": "raw_files_compared",
+            "op": ">=",
+            "value": 5,
+            "label": "typed outputs compared (pose/depth/points/intrinsics/signals; camera_to_world pose stats are checked separately)"
+          }
+        ],
+        "require_metrics": [
+          "max_diff",
+          "bound_ratio",
+          "raw_files_compared"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2"
+      ]
+    },
+    {
+      "id": "multi_view_recon-loopmap-e2e-recon-alignment",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/loopmap-q8_0.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--protocol",
+        "recon-alignment",
+        "--memory-mode",
+        "offload",
+        "--f32-accuracy",
+        "1",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "end-to-end LoopMap reconstruction accuracy against the official loopmap-ggml recon_alignment protocol: 13 ETH3D WAI scenes x 6 top-covisibility views at 512x336, official MapAnything crop_resize_if_necessary GT, shipped ACloudViewer headless command with RESIZE_MODE crop_resize and MEMORY_MODE offload (explicit preset; the shipped default is MEMORY_MODE auto) and F32 accuracy. Metrics are recon_lib depth AbsRel/RMSE/d1 and camera-frame cloud accuracy/completeness/chamfer/fscore plus K_stop mean over all 13 scenes; absolute thresholds catch reconstruction degradation and the script additionally compares aggregate metrics with the pinned upstream cpp arm aggregate (recon_alignment.json) when the full scene set is selected; each scene also auto-evaluates RESULT_JSON accuracy_metrics against GT and the script requires the plugin AbsRel/RMSE/d1/chamfer/fscore/ATE values to match its recon_lib/Horn reference within 5%",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_recon_alignment",
+        "reference_id": "loopmap_ggml cpp_ggml recon_alignment_loopmap.py 13 ETH3D WAI scenes x 6 top-covisibility views at 512x336, official MapAnything crop_resize_if_necessary GT and recon_lib depth/cloud metrics (checkout revision recorded in report); ACloudViewer headless crop_resize + memory_efficient offload F32-accuracy profile; evaluated on loopmap-q8_0.gguf",
+        "checks": [
+          {
+            "metric": "metrics/AbsRel",
+            "op": "<=",
+            "value": 0.012,
+            "label": "mean per-scene depth AbsRel against official GT (upstream cpp q8 reference 0.00831)"
+          },
+          {
+            "metric": "metrics/RMSE",
+            "op": "<=",
+            "value": 0.055,
+            "label": "mean per-scene depth RMSE against official GT (upstream cpp q8 reference 0.04050)"
+          },
+          {
+            "metric": "metrics/d1",
+            "op": ">=",
+            "value": 0.995,
+            "label": "mean per-scene depth inlier ratio at 1.25 (upstream reference 0.9982)"
+          },
+          {
+            "metric": "metrics/chamfer",
+            "op": "<=",
+            "value": 0.1,
+            "label": "mean per-scene camera-frame cloud Chamfer distance (upstream reference 0.0783)"
+          },
+          {
+            "metric": "metrics/fscore",
+            "op": ">=",
+            "value": 0.9,
+            "label": "mean per-scene cloud F-score at 0.05 (upstream reference 0.9189)"
+          },
+          {
+            "metric": "metrics/k_stop_mean",
+            "op": "<=",
+            "value": 8.0,
+            "label": "mean adaptive stopping pass index K_stop (upstream reference 4.31)"
+          },
+          {
+            "metric": "accuracy_metrics/AbsRel",
+            "op": "<=",
+            "value": 0.012,
+            "label": "plugin RESULT_JSON accuracy_metrics depth AbsRel (matches recon_lib reference within 5%)"
+          },
+          {
+            "metric": "accuracy_metrics/RMSE",
+            "op": "<=",
+            "value": 0.055,
+            "label": "plugin RESULT_JSON accuracy_metrics depth RMSE (matches recon_lib reference within 5%)"
+          },
+          {
+            "metric": "accuracy_metrics/d1",
+            "op": ">=",
+            "value": 0.995,
+            "label": "plugin RESULT_JSON accuracy_metrics depth delta1 (matches recon_lib reference within 5%)"
+          },
+          {
+            "metric": "accuracy_metrics/chamfer",
+            "op": "<=",
+            "value": 0.1,
+            "label": "plugin RESULT_JSON accuracy_metrics cloud Chamfer (matches recon_lib reference within 5%)"
+          },
+          {
+            "metric": "accuracy_metrics/fscore",
+            "op": ">=",
+            "value": 0.9,
+            "label": "plugin RESULT_JSON accuracy_metrics cloud F-score (matches recon_lib reference within 5%)"
+          },
+          {
+            "metric": "accuracy_metrics/ate_rmse",
+            "op": "finite",
+            "label": "plugin RESULT_JSON accuracy_metrics pose ATE-RMSE (matches Horn rigid-alignment reference within 5%)"
+          }
+        ],
+        "require_metrics": [
+          "metrics/AbsRel",
+          "metrics/RMSE",
+          "metrics/d1",
+          "metrics/chamfer",
+          "metrics/fscore",
+          "metrics/k_stop_mean",
+          "accuracy_metrics/AbsRel",
+          "accuracy_metrics/RMSE",
+          "accuracy_metrics/d1",
+          "accuracy_metrics/chamfer",
+          "accuracy_metrics/fscore",
+          "accuracy_metrics/ate_rmse"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-loopmap-e2e-eth3d-multiview",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/loopmap-q8_0.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--protocol",
+        "eth3d-multiview",
+        "--preprocess-mode",
+        "prepared",
+        "--memory-mode",
+        "offload",
+        "--f32-accuracy",
+        "1",
+        "--sets-per-pair",
+        "1",
+        "--max-sets",
+        "0",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "end-to-end LoopMap TDX-style ETH3D multi-view accuracy against the official 2-32-view protocol composition (ETH3DWAI random-walk covisibility sampling, seed 777, 512x336, principal_point_centered=False, view counts 2/4/8/16/24/32 = 66 scene x view-count pairs): shipped ACloudViewer headless command with MEMORY_MODE offload (explicit preset; the shipped default is MEMORY_MODE auto, covered by multi_view_recon-loopmap-e2e-eth3d-multiview-auto) and F32 accuracy on the official dataset frames; sets are averaged inside each view count then averaged with equal weight across view counts. Metrics are official mapanything_min dense-n-view pointmap/depth AbsRel and inlier@1.03, ray-direction degrees, pose ATE RMSE and AUC@1/5/30 plus K_stop. This row runs 1 set per pair = 66 sets (the local reproduction of the paper composition; the script default --sets-per-pair 14 is the full 924-set composition) and uses the multi-view slice instead of the legacy 130-set 2-view means where LoopMap's adaptive loop has little room to act. The script resolves ETH3D WAI scenes from the loopmap_ggml reference checkout when present, otherwise auto-fills them from the pinned ACloudViewer multi_view_recon_test_data cache",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_eth3d_multiview",
+        "reference_id": "loopmap_ggml cpp_ggml bench_tdx_eth3d.py composition (arXiv:2612.10865 Tab. 34 protocol: 13 ETH3D WAI scenes, counts 2/4/8/16/24/32, 66 scene x count pairs x 14 sets = 924 sets; 924-set merged cpp reference pose_auc_5 94.1409, pose_ate_rmse 0.0043, ray_dirs_err_deg 0.2377, depth_abs_rel 0.0123, depth_inlier_thres_103 0.9300, pointmaps_abs_rel 0.0158, pointmaps_inlier_thres_103 0.9390; local 66-set torch reproduction pose_auc_1 82.617, pose_auc_5 92.141, pose_auc_30 98.246, pose_ate_rmse 0.00351, ray_dirs_err_deg 0.1822, depth_abs_rel 0.01178, depth_inlier_thres_103 0.9230, pointmaps_abs_rel 0.01440, pointmaps_inlier_thres_103 0.9387) + loopmap_ggml vendored mapanything_min/ETH3DWAI seed 777 512x336 + ACloudViewer headless memory_efficient offload F32-accuracy profile; evaluated on loopmap-q8_0.gguf",
+        "checks": [
+          {
+            "metric": "pose_auc_1",
+            "op": ">=",
+            "value": 78.0,
+            "label": "equal-weight mean pose AUC@1 across 2-32 view counts (924-set cpp reference 82.22)"
+          },
+          {
+            "metric": "pose_auc_5",
+            "op": ">=",
+            "value": 90.0,
+            "label": "equal-weight mean pose AUC@5 across 2-32 view counts (924-set cpp reference 94.14; 66-set torch 92.14)"
+          },
+          {
+            "metric": "pose_auc_30",
+            "op": ">=",
+            "value": 97.0,
+            "label": "equal-weight mean pose AUC@30 across 2-32 view counts (924-set cpp reference 98.79; 66-set torch 98.25)"
+          },
+          {
+            "metric": "pose_ate_rmse",
+            "op": "<=",
+            "value": 0.006,
+            "label": "equal-weight mean pose ATE RMSE across 2-32 view counts (924-set cpp reference 0.0043; 66-set torch 0.0035)"
+          },
+          {
+            "metric": "ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.3,
+            "label": "equal-weight mean ray-direction error degrees across 2-32 view counts (924-set cpp reference 0.2377; 66-set torch 0.1822)"
+          },
+          {
+            "metric": "depth_abs_rel",
+            "op": "<=",
+            "value": 0.016,
+            "label": "equal-weight mean depth AbsRel across 2-32 view counts (924-set cpp reference 0.0123; 66-set torch 0.0118)"
+          },
+          {
+            "metric": "depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.9,
+            "label": "equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9300; 66-set torch 0.9230)"
+          },
+          {
+            "metric": "pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.02,
+            "label": "equal-weight mean pointmap AbsRel across 2-32 view counts (924-set cpp reference 0.0158; 66-set torch 0.0144)"
+          },
+          {
+            "metric": "pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.92,
+            "label": "equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9390; 66-set torch 0.9387)"
+          },
+          {
+            "metric": "k_stop_min",
+            "op": ">=",
+            "value": 1.0,
+            "label": "minimum adaptive stopping pass index K_stop across scored sets"
+          },
+          {
+            "metric": "k_stop_mean",
+            "op": "<=",
+            "value": 32.0,
+            "label": "pooled mean adaptive stopping pass index K_stop (max-steps bound)"
+          }
+        ],
+        "require_metrics": [
+          "pose_auc_1",
+          "pose_auc_5",
+          "pose_auc_30",
+          "pose_ate_rmse",
+          "ray_dirs_err_deg",
+          "depth_abs_rel",
+          "depth_inlier_thres_103",
+          "pointmaps_abs_rel",
+          "pointmaps_inlier_thres_103",
+          "k_stop_min",
+          "k_stop_mean"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-loopmap-e2e-eth3d-multiview-auto",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/loopmap-q8_0.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--protocol",
+        "eth3d-multiview",
+        "--preprocess-mode",
+        "prepared",
+        "--memory-mode",
+        "auto",
+        "--f32-accuracy",
+        "1",
+        "--sets-per-pair",
+        "1",
+        "--max-sets",
+        "0",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "end-to-end LoopMap TDX-style ETH3D multi-view accuracy on the shipped default schedule against the official 2-32-view protocol composition (ETH3DWAI random-walk covisibility sampling, seed 777, 512x336, principal_point_centered=False, view counts 2/4/8/16/24/32 = 66 scene x view-count pairs): shipped ACloudViewer headless command with MEMORY_MODE auto (GPU resolves ACCELERATE=balanced + memory_efficient=balanced-auto chunk 65536 + host offload above 1,000,000 patches + W8A16; CPU resolves accelerate=off, memory_efficient=off and quantize_weights=false) and LOOP_F32_ACCURACY=1 on the official prepared dataset frames. Sets are averaged inside each view count then averaged with equal weight across view counts. Metrics are the nine official mapanything_min dense-n-view pointmap/depth AbsRel and inlier@1.03, ray-direction degrees, pose ATE RMSE and AUC@1/5/30 plus K_stop. This row runs 1 set per pair = 66 sets and is the shipped-path default gate; the explicit offload preset row remains for bit-reproducible historical evidence.",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_eth3d_multiview",
+        "reference_id": "loopmap_ggml b466e4a cpp_ggml bench_tdx_eth3d.py composition (arXiv:2612.10865 Tab. 34 protocol: 13 ETH3D WAI scenes, counts 2/4/8/16/24/32, 66 scene x count pairs x 1 set = 66 sets, seed 777, 512x336, equal weight per view count); upstream 66-set PyTorch reference row pose_auc_1 82.617, pose_auc_5 92.141, pose_auc_30 98.246, pose_ate_rmse 0.00351, ray_dirs_err_deg 0.1822, depth_abs_rel 0.01178, depth_inlier_thres_103 0.9230, pointmaps_abs_rel 0.01440, pointmaps_inlier_thres_103 0.9387 (924-set merged cpp reference also recorded); ACloudViewer headless prepared 512x336 frames, shipped MEMORY_MODE auto (GPU balanced-auto chunk 65536 + W8A16), LOOP_F32_ACCURACY=1; evaluated on loopmap-q8_0.gguf",
+        "checks": [
+          {
+            "metric": "pose_auc_1",
+            "op": ">=",
+            "value": 78.0,
+            "label": "equal-weight mean pose AUC@1 across 2-32 view counts (924-set cpp reference 82.22)"
+          },
+          {
+            "metric": "pose_auc_5",
+            "op": ">=",
+            "value": 90.0,
+            "label": "equal-weight mean pose AUC@5 across 2-32 view counts (924-set cpp reference 94.14; 66-set torch 92.14)"
+          },
+          {
+            "metric": "pose_auc_30",
+            "op": ">=",
+            "value": 97.0,
+            "label": "equal-weight mean pose AUC@30 across 2-32 view counts (924-set cpp reference 98.79; 66-set torch 98.25)"
+          },
+          {
+            "metric": "pose_ate_rmse",
+            "op": "<=",
+            "value": 0.006,
+            "label": "equal-weight mean pose ATE RMSE across 2-32 view counts (924-set cpp reference 0.0043; 66-set torch 0.0035)"
+          },
+          {
+            "metric": "ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.3,
+            "label": "equal-weight mean ray-direction error degrees across 2-32 view counts (924-set cpp reference 0.2377; 66-set torch 0.1822)"
+          },
+          {
+            "metric": "depth_abs_rel",
+            "op": "<=",
+            "value": 0.016,
+            "label": "equal-weight mean depth AbsRel across 2-32 view counts (924-set cpp reference 0.0123; 66-set torch 0.0118)"
+          },
+          {
+            "metric": "depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.9,
+            "label": "equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9300; 66-set torch 0.9230)"
+          },
+          {
+            "metric": "pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.02,
+            "label": "equal-weight mean pointmap AbsRel across 2-32 view counts (924-set cpp reference 0.0158; 66-set torch 0.0144)"
+          },
+          {
+            "metric": "pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.92,
+            "label": "equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9390; 66-set torch 0.9387)"
+          },
+          {
+            "metric": "k_stop_min",
+            "op": ">=",
+            "value": 1.0,
+            "label": "minimum adaptive stopping pass index K_stop across scored sets"
+          },
+          {
+            "metric": "k_stop_mean",
+            "op": "<=",
+            "value": 32.0,
+            "label": "pooled mean adaptive stopping pass index K_stop (max-steps bound)"
+          }
+        ],
+        "require_metrics": [
+          "pose_auc_1",
+          "pose_auc_5",
+          "pose_auc_30",
+          "pose_ate_rmse",
+          "ray_dirs_err_deg",
+          "depth_abs_rel",
+          "depth_inlier_thres_103",
+          "pointmaps_abs_rel",
+          "pointmaps_inlier_thres_103",
+          "k_stop_min",
+          "k_stop_mean"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-loopmap-e2e-eth3d-multiview-fast",
+      "task": "multi_view_recon",
+      "owned_globs": [
+        "multi_view_recon_models/loopmap-*.gguf"
+      ],
+      "model_glob": "multi_view_recon_models/loopmap-q8_0.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--protocol",
+        "eth3d-multiview",
+        "--preprocess-mode",
+        "prepared",
+        "--memory-mode",
+        "auto",
+        "--f32-accuracy",
+        "0",
+        "--sets-per-pair",
+        "1",
+        "--max-sets",
+        "0",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "end-to-end LoopMap TDX-style ETH3D multi-view accuracy on the fast profile (LOOP_F32_ACCURACY=0) with the shipped default MEMORY_MODE auto schedule (GPU resolves ACCELERATE=balanced + balanced-auto chunk 65536 + host offload above 1,000,000 patches + W8A16) over the official 2-32-view composition (seed 777, 512x336, 66 scene x view-count pairs x 1 set = 66 sets, equal weight per view count). This row covers the newly ported fast-path kernels: resident Q8_0 W8A16 with F32 per-row scale through ggml_mul_mat_ext (CUDA dequant to cuBLAS; Vulkan dequant_q8_0_scale), owner-marked CUDA fusion kernels (loopmap.mm), the bit-identical warp-chunked CUDA softmax, the long-sequence F32-VKQ flash-attention variant for memory-efficient global attention (loopmap.attn + GGML_PREC_F32), and the Vulkan owner-marked NORM+MUL+ADD fusion plus row-width matched F32 norm launch-size variants. Metrics and bounds are the same nine official metrics plus K_stop as the shipped-default row.",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_eth3d_multiview",
+        "reference_id": "loopmap_ggml b466e4a cpp_ggml bench_tdx_eth3d.py composition (arXiv:2612.10865 Tab. 34 protocol: 13 ETH3D WAI scenes, counts 2/4/8/16/24/32, 66 scene x count pairs x 1 set = 66 sets, seed 777, 512x336, equal weight per view count); upstream 66-set PyTorch reference row pose_auc_1 82.617, pose_auc_5 92.141, pose_auc_30 98.246, pose_ate_rmse 0.00351, ray_dirs_err_deg 0.1822, depth_abs_rel 0.01178, depth_inlier_thres_103 0.9230, pointmaps_abs_rel 0.01440, pointmaps_inlier_thres_103 0.9387; ACloudViewer headless prepared 512x336 frames, shipped MEMORY_MODE auto + LOOP_F32_ACCURACY=0 fast profile; evaluated on loopmap-q8_0.gguf",
+        "checks": [
+          {
+            "metric": "pose_auc_1",
+            "op": ">=",
+            "value": 78.0,
+            "label": "equal-weight mean pose AUC@1 across 2-32 view counts (924-set cpp reference 82.22)"
+          },
+          {
+            "metric": "pose_auc_5",
+            "op": ">=",
+            "value": 90.0,
+            "label": "equal-weight mean pose AUC@5 across 2-32 view counts (924-set cpp reference 94.14; 66-set torch 92.14)"
+          },
+          {
+            "metric": "pose_auc_30",
+            "op": ">=",
+            "value": 97.0,
+            "label": "equal-weight mean pose AUC@30 across 2-32 view counts (924-set cpp reference 98.79; 66-set torch 98.25)"
+          },
+          {
+            "metric": "pose_ate_rmse",
+            "op": "<=",
+            "value": 0.006,
+            "label": "equal-weight mean pose ATE RMSE across 2-32 view counts (924-set cpp reference 0.0043; 66-set torch 0.0035)"
+          },
+          {
+            "metric": "ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.3,
+            "label": "equal-weight mean ray-direction error degrees across 2-32 view counts (924-set cpp reference 0.2377; 66-set torch 0.1822)"
+          },
+          {
+            "metric": "depth_abs_rel",
+            "op": "<=",
+            "value": 0.016,
+            "label": "equal-weight mean depth AbsRel across 2-32 view counts (924-set cpp reference 0.0123; 66-set torch 0.0118)"
+          },
+          {
+            "metric": "depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.9,
+            "label": "equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9300; 66-set torch 0.9230)"
+          },
+          {
+            "metric": "pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.02,
+            "label": "equal-weight mean pointmap AbsRel across 2-32 view counts (924-set cpp reference 0.0158; 66-set torch 0.0144)"
+          },
+          {
+            "metric": "pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.92,
+            "label": "equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts (924-set cpp reference 0.9390; 66-set torch 0.9387)"
+          },
+          {
+            "metric": "k_stop_min",
+            "op": ">=",
+            "value": 1.0,
+            "label": "minimum adaptive stopping pass index K_stop across scored sets"
+          },
+          {
+            "metric": "k_stop_mean",
+            "op": "<=",
+            "value": 32.0,
+            "label": "pooled mean adaptive stopping pass index K_stop (max-steps bound)"
+          }
+        ],
+        "require_metrics": [
+          "pose_auc_1",
+          "pose_auc_5",
+          "pose_auc_30",
+          "pose_ate_rmse",
+          "ray_dirs_err_deg",
+          "depth_abs_rel",
+          "depth_inlier_thres_103",
+          "pointmaps_abs_rel",
+          "pointmaps_inlier_thres_103",
+          "k_stop_min",
+          "k_stop_mean"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-vggt-omega-e2e-eth3d-multiview",
+      "task": "multi_view_recon",
+      "model_glob": "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--protocol",
+        "eth3d-multiview",
+        "--preprocess-mode",
+        "prepared",
+        "--memory-mode",
+        "offload",
+        "--f32-accuracy",
+        "1",
+        "--view-counts",
+        "2,4,8,16,24,32",
+        "--sets-per-pair",
+        "1",
+        "--max-sets",
+        "0",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "end-to-end VGGT-Omega TDX-style ETH3D multi-view accuracy on the same 2-32-view protocol composition as the LoopMap row (ETH3DWAI random-walk covisibility sampling, seed 777, 512x336, principal_point_centered=False, 66 scene x view-count pairs x 1 set = 66 sets, equal weight per view count): shipped ACloudViewer headless command on the official prepared dataset frames with MEMORY_MODE offload and LOOP_F32_ACCURACY=1 passed through (LoopMap-only flag; VGGT-Omega runs its production graph default). Metrics are the same mapanything_min dense-n-view pointmap/depth AbsRel and inlier@1.03, ray-direction degrees, pose ATE RMSE and AUC@1/5/30; K_stop is not applicable to this single-pass architecture and is omitted. Absolute thresholds are calibrated against the upstream VGGT-Omega 66-set PyTorch row (pose_auc_1 43.21, pose_auc_5 79.00, pose_auc_30 95.73, pose_ate_rmse 0.00819, ray_dirs_err_deg 0.6800, depth_abs_rel 0.0168, depth_inlier_thres_103 0.8644, pointmaps_abs_rel 0.0253, pointmaps_inlier_thres_103 0.8958). The script resolves ETH3D WAI scenes from the loopmap_ggml reference checkout when present, otherwise auto-fills them from the pinned ACloudViewer multi_view_recon_test_data cache",
+      "accuracy": {
+        "reference": "upstream_multi_view_recon_eth3d_multiview",
+        "reference_id": "loopmap_ggml cpp_ggml vendored mapanything_min/ETH3DWAI protocol (arXiv:2612.10865 Tab. 34 composition: 13 ETH3D WAI scenes, view counts 2/4/8/16/24/32, 66 scene x count pairs x 1 set = 66 sets, seed 777, 512x336, per-view-count equal weight) + upstream VGGT-Omega 66-set PyTorch reference row (pose_auc_1 43.21, pose_auc_5 79.00, pose_auc_30 95.73, pose_ate_rmse 0.00819, ray_dirs_err_deg 0.6800, depth_abs_rel 0.0168, depth_inlier_thres_103 0.8644, pointmaps_abs_rel 0.0253, pointmaps_inlier_thres_103 0.8958) + ACloudViewer headless prepared 512x336 frames, MEMORY_MODE offload, LOOP_F32_ACCURACY=1 (VGGT-Omega production graph default); evaluated on vggt-omega-1b-512-q8_0.gguf",
+        "checks": [
+          {
+            "metric": "pose_auc_1",
+            "op": ">=",
+            "value": 35.0,
+            "label": "equal-weight mean pose AUC@1 across 2-32 view counts (upstream 66-set torch 43.21; local q8_0 reference 41.78)"
+          },
+          {
+            "metric": "pose_auc_5",
+            "op": ">=",
+            "value": 72.0,
+            "label": "equal-weight mean pose AUC@5 across 2-32 view counts (upstream 66-set torch 79.00; local q8_0 reference 77.97)"
+          },
+          {
+            "metric": "pose_auc_30",
+            "op": ">=",
+            "value": 93.0,
+            "label": "equal-weight mean pose AUC@30 across 2-32 view counts (upstream 66-set torch 95.73; local q8_0 reference 95.46)"
+          },
+          {
+            "metric": "pose_ate_rmse",
+            "op": "<=",
+            "value": 0.012,
+            "label": "equal-weight mean pose ATE RMSE across 2-32 view counts (upstream 66-set torch 0.00819; local q8_0 reference 0.00892)"
+          },
+          {
+            "metric": "ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.85,
+            "label": "equal-weight mean ray-direction error degrees across 2-32 view counts (upstream 66-set torch 0.6800; local q8_0 reference 0.6932)"
+          },
+          {
+            "metric": "depth_abs_rel",
+            "op": "<=",
+            "value": 0.022,
+            "label": "equal-weight mean depth AbsRel across 2-32 view counts (upstream 66-set torch 0.0168; local q8_0 reference 0.01713)"
+          },
+          {
+            "metric": "depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.8,
+            "label": "equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts (upstream 66-set torch 0.8644; local q8_0 reference 0.8591)"
+          },
+          {
+            "metric": "pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.032,
+            "label": "equal-weight mean pointmap AbsRel across 2-32 view counts (upstream 66-set torch 0.0253; local q8_0 reference 0.02661)"
+          },
+          {
+            "metric": "pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.84,
+            "label": "equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts (upstream 66-set torch 0.8958; local q8_0 reference 0.8903)"
+          }
+        ],
+        "require_metrics": [
+          "pose_auc_1",
+          "pose_auc_5",
+          "pose_auc_30",
+          "pose_ate_rmse",
+          "ray_dirs_err_deg",
+          "depth_abs_rel",
+          "depth_inlier_thres_103",
+          "pointmaps_abs_rel",
+          "pointmaps_inlier_thres_103"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
+      "id": "multi_view_recon-loopmap-vs-vggt-omega-eth3d-multiview",
+      "task": "multi_view_recon",
+      "covered_globs": [
+        "multi_view_recon_models/loopmap-q8_0.gguf",
+        "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/benchmarks/aicore/tasks/multi_view_recon/eth3d_multiview_compare.py",
+        "--build",
+        "{build}",
+        "--loopmap-model",
+        "{model_asset:multi_view_recon_models/loopmap-q8_0.gguf}",
+        "--vggt-model",
+        "{model_asset:multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf}",
+        "--reference",
+        "{reference:loopmap_ggml}",
+        "--device",
+        "{backend}",
+        "--preprocess-mode",
+        "prepared",
+        "--memory-mode",
+        "offload",
+        "--f32-accuracy",
+        "1",
+        "--view-counts",
+        "2,4,8,16,24,32",
+        "--sets-per-pair",
+        "1",
+        "--max-sets",
+        "0",
+        "--min-sets",
+        "66",
+        "--out",
+        "{scenario_report}"
+      ],
+      "env": {},
+      "accuracy_gate": "local same-protocol cross-model A/B for LoopMap vs VGGT-Omega: one script runs both q8_0 arms serially through the same shipped ACloudViewer headless command, binary, backend/device, prepared 512x336 official frames, MEMORY_MODE offload and CLI option set on the identical TDX-style ETH3D multi-view 2-32-view composition (seed 777, 66 scene x view-count pairs x 1 set = 66 sets, equal weight per view count). It requires identical sampled scene/frame/set sequences across arms, both single-model arms passing their absolute bounds, all nine metrics compared, and LoopMap leading every reported metric on the local same-implementation measurement. Effective precision is recorded per arm: LoopMap uses its official F32-accuracy profile (f32_accuracy=1), VGGT-Omega keeps its production graph default because the LoopMap-only flag is ignored. The upstream PyTorch 66-set rows are embedded as context only and are never mixed with the local measurement",
+      "accuracy": {
+        "reference": "upstream_loopmap_ggml_eth3d_multiview",
+        "reference_id": "local same-protocol cross-model A/B (loopmap-q8_0 vs vggt-omega-1b-512-q8_0) through the shipped ACloudViewer headless path on the loopmap_ggml vendored mapanything_min/ETH3DWAI 2-32-view 66-set composition (arXiv:2612.10865 Tab. 34 composition, seed 777, 512x336, equal weight per view count); each arm is gated against its upstream 66-set PyTorch reference row (LoopMap pose_auc_1 82.62, pose_auc_5 92.14, pose_auc_30 98.25, pose_ate_rmse 0.00351, ray_dirs_err_deg 0.1822, depth_abs_rel 0.0118, depth_inlier_thres_103 0.9230, pointmaps_abs_rel 0.0144, pointmaps_inlier_thres_103 0.9387; VGGT-Omega pose_auc_1 43.21, pose_auc_5 79.00, pose_auc_30 95.73, pose_ate_rmse 0.00819, ray_dirs_err_deg 0.6800, depth_abs_rel 0.0168, depth_inlier_thres_103 0.8644, pointmaps_abs_rel 0.0253, pointmaps_inlier_thres_103 0.8958); upstream PyTorch rows are context only",
+        "checks": [
+          {
+            "metric": "same_scene_sets",
+            "op": "==",
+            "value": 1.0,
+            "label": "both arms sampled identical scene/frame/set sequences for every view-count set"
+          },
+          {
+            "metric": "matched_sets",
+            "op": ">=",
+            "value": 66.0,
+            "label": "identical cross-model sets compared over 2/4/8/16/24/32 views"
+          },
+          {
+            "metric": "arms_passed",
+            "op": "==",
+            "value": 1.0,
+            "label": "both single-model arms pass their absolute E2E accuracy bounds"
+          },
+          {
+            "metric": "metrics_compared",
+            "op": ">=",
+            "value": 9.0,
+            "label": "all nine official multi-view protocol metrics compared"
+          },
+          {
+            "metric": "loopmap_leads_all_metrics",
+            "op": "==",
+            "value": 1.0,
+            "label": "LoopMap leads VGGT-Omega on every reported metric in the local same-protocol A/B"
+          },
+          {
+            "metric": "loopmap_pose_auc_1",
+            "op": ">=",
+            "value": 78.0,
+            "label": "LoopMap equal-weight mean pose AUC@1 across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_pose_auc_5",
+            "op": ">=",
+            "value": 90.0,
+            "label": "LoopMap equal-weight mean pose AUC@5 across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_pose_auc_30",
+            "op": ">=",
+            "value": 97.0,
+            "label": "LoopMap equal-weight mean pose AUC@30 across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_pose_ate_rmse",
+            "op": "<=",
+            "value": 0.006,
+            "label": "LoopMap equal-weight mean pose ATE RMSE across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.3,
+            "label": "LoopMap equal-weight mean ray-direction error degrees across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_depth_abs_rel",
+            "op": "<=",
+            "value": 0.016,
+            "label": "LoopMap equal-weight mean depth AbsRel across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.9,
+            "label": "LoopMap equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.02,
+            "label": "LoopMap equal-weight mean pointmap AbsRel across 2-32 view counts"
+          },
+          {
+            "metric": "loopmap_pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.92,
+            "label": "LoopMap equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pose_auc_1",
+            "op": ">=",
+            "value": 35.0,
+            "label": "VGGT-Omega equal-weight mean pose AUC@1 across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pose_auc_5",
+            "op": ">=",
+            "value": 72.0,
+            "label": "VGGT-Omega equal-weight mean pose AUC@5 across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pose_auc_30",
+            "op": ">=",
+            "value": 93.0,
+            "label": "VGGT-Omega equal-weight mean pose AUC@30 across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pose_ate_rmse",
+            "op": "<=",
+            "value": 0.012,
+            "label": "VGGT-Omega equal-weight mean pose ATE RMSE across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_ray_dirs_err_deg",
+            "op": "<=",
+            "value": 0.85,
+            "label": "VGGT-Omega equal-weight mean ray-direction error degrees across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_depth_abs_rel",
+            "op": "<=",
+            "value": 0.022,
+            "label": "VGGT-Omega equal-weight mean depth AbsRel across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_depth_inlier_thres_103",
+            "op": ">=",
+            "value": 0.8,
+            "label": "VGGT-Omega equal-weight mean depth inlier ratio at 1.03 across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pointmaps_abs_rel",
+            "op": "<=",
+            "value": 0.032,
+            "label": "VGGT-Omega equal-weight mean pointmap AbsRel across 2-32 view counts"
+          },
+          {
+            "metric": "vggt_omega_pointmaps_inlier_thres_103",
+            "op": ">=",
+            "value": 0.84,
+            "label": "VGGT-Omega equal-weight mean pointmap inlier ratio at 1.03 across 2-32 view counts"
+          }
+        ],
+        "require_metrics": [
+          "same_scene_sets",
+          "matched_sets",
+          "arms_passed",
+          "metrics_compared",
+          "loopmap_leads_all_metrics",
+          "loopmap_pose_auc_1",
+          "loopmap_pose_auc_5",
+          "loopmap_pose_auc_30",
+          "loopmap_pose_ate_rmse",
+          "loopmap_ray_dirs_err_deg",
+          "loopmap_depth_abs_rel",
+          "loopmap_depth_inlier_thres_103",
+          "loopmap_pointmaps_abs_rel",
+          "loopmap_pointmaps_inlier_thres_103",
+          "vggt_omega_pose_auc_1",
+          "vggt_omega_pose_auc_5",
+          "vggt_omega_pose_auc_30",
+          "vggt_omega_pose_ate_rmse",
+          "vggt_omega_ray_dirs_err_deg",
+          "vggt_omega_depth_abs_rel",
+          "vggt_omega_depth_inlier_thres_103",
+          "vggt_omega_pointmaps_abs_rel",
+          "vggt_omega_pointmaps_inlier_thres_103"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
     },
     {
       "id": "multi_view_recon-upstream-frames-light",

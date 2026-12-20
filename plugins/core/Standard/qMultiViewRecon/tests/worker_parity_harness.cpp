@@ -95,8 +95,9 @@ int main(int argc, char** argv) {
                      "usage: %s MODEL DEVICE RESPONSIVE OUT_PLY|- [--ref REF "
                      "IS_GPS] [--video PATH STRIDE MAX_FRAMES] [--tracking "
                      "QUERY] [--threads N] [--out-size H W] "
-                     "[--out-size-original] [--rasters] [--scene-zip PATH] "
-                     "[--raw-dir DIR] [--frames-dir DIR] IMAGE...\n",
+                     "[--out-size-original] [--bundle-adjust] [--rasters] "
+                     "[--scene-zip PATH] [--raw-dir DIR] [--frames-dir DIR] "
+                     "IMAGE...\n",
                      argv[0]);
         return 2;
     }
@@ -148,6 +149,8 @@ int main(int argc, char** argv) {
             }
         } else if (a == "--out-size-original") {
             s.outSizeOriginal = true;
+        } else if (a == "--bundle-adjust") {
+            s.bundleAdjust = true;
         } else if (a == "--rasters") {
             wantRasters = true;
         } else if (a == "--scene-zip" && next(&sceneZip)) {

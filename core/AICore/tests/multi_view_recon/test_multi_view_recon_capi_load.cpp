@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -75,7 +76,35 @@ uint64_t runHash(const aicore_multi_view_recon_ctx* ctx) {
            (size_t)views * 4 * sizeof(float));
     append(aicore_multi_view_recon_result_normal(ctx),
            plane * 3 * sizeof(float));
+    // LoopMap-only typed output (NULL for other architectures, so their
+    // hashes stay unchanged).
+    append(aicore_multi_view_recon_result_camera_to_world(ctx),
+           (size_t)views * 16 * sizeof(float));
     return hash;
+}
+
+struct LoopProgressProbe {
+    std::vector<int32_t> steps;
+    std::vector<double> signals;
+    int endpoints = 0;
+};
+
+void loopProgressProbe(void* user_data,
+                       int32_t step,
+                       int32_t max_steps,
+                       double signal_rmse,
+                       int32_t is_endpoint,
+                       double pass_ms,
+                       double elapsed_ms) {
+    auto* p = static_cast<LoopProgressProbe*>(user_data);
+    if (p == nullptr) return;
+    AICORE_CHECK(max_steps >= 1 && step >= 1 && step <= max_steps);
+    AICORE_CHECK(std::isfinite(pass_ms) && pass_ms > 0.0);
+    AICORE_CHECK(std::isfinite(elapsed_ms) && elapsed_ms > 0.0);
+    AICORE_CHECK(is_endpoint == 0 || is_endpoint == 1);
+    p->steps.push_back(step);
+    p->signals.push_back(signal_rmse);
+    if (is_endpoint != 0) ++p->endpoints;
 }
 
 }  // namespace
@@ -143,7 +172,21 @@ int main(int argc, char** argv) {
                               aicore_multi_view_recon_result_architecture(ctx))
                     : std::string();
     const bool monocular = arch == "moge2" || arch == "moge3";
+    const bool loopmap = arch == "loopmap";
     const int n_views = monocular ? 1 : 2;
+    if (loopmap) {
+        // Exercise extra decoded passes and the primary pass selection on
+        // every LoopMap forward below (K_stop stays the primary result).
+        // Passes 2 and 3 stay distinct from the fixture's K_stop (4), so the
+        // pass list always carries two extra decoded passes plus K_stop.
+        const int extraSteps[2] = {2, 3};
+        aicore_multi_view_recon_ctx_set_decode_steps(ctx, extraSteps, 2);
+    }
+    LoopProgressProbe progress;
+    if (loopmap) {
+        aicore_multi_view_recon_ctx_set_loop_progress_callback(
+                ctx, loopProgressProbe, &progress);
+    }
 
     // ---- input validation (contract errors, no crash) -----------------------
     {
@@ -173,6 +216,7 @@ int main(int argc, char** argv) {
 
     uint64_t first_hash = 0;
     for (int iter = -warmups; iter < iters; ++iter) {
+        progress = LoopProgressProbe();
         const int rc = aicore_multi_view_recon_run_images(ctx, views, n_views);
         if (rc != 0) {
             std::fprintf(stderr, "run failed rc=%d: %s\n", rc,
@@ -233,12 +277,122 @@ int main(int argc, char** argv) {
                 AICORE_CHECK(normal == nullptr);
             }
         } else if (pose_stride == 9) {
-            // vggt family: FoV rows survive the relu + 0.01 head floor.
+            // vggt family + LoopMap: FoV rows survive the relu + 0.01 floor.
             const float* pose = aicore_multi_view_recon_result_pose(ctx);
             AICORE_CHECK(pose != nullptr);
             for (int v = 0; v < n_views; ++v) {
                 AICORE_CHECK(pose[(size_t)v * 9 + 7] > 0.0f);
                 AICORE_CHECK(pose[(size_t)v * 9 + 8] > 0.0f);
+            }
+            if (loopmap) {
+                const float* c2w =
+                        aicore_multi_view_recon_result_camera_to_world(ctx);
+                AICORE_CHECK(c2w != nullptr);
+                if (c2w != nullptr) {
+                    for (int v = 0; v < n_views; ++v) {
+                        const float* m = c2w + (size_t)v * 16;
+                        for (int k = 0; k < 16; ++k)
+                            AICORE_CHECK(std::isfinite(m[k]));
+                        AICORE_CHECK(m[12] == 0.0f && m[13] == 0.0f &&
+                                     m[14] == 0.0f && m[15] == 1.0f);
+                    }
+                }
+                const float* intr =
+                        aicore_multi_view_recon_result_intrinsics(ctx);
+                AICORE_CHECK(intr != nullptr);
+                if (intr != nullptr) {
+                    for (int v = 0; v < n_views; ++v) {
+                        AICORE_CHECK(std::isfinite(intr[v * 4 + 0]) &&
+                                     intr[v * 4 + 0] > 0.0f);
+                        AICORE_CHECK(std::isfinite(intr[v * 4 + 1]) &&
+                                     intr[v * 4 + 1] > 0.0f);
+                    }
+                }
+                AICORE_CHECK(aicore_multi_view_recon_result_executed_steps(
+                                     ctx) >= 1);
+                AICORE_CHECK(aicore_multi_view_recon_result_stop_step(ctx) >=
+                             1);
+                const int32_t pass_count =
+                        aicore_multi_view_recon_result_loop_pass_count(ctx);
+                AICORE_CHECK(pass_count >= 3);
+                bool sawPass2 = false;
+                bool sawPass3 = false;
+                int32_t restorePass = 0;
+                const int32_t stopStep =
+                        aicore_multi_view_recon_result_stop_step(ctx);
+                for (int32_t pi = 0; pi < pass_count; ++pi) {
+                    const int32_t step =
+                            aicore_multi_view_recon_result_loop_pass_step(ctx,
+                                                                          pi);
+                    AICORE_CHECK(step >= 1);
+                    sawPass2 = sawPass2 || step == 2;
+                    sawPass3 = sawPass3 || step == 3;
+                    if (step == stopStep) restorePass = pi;
+                    AICORE_CHECK(
+                            aicore_multi_view_recon_result_select_loop_pass(
+                                    ctx, pi) == 0);
+                    const float* passDepth =
+                            aicore_multi_view_recon_result_depth(ctx);
+                    const float* passC2w =
+                            aicore_multi_view_recon_result_camera_to_world(ctx);
+                    AICORE_CHECK(passDepth != nullptr && passC2w != nullptr &&
+                                 std::isfinite(passDepth[0]));
+                }
+                AICORE_CHECK(sawPass2 && sawPass3);
+                AICORE_CHECK(
+                        progress.steps.size() ==
+                        (size_t)aicore_multi_view_recon_result_executed_steps(
+                                ctx));
+                AICORE_CHECK(!progress.steps.empty() &&
+                             progress.steps.front() == 1);
+                AICORE_CHECK(progress.endpoints == 1);
+                for (size_t pi = 0; pi < progress.steps.size(); ++pi) {
+                    AICORE_CHECK(progress.steps[pi] == int32_t(pi + 1));
+                    if (pi == 0) {
+                        AICORE_CHECK(progress.signals[pi] < 0.0);
+                    } else {
+                        AICORE_CHECK(std::isfinite(progress.signals[pi]) &&
+                                     progress.signals[pi] >= 0.0);
+                    }
+                }
+                AICORE_CHECK(aicore_multi_view_recon_result_select_loop_pass(
+                                     ctx, restorePass) == 0);
+                int32_t n_signals = 0;
+                const float* signals =
+                        aicore_multi_view_recon_result_signals(ctx, &n_signals);
+                if (n_signals > 0) {
+                    AICORE_CHECK(signals != nullptr);
+                    for (int32_t k = 0; k < n_signals; ++k)
+                        AICORE_CHECK(std::isfinite(signals[k]));
+                }
+                int32_t passTimingCount = 0;
+                const double* passMs =
+                        aicore_multi_view_recon_result_loop_pass_ms(
+                                ctx, &passTimingCount);
+                AICORE_CHECK(
+                        passTimingCount ==
+                        aicore_multi_view_recon_result_executed_steps(ctx));
+                AICORE_CHECK(passMs != nullptr);
+                for (int32_t k = 0; k < passTimingCount; ++k) {
+                    AICORE_CHECK(std::isfinite(passMs[k]) && passMs[k] > 0.0);
+                    AICORE_CHECK(
+                            aicore_multi_view_recon_result_loop_pass_timing_step(
+                                    ctx, k) == k + 1);
+                }
+                aicore_multi_view_recon_loop_timings loopTiming{};
+                loopTiming.struct_size = sizeof(loopTiming);
+                loopTiming.abi_version =
+                        AICORE_MULTI_VIEW_RECON_LOOP_TIMINGS_ABI_VERSION;
+                AICORE_CHECK(aicore_multi_view_recon_result_loop_timings(
+                                     ctx, &loopTiming) == 0);
+                AICORE_CHECK(loopTiming.encode_ms > 0.0);
+                AICORE_CHECK(loopTiming.refine_total_ms > 0.0);
+                AICORE_CHECK(loopTiming.inference_total_ms >=
+                             loopTiming.encode_ms);
+                aicore_multi_view_recon_loop_timings badTiming = loopTiming;
+                badTiming.struct_size = sizeof(badTiming) - 1;
+                AICORE_CHECK(aicore_multi_view_recon_result_loop_timings(
+                                     ctx, &badTiming) == -1);
             }
         } else if (pose_stride == 16) {
             const float* pose = aicore_multi_view_recon_result_pose(ctx);
@@ -251,7 +405,8 @@ int main(int argc, char** argv) {
             }
         }
         const float* conf = aicore_multi_view_recon_result_conf(ctx);
-        if (!monocular) AICORE_CHECK(conf != nullptr);
+        if (!monocular && !loopmap) AICORE_CHECK(conf != nullptr);
+        if (loopmap) AICORE_CHECK(conf == nullptr);
         if (conf != nullptr) {
             for (size_t i = 0; i < plane; i += 97) {
                 AICORE_CHECK(std::isfinite(conf[i]));
@@ -271,6 +426,10 @@ int main(int argc, char** argv) {
         AICORE_CHECK((pt.valid_fields & AICORE_TIMING_INFERENCE) != 0);
         AICORE_CHECK(pt.e2e_ms > 0.0);
         AICORE_CHECK(pt.inference_ms > 0.0);
+    }
+    if (loopmap) {
+        aicore_multi_view_recon_ctx_set_loop_progress_callback(ctx, nullptr,
+                                                               nullptr);
     }
 
     // ---- borrowed-view contract: layout equivalence -------------------------
@@ -371,6 +530,63 @@ int main(int argc, char** argv) {
     char* json = aicore_multi_view_recon_info_json(ctx);
     AICORE_CHECK(json != nullptr &&
                  std::strstr(json, "architecture") != nullptr);
+    if (loopmap) {
+        const std::string resolvedDev =
+                aicore_multi_view_recon_context_device(ctx);
+        std::string resolvedDevLower = resolvedDev;
+        for (char& c : resolvedDevLower) {
+            if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        }
+        if (resolvedDevLower == "cpu") {
+            AICORE_CHECK(std::strstr(json, "\"memory_preset\":\"off\"") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"accelerate_preset\":\"off\"") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"memory_mode\":\"plain\"") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"quantize_weights\":false") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"accelerated\":false") != nullptr);
+            AICORE_CHECK(std::strstr(json, "\"accelerate_backend\":\"off\"") !=
+                         nullptr);
+        } else {
+            // Metal is Apple Silicon unified memory (upstream MPS policy):
+            // auto memory keeps the chunk size and W8A16 but disables host
+            // offload.
+            const bool unifiedMemory =
+                    resolvedDevLower.rfind("metal", 0) == 0 ||
+                    resolvedDevLower.rfind("mtl", 0) == 0;
+            AICORE_CHECK(
+                    std::strstr(json, "\"memory_preset\":\"balanced-auto\"") !=
+                    nullptr);
+            AICORE_CHECK(
+                    std::strstr(json, "\"accelerate_preset\":\"balanced\"") !=
+                    nullptr);
+            AICORE_CHECK(
+                    std::strstr(json, "\"memory_mode\":\"balanced-auto\"") !=
+                    nullptr);
+            AICORE_CHECK(std::strstr(json, "\"quantize_weights\":true") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"chunk_tokens\":65536") !=
+                         nullptr);
+            const char* offloadMatch =
+                    unifiedMemory ? "\"host_offload_above_patches\":-1"
+                                  : "\"host_offload_above_patches\":1000000";
+            AICORE_CHECK(std::strstr(json, offloadMatch) != nullptr);
+            AICORE_CHECK(std::strstr(json, "\"sparse_budget\":0.01") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"dense_token_threshold\":53248") !=
+                         nullptr);
+            AICORE_CHECK(std::strstr(json, "\"min_sampled_keys\":2560") !=
+                         nullptr);
+            AICORE_CHECK(
+                    std::strstr(json, "\"accelerate_backend\":\"native\"") !=
+                    nullptr);
+        }
+        AICORE_CHECK(std::strstr(json, "\"quantize_weights\":") != nullptr);
+        AICORE_CHECK(std::strstr(json, "\"weights_buffer_bytes\":") != nullptr);
+        AICORE_CHECK(std::strstr(json, "\"w8a16_resident_bytes\":") != nullptr);
+    }
     aicore_multi_view_recon_free_buffer(json);
 
     aicore_pipeline_timings timing{};
@@ -536,6 +752,92 @@ int main(int argc, char** argv) {
                          out_w, out_h, vw, vh);
         }
         aicore_multi_view_recon_free(oc);
+    }
+
+    // ---- LoopMap state lifecycle (save/load/resume) -------------------------
+    if (loopmap) {
+        auto stateOpts = aicore_multi_view_recon_options_new();
+        AICORE_CHECK(stateOpts != nullptr);
+        aicore_multi_view_recon_options_set_device(stateOpts, device);
+        aicore_multi_view_recon_options_set_threads(stateOpts, threads);
+        aicore_multi_view_recon_options_set_max_steps(stateOpts, 2);
+        aicore_multi_view_recon_options_set_cutoff(stateOpts, 0.0);
+        aicore_multi_view_recon_options_set_patience(stateOpts, 1);
+        aicore_multi_view_recon_ctx* sctx =
+                aicore_multi_view_recon_load_opts(gguf, stateOpts);
+        aicore_multi_view_recon_options_free(stateOpts);
+        AICORE_CHECK(sctx != nullptr &&
+                     aicore_multi_view_recon_is_ready(sctx) == 1);
+        if (sctx && aicore_multi_view_recon_is_ready(sctx)) {
+            aicore_multi_view_recon_loop_state* state = nullptr;
+            AICORE_CHECK(aicore_multi_view_recon_run_images_state(
+                                 sctx, views, n_views, &state) == 0);
+            AICORE_CHECK(state != nullptr);
+            if (state != nullptr) {
+                AICORE_CHECK(aicore_multi_view_recon_loop_state_steps_done(
+                                     state) == 2);
+                AICORE_CHECK(aicore_multi_view_recon_result_executed_steps(
+                                     sctx) == 2);
+                const std::filesystem::path statePath =
+                        std::filesystem::temp_directory_path() /
+                        "aicore_loopmap_state_test.bin";
+                AICORE_CHECK(aicore_multi_view_recon_loop_state_save(
+                                     state, statePath.string().c_str()) == 0);
+                aicore_multi_view_recon_loop_state* loaded =
+                        aicore_multi_view_recon_loop_state_load(
+                                statePath.string().c_str());
+                AICORE_CHECK(loaded != nullptr);
+                if (loaded != nullptr) {
+                    AICORE_CHECK(aicore_multi_view_recon_loop_state_steps_done(
+                                         loaded) == 2);
+                    auto resumeOpts = aicore_multi_view_recon_options_new();
+                    AICORE_CHECK(resumeOpts != nullptr);
+                    aicore_multi_view_recon_options_set_device(resumeOpts,
+                                                               device);
+                    aicore_multi_view_recon_options_set_threads(resumeOpts,
+                                                                threads);
+                    aicore_multi_view_recon_options_set_max_steps(resumeOpts,
+                                                                  3);
+                    aicore_multi_view_recon_options_set_cutoff(resumeOpts, 0.0);
+                    aicore_multi_view_recon_options_set_patience(resumeOpts, 1);
+                    aicore_multi_view_recon_ctx* rctx =
+                            aicore_multi_view_recon_load_opts(gguf, resumeOpts);
+                    aicore_multi_view_recon_options_free(resumeOpts);
+                    AICORE_CHECK(rctx != nullptr &&
+                                 aicore_multi_view_recon_is_ready(rctx) == 1);
+                    if (rctx != nullptr &&
+                        aicore_multi_view_recon_is_ready(rctx)) {
+                        AICORE_CHECK(aicore_multi_view_recon_resume_state(
+                                             rctx, loaded) == 0);
+                        AICORE_CHECK(
+                                aicore_multi_view_recon_loop_state_steps_done(
+                                        loaded) == 3);
+                        AICORE_CHECK(
+                                aicore_multi_view_recon_result_executed_steps(
+                                        rctx) == 3);
+                        int32_t nsig = 0;
+                        AICORE_CHECK(aicore_multi_view_recon_result_signals(
+                                             rctx, &nsig) != nullptr &&
+                                     nsig == 2);
+                        int32_t rtimingCount = 0;
+                        const double* rpassMs =
+                                aicore_multi_view_recon_result_loop_pass_ms(
+                                        rctx, &rtimingCount);
+                        AICORE_CHECK(
+                                rpassMs != nullptr && rtimingCount == 1 &&
+                                rpassMs[0] > 0.0 &&
+                                aicore_multi_view_recon_result_loop_pass_timing_step(
+                                        rctx, 0) == 3);
+                    }
+                    aicore_multi_view_recon_free(rctx);
+                    aicore_multi_view_recon_loop_state_free(loaded);
+                }
+                std::error_code rmEc;
+                std::filesystem::remove(statePath, rmEc);
+                aicore_multi_view_recon_loop_state_free(state);
+            }
+        }
+        aicore_multi_view_recon_free(sctx);
     }
 
     aicore_multi_view_recon_shutdown();

@@ -35,12 +35,12 @@ struct MultiViewReconModelEntry {
 
 namespace MultiViewReconHelpers {
 
-/** Enumerate the published catalog from AICore (29 rows: 11 variants, 2-3
+/** Enumerate the published catalog from AICore (31 rows: 12 variants, 2-3
  *  published quantizations each; first variant = vggt-omega-512, the
  *  accuracy pick). */
 QVector<MultiViewReconModelEntry> catalogModels();
 
-/** Distinct variant keys in catalog order (11 entries; index 0 is the dialog's
+/** Distinct variant keys in catalog order (12 entries; index 0 is the dialog's
  *  first tab — the vggt-omega best-accuracy checkpoint family). */
 QStringList catalogVariants();
 

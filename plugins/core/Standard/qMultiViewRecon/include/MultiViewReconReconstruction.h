@@ -58,6 +58,20 @@ struct Options {
     /** Keep every view's dense global-frame points and raw confidence
      *  (Result::framePoints / frameConf) for the per-frame scene studio. */
     bool keepFramePoints = false;
+    /** LoopMap decoded passes: capture every decoded pass's dense outputs,
+     *  per-view cameras/intrinsics and a display-cloud sample for the
+     *  iteration studio and the NPZ/GLB/COLMAP/trajectory exports. */
+    bool captureLoopPasses = false;
+    /** LoopMap only: capture the refinement-loop state (run_images_state)
+     *  instead of run_images when the scene is a single chunk. The caller
+     *  owns the returned handle and frees it with
+     *  aicore_multi_view_recon_loop_state_free. */
+    aicore_multi_view_recon_loop_state** captureLoopState = nullptr;
+    /** LoopMap only: resume a captured/loaded loop state (resume_state) for
+     *  one single-chunk forward. The context's max_steps/decode_steps define
+     *  the new bound and decoded passes; \p views may be retained processed
+     *  images used for preview colors only. */
+    aicore_multi_view_recon_loop_state* resumeState = nullptr;
     /** Optional bundle-adjustment post-processing of the assembled scene.
      *  Off by default: the feed-forward models already publish a consistent
      *  solution, and a GPU BA is not automatically faster on small problems
@@ -66,6 +80,18 @@ struct Options {
      *  through the refined cameras. */
     bool bundleAdjust = false;
     MultiViewReconBundleAdjust::Options bundleAdjustOptions;
+    /** LoopMap per-refinement-pass progress, forwarded from the AICore
+     *  context callback. chunk is the 0-based driver chunk index; step is
+     *  1-based; signalRmse is the latent-token RMSE transition (< 0 when no
+     *  signal was evaluated on that pass); endpoint marks the K_stop pass. */
+    using LoopProgressHook = std::function<void(int chunk,
+                                                int step,
+                                                int maxSteps,
+                                                double signalRmse,
+                                                bool endpoint,
+                                                double passMs,
+                                                double elapsedMs)>;
+    LoopProgressHook loopProgress;
 };
 
 /** World-frame cloud, one entry per point, in view order. */
@@ -89,6 +115,16 @@ struct Cloud {
     size_t size() const { return view.size(); }
 };
 
+// LoopMap loop-phase timings of one chunk, using the upstream loopmap-cli
+// meta.json timing_ms keys.
+struct LoopTiming {
+    double buildGraphsMs = 0.0;
+    double encodeMs = 0.0;
+    double refineTotalMs = 0.0;
+    double decodeTotalMs = 0.0;
+    double inferenceTotalMs = 0.0;
+};
+
 struct Chunk {
     int start = 0;
     int count = 0;
@@ -96,10 +132,48 @@ struct Chunk {
     size_t correspondences = 0;  // dense pixel pairs used by the fit
     float residualMedian = 0.0f;
     double e2eMs = 0.0;
+    /** Model-side preprocessing time (image decode outside the driver is not
+     *  included): upstream demo_slam reports this as part of load_seconds. */
+    double preprocessMs = 0.0;
     /** count*3 camera centers of ALL the chunk's views (shared ones
      *  included) in the chunk's own model frame, before toGlobal; NaN for
      *  unposed views. The per-chunk reference anchor fits these. */
     std::vector<float> centers;
+    /** LoopMap adaptive-stopping metadata of this chunk's forward (zero /
+     *  empty for the other architectures): K_stop, whether the rule fired,
+     *  the passes actually executed, the decoded passes actually retained and
+     *  the evaluated transition signals. */
+    int loopStopStep = 0;
+    bool loopStopped = false;
+    int loopExecutedSteps = 0;
+    int loopPassCount = 0;
+    std::vector<int> loopPassSteps;
+    std::vector<float> loopSignals;
+    LoopTiming loopTiming;
+    /** Wall-clock ms of every executed refinement pass (execution order),
+     *  aligned with loopTimingSteps. */
+    std::vector<int> loopTimingSteps;
+    std::vector<double> loopPassMs;
+};
+
+/** One decoded LoopMap refinement pass in the global result frame, same
+ *  semantics as the upstream K<N>.npz: dense per-view geometry and cameras
+ *  plus a per-view display-cloud sample (finite, edge-gated, source colors). */
+struct LoopPass {
+    int step = 0;
+    bool isStop = false;
+    // Per-view dense arrays in the global result frame: camera_to_world
+    // views*16 row-major (NaN rows when missing), pixel intrinsics views*4
+    // (fx, fy, cx, cy), depth views*H*W, points views*H*W*3.
+    std::vector<float> cameraToWorld;
+    std::vector<float> intrinsics;
+    std::vector<float> depth;
+    std::vector<float> points;
+    // Per-global-view display cloud samples (xyz / rgb) used by the
+    // iteration studio and the GLB export; empty for views not in this pass.
+    std::vector<std::vector<float>> previewXyz;
+    std::vector<std::vector<uint8_t>> previewRgb;
+    double passMs = 0.0;
 };
 
 struct Result {
@@ -149,9 +223,22 @@ struct Result {
      *  depth edges (no NaN gate) and frameConf is the official
      *  geometry_confidence (0 on invalid pixels and depth-normal edges); the
      *  other architectures publish the cloud's edge-gated points and raw
-     *  confidence. */
+     *  confidence (an architecture without a confidence head leaves the
+     *  per-view frameConf vector empty). */
     std::vector<std::vector<float>> framePoints;
     std::vector<std::vector<float>> frameConf;
+    /** LoopMap decoded passes captured when Options::captureLoopPasses is on;
+     *  ascending pass step. loopStopStep/loopStopped/loopSignals mirror the
+     *  chunk metadata for the worker. processedImages holds one RGB8 grid
+     *  (H*W*3) per view for the NPZ/COLMAP image export. */
+    int loopStopStep = 0;
+    bool loopStopped = false;
+    int loopExecutedSteps = 0;
+    std::vector<float> loopSignals;
+    std::vector<int> loopTimingSteps;
+    std::vector<double> loopPassMs;
+    std::vector<LoopPass> loopPasses;
+    std::vector<std::vector<uint8_t>> processedImages;
     /** Options::bundleAdjust: the stage's verdict. attempted stays false when
      *  the option was off; ok=false carries the refusal reason in message and
      *  leaves every other field of the result untouched. */
@@ -161,6 +248,8 @@ struct Result {
      *  every chunk from its own (now stale) chunk-frame centers. */
     bool posesRefined = false;
     double e2eMs = 0.0;
+    /** Sum of the chunks' model-side preprocessing time. */
+    double preprocessMs = 0.0;
 };
 
 struct ChunkView {
@@ -180,6 +269,9 @@ using ChunkGate = std::function<bool(int chunkIndex, int chunkCount)>;
 /** Polled once per bundle-adjustment solver iteration; true cancels the
  *  stage (the stage then reports ok=false and the result stays untouched). */
 using CancelGate = std::function<bool()>;
+/** Called immediately when a pass is refused for device memory, before the
+ *  halved pass is re-planned and run. */
+using MemoryNoteHook = std::function<void(const std::string&)>;
 
 enum Status { kOk = 0, kError = 1, kCancelled = 2 };
 
@@ -194,7 +286,8 @@ int run(aicore_multi_view_recon_ctx* ctx,
         std::string* error,
         const ViewHook& hook = {},
         const ChunkGate& gate = {},
-        const CancelGate& cancel = {});
+        const CancelGate& cancel = {},
+        const MemoryNoteHook& memoryNote = {});
 
 struct FilterOptions {
     /** mapanything: per-view percentile (e.g. 3 = drop the lowest 3% of
@@ -281,6 +374,18 @@ bool anchor_to_reference(Result& result,
                          const std::vector<float>& refCenters,
                          ReferenceAnchor* anchor,
                          std::string* error = nullptr);
+
+/** RGB8 grid (height*width*3) of one borrowed view at the model result
+ *  grid, matching Result::processedImages: the exact preprocessed model
+ *  input retained by AICore (upstream load_images pixels) when the
+ *  preprocessing grid matches, else nearest-neighbor sampling inside the
+ *  ctx-reported valid rect. */
+bool processedRgbGrid(const aicore_image_view& view,
+                      const aicore_multi_view_recon_ctx* ctx,
+                      int viewIndex,
+                      int height,
+                      int width,
+                      std::vector<uint8_t>* out);
 
 /** Binary little-endian PLY (xyz + uchar rgb), all points or the given
  *  ascending indices. xyz is float, or double holding xyz + \p offset[3]

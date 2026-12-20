@@ -72,7 +72,9 @@ import numpy as np
 # Per-profile defaults.  ``None`` keeps the explicit CLI value / legacy default.
 PROFILES = {
     "frames": {
-        "raw_atol": {"*": 0.0},
+        "raw_atol": {
+            "*": 0.0
+        },
         # camera_to_world.bin is not an upstream export: the reference matrix
         # is rebuilt here from the bit-identical pose.bin in float64 while
         # AICore builds it in float32, so allow a few f32 ULPs at unit scale
@@ -103,8 +105,12 @@ PROFILES = {
         # disagreement grows with the downscale ratio.  They are NOT
         # weakened here: a fixture whose resample ratio exceeds the
         # calibration's must fail this profile.
-        "raw_atol": {"pose.bin": 2.0e-3, "depth.bin": 3.0e-2,
-                     "depth_conf.bin": 1.0, "*": 3.0e-2},
+        "raw_atol": {
+            "pose.bin": 2.0e-3,
+            "depth.bin": 3.0e-2,
+            "depth_conf.bin": 1.0,
+            "*": 3.0e-2
+        },
         "c2w_matrix_atol": 5.0e-4,
         "pose_center_atol": 5.0e-4,
         "pose_angle_deg_max": 2.0e-2,
@@ -119,14 +125,30 @@ PROFILES = {
         # 48), scale |d| <= 0.08 (35).  The reference's own cross-backend
         # spread on the same tensor: depth mean |d| 0.45-0.53 / 97.3-97.5 %
         # within 5 %, conf >= 98.98 % within 0.01, scale |d| up to 0.15.
-        "raw_atol": {"pose.bin": 0.6, "scale.bin": 0.2, "*": float("inf")},
-        "raw_mean_abs_max": {"depth.bin": 0.6, "conf.bin": 2.0e-3,
-                             "points.bin": 0.6, "local_points.bin": 0.5,
-                             "pose.bin": 0.05},
-        "raw_within": {"depth.bin": {"atol": 0.05, "rtol": 0.05,
-                                      "min_fraction": 0.97},
-                       "conf.bin": {"atol": 0.01, "rtol": 0.0,
-                                    "min_fraction": 0.985}},
+        "raw_atol": {
+            "pose.bin": 0.6,
+            "scale.bin": 0.2,
+            "*": float("inf")
+        },
+        "raw_mean_abs_max": {
+            "depth.bin": 0.6,
+            "conf.bin": 2.0e-3,
+            "points.bin": 0.6,
+            "local_points.bin": 0.5,
+            "pose.bin": 0.05
+        },
+        "raw_within": {
+            "depth.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.97
+            },
+            "conf.bin": {
+                "atol": 0.01,
+                "rtol": 0.0,
+                "min_fraction": 0.985
+            }
+        },
         "c2w_matrix_atol": 0.1,
         "pose_center_atol": 0.1,
         "pose_angle_deg_max": 0.1,
@@ -144,20 +166,82 @@ PROFILES = {
         # >= 1.5x headroom on the worst row (CPU K-quant) and >= 100x on the
         # ULP-level rows.  Sparse depth/points outliers (max |d| up to 6.7
         # on chaotic pixels) are bounded through mean and inlier mass only.
-        "raw_atol": {"pose.bin": 0.1, "scale.bin": 0.02,
-                     "text_embedding.bin": 0.01, "*": float("inf")},
-        "raw_mean_abs_max": {"depth.bin": 0.05, "conf.bin": 0.07,
-                             "depth_conf.bin": 0.06, "points.bin": 0.04,
-                             "local_points.bin": 0.03},
-        "raw_within": {"depth.bin": {"atol": 0.05, "rtol": 0.05,
-                                      "min_fraction": 0.995},
-                       "conf.bin": {"atol": 0.05, "rtol": 0.05,
-                                    "min_fraction": 0.98},
-                       "depth_conf.bin": {"atol": 0.05, "rtol": 0.05,
-                                          "min_fraction": 0.95}},
+        "raw_atol": {
+            "pose.bin": 0.1,
+            "scale.bin": 0.02,
+            "text_embedding.bin": 0.01,
+            "*": float("inf")
+        },
+        "raw_mean_abs_max": {
+            "depth.bin": 0.05,
+            "conf.bin": 0.07,
+            "depth_conf.bin": 0.06,
+            "points.bin": 0.04,
+            "local_points.bin": 0.03
+        },
+        "raw_within": {
+            "depth.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.995
+            },
+            "conf.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.98
+            },
+            "depth_conf.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.95
+            }
+        },
         "c2w_matrix_atol": 0.1,
         "pose_center_atol": 0.1,
         "pose_angle_deg_max": 0.1,
+        "stage_atol": float("inf"),
+    },
+    "frames-loopmap": {
+        # Measured AICore-vs-loopmap-ggml (loopmap-cli --bin defaults, F32
+        # accuracy profile, sacre_coeur 3 views 512x368, f16/q8_0, RTX 4090):
+        # CPU rows are bit-exact (the `frames` profile atol 0). CUDA rows
+        # carry the ggml v0.27.0 vs v1.2.0 operator-path difference (the
+        # recurrent 8-pass loop amplifies it more on q8_0): pose max |d| <=
+        # 2.5e-3, c2w matrix/center <= 2.9e-3 (angle <= 0.11 deg), depth mean
+        # |d| <= 3.5e-3, points mean |d| <= 2.1e-3, intrinsics max <= 1.34 px
+        # (mean <= 0.40 px), signals max <= 8.9e-3 (mean <= 4.0e-3); Vulkan
+        # rows are near bit-exact (pose/intrinsics/signals equal, depth mean
+        # <= 3e-7, max 5e-5). Ceilings keep ~4x or more headroom on the worst
+        # CUDA row (pose max 3.98x, intrinsics max 4.49x with the 6.0 px
+        # ceiling).
+        "raw_atol": {
+            "pose.bin": 0.01,
+            "intrinsics.bin": 6.0,
+            "signals.bin": 0.05,
+            "*": float("inf")
+        },
+        "raw_mean_abs_max": {
+            "pose.bin": 0.005,
+            "depth.bin": 0.02,
+            "points.bin": 0.015,
+            "intrinsics.bin": 2.0,
+            "signals.bin": 0.02
+        },
+        "raw_within": {
+            "depth.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.99
+            },
+            "points.bin": {
+                "atol": 0.05,
+                "rtol": 0.05,
+                "min_fraction": 0.99
+            }
+        },
+        "c2w_matrix_atol": 0.02,
+        "pose_center_atol": 0.02,
+        "pose_angle_deg_max": 0.5,
         "stage_atol": float("inf"),
     },
 }
@@ -382,6 +466,17 @@ def pose_to_c2w(pose: np.ndarray) -> np.ndarray:
 
 def direction_stats(candidate: np.ndarray, reference: np.ndarray) -> dict:
     """Compare unit direction vectors without accepting a frame realignment."""
+    if np.array_equal(candidate, reference):
+        # arccos of the normalized dot product of identical float32 rows can
+        # round to 1 - 2e-16 and report a ~1e-6 deg floor. An exact equality
+        # short-circuit keeps CPU bit-exact rows at bound_ratio 0.
+        stats = tensor_stats(candidate, reference)
+        stats.update({
+            "max_angle_deg": 0.0,
+            "mean_angle_deg": 0.0,
+            "p95_angle_deg": 0.0
+        })
+        return stats
     candidate_norm = np.linalg.norm(candidate, axis=1)
     reference_norm = np.linalg.norm(reference, axis=1)
     if np.any(candidate_norm == 0.0) or np.any(reference_norm == 0.0):
@@ -600,8 +695,13 @@ def main() -> int:
             # divisibility: 9 views of a stride-16 pose (144) are also % 9.
             views = candidate_c2w.size // 16
             stride = reference_pose.size // views if views > 0 else 0
-            reference_c2w = (pose_to_c2w(reference_pose)
-                             if stride == 9 else reference_pose)
+            try:
+                reference_c2w = np.fromfile(resolve_raw(args.reference_raw,
+                                                        "camera_to_world.bin"),
+                                            dtype="<f4")
+            except FileNotFoundError:
+                reference_c2w = (pose_to_c2w(reference_pose)
+                                 if stride == 9 else reference_pose)
             if candidate_c2w.size % 16 != 0 or stride not in (9, 16) or \
                     candidate_c2w.size != reference_c2w.size:
                 report["failures"].append("camera_to_world.bin element count mismatch")

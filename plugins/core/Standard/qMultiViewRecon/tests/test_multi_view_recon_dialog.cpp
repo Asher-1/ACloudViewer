@@ -1144,6 +1144,458 @@ TEST_F(MultiViewReconDialogPi4Test,
     dialog.close();
 }
 
+// LoopMap is posed (publishes camera poses) but has no confidence head; its
+// page exposes the adaptive refinement-loop controls and the strict/stretch
+// preprocessing modes, and Run forwards the loop settings.
+TEST_F(MultiViewReconDialogPi4Test,
+       LoopMapPageExposesAdaptiveLoopControlsAndRuns) {
+    const QString sceneExtract =
+            Repository::extractPath(Dataset::MultiViewReconCourtyard);
+    ASSERT_TRUE(writeMembers(sceneExtract + QStringLiteral("/courtyard/images"),
+                             {"DSC_0001.jpg", "DSC_0002.jpg", "DSC_0003.jpg"}));
+    Dialog dialog;
+    dialog.refreshModelList();
+    auto* list = modelList(dialog);
+    ASSERT_NE(list, nullptr);
+    int loopRow = -1;
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text() == QStringLiteral("loopmap")) {
+            loopRow = i;
+            break;
+        }
+    }
+    ASSERT_GE(loopRow, 0) << "catalog must expose a LoopMap page";
+    list->setCurrentRow(loopRow);
+
+    auto* anchor = dialog.findChild<QCheckBox*>(
+            QStringLiteral("multiViewReconAnchorRef"));
+    ASSERT_NE(anchor, nullptr);
+    EXPECT_TRUE(anchor->isEnabled())
+            << "LoopMap publishes camera poses, so the reference anchor "
+               "applies";
+    bool disabledMinConf = false;
+    for (auto* spin : dialog.findChildren<QDoubleSpinBox*>()) {
+        if (!spin->isEnabled() &&
+            spin->toolTip().contains(QStringLiteral("LoopMap publishes no "
+                                                    "confidence map"))) {
+            disabledMinConf = true;
+        }
+    }
+    EXPECT_TRUE(disabledMinConf);
+
+    auto* stack = modelStack(dialog);
+    ASSERT_NE(stack, nullptr);
+    QWidget* page = stack->widget(loopRow);
+    ASSERT_NE(page, nullptr);
+    QComboBox* resizeCombo = nullptr;
+    QComboBox* modelCombo = nullptr;
+    QSpinBox* maxSteps = nullptr;
+    QSpinBox* patience = nullptr;
+    QSpinBox* chunkTokens = nullptr;
+    QSpinBox* numGpus = nullptr;
+    QComboBox* retainedOutputs = nullptr;
+    QComboBox* memoryMode = nullptr;
+    QComboBox* accelerate = nullptr;
+    QComboBox* accelerateBackend = nullptr;
+    QComboBox* quantize = nullptr;
+    QDoubleSpinBox* cutoff = nullptr;
+    QLineEdit* decodeSteps = nullptr;
+    QCheckBox* f32Accuracy = nullptr;
+    QComboBox* modeCombo = nullptr;
+    QCheckBox* decodeAll = nullptr;
+    QLineEdit* loopVideoPath = nullptr;
+    QDoubleSpinBox* videoFps = nullptr;
+    QWidget* slamGroup = nullptr;
+    QDoubleSpinBox* slamFps = nullptr;
+    QSpinBox* slamMaxKeyframes = nullptr;
+    QSpinBox* slamTokenBudget = nullptr;
+    QDoubleSpinBox* slamKeyframeHz = nullptr;
+    QDoubleSpinBox* slamMinKeyframeHz = nullptr;
+    for (auto* combo : page->findChildren<QComboBox*>()) {
+        if (combo->findText(QStringLiteral("strict")) >= 0) {
+            resizeCombo = combo;
+        }
+        if (combo->objectName().startsWith(
+                    QStringLiteral("mapLoopRetainedOutputs"))) {
+            retainedOutputs = combo;
+        }
+        if (combo->objectName().startsWith(
+                    QStringLiteral("mapLoopMemoryMode"))) {
+            memoryMode = combo;
+        }
+        if (combo->objectName().startsWith(
+                    QStringLiteral("mapLoopAccelerate")) &&
+            !combo->objectName().startsWith(
+                    QStringLiteral("mapLoopAccelerateBackend"))) {
+            accelerate = combo;
+        }
+        if (combo->objectName().startsWith(
+                    QStringLiteral("mapLoopAccelerateBackend"))) {
+            accelerateBackend = combo;
+        }
+        if (combo->objectName().startsWith(
+                    QStringLiteral("mapLoopQuantizeWeights"))) {
+            quantize = combo;
+        }
+        if (combo->objectName().startsWith(QStringLiteral("mapLoopMode"))) {
+            modeCombo = combo;
+        }
+        for (int i = 0; i < combo->count(); ++i) {
+            if (combo->itemData(i).toString().contains(
+                        QStringLiteral("loopmap"))) {
+                modelCombo = combo;
+                break;
+            }
+        }
+    }
+    for (auto* spin : page->findChildren<QSpinBox*>()) {
+        if (spin->objectName().startsWith(QStringLiteral("mapLoopMaxSteps"))) {
+            maxSteps = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopPatience"))) {
+            patience = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopChunkTokens"))) {
+            chunkTokens = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopNumGpus"))) {
+            numGpus = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopSlamMaxKeyframes"))) {
+            slamMaxKeyframes = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopSlamTokenBudget"))) {
+            slamTokenBudget = spin;
+        }
+    }
+    for (auto* edit : page->findChildren<QLineEdit*>()) {
+        if (edit->objectName().startsWith(
+                    QStringLiteral("mapLoopDecodeSteps"))) {
+            decodeSteps = edit;
+        }
+        if (edit->objectName().startsWith(QStringLiteral("mapLoopVideo")) &&
+            !edit->objectName().startsWith(QStringLiteral("mapLoopVideoFps"))) {
+            loopVideoPath = edit;
+        }
+    }
+    for (auto* check : page->findChildren<QCheckBox*>()) {
+        if (check->objectName().startsWith(
+                    QStringLiteral("mapLoopF32Accuracy"))) {
+            f32Accuracy = check;
+        }
+        if (check->objectName().startsWith(
+                    QStringLiteral("mapLoopDecodeAll"))) {
+            decodeAll = check;
+        }
+    }
+    for (auto* spin : page->findChildren<QDoubleSpinBox*>()) {
+        if (spin->objectName().startsWith(QStringLiteral("mapLoopCutoff"))) {
+            cutoff = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopVideoFps"))) {
+            videoFps = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopSlamFps"))) {
+            slamFps = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopSlamKeyframeHz"))) {
+            slamKeyframeHz = spin;
+        } else if (spin->objectName().startsWith(
+                           QStringLiteral("mapLoopSlamMinKeyframeHz"))) {
+            slamMinKeyframeHz = spin;
+        }
+    }
+    for (auto* widget : page->findChildren<QWidget*>()) {
+        if (widget->objectName().startsWith(
+                    QStringLiteral("mapLoopSlamGroup"))) {
+            slamGroup = widget;
+        }
+    }
+    ASSERT_NE(resizeCombo, nullptr);
+    ASSERT_NE(modelCombo, nullptr);
+    ASSERT_NE(maxSteps, nullptr);
+    ASSERT_NE(patience, nullptr);
+    ASSERT_NE(cutoff, nullptr);
+    ASSERT_NE(memoryMode, nullptr);
+    ASSERT_NE(accelerate, nullptr);
+    ASSERT_NE(accelerateBackend, nullptr);
+    ASSERT_NE(quantize, nullptr);
+    ASSERT_NE(chunkTokens, nullptr);
+    ASSERT_NE(numGpus, nullptr);
+    ASSERT_NE(retainedOutputs, nullptr);
+    ASSERT_NE(decodeSteps, nullptr);
+    ASSERT_NE(f32Accuracy, nullptr);
+    ASSERT_NE(modeCombo, nullptr);
+    ASSERT_NE(decodeAll, nullptr);
+    ASSERT_NE(loopVideoPath, nullptr);
+    ASSERT_NE(videoFps, nullptr);
+    ASSERT_NE(slamGroup, nullptr);
+    ASSERT_NE(slamFps, nullptr);
+    ASSERT_NE(slamMaxKeyframes, nullptr);
+    ASSERT_NE(slamTokenBudget, nullptr);
+    ASSERT_NE(slamKeyframeHz, nullptr);
+    ASSERT_NE(slamMinKeyframeHz, nullptr);
+    EXPECT_EQ(resizeCombo->findText(QStringLiteral("strict")), 0);
+    EXPECT_GE(resizeCombo->findText(QStringLiteral("crop_resize")), 0);
+    EXPECT_GE(resizeCombo->findText(QStringLiteral("stretch")), 0);
+    EXPECT_EQ(resizeCombo->currentText(), QStringLiteral("strict"));
+    EXPECT_EQ(maxSteps->value(), 8);
+    EXPECT_EQ(maxSteps->minimum(), 1);
+    EXPECT_EQ(maxSteps->maximum(), 64);
+    EXPECT_DOUBLE_EQ(cutoff->value(), 0.2);
+    EXPECT_EQ(patience->value(), 1);
+    EXPECT_TRUE(decodeSteps->text().isEmpty());
+    EXPECT_TRUE(f32Accuracy->isChecked());
+    EXPECT_EQ(accelerate->currentData().toString(), QStringLiteral("auto"));
+    EXPECT_EQ(accelerateBackend->currentData().toString(),
+              QStringLiteral("auto"));
+    EXPECT_EQ(memoryMode->currentData().toString(), QStringLiteral("auto"));
+    for (const char* value : {"auto", "triton", "pytorch"}) {
+        EXPECT_GE(accelerateBackend->findData(QString::fromLatin1(value)), 0)
+                << "accelerate backend " << value;
+    }
+    for (const char* value :
+         {"auto", "balanced", "sparse", "low_vram", "off"}) {
+        EXPECT_GE(accelerate->findData(QString::fromLatin1(value)), 0)
+                << "accelerate preset " << value;
+    }
+    for (const char* value : {"auto", "on", "offload", "low_vram", "off"}) {
+        EXPECT_GE(memoryMode->findData(QString::fromLatin1(value)), 0)
+                << "memory preset " << value;
+    }
+    for (int value : {-1, 0, 1}) {
+        EXPECT_GE(quantize->findData(value), 0) << "quantize_weights " << value;
+    }
+    EXPECT_EQ(quantize->currentData().toInt(), -1);
+    EXPECT_EQ(chunkTokens->value(), 0);
+    EXPECT_EQ(chunkTokens->specialValueText(), QStringLiteral("Auto"));
+    EXPECT_EQ(numGpus->value(), 1);
+    EXPECT_EQ(numGpus->minimum(), 1);
+    EXPECT_EQ(numGpus->maximum(), 16);
+    EXPECT_EQ(retainedOutputs->currentText(), QStringLiteral("auto"));
+    // Demo-aligned controls: Reconstruction mode by default, SLAM group
+    // hidden, video sampling slider in 0.5-10 fps.
+    EXPECT_EQ(modeCombo->count(), 2);
+    EXPECT_EQ(modeCombo->currentText(), QStringLiteral("Reconstruction"));
+    EXPECT_EQ(modeCombo->itemText(1), QStringLiteral("SLAM (keyframes)"));
+    EXPECT_FALSE(decodeAll->isChecked());
+    EXPECT_TRUE(decodeSteps->isEnabled());
+    EXPECT_TRUE(loopVideoPath->text().isEmpty());
+    EXPECT_DOUBLE_EQ(videoFps->value(), 1.0);
+    EXPECT_DOUBLE_EQ(videoFps->minimum(), 0.5);
+    EXPECT_DOUBLE_EQ(videoFps->maximum(), 10.0);
+    EXPECT_TRUE(slamGroup->isHidden());
+    EXPECT_DOUBLE_EQ(slamFps->value(), 20.0);
+    EXPECT_EQ(slamMaxKeyframes->value(), 200);
+    EXPECT_EQ(slamTokenBudget->value(), 1147968);
+    EXPECT_DOUBLE_EQ(slamKeyframeHz->value(), 0.0);
+    EXPECT_DOUBLE_EQ(slamMinKeyframeHz->value(), 0.0);
+    EXPECT_TRUE(chunkTokens->isEnabled());
+    EXPECT_TRUE(retainedOutputs->isEnabled());
+    memoryMode->setCurrentIndex(memoryMode->findData(QStringLiteral("off")));
+    EXPECT_FALSE(chunkTokens->isEnabled());
+    EXPECT_FALSE(retainedOutputs->isEnabled());
+    memoryMode->setCurrentIndex(memoryMode->findData(QStringLiteral("on")));
+    EXPECT_TRUE(chunkTokens->isEnabled());
+    EXPECT_TRUE(retainedOutputs->isEnabled());
+    maxSteps->setValue(12);
+    cutoff->setValue(0.35);
+    patience->setValue(2);
+    decodeSteps->setText(QStringLiteral("4,8"));
+    f32Accuracy->setChecked(false);
+    accelerate->setCurrentIndex(accelerate->findData(QStringLiteral("sparse")));
+    accelerateBackend->setCurrentIndex(
+            accelerateBackend->findData(QStringLiteral("pytorch")));
+    quantize->setCurrentIndex(quantize->findData(1));
+    chunkTokens->setValue(32768);
+    numGpus->setValue(2);
+    retainedOutputs->setCurrentIndex(
+            retainedOutputs->findText(QStringLiteral("none")));
+
+    QLineEdit* customPath = nullptr;
+    for (auto* edit : page->findChildren<QLineEdit*>()) {
+        bool compoundChild = false;
+        for (QWidget* parent = edit->parentWidget();
+             parent != nullptr && parent != page;
+             parent = parent->parentWidget()) {
+            if (qobject_cast<QSpinBox*>(parent) != nullptr ||
+                qobject_cast<QDoubleSpinBox*>(parent) != nullptr ||
+                qobject_cast<QComboBox*>(parent) != nullptr) {
+                compoundChild = true;
+                break;
+            }
+        }
+        if (!compoundChild &&
+            !edit->objectName().startsWith(QStringLiteral("mapLoop"))) {
+            customPath = edit;
+            break;
+        }
+    }
+    ASSERT_NE(customPath, nullptr);
+    modelCombo->setCurrentIndex(modelCombo->count() - 1);
+    customPath->setText(modelFile);
+
+    auto* scenes = sceneCombo(dialog);
+    ASSERT_NE(scenes, nullptr);
+    scenes->setCurrentIndex(0);
+    console.messages.clear();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onUseTestData",
+                                          Qt::DirectConnection));
+    auto* imageList = dialog.findChild<QListWidget*>(
+            QStringLiteral("multiViewReconImageList"));
+    ASSERT_NE(imageList, nullptr);
+    EXPECT_EQ(imageList->count(), 3)
+            << "Use test data must fill the multi-view scene images";
+    EXPECT_FALSE(hasError(console.messages))
+            << console.messages.join(QStringLiteral(" | ")).toStdString();
+
+    int runs = 0;
+    Settings requested;
+    QObject::connect(&dialog, &Dialog::runRequested, &dialog,
+                     [&](const Settings& settings) {
+                         ++runs;
+                         requested = settings;
+                     });
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    ASSERT_EQ(runs, 1);
+    EXPECT_EQ(requested.loopMaxSteps, 12);
+    EXPECT_DOUBLE_EQ(requested.loopCutoff, 0.35);
+    EXPECT_EQ(requested.loopPatience, 2);
+    EXPECT_EQ(requested.loopDecodeSteps, std::vector<int>({4, 8}));
+    EXPECT_FALSE(requested.loopF32Accuracy);
+    EXPECT_EQ(requested.loopAccelerate, QStringLiteral("sparse"));
+    EXPECT_EQ(requested.loopAccelerateBackend, QStringLiteral("pytorch"));
+    EXPECT_EQ(requested.loopMemoryPreset, QStringLiteral("on"));
+    EXPECT_EQ(requested.loopQuantizeWeights, 1);
+    EXPECT_EQ(requested.loopChunkTokens, 32768);
+    EXPECT_EQ(requested.loopRetainedOutputs, 2);
+    EXPECT_EQ(requested.loopNumGpus, 2);
+    EXPECT_FALSE(requested.loopDecodeAll);
+    EXPECT_FALSE(requested.loopSlam);
+    EXPECT_TRUE(requested.loopVideoPath.isEmpty());
+    EXPECT_DOUBLE_EQ(requested.loopVideoFps, 1.0);
+    EXPECT_DOUBLE_EQ(requested.loopSlamFps, 20.0);
+    EXPECT_EQ(requested.loopSlamMaxKeyframes, 200);
+    EXPECT_EQ(requested.loopSlamTokenBudget, 1147968LL);
+    EXPECT_DOUBLE_EQ(requested.loopSlamKeyframeHz, 0.0);
+    EXPECT_DOUBLE_EQ(requested.loopSlamMinKeyframeHz, 0.0);
+    EXPECT_EQ(requested.resizeMode, QStringLiteral("strict"));
+    EXPECT_FALSE(requested.imagePaths.isEmpty());
+
+    // Demo-aligned toggles: Decode all disables and ignores the extra
+    // decoded passes list; SLAM mode reveals the keyframe settings and
+    // disables the video subsampling rate.
+    decodeAll->setChecked(true);
+    EXPECT_FALSE(decodeSteps->isEnabled());
+    decodeSteps->setText(QStringLiteral("99"));
+    modeCombo->setCurrentIndex(1);
+    EXPECT_FALSE(slamGroup->isHidden());
+    EXPECT_FALSE(videoFps->isEnabled());
+    slamFps->setValue(15.0);
+    slamMaxKeyframes->setValue(50);
+    slamTokenBudget->setValue(500000);
+    slamKeyframeHz->setValue(2.0);
+    slamMinKeyframeHz->setValue(0.5);
+    int secondRuns = 0;
+    Settings second;
+    QObject::connect(&dialog, &Dialog::runRequested, &dialog,
+                     [&](const Settings& settings) {
+                         ++secondRuns;
+                         second = settings;
+                     });
+    ASSERT_TRUE(
+            QMetaObject::invokeMethod(&dialog, "onRun", Qt::DirectConnection));
+    ASSERT_EQ(secondRuns, 1);
+    EXPECT_TRUE(second.loopDecodeAll);
+    EXPECT_TRUE(second.loopDecodeSteps.empty());
+    EXPECT_TRUE(second.loopSlam);
+    EXPECT_TRUE(second.loopVideoPath.isEmpty());
+    EXPECT_DOUBLE_EQ(second.loopVideoFps, 1.0);
+    EXPECT_DOUBLE_EQ(second.loopSlamFps, 15.0);
+    EXPECT_EQ(second.loopSlamMaxKeyframes, 50);
+    EXPECT_EQ(second.loopSlamTokenBudget, 500000LL);
+    EXPECT_DOUBLE_EQ(second.loopSlamKeyframeHz, 2.0);
+    EXPECT_DOUBLE_EQ(second.loopSlamMinKeyframeHz, 0.5);
+
+    // The LoopMap video path persists across sessions like the other
+    // loopmap/* preferences (trimmed on save, restored on load).
+    const QString videoPath = tmp.filePath(QStringLiteral("clip.mp4"));
+    loopVideoPath->setText(QStringLiteral("  ") + videoPath +
+                           QStringLiteral("  "));
+    dialog.close();
+
+    Dialog reopened;
+    reopened.refreshModelList();
+    auto* reopenedList = modelList(reopened);
+    ASSERT_NE(reopenedList, nullptr);
+    int reopenedRow = -1;
+    for (int i = 0; i < reopenedList->count(); ++i) {
+        if (reopenedList->item(i)->text() == QStringLiteral("loopmap")) {
+            reopenedRow = i;
+            break;
+        }
+    }
+    ASSERT_GE(reopenedRow, 0);
+    reopenedList->setCurrentRow(reopenedRow);
+    auto* reopenedStack = modelStack(reopened);
+    ASSERT_NE(reopenedStack, nullptr);
+    QWidget* reopenedPage = reopenedStack->widget(reopenedRow);
+    ASSERT_NE(reopenedPage, nullptr);
+    QLineEdit* restoredVideo = nullptr;
+    for (auto* edit : reopenedPage->findChildren<QLineEdit*>()) {
+        if (edit->objectName().startsWith(QStringLiteral("mapLoopVideo")) &&
+            !edit->objectName().startsWith(QStringLiteral("mapLoopVideoFps"))) {
+            restoredVideo = edit;
+            break;
+        }
+    }
+    ASSERT_NE(restoredVideo, nullptr);
+    EXPECT_EQ(restoredVideo->text(), videoPath);
+    auto* restoredMaxSteps = pi4Widget<QSpinBox>(reopened, "mapLoopMaxSteps");
+    ASSERT_NE(restoredMaxSteps, nullptr);
+    EXPECT_EQ(restoredMaxSteps->value(), 12);
+    reopened.close();
+}
+
+TEST_F(MultiViewReconDialogPi4Test, LegacyMaxStepsDefaultMigratesToEightOnce) {
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("qMultiViewRecon"));
+        settings.setValue(QStringLiteral("loopmap/maxSteps"), 32);
+        settings.endGroup();
+    }
+    {
+        Dialog legacy;
+        legacy.refreshModelList();
+        auto* spin = pi4Widget<QSpinBox>(legacy, "mapLoopMaxSteps");
+        ASSERT_NE(spin, nullptr);
+        EXPECT_EQ(spin->value(), 8)
+                << "The legacy pre-version default 32 must migrate to 8";
+        legacy.close();
+    }
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("qMultiViewRecon"));
+        EXPECT_EQ(settings.value(QStringLiteral("loopmap/settingsVersion"))
+                          .toInt(),
+                  2);
+        EXPECT_EQ(settings.value(QStringLiteral("loopmap/maxSteps")).toInt(),
+                  8);
+        // An explicit choice saved by the current version is preserved.
+        settings.setValue(QStringLiteral("loopmap/maxSteps"), 32);
+        settings.endGroup();
+    }
+    {
+        Dialog explicitChoice;
+        explicitChoice.refreshModelList();
+        auto* spin = pi4Widget<QSpinBox>(explicitChoice, "mapLoopMaxSteps");
+        ASSERT_NE(spin, nullptr);
+        EXPECT_EQ(spin->value(), 32);
+        explicitChoice.close();
+    }
+}
+
 // The shared scene combo follows the active page: entering pi4 selects
 // the official example-video row (one click then prepares the official
 // clip), leaving pi4 restores the user's last image scene.

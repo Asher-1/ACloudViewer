@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
-#include "tasks/lingbot/lingbot_skyseg.h"
+#include "skyseg/skyseg_model.h"
 
 #include <ggml-alloc.h>
 #include <ggml-backend.h>
@@ -22,7 +22,8 @@
 
 #include "common/gguf_file_io.hpp"
 
-namespace lingbot {
+namespace aicore {
+namespace skyseg {
 
 namespace {
 
@@ -123,7 +124,7 @@ std::vector<std::string> split(const std::string &line) {
 
 }  // namespace
 
-struct skyseg::impl {
+struct model::impl {
     gguf_context *guf = nullptr;
     ggml_context *wctx = nullptr;          // weight tensors with CPU data
     ggml_context *dctx = nullptr;          // device-side weight mirrors
@@ -142,10 +143,10 @@ struct skyseg::impl {
     std::string output_name;
 };
 
-skyseg::skyseg() : p_(new impl) {}
-skyseg::~skyseg() { release(); }
+model::model() : p_(new impl) {}
+model::~model() { release(); }
 
-void skyseg::release() {
+void model::release() {
     if (!p_) return;
     if (p_->galloc) ggml_gallocr_free(p_->galloc);
     if (p_->graph_ctx) ggml_free(p_->graph_ctx);
@@ -159,7 +160,7 @@ void skyseg::release() {
     error_.clear();
 }
 
-bool skyseg::load(const std::string &gguf_path, ggml_backend_t backend) {
+bool model::load(const std::string &gguf_path, ggml_backend_t backend) {
     release();
     p_->be = backend;
     if (!backend) {
@@ -273,7 +274,7 @@ bool skyseg::load(const std::string &gguf_path, ggml_backend_t backend) {
     return build_graph();
 }
 
-bool skyseg::build_graph() {
+bool model::build_graph() {
     // Node lookup: weight tensors from the weight context plus the input.
     std::unordered_map<std::string, ggml_tensor *> nodes;
     for (ggml_tensor *t = ggml_get_first_tensor(p_->wctx); t;
@@ -405,10 +406,10 @@ bool skyseg::build_graph() {
     return true;
 }
 
-bool skyseg::infer(const float *rgb_hwc,
-                   int height,
-                   int width,
-                   std::vector<float> &sky_map) {
+bool model::infer(const float *rgb_hwc,
+                  int height,
+                  int width,
+                  std::vector<float> &sky_map) {
     if (!p_->graph) {
         error_ = "skyseg: model not loaded";
         return false;
@@ -448,13 +449,14 @@ bool skyseg::infer(const float *rgb_hwc,
 // Convenience wrapper used by the CLI: brings the 320x320 u8 mask back to
 // the frame size with the same bit-exact cv2 u8 INTER_LINEAR semantics as
 // the official segment_sky_from_array postprocess.
-void skyseg_resize_mask_u8(const unsigned char *src,
-                           int sw,
-                           int sh,
-                           unsigned char *dst,
-                           int dw,
-                           int dh) {
+void resize_mask_u8(const unsigned char *src,
+                    int sw,
+                    int sh,
+                    unsigned char *dst,
+                    int dw,
+                    int dh) {
     resize_u8_exact(src, sw, sh, 1, dst, dw, dh);
 }
 
-}  // namespace lingbot
+}  // namespace skyseg
+}  // namespace aicore

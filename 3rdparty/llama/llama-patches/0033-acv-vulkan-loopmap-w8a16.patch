@@ -1,0 +1,393 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-types.h
+index 9306356..d858b25 100644
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -802,6 +802,7 @@ struct vk_device_struct {
+ 
+     vk_pipeline pipeline_dequant[GGML_TYPE_COUNT];
+     vk_pipeline pipeline_dequant_transpose[GGML_TYPE_COUNT]; // fused dequant+transpose for FA quant-KV
++    vk_pipeline pipeline_dequant_q8_0_scale; // LoopMap W8A16 F32 per-row scale dequant
+     vk_pipeline pipeline_dequant_mul_mat_vec_f32_f32[DMMV_WG_SIZE_COUNT][GGML_TYPE_COUNT][mul_mat_vec_max_cols];
+     vk_pipeline pipeline_dequant_mul_mat_vec_f16_f32[DMMV_WG_SIZE_COUNT][GGML_TYPE_COUNT][mul_mat_vec_max_cols];
+     vk_pipeline pipeline_dequant_mul_mat_vec_id_f32[DMMV_WG_SIZE_COUNT][GGML_TYPE_COUNT];
+@@ -876,6 +877,13 @@ struct vk_device_struct {
+     vk_pipeline pipeline_set_rows_i32[2][GGML_TYPE_COUNT];
+     vk_pipeline pipeline_set_rows_i64[2][GGML_TYPE_COUNT];
+     vk_pipeline pipeline_norm_f32;
++    vk_pipeline pipeline_norm_f32_b64;
++    vk_pipeline pipeline_norm_f32_b128;
++    vk_pipeline pipeline_norm_f32_b256;
++    vk_pipeline pipeline_norm_f32_mul_add;
++    vk_pipeline pipeline_norm_f32_mul_add_b64;
++    vk_pipeline pipeline_norm_f32_mul_add_b128;
++    vk_pipeline pipeline_norm_f32_mul_add_b256;
+     vk_pipeline pipeline_norm_strict_f32;
+     vk_pipeline pipeline_norm_strict_affine_f32;
+     vk_pipeline pipeline_norm_f16;   // ACV 0041: f16 in/out, f32 accumulation
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index a99a07a..23aa6d2 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -3217,6 +3217,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q5_1], "dequant_q5_1", dequant_q5_1_len, dequant_q5_1_data, "main", 2, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q8_0], "dequant_q8_0", dequant_q8_0_len, dequant_q8_0_data, "main", 2, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q8_0], "dequant_q8_0_transpose", dequant_q8_0_transpose_len, dequant_q8_0_transpose_data, "main", 2, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_dequant_q8_0_scale, "dequant_q8_0_scale", dequant_q8_0_scale_len, dequant_q8_0_scale_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q2_K], "dequant_q2_k", dequant_q2_k_len, dequant_q2_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 64, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q3_K], "dequant_q3_k", dequant_q3_k_len, dequant_q3_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 64, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q4_K], "dequant_q4_k", dequant_q4_k_len, dequant_q4_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 32, 1, 1}, {}, 1);
+@@ -3394,6 +3395,13 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_mul_mat_vec_nc_f16_f32, "mul_mat_vec_nc_f16_f32", mul_mat_vec_nc_f16_f32_len, mul_mat_vec_nc_f16_f32_data, "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_nc_push_constants), {1, 1, 1}, {}, 1);
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_norm_f32, "norm_f32", norm_f32_len, norm_f32_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_b64, "norm_f32_b64", norm_f32_b64_len, norm_f32_b64_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_b128, "norm_f32_b128", norm_f32_b128_len, norm_f32_b128_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_b256, "norm_f32_b256", norm_f32_b256_len, norm_f32_b256_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_mul_add, "norm_f32_mul_add", norm_f32_mul_add_len, norm_f32_mul_add_data, "main", 4, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_mul_add_b64, "norm_f32_mul_add_b64", norm_f32_mul_add_b64_len, norm_f32_mul_add_b64_data, "main", 4, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_mul_add_b128, "norm_f32_mul_add_b128", norm_f32_mul_add_b128_len, norm_f32_mul_add_b128_data, "main", 4, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_norm_f32_mul_add_b256, "norm_f32_mul_add_b256", norm_f32_mul_add_b256_len, norm_f32_mul_add_b256_data, "main", 4, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_norm_f16, "norm_f16", norm_f16_len, norm_f16_data, "main", 2, sizeof(vk_op_unary_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_norm_strict_f32, "norm_strict_f32", norm_strict_f32_len, norm_strict_f32_data, "main", 4, sizeof(vk_op_norm_strict_push_constants), {1, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_norm_strict_affine_f32, "norm_strict_affine_f32", norm_strict_affine_f32_len, norm_strict_affine_f32_data, "main", 4, sizeof(vk_op_norm_strict_push_constants), {1, 1, 1}, {}, 1);
+@@ -6766,6 +6774,16 @@ static bool ggml_vk_rmbg_force_scalar_matmul(const vk_device& device,
+ }
+ 
+ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, bool disable_split_k) {
++    // LoopMap W8A16 resident: Q8_0 blocks hold the int8 payload (d = 1) and
++    // src[2] carries the F32 per-output-channel scale. Dequantize with the
++    // F32 scale to F16 so the GEMM matches the staged W8A16 reference.
++    const ggml_tensor * w8_scale = dst->src[2];
++    const bool q8_f32scale = src0->type == GGML_TYPE_Q8_0 &&
++        w8_scale != nullptr && w8_scale->type == GGML_TYPE_F32 &&
++        ggml_is_contiguous(w8_scale) &&
++        ggml_nelements(w8_scale) == src0->ne[1] &&
++        src0->ne[2] == 1 && src0->ne[3] == 1 &&
++        src0->ne[0] % 32 == 0;
+     VK_LOG_DEBUG("ggml_vk_mul_mat_q_f16((" << src0 << ", name=" << src0->name << ", type=" << ggml_type_name(src0->type) << ", ne0=" << src0->ne[0] << ", ne1=" << src0->ne[1] << ", ne2=" << src0->ne[2] << ", ne3=" << src0->ne[3] << ", nb0=" << src0->nb[0] << ", nb1=" << src0->nb[1] << ", nb2=" << src0->nb[2] << ", nb3=" << src0->nb[3];
+     std::cerr << "), (" << src1 << ", name=" << src1->name << ", type=" << ggml_type_name(src1->type) << ", ne0=" << src1->ne[0] << ", ne1=" << src1->ne[1] << ", ne2=" << src1->ne[2] << ", ne3=" << src1->ne[3] << ", nb0=" << src1->nb[0] << ", nb1=" << src1->nb[1] << ", nb2=" << src1->nb[2] << ", nb3=" << src1->nb[3];
+     std::cerr << "), (" << dst << ", name=" << dst->name << ", type=" << ggml_type_name(dst->type) << ", ne0=" << dst->ne[0] << ", ne1=" << dst->ne[1] << ", ne2=" << dst->ne[2] << ", ne3=" << dst->ne[3] << ", nb0=" << dst->nb[0] << ", nb1=" << dst->nb[1] << ", nb2=" << dst->nb[2] << ", nb3=" << dst->nb[3];
+@@ -6831,15 +6849,19 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+     ggml_type f16_type = strict_f32 ? GGML_TYPE_F32 : (src0->type == GGML_TYPE_BF16 ? GGML_TYPE_BF16 : GGML_TYPE_F16);
+ 
+     const bool is_coopmat = ctx->device->coopmat_support || ctx->device->coopmat2;
+-    const bool can_quantize_y = (ctx->device->integer_dot_product || ctx->device->coopmat_int_support) &&
++    const bool can_quantize_y = !q8_f32scale &&
++                                (ctx->device->integer_dot_product || ctx->device->coopmat_int_support) &&
+                                 src1->type == GGML_TYPE_F32 && ggml_is_contiguous(src1) && (ne11 * ne10) % 4 == 0;
+     // coopmat shaders are fast enough that memory bandwidth reduction from f16 activations helps
+-    const bool prefer_f16_b = is_coopmat && ggml_is_quantized(src0->type) && src1->type == GGML_TYPE_F32;
++    const bool prefer_f16_b = !q8_f32scale && is_coopmat && ggml_is_quantized(src0->type) && src1->type == GGML_TYPE_F32;
+ 
+     const bool scalar_route = precise_f32 || strict_f32 ||
+         ggml_vk_rmbg_force_scalar_matmul(ctx->device, src0, src1, dst);
++    // The W8A16 resident weight is dequantized to f16_type before the GEMM,
++    // so select the B kernel exactly as the staged-F16 path does.
++    const ggml_type b_src0_type = q8_f32scale ? f16_type : src0->type;
+     const ggml_type y_kernel_type = scalar_route && src1->type == GGML_TYPE_F32 ? GGML_TYPE_F32 :
+-        ggml_vk_mul_mat_b_type(ctx, src0->type, src1, f16_type,
++        ggml_vk_mul_mat_b_type(ctx, b_src0_type, src1, f16_type,
+                               (ggml_prec)dst->op_params[0], false, can_quantize_y, prefer_f16_b);
+ 
+     const bool quantize_y       = y_kernel_type == GGML_TYPE_Q8_1;
+@@ -6855,7 +6877,7 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+         auto it = map.find({src0->type, y_kernel_type, false, false});
+         if (it != map.end() && !it->second.empty()) mmp_map = &it->second;
+     }
+-    const bool qx_needs_dequant = mmp_map == nullptr || x_non_contig;
++    const bool qx_needs_dequant = mmp_map == nullptr || x_non_contig || q8_f32scale;
+     const bool qy_needs_dequant = y_needs_reformat;
+ 
+     if (qx_needs_dequant) {
+@@ -6896,6 +6918,8 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+ 
+     if (x_non_contig) {
+         to_fp16_vk_0 = ggml_vk_get_cpy_pipeline(ctx, src0, nullptr, f16_type);
++    } else if (q8_f32scale) {
++        to_fp16_vk_0 = ctx->device->pipeline_dequant_q8_0_scale;
+     } else {
+         to_fp16_vk_0 = ggml_vk_get_to_fp16(ctx, src0->type);
+     }
+@@ -6995,7 +7019,14 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+         ggml_vk_cpy_to_contiguous(ctx, subctx, to_fp16_vk_0, src0, ggml_vk_subbuffer(ctx, d_Qx, qx_buf_offset), ggml_vk_subbuffer(ctx, d_X, 0));
+     } else if (qx_needs_dequant) {
+         const std::vector<uint32_t> pc = { (uint32_t)ne01, (uint32_t)ne10, (uint32_t)ne10, (uint32_t)ne10, (uint32_t)(ggml_nelements(src0)) };
+-        ggml_vk_dispatch_pipeline(ctx, subctx, to_fp16_vk_0, { vk_subbuffer{ d_Qx, qx_buf_offset, qx_sz }, vk_subbuffer{ d_X, 0, x_sz } }, pc, { (uint32_t)(x_ne), 1, 1});
++        if (q8_f32scale) {
++            ggml_vk_dispatch_pipeline(ctx, subctx, to_fp16_vk_0,
++                { vk_subbuffer{ d_Qx, qx_buf_offset, qx_sz }, vk_subbuffer{ d_X, 0, x_sz },
++                  ggml_vk_tensor_subbuffer(ctx, w8_scale, false) },
++                pc, { (uint32_t)(x_ne), 1, 1});
++        } else {
++            ggml_vk_dispatch_pipeline(ctx, subctx, to_fp16_vk_0, { vk_subbuffer{ d_Qx, qx_buf_offset, qx_sz }, vk_subbuffer{ d_X, 0, x_sz } }, pc, { (uint32_t)(x_ne), 1, 1});
++        }
+         ggml_vk_sync_buffers(ctx, subctx);
+     }
+     if (y_needs_reformat) {
+@@ -7892,6 +7923,14 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
+     } else if (ggml_get_op_params_i32(dst, 1) == GGML_HINT_STRICT_F32 &&
+                src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32) {
+         ggml_vk_mul_mat_q_f16(ctx, subctx, src0, src1, dst, true);
++    } else if (src0->type == GGML_TYPE_Q8_0 && dst->src[2] != nullptr &&
++               dst->src[2]->type == GGML_TYPE_F32 &&
++               ggml_is_contiguous(dst->src[2]) &&
++               ggml_nelements(dst->src[2]) == src0->ne[1] &&
++               src0->ne[2] == 1 && src0->ne[3] == 1 &&
++               src0->ne[0] % 32 == 0) {
++        // LoopMap W8A16 resident: dequantize with the F32 per-row scale.
++        ggml_vk_mul_mat_q_f16(ctx, subctx, src0, src1, dst, false);
+     } else if (ggml_vk_can_use_fwht(ctx, src1, dst)) {
+         ggml_vk_fwht(ctx, subctx, src1, dst);
+     } else if (src0->type == GGML_TYPE_F16 && src1->type == GGML_TYPE_F32 && ggml_is_permuted(src0) && ggml_is_permuted(src1) && dst->ne[1] == 1 &&
+@@ -9493,6 +9532,16 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const
+         return nullptr;
+     case GGML_OP_NORM:
+         if (src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
++            // Row-width matched launch: with BLOCK_SIZE >= ne00 each active
++            // thread reduces one element, so the shared-memory tree with
++            // trailing zero threads has the same pairing order as the
++            // 512-thread kernel (bit-identical, fewer barriers).
++            // LOOPMAP_NO_VK_NORM_LAUNCH is the same-binary A/B control arm.
++            if (getenv("LOOPMAP_NO_VK_NORM_LAUNCH") == nullptr) {
++                if (src0->ne[0] <= 64)  return ctx->device->pipeline_norm_f32_b64;
++                if (src0->ne[0] <= 128) return ctx->device->pipeline_norm_f32_b128;
++                if (src0->ne[0] <= 256) return ctx->device->pipeline_norm_f32_b256;
++            }
+             return ctx->device->pipeline_norm_f32;
+         }
+         // ACV 0041: f16 in/out mirrors the CUDA norm f16 patch (norm.comp
+@@ -11739,6 +11788,51 @@ void ggml_vk_norm(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_
+     ggml_vk_op_f32(ctx, subctx, src0, nullptr, nullptr, nullptr, dst, GGML_OP_NORM, std::move(p));
+ }
+ 
++// LoopMap NORM -> MUL -> ADD fusion (non-strict general norm shader). Owner
++// matched by the graph builder's loopmap.norm marker; bindings follow the
++// generic unary layout (0=A, 1=D, 2=M, 3=B).
++static void ggml_vk_norm_mul_add(ggml_backend_vk_context * ctx,
++                                 vk_context & subctx,
++                                 const ggml_cgraph * graph, int node_idx) {
++    const ggml_tensor * norm = graph->nodes[node_idx];
++    const ggml_tensor * mul  = graph->nodes[node_idx + 1];
++    const ggml_tensor * add  = graph->nodes[node_idx + 2];
++    const ggml_tensor * src  = norm->src[0];
++    const ggml_tensor * m = (mul->src[0] == norm) ? mul->src[1] : mul->src[0];
++    const ggml_tensor * b = (add->src[0] == mul) ? add->src[1] : add->src[0];
++    float * op_params = (float *) norm->op_params;
++    vk_op_unary_push_constants p = vk_op_unary_push_constants_init(src, add);
++    p.param1 = op_params[0];
++    init_pushconst_fastdiv(p);
++
++    vk_pipeline pipeline = ctx->device->pipeline_norm_f32_mul_add;
++    if (getenv("LOOPMAP_NO_VK_NORM_LAUNCH") == nullptr) {
++        if (src->ne[0] <= 64) {
++            pipeline = ctx->device->pipeline_norm_f32_mul_add_b64;
++        } else if (src->ne[0] <= 128) {
++            pipeline = ctx->device->pipeline_norm_f32_mul_add_b128;
++        } else if (src->ne[0] <= 256) {
++            pipeline = ctx->device->pipeline_norm_f32_mul_add_b256;
++        }
++    }
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++    vk_subbuffer a_buf = ggml_vk_tensor_subbuffer(ctx, src, true);
++    vk_subbuffer d_buf = ggml_vk_tensor_subbuffer(ctx, add, true);
++    vk_subbuffer m_buf = ggml_vk_tensor_subbuffer(ctx, m, true);
++    vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, b, true);
++    std::array<uint32_t, 3> elements;
++    const uint32_t nr = ggml_nrows(src);
++    if (nr > 262144) {
++        elements = { 512, 512, CEIL_DIV(nr, 262144) };
++    } else if (nr > 512) {
++        elements = { 512, CEIL_DIV(nr, 512), 1 };
++    } else {
++        elements = { nr, 1, 1 };
++    }
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline,
++        { a_buf, d_buf, m_buf, b_buf }, p, elements);
++}
++
+ void ggml_vk_group_norm(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
+     const int * int_op_params = (const int *)dst->op_params;
+     const float * float_op_params = (const float *)dst->op_params;
+@@ -13423,6 +13517,54 @@ void ggml_vk_preallocate_buffers(ggml_backend_vk_context * ctx, vk_context subct
+ }
+ 
+ // Skip ADD only for a complete fusion domain; OUTPUT, multiple consumers and nonadjacent nodes fall back.
++static bool ggml_vk_norm_is_loopmap_marked(const ggml_tensor * norm) {
++    return norm->op == GGML_OP_NORM &&
++           strncmp(norm->name, "loopmap.norm", 12) == 0;
++}
++
++static bool ggml_vk_can_fuse_norm_mul_add_loopmap(
++        const ggml_backend_vk_context * ctx, const ggml_cgraph * graph, int i) {
++    if (getenv("LOOPMAP_NO_VK_NORM_FUSION") != nullptr) return false;
++    if (!ggml_can_fuse(graph, i, {GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD})) {
++        return false;
++    }
++    const ggml_tensor * norm = graph->nodes[i];
++    const ggml_tensor * mul = graph->nodes[i + 1];
++    const ggml_tensor * add = graph->nodes[i + 2];
++    if (!ggml_vk_norm_is_loopmap_marked(norm) ||
++        ggml_vk_norm_is_strict(norm)) {
++        return false;
++    }
++    if (norm->type != GGML_TYPE_F32 || norm->src[0]->type != GGML_TYPE_F32 ||
++        mul->type != GGML_TYPE_F32 || add->type != GGML_TYPE_F32 ||
++        !ggml_are_same_shape(norm, mul) || !ggml_are_same_shape(norm, add) ||
++        !ggml_is_contiguous(mul) || !ggml_is_contiguous(add)) {
++        return false;
++    }
++    auto vec_operand = [&](const ggml_tensor * node,
++                           const ggml_tensor * other) -> const ggml_tensor * {
++        const ggml_tensor * a = node->src[0];
++        const ggml_tensor * b = node->src[1];
++        const ggml_tensor * v = a == other ? b : (b == other ? a : nullptr);
++        if (!v || v->type != GGML_TYPE_F32 || !ggml_is_contiguous(v) ||
++            v->ne[0] != norm->ne[0] || ggml_nrows(v) != 1) {
++            return nullptr;
++        }
++        return v;
++    };
++    const ggml_tensor * m = vec_operand(mul, norm);
++    const ggml_tensor * b = vec_operand(add, mul);
++    if (!m || !b) return false;
++    if (get_misalign_bytes(ctx, norm->src[0]) != 0 ||
++        get_misalign_bytes(ctx, mul) != 0 ||
++        get_misalign_bytes(ctx, add) != 0 ||
++        get_misalign_bytes(ctx, m) != 0 ||
++        get_misalign_bytes(ctx, b) != 0) {
++        return false;
++    }
++    return true;
++}
++
+ static bool ggml_vk_can_fuse_norm_affine(const ggml_cgraph * graph, int i) {
+     if (!ggml_can_fuse(graph, i, {GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD})) {
+         return false;
+@@ -13783,6 +13925,8 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+     case GGML_OP_NORM:
+         if (ggml_vk_norm_is_strict(node)) {
+             ggml_vk_norm_strict(ctx, compute_ctx, cgraph, node_idx);
++        } else if (ctx->num_additional_fused_ops == 2) {
++            ggml_vk_norm_mul_add(ctx, compute_ctx, cgraph, node_idx);
+         } else {
+             ggml_vk_norm(ctx, compute_ctx, src0, node);
+         }
+@@ -15688,6 +15832,12 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+                 op_srcs_fused_elementwise[0] = false;
+                 op_srcs_fused_elementwise[1] = true;
+                 op_srcs_fused_elementwise[2] = true;
++            } else if (ggml_vk_can_fuse_norm_mul_add_loopmap(ctx, cgraph, i)) {
++                ctx->num_additional_fused_ops = 2;
++                fusion_string = "NORM_MUL_ADD";
++                op_srcs_fused_elementwise[0] = false;
++                op_srcs_fused_elementwise[1] = true;
++                op_srcs_fused_elementwise[2] = true;
+             } else if (ggml_vk_can_fuse_add_gelu(ctx, cgraph, i)) {
+                 ctx->num_additional_fused_ops = 1;
+                 fusion_string = "ADD_GELU_EPILOGUE";
+diff --git a/src/ggml-vulkan/vulkan-shaders/dequant_q8_0_scale.comp b/src/ggml-vulkan/vulkan-shaders/dequant_q8_0_scale.comp
+new file mode 100644
+index 0000000..7a856fa
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/dequant_q8_0_scale.comp
+@@ -0,0 +1,37 @@
++#version 450
++
++#include "dequant_head.glsl"
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer A {block_q8_0 data_a[];};
++layout (binding = 1, std430) writeonly buffer D {uvec4 data_b[];};
++layout (binding = 2) readonly buffer S {float data_scale[];};
++
++// LoopMap W8A16 resident Q8_0 blocks carry the exact int8 payload (block d = 1)
++// and the upstream F32 per-output-channel scale in binding 2. Producing
++// float16_t(float(q) * scale) matches the staged W8A16 dequant bit-for-bit.
++// Each thread converts 16 contiguous elements (half of one 32-wide block) and
++// writes two 16-byte vectors.
++void main() {
++    const uint g = gl_WorkGroupID.x * 256u + gl_LocalInvocationID.x;
++    const uint elem = g * 16u;
++    if (elem >= p.nel) {
++        return;
++    }
++
++    const uint block = elem >> 5;
++    const uint qoff = elem & 31u;
++    const uint blocks_per_row = p.K >> 5;
++    const uint row = block / blocks_per_row;
++    const float d = data_scale[row];
++
++    uint packed[8];
++    [[unroll]] for (uint j = 0; j < 8; j++) {
++        const int q0 = int(data_a[block].qs[qoff + 2u * j]);
++        const int q1 = int(data_a[block].qs[qoff + 2u * j + 1u]);
++        packed[j] = packHalf2x16(vec2(d * float(q0), d * float(q1)));
++    }
++    data_b[2u * g] = uvec4(packed[0], packed[1], packed[2], packed[3]);
++    data_b[2u * g + 1u] = uvec4(packed[4], packed[5], packed[6], packed[7]);
++}
+diff --git a/src/ggml-vulkan/vulkan-shaders/norm.comp b/src/ggml-vulkan/vulkan-shaders/norm.comp
+index 03333c2..cf88b96 100644
+--- a/src/ggml-vulkan/vulkan-shaders/norm.comp
++++ b/src/ggml-vulkan/vulkan-shaders/norm.comp
+@@ -105,8 +105,15 @@ void main() {
+ #include "types.glsl"
+ #include "generic_unary_head.glsl"
+ 
++#ifdef NORM_MUL_ADD
++layout (binding = 2) readonly buffer M {float data_m[];};
++layout (binding = 3) readonly buffer B {float data_b[];};
++#endif
++
+ #extension GL_EXT_control_flow_attributes : enable
++#ifndef BLOCK_SIZE
+ #define BLOCK_SIZE 512
++#endif
+ 
+ layout(local_size_x = BLOCK_SIZE, local_size_y = 1, local_size_z = 1) in;
+ 
+@@ -147,7 +154,14 @@ void main() {
+     precise float inv_std = inversesqrt(var + p.param1);
+ 
+     [[unroll]] for (uint i0 = tid; i0 < p.ne00; i0 += BLOCK_SIZE) {
+-        data_d[d_base + i0*p.nb10] = D_TYPE((float(data_a[a_base + i0*p.nb00]) - mean) * inv_std);
++        precise float v = (float(data_a[a_base + i0*p.nb00]) - mean) * inv_std;
++#ifdef NORM_MUL_ADD
++        // LoopMap NORM -> MUL -> ADD fusion: keep the same three rounded F32
++        // operations as the unfused chain (NoContraction via precise).
++        precise float t = v * data_m[i0];
++        v = t + data_b[i0];
++#endif
++        data_d[d_base + i0*p.nb10] = D_TYPE(v);
+     }
+ }
+ 
+diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index fff4b8f..dfd9a62 100644
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -845,6 +845,8 @@ void process_shaders() {
+         // Fused dequant+transpose variant for FA quant-KV (per-head-contiguous f16 scratch).
+         if (tname == "q8_0") {
+             string_to_spv("dequant_" + tname + "_transpose", "dequant_" + tname + ".comp", merge_maps(base_dict, {{data_a_key, "1"}, {"D_TYPE", "float16_t"}, {"DEQUANT_TRANSPOSE", "1"}}));
++            // LoopMap W8A16 resident dequant with F32 per-row scale (binding 2).
++            string_to_spv("dequant_" + tname + "_scale", "dequant_" + tname + "_scale.comp", merge_maps(base_dict, {{data_a_key, "1"}, {"D_TYPE", "float16_t"}}));
+         }
+ 
+         shader = (tname == "f32" || tname == "f16" || tname == "bf16") ? "get_rows.comp" : "get_rows_quant.comp";
+@@ -920,6 +922,13 @@ void process_shaders() {
+     string_to_spv("batch_norm_f32", "norm.comp", {{"ACV_BATCH_NORM", "1"}});
+     string_to_spv("grid_sample_f32", "upscale.comp", {{"ACV_GRID_SAMPLE", "1"}});
+     string_to_spv("norm_f32", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
++    string_to_spv("norm_f32_b64", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"BLOCK_SIZE", "64"}}));
++    string_to_spv("norm_f32_b128", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"BLOCK_SIZE", "128"}}));
++    string_to_spv("norm_f32_b256", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"BLOCK_SIZE", "256"}}));
++    string_to_spv("norm_f32_mul_add", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"NORM_MUL_ADD", "1"}}));
++    string_to_spv("norm_f32_mul_add_b64", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"NORM_MUL_ADD", "1"}, {"BLOCK_SIZE", "64"}}));
++    string_to_spv("norm_f32_mul_add_b128", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"NORM_MUL_ADD", "1"}, {"BLOCK_SIZE", "128"}}));
++    string_to_spv("norm_f32_mul_add_b256", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"NORM_MUL_ADD", "1"}, {"BLOCK_SIZE", "256"}}));
+     // ACV 0041: f16 in/out norm and group norm (f32 accumulation)
+     string_to_spv("norm_f16", "norm.comp", merge_maps(base_dict, {{"A_TYPE", "float16_t"}, {"D_TYPE", "float16_t"}}));
+     string_to_spv("group_norm_f32", "group_norm.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));

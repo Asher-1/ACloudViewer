@@ -917,6 +917,8 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"moge2-q8_0.gguf", "ca103d70c9734e5bc9fb54dfbcdfe04df95db6581cc12900c8d338e7ceefee4c"},
         {"moge3-f16.gguf", "0b9170d37f779cd80c1291e98745f3b59118ca8fd96c7edd538f21ca38e7ed8e"},
         {"moge3-q8_0.gguf", "5313acd41b5c0070c7c82876841c910be19d4f60d927dab777879a0ec4ec6810"},
+        {"loopmap-f16.gguf", "952a30a1f5ad288e00292707ffc5d018c8f18eb37539b7ecb89ba9b5f5aab3d7"},
+        {"loopmap-q8_0.gguf", "73b2ad7ffa5978e7a883e54b44b6be96d27f3b1aeeaa2274317df596a7cbd8d0"},
         {"courtyard.zip", "66c01bfacf64f94ecde41183d8dd6cd6c7793c61791360d2c77f50a8d20a1d27" },
         {"delivery_area.zip", "967d3d2a5e32c5eb106723412a0892bc1e2c86d05385a31b8fd5a480afc22de2" },
         {"electro.zip", "00f1b22f63cb35b58a54ec46d46b17baac2c32fab82dcf9a4f8c51fd52dd2830" },

@@ -79,12 +79,22 @@ inline float catmullrom_kernel(float x) {
     return 0.0f;
 }
 
+// PIL "LANCZOS" (Lanczos-3, support 3): sinc(x) * sinc(x/3).
+inline float lanczos3_kernel(float x) {
+    x = std::fabs(x);
+    if (x < 1e-7f) return 1.0f;
+    if (x >= 3.0f) return 0.0f;
+    const float pix = 3.14159265358979323846f * x;
+    const float pix3 = pix / 3.0f;
+    return (std::sin(pix) / pix) * (std::sin(pix3) / pix3);
+}
+
 // One 1-D resample of a float row/column set with half-pixel-centered
-// sample mapping, weight normalization and EDGE_CLAMP (the stbir default
+// sample mapping, weight normalization and EDGE_CLAMP (the PIL/stbir
 // contract). filter_scale widens the support when downscaling so every
 // input pixel contributes with total weight 1.
 //
-// Complexity: O(out_n * taps) per pass with taps <= 4 * filter_scale + 1;
+// Complexity: O(out_n * taps) per pass with taps <= 2*radius*filter_scale+1;
 // the two separable passes replace stbir's fused ring-buffer traversal at
 // one extra (width*height*3) float staging buffer.
 void resample_1d(const float* src,
@@ -94,11 +104,13 @@ void resample_1d(const float* src,
                  int dst_n,
                  int dst_stride,  // floats between consecutive lines
                  int line_count,
-                 float* dst) {
+                 float* dst,
+                 bool lanczos = false) {
     const bool downscaling = dst_n < src_n;
     const float scale = (float)dst_n / (float)src_n;
     const float filter_scale = downscaling ? 1.0f / scale : 1.0f;
-    const float support = 2.0f * filter_scale;
+    const float radius = lanczos ? 3.0f : 2.0f;
+    const float support = radius * filter_scale;
 
     std::vector<float> weights;
     std::vector<int> indices;
@@ -114,7 +126,8 @@ void resample_1d(const float* src,
         indices.clear();
         float total = 0.0f;
         for (int i = first; i <= last; ++i) {
-            const float w = catmullrom_kernel((i - center) / filter_scale);
+            const float x = ((float)i - center) / filter_scale;
+            const float w = lanczos ? lanczos3_kernel(x) : catmullrom_kernel(x);
             if (w == 0.0f) continue;
             const int clamped = std::min(src_n - 1, std::max(0, i));
             weights.push_back(w);
@@ -156,15 +169,14 @@ inline unsigned char to_uint8(float v) {
     return (unsigned char)std::min(255L, std::max(0L, rounded));
 }
 
-// stbir_resize replacement: uint8 RGB -> uint8 RGB, separable
-// Catmull-Rom, EDGE_CLAMP. Horizontal pass stages through a float buffer,
-// the vertical pass writes the quantized output.
-void resize_rgb_catmullrom(const unsigned char* src,
-                           int sw,
-                           int sh,
-                           unsigned char* dst,
-                           int dw,
-                           int dh) {
+// Generic separable uint8 RGB resampler (stbir_resize replacement).
+void resize_rgb_filtered(const unsigned char* src,
+                         int sw,
+                         int sh,
+                         unsigned char* dst,
+                         int dw,
+                         int dh,
+                         bool lanczos) {
     const int channels = 3;
     // Horizontal: (sh, sw, 3) -> (sh, dw, 3) floats.
     std::vector<float> tmp((size_t)sh * dw * channels);
@@ -182,7 +194,8 @@ void resize_rgb_catmullrom(const unsigned char* src,
             }
         }
         resample_1d(src_row.data(), sw, channels, sw * channels, dw,
-                    dw * channels, 1, tmp.data() + (size_t)y * dw * channels);
+                    dw * channels, 1, tmp.data() + (size_t)y * dw * channels,
+                    lanczos);
     }
     // Vertical: (sh, dw, 3) -> (dh, dw, 3) floats, quantized to uint8.
     // The 1-D pass works line-by-line over columns: transpose the tmp
@@ -202,7 +215,7 @@ void resize_rgb_catmullrom(const unsigned char* src,
     std::vector<float> out_col((size_t)dh * channels);
     for (int x = 0; x < dw; ++x) {
         resample_1d(cols.data() + (size_t)x * sh * channels, sh, channels,
-                    channels, dh, channels, 1, out_col.data());
+                    channels, dh, channels, 1, out_col.data(), lanczos);
         for (int y = 0; y < dh; ++y) {
             for (int c = 0; c < channels; ++c) {
                 dst[((size_t)y * dw + x) * channels + c] =
@@ -210,6 +223,24 @@ void resize_rgb_catmullrom(const unsigned char* src,
             }
         }
     }
+}
+
+void resize_rgb_catmullrom(const unsigned char* src,
+                           int sw,
+                           int sh,
+                           unsigned char* dst,
+                           int dw,
+                           int dh) {
+    resize_rgb_filtered(src, sw, sh, dst, dw, dh, false);
+}
+
+void resize_rgb_lanczos(const unsigned char* src,
+                        int sw,
+                        int sh,
+                        unsigned char* dst,
+                        int dw,
+                        int dh) {
+    resize_rgb_filtered(src, sw, sh, dst, dw, dh, true);
 }
 
 }  // namespace
@@ -234,12 +265,129 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
         return false;
     }
     if (mode != "balanced" && mode != "max_size" && mode != "square" &&
-        mode != "max_size_nocrop") {
+        mode != "max_size_nocrop" && mode != "strict" && mode != "stretch" &&
+        mode != "crop_resize") {
         log_error(
                 "unknown resize mode: %s "
-                "(balanced|max_size|max_size_nocrop|square)",
+                "(balanced|max_size|max_size_nocrop|square|strict|stretch|"
+                "crop_resize)",
                 mode.c_str());
         return false;
+    }
+    if (mode == "strict" || mode == "stretch") {
+        // LoopMap upstream loopmap.inference.load_images semantics:
+        // long-side grid derived from the FIRST image with each side snapped
+        // to the patch multiple (floor(x + 0.5), i.e. Python round); every
+        // view is resized to that common grid. "strict" rejects a view whose
+        // aspect ratio differs from the first by more than 1%.
+        if (ims.empty()) {
+            log_error("no input images");
+            return false;
+        }
+        const double scale =
+                (double)image_resolution / (double)std::max(ims[0].h, ims[0].w);
+        auto target_side = [&](int size) {
+            const int snapped = (int)std::floor(
+                    (double)size * scale / (double)patch_size + 0.5);
+            return std::max(patch_size, snapped * patch_size);
+        };
+        const int th = target_side(ims[0].h);
+        const int tw = target_side(ims[0].w);
+        const double first_ratio =
+                (double)ims[0].w / (double)std::max(ims[0].h, 1);
+        out.clear();
+        out.resize((size_t)ims.size() * 3 * (size_t)th * (size_t)tw);
+        size_t idx = 0;
+        for (size_t s = 0; s < ims.size(); ++s) {
+            const ImageBuf& im = ims[s];
+            if (mode == "strict") {
+                const double ratio = (double)im.w / (double)std::max(im.h, 1);
+                if (std::abs(ratio - first_ratio) >
+                    0.01 * std::max(std::abs(ratio), std::abs(first_ratio))) {
+                    log_error(
+                            "image %zu aspect ratio %.6f differs from the "
+                            "first image %.6f by more than 1%% (crop or use "
+                            "resize_mode=stretch)",
+                            s, ratio, first_ratio);
+                    return false;
+                }
+            }
+            std::vector<unsigned char> out8((size_t)tw * th * 3);
+            resize_rgb_catmullrom(im.px.data(), im.w, im.h, out8.data(), tw,
+                                  th);
+            for (int c = 0; c < 3; ++c) {
+                for (int y = 0; y < th; ++y) {
+                    for (int x = 0; x < tw; ++x) {
+                        out[idx++] = (float)out8[((size_t)y * tw + x) * 3 + c] /
+                                     255.0f;
+                    }
+                }
+            }
+        }
+        height = th;
+        width = tw;
+        if (valid_sizes != nullptr) {
+            valid_sizes->clear();
+            valid_sizes->assign(ims.size(), {tw, th});
+        }
+        return true;
+    }
+    if (mode == "crop_resize") {
+        // Official MapAnything BaseDataset._crop_resize_if_necessary with
+        // principal_point_centered=False over the official ETH3D benchmark
+        // target grid (512x336 at the 512-long-side LoopMap nominal size; the
+        // 32:21 patch ratio scales with image_resolution):
+        //   1. scale_final = max(target_w / w, target_h / h) + 1e-8;
+        //   2. resized = floor((w, h) * scale_final); Lanczos if scale_final
+        //      < 1 else bicubic;
+        //   3. centered crop to the target grid.
+        if (ims.empty()) {
+            log_error("no input images");
+            return false;
+        }
+        const int tw = image_resolution;
+        int th = (int)std::floor((double)image_resolution * 336.0 / 512.0 /
+                                         (double)patch_size +
+                                 0.5) *
+                 patch_size;
+        th = std::max(patch_size, th);
+        out.clear();
+        out.resize((size_t)ims.size() * 3 * (size_t)th * (size_t)tw);
+        size_t idx = 0;
+        for (const ImageBuf& im : ims) {
+            const double s = std::max((double)tw / (double)std::max(im.w, 1),
+                                      (double)th / (double)std::max(im.h, 1)) +
+                             1e-8;
+            const int rw = std::max(tw, (int)std::floor((double)im.w * s));
+            const int rh = std::max(th, (int)std::floor((double)im.h * s));
+            std::vector<unsigned char> resized((size_t)rw * rh * 3);
+            if (s < 1.0) {
+                resize_rgb_lanczos(im.px.data(), im.w, im.h, resized.data(), rw,
+                                   rh);
+            } else {
+                resize_rgb_catmullrom(im.px.data(), im.w, im.h, resized.data(),
+                                      rw, rh);
+            }
+            const int left = (rw - tw) / 2;
+            const int top = (rh - th) / 2;
+            for (int c = 0; c < 3; ++c) {
+                for (int y = 0; y < th; ++y) {
+                    for (int x = 0; x < tw; ++x) {
+                        const size_t si =
+                                ((size_t)(top + y) * rw + (left + x)) * 3 +
+                                (size_t)c;
+                        out[idx++] = (float)resized[si] / 255.0f;
+                    }
+                }
+            }
+        }
+        height = th;
+        width = tw;
+        if (valid_sizes != nullptr) {
+            valid_sizes->clear();
+            valid_sizes->assign(ims.size(), {tw, th});
+        }
+        return true;
     }
     out.clear();
     height = width = 0;

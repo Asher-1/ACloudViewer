@@ -11,7 +11,8 @@
 // architecture-specific folder is checked. MoGe-2/MoGe-3 (no poses, no
 // confidence head) must produce the merged cloud + depth + mask folders
 // (+ normal folder for MoGe-3 only) and the intrinsics metadata, while a
-// posed vggt-like result keeps the pre-existing depth/conf/camera contract.
+// posed vggt-like result keeps the pre-existing depth/conf/camera contract
+// and LoopMap (posed, no confidence/mask head) keeps depth + cameras.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -29,6 +30,7 @@
 #include "ecvHObject.h"
 #include "ecvImage.h"
 #include "ecvPointCloud.h"
+#include "ecvPolyline.h"
 #include "ecvStdPluginInterface.h"
 
 namespace {
@@ -86,8 +88,13 @@ MultiViewReconResult makeResult(const QString& architecture) {
     if (architecture == QStringLiteral("moge3")) {
         view.normalImage = makeRaster(4, 3, QColor(128, 64, 255));
     }
-    if (architecture == QStringLiteral("vggt")) {
-        view.confImage = makeRaster(4, 3, QColor(9, 8, 7));
+    if (architecture == QStringLiteral("loopmap")) {
+        view.maskImage = QImage();  // LoopMap has no mask/conf head
+    }
+    if (architecture == QStringLiteral("vggt") ||
+        architecture == QStringLiteral("loopmap")) {
+        if (architecture == QStringLiteral("vggt"))
+            view.confImage = makeRaster(4, 3, QColor(9, 8, 7));
         result.hasCameras = true;
         result.camWidth = 4;
         result.camHeight = 3;
@@ -322,6 +329,269 @@ TEST(MultiViewReconDbExport, PosedModelKeepsCameraAndConfidenceFolders) {
     EXPECT_EQ(cloudObj->getMetaData(QStringLiteral("MultiViewRecon/Intrinsics"))
                       .toString(),
               QStringLiteral("[[512,384,256,192]]"));
+    delete captured;
+}
+
+TEST(MultiViewReconDbExport, LoopMapExportsDepthCamerasAndIntrinsicsOnly) {
+    NiceMock<MainAppInterfaceMock> app;
+    ccHObject dbRoot(QStringLiteral("dbRoot"));
+    ccHObject* captured = nullptr;
+    ON_CALL(app, dbRootObject()).WillByDefault(Invoke([&]() {
+        return &dbRoot;
+    }));
+    ON_CALL(app, addToDB(_, _, _, _, _))
+            .WillByDefault(Invoke([&](ccHObject* obj, bool, bool, bool, bool) {
+                captured = obj;
+            }));
+
+    QPluginLoader loader(g_pluginPath);
+    auto* pluginObject = loader.instance();
+    ASSERT_NE(pluginObject, nullptr) << loader.errorString().toStdString();
+    auto* plugin = qobject_cast<ccStdPluginInterface*>(pluginObject);
+    ASSERT_NE(plugin, nullptr);
+    plugin->setMainAppInterface(&app);
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "showDialog",
+                                          Qt::DirectConnection));
+
+    const MultiViewReconResult result = makeResult(QStringLiteral("loopmap"));
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "onResultReady",
+                                          Qt::DirectConnection,
+                                          Q_ARG(MultiViewReconResult, result)));
+    ASSERT_NE(captured, nullptr);
+    EXPECT_FALSE(findChildName(captured, QStringLiteral("MultiViewReconDepth_"))
+                         .isEmpty());
+    EXPECT_FALSE(
+            findChildName(captured, QStringLiteral("MultiViewReconCameras_"))
+                    .isEmpty());
+    EXPECT_TRUE(findChildName(captured, QStringLiteral("MultiViewReconConf_"))
+                        .isEmpty());
+    EXPECT_TRUE(findChildName(captured, QStringLiteral("MultiViewReconMasks_"))
+                        .isEmpty());
+    EXPECT_TRUE(
+            findChildName(captured, QStringLiteral("MultiViewReconNormals_"))
+                    .isEmpty());
+    ccHObject* cloud = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewRecon_"), &cloud);
+    ASSERT_NE(cloud, nullptr);
+    auto* cloudObj = dynamic_cast<ccPointCloud*>(cloud);
+    ASSERT_NE(cloudObj, nullptr);
+    EXPECT_TRUE(cloudObj->hasColors());
+    EXPECT_FALSE(cloudObj->hasScalarFields());
+    EXPECT_EQ(cloudObj->getMetaData(QStringLiteral("MultiViewRecon/Intrinsics"))
+                      .toString(),
+              QStringLiteral("[[512,384,256,192]]"));
+    delete captured;
+}
+
+TEST(MultiViewReconDbExport, LoopMapExportsPassFolderAndSlamTrajectory) {
+    NiceMock<MainAppInterfaceMock> app;
+    ccHObject dbRoot(QStringLiteral("dbRoot"));
+    ccHObject* captured = nullptr;
+    ON_CALL(app, dbRootObject()).WillByDefault(Invoke([&]() {
+        return &dbRoot;
+    }));
+    ON_CALL(app, addToDB(_, _, _, _, _))
+            .WillByDefault(Invoke([&](ccHObject* obj, bool, bool, bool, bool) {
+                captured = obj;
+            }));
+
+    QPluginLoader loader(g_pluginPath);
+    auto* pluginObject = loader.instance();
+    ASSERT_NE(pluginObject, nullptr) << loader.errorString().toStdString();
+    auto* plugin = qobject_cast<ccStdPluginInterface*>(pluginObject);
+    ASSERT_NE(plugin, nullptr);
+    plugin->setMainAppInterface(&app);
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "showDialog",
+                                          Qt::DirectConnection));
+
+    MultiViewReconResult result = makeResult(QStringLiteral("loopmap"));
+    result.viewCount = 2;
+    result.denseWidth = 4;
+    result.denseHeight = 3;
+    MultiViewReconViewResult view2 = result.views.first();
+    view2.sourcePath = QStringLiteral("frame2.jpg");
+    result.views.append(view2);
+    result.camPoses16 = {1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 3, 0, 0, 0, 1,
+                         1, 0, 0, 4, 0, 1, 0, 5, 0, 0, 1, 6, 0, 0, 0, 1};
+    result.camFocalPx = {500.0f, 500.0f};
+    result.intrinsics = {4.0f, 3.0f, 2.0f, 1.5f, 4.0f, 3.0f, 2.0f, 1.5f};
+    result.loopStopStep = 3;
+    result.loopSlam = true;
+    result.loopSourceFrameCount = 4;
+    result.loopKeyframePositions = QVector<int>{0, 3};
+    result.gtTrajectoryPoints = {10.0f, 20.0f, 30.0f, 11.0f, 21.0f,
+                                 31.0f, 12.0f, 22.0f, 32.0f};
+    for (int step : {1, 3}) {
+        MultiViewReconLoopPass pass;
+        pass.step = step;
+        pass.isStop = step == 3;
+        pass.previewPoints = {-1.0f, -1.0f, 0.0f, 1.0f,  -1.0f, 0.0f,
+                              1.0f,  1.0f,  0.0f, -1.0f, 1.0f,  0.0f};
+        pass.previewColors = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
+        pass.previewCount = 4;
+        pass.camPoses16 = result.camPoses16;
+        pass.intrinsics = result.intrinsics;
+        if (pass.isStop) {
+            pass.trajectoryPoses16 = QVector<float>(4 * 16, 0.0f);
+            for (int i = 0; i < 4; ++i) {
+                float* p = &pass.trajectoryPoses16[i * 16];
+                p[0] = p[5] = p[10] = p[15] = 1.0f;
+                p[3] = float(i);
+            }
+            pass.trajectoryIntrinsics = QVector<float>(4 * 4, 0.0f);
+            for (int i = 0; i < 4; ++i) {
+                pass.trajectoryIntrinsics[i * 4 + 0] = 4.0f;
+                pass.trajectoryIntrinsics[i * 4 + 1] = 3.0f;
+                pass.trajectoryIntrinsics[i * 4 + 2] = 2.0f;
+                pass.trajectoryIntrinsics[i * 4 + 3] = 1.5f;
+            }
+        }
+        result.loopPasses.append(pass);
+    }
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "onResultReady",
+                                          Qt::DirectConnection,
+                                          Q_ARG(MultiViewReconResult, result)));
+    ASSERT_NE(captured, nullptr);
+
+    ccHObject* passFolder = nullptr;
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPasses_"),
+                               &passFolder)
+                         .isEmpty());
+    ASSERT_NE(passFolder, nullptr);
+    EXPECT_EQ(passFolder->getChildrenNumber(), 2u);
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPassCloud_K1_"))
+                         .isEmpty());
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPassCloud_K3_"))
+                         .isEmpty());
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPassCameras_K3_"))
+                         .isEmpty());
+    ccHObject* passTrajectoryK1 = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewReconPassTrajectory_K1_"),
+                  &passTrajectoryK1);
+    ASSERT_NE(passTrajectoryK1, nullptr);
+    EXPECT_EQ(passTrajectoryK1
+                      ->getMetaData(
+                              QStringLiteral("MultiViewRecon/TrajectoryKind"))
+                      .toString(),
+              QStringLiteral("reconstructed"));
+    auto* passPolylineK1 = dynamic_cast<ccPolyline*>(passTrajectoryK1);
+    ASSERT_NE(passPolylineK1, nullptr);
+    EXPECT_EQ(passPolylineK1->getColor().r, 214);
+    EXPECT_EQ(passPolylineK1->getColor().g, 40);
+    EXPECT_EQ(passPolylineK1->getColor().b, 57);
+    // Visibility is toggled by the LoopStudio (the mock DB tree has no
+    // root attachment, so the dock detaches here; the GUI E2E covers it).
+    EXPECT_TRUE(passTrajectoryK1
+                        ->getMetaData(QStringLiteral("MultiViewRecon/PassStep"))
+                        .isValid());
+    ccHObject* passTrajectoryK3 = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewReconPassTrajectory_K3_"),
+                  &passTrajectoryK3);
+    ASSERT_NE(passTrajectoryK3, nullptr);
+    EXPECT_FALSE(passTrajectoryK3->isVisible());
+    ccHObject* gtTrajectory = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewReconGtTrajectory_"),
+                  &gtTrajectory);
+    ASSERT_NE(gtTrajectory, nullptr);
+    EXPECT_EQ(gtTrajectory
+                      ->getMetaData(
+                              QStringLiteral("MultiViewRecon/TrajectoryKind"))
+                      .toString(),
+              QStringLiteral("ground_truth"));
+    auto* gtPolyline = dynamic_cast<ccPolyline*>(gtTrajectory);
+    ASSERT_NE(gtPolyline, nullptr);
+    EXPECT_EQ(gtPolyline->getColor().r, 40);
+    EXPECT_EQ(gtPolyline->getColor().g, 40);
+    EXPECT_EQ(gtPolyline->getColor().b, 40);
+    EXPECT_TRUE(gtPolyline->isVisible());
+    ccHObject* merged = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewRecon_"), &merged);
+    ASSERT_NE(merged, nullptr);
+    EXPECT_FALSE(merged->isEnabled());
+
+    ccHObject* trajectory = nullptr;
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconTrajectory_"),
+                               &trajectory)
+                         .isEmpty());
+    ASSERT_NE(trajectory, nullptr);
+    auto* polyline = dynamic_cast<ccPolyline*>(trajectory);
+    ASSERT_NE(polyline, nullptr);
+    EXPECT_EQ(polyline->size(), 4u);
+    EXPECT_EQ(polyline->getMetaData(QStringLiteral("MultiViewRecon/Keyframes"))
+                      .toLongLong(),
+              2);
+    EXPECT_EQ(polyline->getChildrenNumber(), 1u);
+    auto* vertices = dynamic_cast<ccPointCloud*>(polyline->getChild(0));
+    ASSERT_NE(vertices, nullptr);
+    EXPECT_EQ(vertices->size(), 4u);
+    delete captured;
+}
+
+TEST(MultiViewReconDbExport, LoopMapSinglePassBuildsPassFolder) {
+    NiceMock<MainAppInterfaceMock> app;
+    ccHObject dbRoot(QStringLiteral("dbRoot"));
+    ccHObject* captured = nullptr;
+    ON_CALL(app, dbRootObject()).WillByDefault(Invoke([&]() {
+        return &dbRoot;
+    }));
+    ON_CALL(app, addToDB(_, _, _, _, _))
+            .WillByDefault(Invoke([&](ccHObject* obj, bool, bool, bool, bool) {
+                captured = obj;
+            }));
+
+    QPluginLoader loader(g_pluginPath);
+    auto* pluginObject = loader.instance();
+    ASSERT_NE(pluginObject, nullptr) << loader.errorString().toStdString();
+    auto* plugin = qobject_cast<ccStdPluginInterface*>(pluginObject);
+    ASSERT_NE(plugin, nullptr);
+    plugin->setMainAppInterface(&app);
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "showDialog",
+                                          Qt::DirectConnection));
+
+    MultiViewReconResult result = makeResult(QStringLiteral("loopmap"));
+    result.viewCount = 1;
+    result.denseWidth = 4;
+    result.denseHeight = 3;
+    result.loopStopStep = 1;
+    MultiViewReconLoopPass pass;
+    pass.step = 1;
+    pass.isStop = true;
+    pass.previewPoints = {-1.0f, -1.0f, 0.0f, 1.0f,  -1.0f, 0.0f,
+                          1.0f,  1.0f,  0.0f, -1.0f, 1.0f,  0.0f};
+    pass.previewColors = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
+    pass.previewCount = 4;
+    pass.camPoses16 = {1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 3, 0, 0, 0, 1};
+    pass.intrinsics = {4.0f, 3.0f, 2.0f, 1.5f};
+    result.loopPasses.append(pass);
+    ASSERT_TRUE(QMetaObject::invokeMethod(pluginObject, "onResultReady",
+                                          Qt::DirectConnection,
+                                          Q_ARG(MultiViewReconResult, result)));
+    ASSERT_NE(captured, nullptr);
+
+    ccHObject* passFolder = nullptr;
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPasses_"),
+                               &passFolder)
+                         .isEmpty());
+    ASSERT_NE(passFolder, nullptr);
+    EXPECT_EQ(passFolder->getChildrenNumber(), 1u)
+            << "A single decoded K_stop pass must still own pass entities for "
+               "the LoopMap Studio display/camera/filter controls";
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPassCloud_K1_"))
+                         .isEmpty());
+    EXPECT_FALSE(findChildName(captured,
+                               QStringLiteral("MultiViewReconPassCameras_K1_"))
+                         .isEmpty());
+    ccHObject* merged = nullptr;
+    findChildName(captured, QStringLiteral("MultiViewRecon_"), &merged);
+    ASSERT_NE(merged, nullptr);
+    EXPECT_FALSE(merged->isEnabled());
     delete captured;
 }
 

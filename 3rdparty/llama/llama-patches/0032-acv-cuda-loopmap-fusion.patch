@@ -1,0 +1,2194 @@
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -1451,6 +1451,9 @@
+ }
+ 
+ // Type traits for mapping ggml types to CUDA/cuBLAS types
++static bool loopmap_weight_name(const char * name);
++static bool loopmap_gemm_marked(const ggml_tensor * t);
++
+ template<ggml_type T>
+ struct batched_mul_mat_traits;
+ 
+@@ -1703,6 +1706,18 @@
+         // destination strides and corrupts SAM3 ViT QKV/MLP results.
+         GGML_ASSERT(dst->type == compute_type);
+         dst_ptr = (char *) dst->data;
++        // LoopMap fast profile: F16 GEMMs on LoopMap weights keep the
++        // default FP32 accumulation of the fast path (F16 tensor-core
++        // operands, FP32 accumulator, half output). Gate on the graph
++        // builder's owner marker: other tasks (VLX/DA3/shared multi-view
++        // graph) reuse the bb./agg./cam. weight names.
++        if (compute_type == GGML_TYPE_F16 &&
++            loopmap_gemm_marked(dst) &&
++            loopmap_weight_name(src0->name)) {
++            cu_compute_type = CUBLAS_COMPUTE_32F;
++            alpha = batched_mul_mat_traits<GGML_TYPE_F32>::get_alpha();
++            beta = batched_mul_mat_traits<GGML_TYPE_F32>::get_beta();
++        }
+     }
+ 
+     GGML_ASSERT(ne12 % ne02 == 0);
+@@ -4701,7 +4716,1645 @@
+ #endif
+ 
+ // try and fuse nodes and return the number of nodes to skip
++// loopmap: fused post-GEMM chains. The C++ graph builder emits ordinary
++// ggml ops (bias ADD, LayerScale MUL, residual ADD, NORM+MUL+ADD); this
++// pattern fusion turns them into one CUDA kernel per block half, matching
++// the fused Triton schedule upstream while keeping the FP32 math order.
++// All arms are controlled by LOOPMAP_NO_CUDA_LOOPMAP_FUSION for same-binary A/B.
++static __device__ __forceinline__ float loopmap_gelu_erf(float x) {
++    const float kSqrt2Inv = 0.70710678118654752440084436210484f;
++    return 0.5f * x * (1.0f + erff(x * kSqrt2Inv));
++}
++
++static bool loopmap_fusion_enabled() {
++    return !ggml_cuda_fusion_disabled() &&
++           getenv("LOOPMAP_NO_CUDA_LOOPMAP_FUSION") == nullptr;
++}
++
++// Match the explicit F32 cast node emitted for an F16 GEMM output (see
++// loopmap_graph.cpp lin(): F16 MUL_MAT -> reshape view -> CPY F32). Returns
++// the F16 tensor holding the GEMM buffer (a reshape/view of the MUL_MAT),
++// or nullptr when `raw` is not such a cast.
++static const ggml_tensor * loopmap_raw_gemm_f16(const ggml_tensor * raw) {
++    if (!raw || raw->op != GGML_OP_CPY || raw->type != GGML_TYPE_F32) return nullptr;
++    const ggml_tensor * src = raw->src[0];
++    if (!src || src->type != GGML_TYPE_F16) return nullptr;
++    if (!ggml_are_same_shape(raw, src)) return nullptr;
++    const ggml_tensor * base = src;
++    while (base->view_src) base = base->view_src;
++    if (base->op != GGML_OP_MUL_MAT || base->type != GGML_TYPE_F16) return nullptr;
++    return src;
++}
++
++// Match the bias ADD produced by lin(): one operand is a contiguous view chain
++// ending at a MUL_MAT output, the other is a {C,1,1,1} broadcast view whose
++// nb[1..3] are zero.
++// Restrict the LoopMap fusions to LoopMap graphs: every matched linear is
++// owned by a LoopMap weight tensor (encoder bb., aggregator agg./inter.,
++// camera head cam., token fusion fusion.).
++static bool loopmap_weight_name(const char * name) {
++    if (!name || !name[0]) return false;
++    return strncmp(name, "bb.", 3) == 0 || strncmp(name, "agg.", 4) == 0 ||
++           strncmp(name, "cam.", 4) == 0 || strncmp(name, "fusion.", 7) == 0;
++}
++
++// LoopMap graph builder marks every lin() MUL_MAT output with this name.
++// Other tasks with the same weight prefixes never carry it.
++static bool loopmap_gemm_marked(const ggml_tensor * t) {
++    return t && strncmp(t->name, "loopmap.mm", 10) == 0;
++}
++
++// Match the bias ADD produced by lin(): one operand is a contiguous view chain
++// ending at a MUL_MAT output, the other is the broadcast bias ({C,1,1,1}
++// reshape on the pinned ggml 0.27, or a zero-stride {C,T,B} view).
++static bool loopmap_match_bias_add(const ggml_tensor * node,
++                                   const ggml_tensor ** raw_out,
++                                   const ggml_tensor ** bias_out,
++                                   const ggml_tensor ** gemm_f16_out = nullptr,
++                                   bool * raw_f16_out = nullptr) {
++    if (!node || node->op != GGML_OP_ADD || node->type != GGML_TYPE_F32) return false;
++    const ggml_tensor * a = node->src[0];
++    const ggml_tensor * b = node->src[1];
++    if (!a || !b || a->type != GGML_TYPE_F32 || b->type != GGML_TYPE_F32) return false;
++    auto is_bias_op = [node](const ggml_tensor * t) {
++        if (ggml_are_same_shape(t, node) &&
++            t->nb[0] == (int64_t) sizeof(float) &&
++            t->nb[1] == 0 && t->nb[2] == 0 && t->nb[3] == 0) {
++            return true;
++        }
++        return ggml_is_contiguous(t) && t->ne[0] == node->ne[0] &&
++               ggml_nelements(t) == node->ne[0];
++    };
++    const bool ab = is_bias_op(a);
++    const bool bb = is_bias_op(b);
++    if (ab == bb) return false;
++    const ggml_tensor * bias = ab ? a : b;
++    const ggml_tensor * raw  = ab ? b : a;
++    if (!ggml_are_same_shape(raw, node) || !ggml_is_contiguous(raw)) return false;
++    const ggml_tensor * gf16 = loopmap_raw_gemm_f16(raw);
++    if (gemm_f16_out) *gemm_f16_out = gf16;
++    if (raw_f16_out) *raw_f16_out = gf16 != nullptr;
++    const ggml_tensor * base = gf16 ? gf16 : raw;
++    while (base->view_src) base = base->view_src;
++    if (base->op != GGML_OP_MUL_MAT) return false;
++    if (!loopmap_gemm_marked(base)) return false;
++    if (!loopmap_weight_name(base->src[0] ? base->src[0]->name : nullptr)) return false;
++    *raw_out  = raw;
++    *bias_out = bias;
++    return true;
++}
++
++static const ggml_tensor * loopmap_match_vec_operand(
++        const ggml_tensor * node, const ggml_tensor * x) {
++    if (!node || node->op != GGML_OP_MUL || node->type != GGML_TYPE_F32) return nullptr;
++    const ggml_tensor * a = node->src[0];
++    const ggml_tensor * b = node->src[1];
++    const ggml_tensor * other = a == x ? b : (b == x ? a : nullptr);
++    if (!other || other->type != GGML_TYPE_F32) return nullptr;
++    if (!ggml_is_contiguous(other) || other->ne[0] != node->ne[0] ||
++        ggml_nelements(other) != node->ne[0]) return nullptr;
++    return other;
++}
++
++static bool loopmap_match_add_pair(const ggml_tensor * node,
++                                   const ggml_tensor * x,
++                                   const ggml_tensor *& other) {
++    if (!node || node->op != GGML_OP_ADD || node->type != GGML_TYPE_F32) return false;
++    const ggml_tensor * a = node->src[0];
++    const ggml_tensor * b = node->src[1];
++    if (a == x) { other = b; return b && b->type == GGML_TYPE_F32 && ggml_is_contiguous(b); }
++    if (b == x) { other = a; return a && a->type == GGML_TYPE_F32 && ggml_is_contiguous(a); }
++    return false;
++}
++
++template <int block_size, bool do_norm, bool norm_f16, bool raw_f16>
++static __global__ void loopmap_chain_kernel(
++        const void * __restrict__ gemm_v,
++        const float * __restrict__ bias,
++        const float * __restrict__ gamma,
++        const float * __restrict__ residual,
++        const float * __restrict__ nw,
++        const float * __restrict__ nb,
++        float * __restrict__ res_out,
++        void * __restrict__ norm_out_v,
++        const int64_t ncols,
++        const float eps) {
++    const int64_t row = blockIdx.x;
++    const int64_t off = row * ncols;
++    const int tid = threadIdx.x;
++    extern __shared__ float2 s_sum2[];
++
++    float2 mean_var = make_float2(0.0f, 0.0f);
++    for (int64_t col = tid; col < ncols; col += block_size) {
++        // Keep the exact rounding boundaries of the unfused ops (bias ADD,
++        // LayerScale MUL, residual ADD): __fmul_rn/__fadd_rn block FMA
++        // contraction across the fused math.
++        const float g = raw_f16
++            ? __half2float(((const half *) gemm_v)[off + col])
++            : ((const float *) gemm_v)[off + col];
++        const float gb  = __fadd_rn(g, bias[col]);
++        const float sc  = __fmul_rn(gb, gamma[col]);
++        const float res = __fadd_rn(residual[off + col], sc);
++        res_out[off + col] = res;
++        if constexpr (do_norm) {
++            mean_var.x += res;
++            mean_var.y += res * res;
++        }
++    }
++    if constexpr (do_norm) {
++        mean_var = block_reduce<block_reduce_method::SUM, block_size>(mean_var, s_sum2);
++        const float mean = mean_var.x / ncols;
++        const float var = mean_var.y / ncols - mean * mean;
++        const float inv_std = rsqrtf(var + eps);
++        // For F16 norm output the destination may alias a F32 input buffer;
++        // all reads in the first loop must finish before any F16 write.
++        if constexpr (norm_f16) __syncthreads();
++        for (int64_t col = tid; col < ncols; col += block_size) {
++            // Same expression shape as norm.cu's norm_f32 so the compiler
++            // emits the same multiply-add ordering.
++            float v = __fmul_rn(__fsub_rn(res_out[off + col], mean), inv_std);
++            v = __fmul_rn(v, nw[col]);
++            v = __fadd_rn(v, nb[col]);
++            if constexpr (norm_f16) {
++                ((half *) norm_out_v)[off + col] = __float2half_rn(v);
++            } else {
++                ((float *) norm_out_v)[off + col] = v;
++            }
++        }
++    }
++}
++
++template <int block_size>
++static void loopmap_launch_chain(const void * gemm, const float * bias,
++                                 const float * gamma, const float * residual,
++                                 const float * nw, const float * nb,
++                                 float * res_out, void * norm_out,
++                                 int64_t nrows, int64_t ncols, float eps,
++                                 bool do_norm, bool norm_f16, bool raw_f16,
++                                 cudaStream_t stream) {
++    if (do_norm) {
++        if (norm_f16) {
++            if (raw_f16) {
++                loopmap_chain_kernel<block_size, true, true, true>
++                    <<<(unsigned) nrows, block_size, 32 * sizeof(float2), stream>>>(
++                        gemm, bias, gamma, residual, nw, nb, res_out, norm_out, ncols, eps);
++            } else {
++                loopmap_chain_kernel<block_size, true, true, false>
++                    <<<(unsigned) nrows, block_size, 32 * sizeof(float2), stream>>>(
++                        gemm, bias, gamma, residual, nw, nb, res_out, norm_out, ncols, eps);
++            }
++        } else {
++            if (raw_f16) {
++                loopmap_chain_kernel<block_size, true, false, true>
++                    <<<(unsigned) nrows, block_size, 32 * sizeof(float2), stream>>>(
++                        gemm, bias, gamma, residual, nw, nb, res_out, norm_out, ncols, eps);
++            } else {
++                loopmap_chain_kernel<block_size, true, false, false>
++                    <<<(unsigned) nrows, block_size, 32 * sizeof(float2), stream>>>(
++                        gemm, bias, gamma, residual, nw, nb, res_out, norm_out, ncols, eps);
++            }
++        }
++    } else {
++        if (raw_f16) {
++            loopmap_chain_kernel<block_size, false, false, true>
++                <<<(unsigned) nrows, block_size, 0, stream>>>(
++                    gemm, bias, gamma, residual, nullptr, nullptr, res_out, nullptr, ncols, eps);
++        } else {
++            loopmap_chain_kernel<block_size, false, false, false>
++                <<<(unsigned) nrows, block_size, 0, stream>>>(
++                    gemm, bias, gamma, residual, nullptr, nullptr, res_out, nullptr, ncols, eps);
++        }
++    }
++}
++
++static void loopmap_launch_chain_dispatch(
++        const void * gemm, const float * bias, const float * gamma,
++        const float * residual, const float * nw, const float * nb,
++        float * res_out, void * norm_out, int64_t nrows, int64_t ncols,
++        float eps, bool do_norm, bool norm_f16, bool raw_f16, cudaStream_t stream) {
++    // Match norm_t_cuda's launch shape in the pinned ggml: 32 threads for
++    // rows narrower than 1024, 1024 otherwise. The reduction order then
++    // matches NORM -> MUL -> ADD exactly.
++    if (ncols < 1024) {
++        loopmap_launch_chain<32>(gemm, bias, gamma, residual, nw, nb, res_out, norm_out, nrows, ncols, eps, do_norm, norm_f16, raw_f16, stream);
++    } else {
++        loopmap_launch_chain<1024>(gemm, bias, gamma, residual, nw, nb, res_out, norm_out, nrows, ncols, eps, do_norm, norm_f16, raw_f16, stream);
++    }
++}
++
++template <bool f16_out, bool raw_f16>
++static __global__ void loopmap_bias_gelu_f32(
++        const void * __restrict__ gemm_v, const float * __restrict__ bias,
++        void * __restrict__ out_v, const int64_t total, const int64_t ncols) {
++    for (int64_t idx = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
++         idx < total; idx += (int64_t) gridDim.x * blockDim.x) {
++        const float g = raw_f16
++            ? __half2float(((const half *) gemm_v)[idx])
++            : ((const float *) gemm_v)[idx];
++        const float v = loopmap_gelu_erf(__fadd_rn(g, bias[idx % ncols]));
++        if constexpr (f16_out) {
++            ((half *) out_v)[idx] = __float2half_rn(v);
++        } else {
++            ((float *) out_v)[idx] = v;
++        }
++    }
++}
++
++// Vectorized FC1 bias+GELU for the F16-output / raw-F16 default path:
++// two adjacent elements per thread (half2 load, float2 bias, half2 store).
++// Grid is (ceil(ncols / 512), nrows), so there is no per-element modulo and
++// every lane accesses contiguous addresses.
++static __global__ void loopmap_bias_gelu_f16_vec2(
++        const __half * __restrict__ gemm,
++        const float * __restrict__ bias,
++        __half * __restrict__ out,
++        const int ncols) {
++    const int col2 = ((int) blockIdx.x * blockDim.x + (int) threadIdx.x) * 2;
++    if (col2 >= ncols) return;
++    const int64_t idx = (int64_t) blockIdx.y * ncols + col2;
++    const float2 g = __half22float2(*reinterpret_cast<const __half2 *>(gemm + idx));
++    const float2 b = *reinterpret_cast<const float2 *>(bias + col2);
++    const float v0 = loopmap_gelu_erf(__fadd_rn(g.x, b.x));
++    const float v1 = loopmap_gelu_erf(__fadd_rn(g.y, b.y));
++    *reinterpret_cast<__half2 *>(out + idx) = __floats2half2_rn(v0, v1);
++}
++
++static void loopmap_launch_bias_gelu(
++        const void * gemm, const float * bias, void * out, int64_t total,
++        int64_t ncols, bool f16_out, bool raw_f16, cudaStream_t stream) {
++    if (f16_out && raw_f16 && ncols > 0 && (ncols & 1) == 0 &&
++        total % ncols == 0 && total / ncols <= 65535 &&
++        getenv("LOOPMAP_NO_GELU_VEC2") == nullptr) {
++        const int64_t nrows = total / ncols;
++        const dim3 grid((unsigned) ((ncols + 511) / 512), (unsigned) nrows);
++        loopmap_bias_gelu_f16_vec2<<<grid, 256, 0, stream>>>(
++            (const __half *) gemm, bias, (__half *) out, (int) ncols);
++        return;
++    }
++    const int64_t nthreads = 256;
++    const int64_t nblocks = std::min<int64_t>((total + nthreads - 1) / nthreads, 65535);
++    if (f16_out) {
++        if (raw_f16) {
++            loopmap_bias_gelu_f32<true, true><<<(unsigned) nblocks, (unsigned) nthreads, 0, stream>>>(
++                gemm, bias, out, total, ncols);
++        } else {
++            loopmap_bias_gelu_f32<true, false><<<(unsigned) nblocks, (unsigned) nthreads, 0, stream>>>(
++                gemm, bias, out, total, ncols);
++        }
++    } else {
++        if (raw_f16) {
++            loopmap_bias_gelu_f32<false, true><<<(unsigned) nblocks, (unsigned) nthreads, 0, stream>>>(
++                gemm, bias, out, total, ncols);
++        } else {
++            loopmap_bias_gelu_f32<false, false><<<(unsigned) nblocks, (unsigned) nthreads, 0, stream>>>(
++                gemm, bias, out, total, ncols);
++        }
++    }
++}
++
++static bool loopmap_tensor_overlap(const ggml_tensor * a, const ggml_tensor * b) {
++    if (!a || !b || !a->data || !b->data) return false;
++    const uintptr_t as = (uintptr_t) a->data;
++    const uintptr_t ae = as + ggml_nbytes(a);
++    const uintptr_t bs = (uintptr_t) b->data;
++    const uintptr_t be = bs + ggml_nbytes(b);
++    return as < be && bs < ae;
++}
++
++static bool loopmap_outputs_safe(const ggml_cgraph * cgraph, int start, int count,
++                                 const int * outs, int nout,
++                                 const ggml_tensor * safe_raw,
++                                 bool allow_exact_inplace) {
++    auto is_inside = [&](const ggml_tensor * t) {
++        for (int k = 0; k < count; ++k) {
++            if (cgraph->nodes[start + k] == t) return true;
++        }
++        return false;
++    };
++    for (int i = 0; i < nout; ++i) {
++        const ggml_tensor * dst = cgraph->nodes[outs[i]];
++        for (int j = i + 1; j < nout; ++j) {
++            if (loopmap_tensor_overlap(dst, cgraph->nodes[outs[j]])) return false;
++        }
++        for (int j = 0; j < count; ++j) {
++            const ggml_tensor * node = cgraph->nodes[start + j];
++            for (int s = 0; s < GGML_MAX_SRC; ++s) {
++                const ggml_tensor * src = node->src[s];
++                if (!src || src->op == GGML_OP_NONE || is_inside(src)) continue;
++                if (!loopmap_tensor_overlap(dst, src)) continue;
++                // The chain/GELU kernels are per-element read-before-write, so
++                // an exact in-place alias with a full-size input (raw GEMM output
++                // or residual) is safe. QKV has a different output layout and
++                // disables this fast path.
++                if (allow_exact_inplace && dst->data == src->data &&
++                    ggml_are_same_shape(dst, src) &&
++                    (ggml_nbytes(dst) == ggml_nbytes(src) ||
++                     (dst->type == GGML_TYPE_F16 && src->type == GGML_TYPE_F32 &&
++                      ggml_nelements(dst) == ggml_nelements(src)))) {
++                    continue;
++                }
++                if (safe_raw && src == safe_raw && dst->data == safe_raw->data &&
++                    ggml_nbytes(dst) == ggml_nbytes(safe_raw)) {
++                    continue;
++                }
++                if (getenv("LOOPMAP_DEBUG_FUSION")) {
++                    fprintf(stderr, "[outsafe] dstidx=%d dst=%p n=%zu srcidx=%d src=%p n=%zu op=%s srcname=%s safe=%p\n",
++                            outs[i], dst->data, (size_t) ggml_nbytes(dst), start + j, src->data, (size_t) ggml_nbytes(src),
++                            ggml_op_name(src->op), src->name, (const void *) safe_raw);
++                }
++                return false;
++            }
++        }
++    }
++    return true;
++}
++
++// Same elision rules as ggml_can_fuse_subgraph_ext, but view-only intermediate
++// nodes (RESHAPE etc.) do not need GGML_TENSOR_FLAG_COMPUTE: the graph
++// executor skips them as no-ops anyway, and LoopMap's residual chain has a
++// RESHAPE between fc2 residual ADD and the next block's LayerNorm.
++static bool loopmap_can_fuse(const ggml_cgraph * cgraph, int start, int count,
++                             std::initializer_list<int> outputs,
++                             const ggml_tensor * safe_raw = nullptr,
++                             bool allow_exact_inplace = false,
++                             bool allow_view_external_uses = false) {
++    if (start < 0 || start + count > cgraph->n_nodes) return false;
++    int outs[4];
++    int nout = 0;
++    for (int o : outputs) {
++        if (nout >= 4) return false;
++        outs[nout++] = o;
++    }
++    const auto is_view_op = [](enum ggml_op op) {
++        return op == GGML_OP_RESHAPE || op == GGML_OP_VIEW ||
++               op == GGML_OP_PERMUTE || op == GGML_OP_TRANSPOSE;
++    };
++    for (int k = 0; k < count; ++k) {
++        const int idx = start + k;
++        const ggml_tensor * node = cgraph->nodes[idx];
++        bool is_output = false;
++        for (int o = 0; o < nout; ++o) is_output = is_output || outs[o] == idx;
++        if (is_output) continue;
++        if (!is_view_op(node->op) && (node->flags & GGML_TENSOR_FLAG_OUTPUT)) {
++            if (getenv("LOOPMAP_DEBUG_FUSION")) fprintf(stderr, "[canfuse] output flag k=%d\n", k);
++            return false;
++        }
++        int subgraph_uses = 0;
++        for (int j = k + 1; j < count; ++j) {
++            const ggml_tensor * other = cgraph->nodes[start + j];
++            for (int s = 0; s < GGML_MAX_SRC; ++s) {
++                if (other->src[s] == node) subgraph_uses++;
++            }
++        }
++        bool view_hits_output = false;
++        if (allow_view_external_uses && is_view_op(node->op)) {
++            const ggml_tensor * vs = node->view_src;
++            while (vs) {
++                for (int o = 0; o < nout; ++o) {
++                    if (cgraph->nodes[outs[o]] == vs) view_hits_output = true;
++                }
++                vs = vs->view_src;
++            }
++        }
++        if (!view_hits_output && subgraph_uses != ggml_node_get_use_count(cgraph, idx)) {
++            // CPY nodes self-reference via src[1] = result; the graph's use
++            // counter includes that self edge, the in-subgraph count above
++            // only scans later nodes.
++            int self_uses = 0;
++            for (int s = 0; s < GGML_MAX_SRC; ++s) {
++                if (node->src[s] == node) self_uses++;
++            }
++            if (subgraph_uses + self_uses == ggml_node_get_use_count(cgraph, idx)) {
++                continue;
++            }
++            if (getenv("LOOPMAP_DEBUG_FUSION")) fprintf(stderr, "[canfuse] uses k=%d op=%s in=%d total=%d\n", k, ggml_op_name(node->op), subgraph_uses, ggml_node_get_use_count(cgraph, idx));
++            return false;
++        }
++        const ggml_tensor * vs = node->view_src;
++        while (vs) {
++            bool inside = false;
++            for (int j = 0; j < count; ++j) inside = inside || cgraph->nodes[start + j] == vs;
++            ggml_tensor * unused_vs = const_cast<ggml_tensor *>(vs);
++            (void) inside;
++            (void) unused_vs;
++            vs = vs->view_src;
++        }
++    }
++    const bool ok = loopmap_outputs_safe(cgraph, start, count, outs, nout, safe_raw, allow_exact_inplace);
++    if (!ok && getenv("LOOPMAP_DEBUG_FUSION")) fprintf(stderr, "[canfuse] outputs_safe failed start=%d count=%d\n", start, count);
++    return ok;
++}
++
++template <int block_size, bool has_rope>
++static __global__ void loopmap_qkv_norm_rope_kernel(
++        const float * __restrict__ qkv, const float * __restrict__ bias,
++        const float * __restrict__ qn_w, const float * __restrict__ qn_b,
++        const float * __restrict__ kn_w, const float * __restrict__ kn_b,
++        const int32_t * __restrict__ rope_pos,
++        const float * __restrict__ rope_ff,
++        float * __restrict__ q_out, float * __restrict__ k_out,
++        float * __restrict__ v_full,
++        const int T, const int B, const int C, const int nh, const int dh,
++        const int n_dims, const int sect0, const int sect1,
++        const float theta_scale, const float freq_scale,
++        const float ext_factor, const float attn_factor, const float eps) {
++    const int nh_total = T * B * nh;
++    const int64_t tok_head = blockIdx.x;
++    if (tok_head >= nh_total) return;
++    const int h = (int) (tok_head % nh);
++    const int64_t tokb = tok_head / nh;
++    const int t = (int) (tokb % T);
++    const int b = (int) (tokb / T);
++    const int64_t row = (int64_t) b * T + t;
++    const int tid = threadIdx.x;
++    const float * base = qkv + row * 3 * C;
++    float * vout = v_full ? v_full + row * 3 * C : nullptr;
++
++    extern __shared__ unsigned char smem[];
++    float2 * s_sum2 = reinterpret_cast<float2 *>(smem);
++    float * s_tmp = reinterpret_cast<float *>(smem + 32 * sizeof(float2));
++
++    const int dh_half = dh / 2;
++    const int64_t out_base = (int64_t) tokb * nh * dh + (int64_t) h * dh;
++
++    // Q: bias + per-head LayerNorm (+ optional 2-D VISION rope)
++    {
++        const float * qin = base + (int64_t) h * dh;
++        const float * bq  = bias ? bias + (int64_t) h * dh : nullptr;
++        float2 mv = make_float2(0.0f, 0.0f);
++        for (int d = tid; d < dh; d += block_size) {
++            const float xi = bq ? __fadd_rn(qin[d], bq[d]) : qin[d];
++            s_tmp[d] = xi;
++            mv.x += xi;
++            mv.y += xi * xi;
++        }
++        mv = block_reduce<block_reduce_method::SUM, block_size>(mv, s_sum2);
++        const float mean = mv.x / dh;
++        const float var = mv.y / dh - mean * mean;
++        const float inv_std = rsqrtf(var + eps);
++        for (int d = tid; d < dh; d += block_size) {
++            float v = (s_tmp[d] - mean) * inv_std;
++            v *= qn_w[d];
++            v += qn_b[d];
++            s_tmp[d] = v;
++        }
++        __syncthreads();
++        if constexpr (has_rope) {
++            if (tid < dh_half) {
++                const int p = tid;
++                const int sect_dims = sect0 + sect1;
++                const int sec_w = sect1 + sect0;
++                const int sector = p % sect_dims;
++                float theta_base = 0.0f;
++                if (sector < sect0) {
++                    theta_base = (float) rope_pos[t] * powf(theta_scale, (float) sector);
++                } else if (sector < sec_w) {
++                    theta_base = (float) rope_pos[t + T] * powf(theta_scale, (float) (sector - sect0));
++                }
++                const float freq_factor = rope_ff ? rope_ff[p] : 1.0f;
++                const float theta_extrap = theta_base / freq_factor;
++                const float theta_interp = freq_scale * theta_extrap;
++                const float theta = theta_interp;
++                const float ct = cosf(theta) * attn_factor;
++                const float st = sinf(theta) * attn_factor;
++                const float x0 = s_tmp[p];
++                const float x1 = s_tmp[p + n_dims];
++                q_out[out_base + p] = x0 * ct - x1 * st;
++                q_out[out_base + p + n_dims] = x0 * st + x1 * ct;
++            }
++        } else {
++            for (int d = tid; d < dh; d += block_size) {
++                q_out[out_base + d] = s_tmp[d];
++            }
++        }
++        __syncthreads();
++    }
++
++    // K: same as Q with the K bias / norm parameters
++    {
++        const float * kin = base + C + (int64_t) h * dh;
++        const float * bk  = bias ? bias + C + (int64_t) h * dh : nullptr;
++        float2 mv = make_float2(0.0f, 0.0f);
++        for (int d = tid; d < dh; d += block_size) {
++            const float xi = bk ? __fadd_rn(kin[d], bk[d]) : kin[d];
++            s_tmp[d] = xi;
++            mv.x += xi;
++            mv.y += xi * xi;
++        }
++        mv = block_reduce<block_reduce_method::SUM, block_size>(mv, s_sum2);
++        const float mean = mv.x / dh;
++        const float var = mv.y / dh - mean * mean;
++        const float inv_std = rsqrtf(var + eps);
++        for (int d = tid; d < dh; d += block_size) {
++            float v = (s_tmp[d] - mean) * inv_std;
++            v *= kn_w[d];
++            v += kn_b[d];
++            s_tmp[d] = v;
++        }
++        __syncthreads();
++        if constexpr (has_rope) {
++            if (tid < dh_half) {
++                const int p = tid;
++                const int sect_dims = sect0 + sect1;
++                const int sec_w = sect1 + sect0;
++                const int sector = p % sect_dims;
++                float theta_base = 0.0f;
++                if (sector < sect0) {
++                    theta_base = (float) rope_pos[t] * powf(theta_scale, (float) sector);
++                } else if (sector < sec_w) {
++                    theta_base = (float) rope_pos[t + T] * powf(theta_scale, (float) (sector - sect0));
++                }
++                const float freq_factor = rope_ff ? rope_ff[p] : 1.0f;
++                const float theta_extrap = theta_base / freq_factor;
++                const float theta_interp = freq_scale * theta_extrap;
++                const float theta = theta_interp;
++                const float ct = cosf(theta) * attn_factor;
++                const float st = sinf(theta) * attn_factor;
++                const float x0 = s_tmp[p];
++                const float x1 = s_tmp[p + n_dims];
++                k_out[out_base + p] = x0 * ct - x1 * st;
++                k_out[out_base + p + n_dims] = x0 * st + x1 * ct;
++            }
++        } else {
++            for (int d = tid; d < dh; d += block_size) {
++                k_out[out_base + d] = s_tmp[d];
++            }
++        }
++        __syncthreads();
++    }
++
++    // V: only needed when the kernel itself performs the qkv bias add
++    if (v_full != nullptr) {
++        const float * vin = base + 2 * C + (int64_t) h * dh;
++        const float * bv  = bias + 2 * C + (int64_t) h * dh;
++        float * vo = vout + 2 * C + (int64_t) h * dh;
++        for (int d = tid; d < dh; d += block_size) {
++            vo[d] = __fadd_rn(vin[d], bv[d]);
++        }
++    }
++}
++
++template <int block_size>
++static void loopmap_launch_qkv(
++        const ggml_tensor * rope,
++        const float * qkv, const float * bias,
++        const float * qn_w, const float * qn_b,
++        const float * kn_w, const float * kn_b,
++        float * q_out, float * k_out, float * v_full,
++        int T, int B, int C, int nh, int dh, float eps,
++        cudaStream_t stream) {
++    const int nblocks = T * B * nh;
++    const size_t shmem = 32 * sizeof(float2) + (size_t) dh * sizeof(float);
++    if (rope == nullptr) {
++        loopmap_qkv_norm_rope_kernel<block_size, false>
++            <<<(unsigned) nblocks, block_size, shmem, stream>>>(
++                qkv, bias, qn_w, qn_b, kn_w, kn_b, nullptr, nullptr,
++                q_out, k_out, v_full, T, B, C, nh, dh, dh / 2, 0, 0,
++                1.0f, 1.0f, 0.0f, 1.0f, eps);
++        return;
++    }
++    const int32_t * op = (const int32_t *) rope->op_params;
++    const int n_dims = op[1];
++    int sections[4] = {0, 0, 0, 0};
++    memcpy(sections, (const int32_t *) rope->op_params + 11, sizeof(int) * 4);
++    float freq_base, freq_scale, ext_factor, attn_factor;
++    memcpy(&freq_base,  (const int32_t *) rope->op_params + 5, sizeof(float));
++    memcpy(&freq_scale, (const int32_t *) rope->op_params + 6, sizeof(float));
++    memcpy(&ext_factor, (const int32_t *) rope->op_params + 7, sizeof(float));
++    memcpy(&attn_factor,(const int32_t *) rope->op_params + 8, sizeof(float));
++    const float theta_scale = powf(freq_base, -2.0f / (float) n_dims);
++    const int32_t * pos = (const int32_t *) rope->src[1]->data;
++    const float * ff = rope->src[2] ? (const float *) rope->src[2]->data : nullptr;
++    loopmap_qkv_norm_rope_kernel<block_size, true>
++        <<<(unsigned) nblocks, block_size, shmem, stream>>>(
++            qkv, bias, qn_w, qn_b, kn_w, kn_b, pos, ff,
++            q_out, k_out, v_full, T, B, C, nh, dh, n_dims,
++            sections[0], sections[1], theta_scale, freq_scale,
++            ext_factor, attn_factor, eps);
++}
++
++// Grouped QKV normalize+rope kernel: one 256-thread block processes up to
++// (256 / group_threads) tokens; each token group loops over all heads. The
++// rope cos/sin table is computed once per token (not per head), and per-head
++// LayerNorm reductions stay in warp shuffles (one/two warps per group), which
++// matches the unfused norm_f32 reduction order bit-for-bit.
++template <int group_threads, bool has_rope, bool kv_f16, bool raw_f16>
++static __global__ void loopmap_qkv_group_kernel(
++        const void * __restrict__ qkv_raw,
++        const float * __restrict__ bias,
++        const float * __restrict__ qn_w, const float * __restrict__ qn_b,
++        const float * __restrict__ kn_w, const float * __restrict__ kn_b,
++        const int32_t * __restrict__ rope_pos,
++        const float * __restrict__ rope_ff,
++        float * __restrict__ q_out, void * __restrict__ k_out,
++        void * __restrict__ v_out,
++        const int T, const int B, const int C, const int nh, const int dh,
++        const int n_dims, const int sect0, const int sect1,
++        const float theta_scale, const float freq_scale,
++        const float ext_factor, const float attn_factor, const float eps) {
++    constexpr int groups = 256 / group_threads;
++    constexpr int nwarps = group_threads / 32;
++    const int group = threadIdx.x / group_threads;
++    const int gtid  = threadIdx.x % group_threads;
++    const int lane  = threadIdx.x & 31;
++    const int warp_in_group = gtid / 32;
++    const int64_t total = (int64_t) T * B;
++    const int64_t token_idx = (int64_t) blockIdx.x * groups + group;
++    const bool valid = token_idx < total;
++    const int t = valid ? (int) (token_idx % T) : 0;
++    const int64_t base_off = token_idx * 3 * C;
++    const int64_t out_base_tok = token_idx * nh * dh;
++
++    // The GEMM output is stored as F16 when the raw-F16 linear path is active;
++    // expanding to F32 and adding the bias matches the unfused ADD bit-for-bit.
++    auto load_qkv = [&](int64_t col) -> float {
++        const int64_t off = base_off + col;
++        const float g = raw_f16
++            ? __half2float(reinterpret_cast<const __half *>(qkv_raw)[off])
++            : reinterpret_cast<const float *>(qkv_raw)[off];
++        return bias ? __fadd_rn(g, bias[col]) : g;
++    };
++
++    extern __shared__ unsigned char smem[];
++    float * s_val = reinterpret_cast<float *>(smem);
++    float * s_cos = s_val + (size_t) groups * dh;
++    float * s_sin = s_cos + (size_t) groups * (dh / 2);
++    float * s_red = s_sin + (size_t) groups * (dh / 2);
++    const int half_dh = dh / 2;
++    const int s_off = group * half_dh;
++
++    if constexpr (has_rope) {
++        if (valid && gtid < half_dh) {
++            const int p = gtid;
++            const int sect_dims = sect0 + sect1;
++            const int sec_w = sect1 + sect0;
++            const int sector = p % sect_dims;
++            float theta_base = 0.0f;
++            if (sector < sect0) {
++                theta_base = (float) rope_pos[t] * powf(theta_scale, (float) sector);
++            } else if (sector < sec_w) {
++                theta_base = (float) rope_pos[t + T] * powf(theta_scale, (float) (sector - sect0));
++            }
++            const float freq_factor = rope_ff ? rope_ff[p] : 1.0f;
++            const float theta_extrap = theta_base / freq_factor;
++            const float theta = freq_scale * theta_extrap;
++            s_cos[s_off + p] = cosf(theta) * attn_factor;
++            s_sin[s_off + p] = sinf(theta) * attn_factor;
++        }
++        __syncthreads();
++    }
++
++    auto reduce2 = [&](float & sx, float & sy) {
++        sx = warp_reduce_sum(sx);
++        sy = warp_reduce_sum(sy);
++        if constexpr (nwarps > 1) {
++            if (lane == 0) {
++                float * r = s_red + ((size_t) group * nwarps + warp_in_group) * 2;
++                r[0] = sx;
++                r[1] = sy;
++            }
++            __syncthreads();
++            float fx = 0.0f, fy = 0.0f;
++#pragma unroll
++            for (int w = 0; w < nwarps; ++w) {
++                fx += s_red[((size_t) group * nwarps + w) * 2 + 0];
++                fy += s_red[((size_t) group * nwarps + w) * 2 + 1];
++            }
++            sx = fx;
++            sy = fy;
++            // Keep s_red stable until every warp of every group has read it;
++            // the next head/norm iteration overwrites the same slots.
++            __syncthreads();
++        }
++    };
++
++    for (int h = 0; h < nh; ++h) {
++        const int64_t out_base = out_base_tok + (int64_t) h * dh;
++        // Q
++        {
++            const float x = (valid && gtid < dh) ? load_qkv((int64_t) h * dh + gtid) : 0.0f;
++            float sx = x;
++            float sy = x * x;
++            reduce2(sx, sy);
++            if (valid && gtid < dh) {
++                const float mean = sx / dh;
++                const float var = sy / dh - mean * mean;
++                const float inv_std = rsqrtf(var + eps);
++                float v = (x - mean) * inv_std;
++                v *= qn_w[gtid];
++                v += qn_b[gtid];
++                if constexpr (has_rope) {
++                    s_val[(size_t) group * dh + gtid] = v;
++                } else {
++                    q_out[out_base + gtid] = v;
++                }
++            }
++            if constexpr (has_rope) {
++                __syncthreads();
++                if (valid && gtid < half_dh) {
++                    const float x0 = s_val[(size_t) group * dh + gtid];
++                    const float x1 = s_val[(size_t) group * dh + gtid + half_dh];
++                    const float ct = s_cos[s_off + gtid];
++                    const float st = s_sin[s_off + gtid];
++                    // Match the unfused rope kernel's FFMA contraction:
++                    // fma(ct, x0, -(st*x1)) and fma(st, x0, ct*x1).
++                    q_out[out_base + gtid] =
++                        __fmaf_rn(ct, x0, -__fmul_rn(st, x1));
++                    q_out[out_base + gtid + half_dh] =
++                        __fmaf_rn(st, x0, __fmul_rn(ct, x1));
++                }
++                __syncthreads();
++            }
++        }
++        // K
++        {
++            const float x = (valid && gtid < dh) ? load_qkv(C + (int64_t) h * dh + gtid) : 0.0f;
++            float sx = x;
++            float sy = x * x;
++            reduce2(sx, sy);
++            if (valid && gtid < dh) {
++                const float mean = sx / dh;
++                const float var = sy / dh - mean * mean;
++                const float inv_std = rsqrtf(var + eps);
++                float v = (x - mean) * inv_std;
++                v *= kn_w[gtid];
++                v += kn_b[gtid];
++                if constexpr (has_rope) {
++                    s_val[(size_t) group * dh + gtid] = v;
++                } else if constexpr (kv_f16) {
++                    reinterpret_cast<__half *>(k_out)[out_base + gtid] = __float2half_rn(v);
++                } else {
++                    reinterpret_cast<float *>(k_out)[out_base + gtid] = v;
++                }
++            }
++            if constexpr (has_rope) {
++                __syncthreads();
++                if (valid && gtid < half_dh) {
++                    const float x0 = s_val[(size_t) group * dh + gtid];
++                    const float x1 = s_val[(size_t) group * dh + gtid + half_dh];
++                    const float ct = s_cos[s_off + gtid];
++                    const float st = s_sin[s_off + gtid];
++                    const float y0 = __fmaf_rn(ct, x0, -__fmul_rn(st, x1));
++                    const float y1 = __fmaf_rn(st, x0, __fmul_rn(ct, x1));
++                    if constexpr (kv_f16) {
++                        __half * kh = reinterpret_cast<__half *>(k_out);
++                        kh[out_base + gtid] = __float2half_rn(y0);
++                        kh[out_base + gtid + half_dh] = __float2half_rn(y1);
++                    } else {
++                        float * kf = reinterpret_cast<float *>(k_out);
++                        kf[out_base + gtid] = y0;
++                        kf[out_base + gtid + half_dh] = y1;
++                    }
++                }
++                __syncthreads();
++            }
++        }
++        if constexpr (kv_f16) {
++            if (valid && gtid < dh) {
++                const float vv = load_qkv(2 * C + (int64_t) h * dh + gtid);
++                reinterpret_cast<__half *>(v_out)[out_base + gtid] = __float2half_rn(vv);
++            }
++        }
++    }
++}
++
++template <int group_threads, bool kv_f16, bool raw_f16>
++static void loopmap_launch_qkv_group(
++        const ggml_tensor * rope,
++        const void * qkv, const float * bias,
++        const float * qn_w, const float * qn_b,
++        const float * kn_w, const float * kn_b,
++        float * q_out, void * k_out, void * v_out,
++        int T, int B, int C, int nh, int dh, float eps,
++        cudaStream_t stream) {
++    constexpr int groups = 256 / group_threads;
++    constexpr int nwarps = group_threads / 32;
++    const int nblocks = (T * B + groups - 1) / groups;
++    const size_t shmem = sizeof(float) * (
++        (size_t) groups * dh + (size_t) groups * dh +
++        (size_t) groups * nwarps * 2);
++    if (rope == nullptr) {
++        loopmap_qkv_group_kernel<group_threads, false, kv_f16, raw_f16>
++            <<<(unsigned) nblocks, 256, shmem, stream>>>(
++                qkv, bias, qn_w, qn_b, kn_w, kn_b, nullptr, nullptr,
++                q_out, k_out, v_out, T, B, C, nh, dh, dh / 2, 0, 0,
++                1.0f, 1.0f, 0.0f, 1.0f, eps);
++        return;
++    }
++    const int32_t * op = (const int32_t *) rope->op_params;
++    const int n_dims = op[1];
++    int sections[4] = {0, 0, 0, 0};
++    memcpy(sections, (const int32_t *) rope->op_params + 11, sizeof(int) * 4);
++    float freq_base, freq_scale, ext_factor, attn_factor;
++    memcpy(&freq_base,  (const int32_t *) rope->op_params + 5, sizeof(float));
++    memcpy(&freq_scale, (const int32_t *) rope->op_params + 6, sizeof(float));
++    memcpy(&ext_factor, (const int32_t *) rope->op_params + 7, sizeof(float));
++    memcpy(&attn_factor,(const int32_t *) rope->op_params + 8, sizeof(float));
++    const float theta_scale = powf(freq_base, -2.0f / (float) n_dims);
++    const int32_t * pos = (const int32_t *) rope->src[1]->data;
++    const float * ff = rope->src[2] ? (const float *) rope->src[2]->data : nullptr;
++    loopmap_qkv_group_kernel<group_threads, true, kv_f16, raw_f16>
++        <<<(unsigned) nblocks, 256, shmem, stream>>>(
++            qkv, bias, qn_w, qn_b, kn_w, kn_b, pos, ff,
++            q_out, k_out, v_out, T, B, C, nh, dh, n_dims,
++            sections[0], sections[1], theta_scale, freq_scale,
++            ext_factor, attn_factor, eps);
++}
++
++// Warp-per-token QKV normalize+rope kernel for head_dim 64: each 32-lane
++// warp handles one token and loops over all heads. A lane owns the dim pair
++// (lane, lane+32), so the two half-row LayerNorm reductions use the same
++// warp_reduce_sum order as norm_f32's 64-thread block reduction (warp0 sum of
++// 0..31 + warp1 sum of 32..63) and the axial rope pair (p, p+32) is in the
++// same lane. No shared memory and no block barriers are needed; the math is
++// bit-identical to the grouped kernel / unfused graph.
++template <bool has_rope, bool kv_f16, bool raw_f16>
++static __global__ void loopmap_qkv_warp64_kernel(
++        const void * __restrict__ qkv_raw,
++        const float * __restrict__ bias,
++        const float * __restrict__ qn_w, const float * __restrict__ qn_b,
++        const float * __restrict__ kn_w, const float * __restrict__ kn_b,
++        const int32_t * __restrict__ rope_pos,
++        const float * __restrict__ rope_ff,
++        float * __restrict__ q_out, void * __restrict__ k_out,
++        void * __restrict__ v_out,
++        const int T, const int B, const int C, const int nh,
++        const int sect0, const int sect1,
++        const float theta_scale, const float freq_scale,
++        const float attn_factor, const float eps) {
++    constexpr int dh = 64;
++    constexpr int half_dh = 32;
++    const int lane = threadIdx.x & 31;
++    const int warp = threadIdx.x >> 5;
++    const int64_t total = (int64_t) T * B;
++    const int64_t token_idx = (int64_t) blockIdx.x * 8 + warp;
++    if (token_idx >= total) return;
++    const int t = (int) (token_idx % T);
++    const int64_t base_off = token_idx * 3 * C;
++    const int64_t out_base_tok = token_idx * nh * dh;
++
++    auto load_qkv = [&](int64_t col) -> float {
++        const int64_t off = base_off + col;
++        const float g = raw_f16
++            ? __half2float(reinterpret_cast<const __half *>(qkv_raw)[off])
++            : reinterpret_cast<const float *>(qkv_raw)[off];
++        return bias ? __fadd_rn(g, bias[col]) : g;
++    };
++
++    float ct = 0.0f, st = 0.0f;
++    if constexpr (has_rope) {
++        const int p = lane;
++        const int sect_dims = sect0 + sect1;
++        const int sec_w = sect1 + sect0;
++        const int sector = p % sect_dims;
++        float theta_base = 0.0f;
++        if (sector < sect0) {
++            theta_base = (float) rope_pos[t] * powf(theta_scale, (float) sector);
++        } else if (sector < sec_w) {
++            theta_base = (float) rope_pos[t + T] * powf(theta_scale, (float) (sector - sect0));
++        }
++        const float freq_factor = rope_ff ? rope_ff[p] : 1.0f;
++        const float theta_extrap = theta_base / freq_factor;
++        const float theta = freq_scale * theta_extrap;
++        ct = cosf(theta) * attn_factor;
++        st = sinf(theta) * attn_factor;
++    }
++
++    for (int h = 0; h < nh; ++h) {
++        const int64_t out_base = out_base_tok + (int64_t) h * dh;
++        // Q
++        {
++            const int64_t col = (int64_t) h * dh;
++            const float x0 = load_qkv(col + lane);
++            const float x1 = load_qkv(col + lane + half_dh);
++            // Match norm_t's 32-thread reduction: each lane accumulates its
++            // two columns first, then one warp reduction sums the lanes.
++            float sx = 0.0f;
++            float sy = 0.0f;
++            sx += x0;
++            sy += x0 * x0;
++            sx += x1;
++            sy += x1 * x1;
++            sx = warp_reduce_sum(sx);
++            sy = warp_reduce_sum(sy);
++            const float mean = sx / dh;
++            const float var = sy / dh - mean * mean;
++            const float inv_std = rsqrtf(var + eps);
++            float v0 = __fmul_rn(__fsub_rn(x0, mean), inv_std);
++            float v1 = __fmul_rn(__fsub_rn(x1, mean), inv_std);
++            v0 = __fmul_rn(v0, qn_w[lane]);
++            v1 = __fmul_rn(v1, qn_w[lane + half_dh]);
++            v0 = __fadd_rn(v0, qn_b[lane]);
++            v1 = __fadd_rn(v1, qn_b[lane + half_dh]);
++            if constexpr (has_rope) {
++                q_out[out_base + lane] =
++                    __fmaf_rn(ct, v0, -__fmul_rn(st, v1));
++                q_out[out_base + lane + half_dh] =
++                    __fmaf_rn(st, v0, __fmul_rn(ct, v1));
++            } else {
++                q_out[out_base + lane] = v0;
++                q_out[out_base + lane + half_dh] = v1;
++            }
++        }
++        // K
++        {
++            const int64_t col = C + (int64_t) h * dh;
++            const float x0 = load_qkv(col + lane);
++            const float x1 = load_qkv(col + lane + half_dh);
++            // Match norm_t's 32-thread reduction (see the Q block).
++            float sx = 0.0f;
++            float sy = 0.0f;
++            sx += x0;
++            sy += x0 * x0;
++            sx += x1;
++            sy += x1 * x1;
++            sx = warp_reduce_sum(sx);
++            sy = warp_reduce_sum(sy);
++            const float mean = sx / dh;
++            const float var = sy / dh - mean * mean;
++            const float inv_std = rsqrtf(var + eps);
++            float v0 = __fmul_rn(__fsub_rn(x0, mean), inv_std);
++            float v1 = __fmul_rn(__fsub_rn(x1, mean), inv_std);
++            v0 = __fmul_rn(v0, kn_w[lane]);
++            v1 = __fmul_rn(v1, kn_w[lane + half_dh]);
++            v0 = __fadd_rn(v0, kn_b[lane]);
++            v1 = __fadd_rn(v1, kn_b[lane + half_dh]);
++            if constexpr (has_rope) {
++                const float y0 = __fmaf_rn(ct, v0, -__fmul_rn(st, v1));
++                const float y1 = __fmaf_rn(st, v0, __fmul_rn(ct, v1));
++                if constexpr (kv_f16) {
++                    __half * kh = reinterpret_cast<__half *>(k_out);
++                    kh[out_base + lane] = __float2half_rn(y0);
++                    kh[out_base + lane + half_dh] = __float2half_rn(y1);
++                } else {
++                    float * kf = reinterpret_cast<float *>(k_out);
++                    kf[out_base + lane] = y0;
++                    kf[out_base + lane + half_dh] = y1;
++                }
++            } else if constexpr (kv_f16) {
++                __half * kh = reinterpret_cast<__half *>(k_out);
++                kh[out_base + lane] = __float2half_rn(v0);
++                kh[out_base + lane + half_dh] = __float2half_rn(v1);
++            } else {
++                float * kf = reinterpret_cast<float *>(k_out);
++                kf[out_base + lane] = v0;
++                kf[out_base + lane + half_dh] = v1;
++            }
++        }
++        if constexpr (kv_f16) {
++            const int64_t col = 2 * (int64_t) C + (int64_t) h * dh;
++            const float v0 = load_qkv(col + lane);
++            const float v1 = load_qkv(col + lane + half_dh);
++            __half * vh = reinterpret_cast<__half *>(v_out);
++            vh[out_base + lane] = __float2half_rn(v0);
++            vh[out_base + lane + half_dh] = __float2half_rn(v1);
++        }
++    }
++}
++
++template <bool kv_f16, bool raw_f16>
++static void loopmap_launch_qkv_warp64(
++        const ggml_tensor * rope,
++        const void * qkv, const float * bias,
++        const float * qn_w, const float * qn_b,
++        const float * kn_w, const float * kn_b,
++        float * q_out, void * k_out, void * v_out,
++        int T, int B, int C, int nh, float eps, cudaStream_t stream) {
++    const int nblocks = (T * B + 7) / 8;
++    if (rope == nullptr) {
++        loopmap_qkv_warp64_kernel<false, kv_f16, raw_f16>
++            <<<(unsigned) nblocks, 256, 0, stream>>>(
++                qkv, bias, qn_w, qn_b, kn_w, kn_b, nullptr, nullptr,
++                q_out, k_out, v_out, T, B, C, nh, 0, 0,
++                1.0f, 1.0f, 1.0f, eps);
++        return;
++    }
++    const int32_t * op = (const int32_t *) rope->op_params;
++    int sections[4] = {0, 0, 0, 0};
++    memcpy(sections, (const int32_t *) rope->op_params + 11, sizeof(int) * 4);
++    float freq_base, freq_scale, ext_factor, attn_factor;
++    memcpy(&freq_base,  (const int32_t *) rope->op_params + 5, sizeof(float));
++    memcpy(&freq_scale, (const int32_t *) rope->op_params + 6, sizeof(float));
++    memcpy(&ext_factor, (const int32_t *) rope->op_params + 7, sizeof(float));
++    memcpy(&attn_factor,(const int32_t *) rope->op_params + 8, sizeof(float));
++    const int n_dims = op[1];
++    const float theta_scale = powf(freq_base, -2.0f / (float) n_dims);
++    const int32_t * pos = (const int32_t *) rope->src[1]->data;
++    const float * ff = rope->src[2] ? (const float *) rope->src[2]->data : nullptr;
++    loopmap_qkv_warp64_kernel<true, kv_f16, raw_f16>
++        <<<(unsigned) nblocks, 256, 0, stream>>>(
++            qkv, bias, qn_w, qn_b, kn_w, kn_b, pos, ff,
++            q_out, k_out, v_out, T, B, C, nh,
++            sections[0], sections[1], theta_scale, freq_scale,
++            attn_factor, eps);
++}
++
++static void loopmap_launch_qkv_dispatch(
++        const ggml_tensor * rope,
++        const void * qkv, const float * bias,
++        const float * qn_w, const float * qn_b,
++        const float * kn_w, const float * kn_b,
++        float * q_out, void * k_out, void * v_out,
++        int T, int B, int C, int nh, int dh, float eps, bool kv_f16,
++        bool raw_f16, cudaStream_t stream) {
++    const bool warp64_ok = dh == 64 && getenv("LOOPMAP_QKV_WARP_OFF") == nullptr;
++    if (kv_f16) {
++        if (warp64_ok) {
++            if (raw_f16) {
++                loopmap_launch_qkv_warp64<true, true>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, eps, stream);
++            } else {
++                loopmap_launch_qkv_warp64<true, false>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, eps, stream);
++            }
++        } else if (dh <= 32) {
++            if (raw_f16) {
++                loopmap_launch_qkv_group<32, true, true>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++            } else {
++                loopmap_launch_qkv_group<32, true, false>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++            }
++        } else {
++            if (raw_f16) {
++                loopmap_launch_qkv_group<64, true, true>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++            } else {
++                loopmap_launch_qkv_group<64, true, false>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++            }
++        }
++        return;
++    }
++    const bool force_old = getenv("LOOPMAP_QKV_OLD_KERNEL") != nullptr ||
++        (rope != nullptr && getenv("LOOPMAP_QKV_GROUP_FRAME_OFF") != nullptr);
++    if (!force_old && warp64_ok) {
++        if (raw_f16) {
++            loopmap_launch_qkv_warp64<false, true>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, eps, stream);
++        } else {
++            loopmap_launch_qkv_warp64<false, false>(rope, qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, eps, stream);
++        }
++    } else if (!force_old && dh <= 32) {
++        loopmap_launch_qkv_group<32, false, false>(rope, qkv, nullptr, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++    } else if (!force_old && dh <= 64) {
++        loopmap_launch_qkv_group<64, false, false>(rope, qkv, nullptr, qn_w, qn_b, kn_w, kn_b, q_out, k_out, v_out, T, B, C, nh, dh, eps, stream);
++    } else if (dh <= 128) {
++        loopmap_launch_qkv<128>(rope, (const float *) qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, (float *) k_out, (float *) v_out, T, B, C, nh, dh, eps, stream);
++    } else {
++        loopmap_launch_qkv<256>(rope, (const float *) qkv, bias, qn_w, qn_b, kn_w, kn_b, q_out, (float *) k_out, (float *) v_out, T, B, C, nh, dh, eps, stream);
++    }
++}
++
++static bool loopmap_match_qkv_add(const ggml_tensor * node,
++                                  const ggml_tensor ** raw_out,
++                                  const ggml_tensor ** bias_out,
++                                  const ggml_tensor ** gemm_f16_out = nullptr) {
++    if (!loopmap_match_bias_add(node, raw_out, bias_out, gemm_f16_out)) return false;
++    const ggml_tensor * raw = *raw_out;
++    const ggml_tensor * bias = *bias_out;
++    const ggml_tensor * gemm = (gemm_f16_out && *gemm_f16_out) ? *gemm_f16_out : raw;
++    const ggml_tensor * base = gemm;
++    while (base->view_src) base = base->view_src;
++    if (base->op != GGML_OP_MUL_MAT || base->src[0] == nullptr) return false;
++    const char * wn = base->src[0]->name;
++    if (!wn || !strstr(wn, ".attn.qkv.weight")) return false;
++    const ggml_tensor * bt = bias->view_src ? bias->view_src : bias;
++    if (!bt->name || !strstr(bt->name, ".attn.qkv.bias")) return false;
++    if (raw->ne[0] % 3 != 0 || raw->ne[3] != 1) return false;
++    return true;
++}
++
++static int ggml_cuda_try_fuse_loopmap_qkv(
++        ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
++    if (!loopmap_fusion_enabled()) return 0;
++    const ggml_tensor * node = cgraph->nodes[i];
++    if (!node) return 0;
++
++    // Bias-fusing QKV path: start at the explicit F32 cast of an F16 GEMM
++    // output (raw_f16) or at the qkv bias ADD itself. The fused kernel expands
++    // the GEMM output, adds the bias, and writes F32 Q / F16 K,V in one pass.
++    // This path only applies to the f16_kv layout (both K and V cast nodes
++    // present); otherwise it declines and the legacy CONT-start matcher (or
++    // the plain unfused ops) takes over.
++    if (node->op == GGML_OP_CPY || node->op == GGML_OP_ADD) {
++        const ggml_tensor * qkv_add = nullptr;
++        const ggml_tensor * raw = nullptr;
++        const ggml_tensor * bias = nullptr;
++        const ggml_tensor * gemm_f16 = nullptr;
++        int add_i = i;
++        bool raw_f16 = false;
++        if (node->op == GGML_OP_CPY) {
++            if (node->type != GGML_TYPE_F32) return 0;
++            const ggml_tensor * gf = loopmap_raw_gemm_f16(node);
++            if (!gf) return 0;
++            // The bias operand's broadcast VIEW is its own graph node between
++            // the cast and the ADD; skip it when locating the ADD.
++            int j = i + 1;
++            while (j < cgraph->n_nodes &&
++                   (cgraph->nodes[j]->op == GGML_OP_VIEW ||
++                    cgraph->nodes[j]->op == GGML_OP_RESHAPE)) {
++                ++j;
++            }
++            if (j >= cgraph->n_nodes) return 0;
++            const ggml_tensor * add = cgraph->nodes[j];
++            if (!add || add->op != GGML_OP_ADD || add->type != GGML_TYPE_F32) return 0;
++            const ggml_tensor * r = nullptr, * b = nullptr, * gf2 = nullptr;
++            if (!loopmap_match_bias_add(add, &r, &b, &gf2) || r != node || gf2 != gf) return 0;
++            if (!loopmap_match_qkv_add(add, &raw, &bias, &gemm_f16)) return 0;
++            raw = node;
++            qkv_add = add;
++            add_i = j;
++            raw_f16 = true;
++        } else {
++            if (node->op != GGML_OP_ADD || node->type != GGML_TYPE_F32) return 0;
++            if (!loopmap_match_qkv_add(node, &raw, &bias, &gemm_f16)) return 0;
++            // A CPY-start raw_f16 match is only handled from the CPY node; if
++            // we are already at the ADD the cast has executed, so let the
++            // legacy CONT-start fusion read the regular F32 qkv_add buffer.
++            if (gemm_f16 != nullptr) return 0;
++            qkv_add = node;
++            add_i = i;
++            raw_f16 = false;
++        }
++
++        const int n = cgraph->n_nodes;
++        auto at = [&](int k) -> const ggml_tensor * {
++            const int idx = add_i + k;
++            return (idx >= 0 && idx < n) ? cgraph->nodes[idx] : nullptr;
++        };
++        if (at(0) != qkv_add) return 0;
++        if (qkv_add->ne[1] <= 0 || qkv_add->ne[2] <= 0) return 0;
++        const int T = (int) qkv_add->ne[1];
++        const int B = (int) qkv_add->ne[2];
++        const int C = (int) (qkv_add->ne[0] / 3);
++
++        const ggml_tensor * qview = at(1);
++        const ggml_tensor * qcont = at(2);
++        if (!qview || qview->op != GGML_OP_VIEW || qview->src[0] != qkv_add) return 0;
++        if (!qcont || qcont->op != GGML_OP_CONT || qcont->src[0] != qview) return 0;
++        if (!at(3) || at(3)->op != GGML_OP_RESHAPE || at(3)->src[0] != qcont) return 0;
++        if (!at(4) || at(4)->op != GGML_OP_NORM || at(4)->src[0] != at(3)) return 0;
++        if (!at(5) || at(5)->op != GGML_OP_MUL) return 0;
++        const ggml_tensor * qn_w = loopmap_match_vec_operand(at(5), at(4));
++        if (!qn_w) return 0;
++        if (!at(6) || at(6)->op != GGML_OP_ADD) return 0;
++        const ggml_tensor * qn_b = nullptr;
++        if (!loopmap_match_add_pair(at(6), at(5), qn_b)) return 0;
++
++        const bool has_rope = at(7) && at(7)->op == GGML_OP_ROPE;
++        const int q_perm_k = has_rope ? 8 : 7;
++        const ggml_tensor * q_final = at(q_perm_k);
++        if (!q_final || q_final->op != GGML_OP_PERMUTE) return 0;
++        if (q_final->src[0] != (has_rope ? at(7) : at(6))) return 0;
++        const int k_view_k = q_perm_k + 1;
++        if (!at(k_view_k) || at(k_view_k)->op != GGML_OP_VIEW ||
++            at(k_view_k)->src[0] != qkv_add) return 0;
++        if (!at(k_view_k + 1) || at(k_view_k + 1)->op != GGML_OP_CONT ||
++            at(k_view_k + 1)->src[0] != at(k_view_k)) return 0;
++        if (!at(k_view_k + 2) || at(k_view_k + 2)->op != GGML_OP_RESHAPE ||
++            at(k_view_k + 2)->src[0] != at(k_view_k + 1)) return 0;
++        if (!at(k_view_k + 3) || at(k_view_k + 3)->op != GGML_OP_NORM ||
++            at(k_view_k + 3)->src[0] != at(k_view_k + 2)) return 0;
++        if (!at(k_view_k + 4) || at(k_view_k + 4)->op != GGML_OP_MUL) return 0;
++        const ggml_tensor * kn_w = loopmap_match_vec_operand(at(k_view_k + 4), at(k_view_k + 3));
++        if (!kn_w) return 0;
++        if (!at(k_view_k + 5) || at(k_view_k + 5)->op != GGML_OP_ADD) return 0;
++        const ggml_tensor * kn_b = nullptr;
++        if (!loopmap_match_add_pair(at(k_view_k + 5), at(k_view_k + 4), kn_b)) return 0;
++        const int k_end_k = has_rope ? k_view_k + 6 : k_view_k + 5;
++        const ggml_tensor * k_end = at(k_end_k);
++        if (!k_end) return 0;
++        if (has_rope) {
++            if (k_end->op != GGML_OP_ROPE || k_end->src[0] != at(k_view_k + 5)) return 0;
++        } else {
++            if (k_end != at(k_view_k + 5)) return 0;
++        }
++        if (!at(k_end_k + 1) || at(k_end_k + 1)->op != GGML_OP_CPY ||
++            at(k_end_k + 1)->type != GGML_TYPE_F16 ||
++            at(k_end_k + 1)->src[0] != k_end) return 0;
++        if (!at(k_end_k + 2) || at(k_end_k + 2)->op != GGML_OP_PERMUTE ||
++            at(k_end_k + 2)->src[0] != at(k_end_k + 1)) return 0;
++        const ggml_tensor * v_nat = at(k_end_k + 3);
++        if (!v_nat || v_nat->op != GGML_OP_VIEW || v_nat->src[0] != qkv_add) return 0;
++        if (!at(k_end_k + 4) || at(k_end_k + 4)->op != GGML_OP_CPY ||
++            at(k_end_k + 4)->type != GGML_TYPE_F16 ||
++            at(k_end_k + 4)->src[0] != v_nat) return 0;
++        if (!at(k_end_k + 5) || at(k_end_k + 5)->op != GGML_OP_PERMUTE ||
++            at(k_end_k + 5)->src[0] != at(k_end_k + 4)) return 0;
++        const ggml_tensor * k_store = at(k_end_k + 1);
++        const ggml_tensor * v_store = at(k_end_k + 4);
++
++        const ggml_tensor * rope = has_rope ? at(7) : nullptr;
++        if (rope) {
++            if (!rope->src[1] || rope->src[1]->type != GGML_TYPE_I32) return 0;
++            if (rope->src[2] && rope->src[2]->type != GGML_TYPE_F32) return 0;
++            const int32_t * rop = (const int32_t *) rope->op_params;
++            const int mode = rop[2];
++            const int n_offs = rop[15];
++            float ext_factor;
++            memcpy(&ext_factor, rop + 7, sizeof(float));
++            if (mode != GGML_ROPE_TYPE_VISION || n_offs != 0 || ext_factor != 0.0f) return 0;
++            if (k_end->src[1] != rope->src[1] || k_end->src[2] != rope->src[2]) return 0;
++        }
++
++        const int dh = (int) qn_w->ne[0];
++        if (dh <= 0 || C % dh != 0 || dh > 64) return 0;
++        if (getenv("LOOPMAP_QKV_OLD_KERNEL") != nullptr ||
++            getenv("LOOPMAP_QKV_GROUP_FRAME_OFF") != nullptr) return 0;
++        const int nh = C / dh;
++        if (qn_b->ne[0] != dh || kn_w->ne[0] != dh || kn_b->ne[0] != dh) return 0;
++        if (has_rope) {
++            const int n_dims = ((const int32_t *) rope->op_params)[1];
++            if (n_dims != dh / 2 || dh % 2 != 0) return 0;
++        }
++        if (at(4)->ne[0] != dh || q_final->ne[0] != dh) return 0;
++        if (k_end->ne[0] != dh) return 0;
++        if (!ggml_is_contiguous(k_store) || !ggml_is_contiguous(v_store)) return 0;
++        if (k_store->ne[0] != dh || k_store->ne[1] != nh || k_store->ne[2] != T || k_store->ne[3] != B) return 0;
++        if (v_store->ne[0] != dh || v_store->ne[1] != nh || v_store->ne[2] != T || v_store->ne[3] != B) return 0;
++
++        const int total_count = (add_i - i) + (k_end_k + 6);
++        const bool qkv_can = loopmap_can_fuse(cgraph, i, total_count,
++            { add_i + q_perm_k, add_i + k_end_k + 1, add_i + k_end_k + 4 },
++            nullptr, false, true);
++        if (!qkv_can) return 0;
++
++        float eps_q = 0.0f, eps_k = 0.0f;
++        memcpy(&eps_q, at(4)->op_params, sizeof(float));
++        memcpy(&eps_k, at(k_view_k + 3)->op_params, sizeof(float));
++        if (eps_q != eps_k) return 0;
++
++        const ggml_tensor * q_store = q_final->src[0];
++        if (!q_store || q_store->data != q_final->data) return 0;
++        if (q_store->ne[0] != dh || q_store->ne[1] != nh ||
++            q_store->ne[2] != T || q_store->ne[3] != B) return 0;
++
++        const void * raw_ptr = raw_f16 ? (const void *) gemm_f16->data
++                                       : (const void *) raw->data;
++        loopmap_launch_qkv_dispatch(
++            rope, raw_ptr, (const float *) bias->data,
++            (const float *) qn_w->data, (const float *) qn_b->data,
++            (const float *) kn_w->data, (const float *) kn_b->data,
++            (float *) q_store->data, k_store->data, v_store->data,
++            T, B, C, nh, dh, eps_q, true, raw_f16, cuda_ctx->stream());
++        CUDA_CHECK(cudaGetLastError());
++        return total_count - 1;
++    }
++
++    // The legacy CONT-start path predates the pinned ggml 0.27 NORM launch
++    // shape and is not bit-identical to the unfused NORM -> MUL -> ADD chain;
++    // keep only the f16_kv bias-fusing path above.
++    return 0;
++
++    // Legacy path: the qkv bias ADD stays as its own cheap kernel; fuse the
++    // two views / CONT copies / per-head LayerNorms / ropes that follow it.
++    if (node->op != GGML_OP_CONT) return 0;
++    const ggml_tensor * qview = node->src[0];
++    if (!qview || qview->op != GGML_OP_VIEW || !qview->src[0] ||
++        qview->src[0]->op != GGML_OP_ADD) return 0;
++    const ggml_tensor * qkv_add = qview->src[0];
++    const ggml_tensor * raw = nullptr;
++    const ggml_tensor * bias = nullptr;
++    if (!loopmap_match_qkv_add(qkv_add, &raw, &bias)) return 0;
++    if (qkv_add->ne[1] <= 0 || qkv_add->ne[2] <= 0) return 0;
++    const int T = (int) qkv_add->ne[1];
++    const int B = (int) qkv_add->ne[2];
++    const int C = (int) (qkv_add->ne[0] / 3);
++
++    auto op_at = [&](int k) -> const ggml_tensor * {
++        return (i + k < cgraph->n_nodes) ? cgraph->nodes[i + k] : nullptr;
++    };
++    if (!op_at(1) || op_at(1)->op != GGML_OP_RESHAPE || op_at(1)->src[0] != node) return 0;
++    if (!op_at(2) || op_at(2)->op != GGML_OP_NORM || op_at(2)->src[0] != op_at(1)) return 0;
++    if (!op_at(3) || op_at(3)->op != GGML_OP_MUL) return 0;
++    const ggml_tensor * qn_w = loopmap_match_vec_operand(op_at(3), op_at(2));
++    if (!qn_w) return 0;
++    if (!op_at(4) || op_at(4)->op != GGML_OP_ADD) return 0;
++    const ggml_tensor * qn_b = nullptr;
++    if (!loopmap_match_add_pair(op_at(4), op_at(3), qn_b)) return 0;
++
++    const bool has_rope = op_at(5) && op_at(5)->op == GGML_OP_ROPE;
++    const int q_perm_k = has_rope ? 6 : 5;
++    const ggml_tensor * q_final = op_at(q_perm_k);
++    if (!q_final || q_final->op != GGML_OP_PERMUTE) return 0;
++    if (q_final->src[0] != (has_rope ? op_at(5) : op_at(4))) return 0;
++    const int k_view_k = q_perm_k + 1;
++    if (!op_at(k_view_k) || op_at(k_view_k)->op != GGML_OP_VIEW ||
++        op_at(k_view_k)->src[0] != qkv_add) return 0;
++    if (!op_at(k_view_k + 1) || op_at(k_view_k + 1)->op != GGML_OP_CONT ||
++        op_at(k_view_k + 1)->src[0] != op_at(k_view_k)) return 0;
++    if (!op_at(k_view_k + 2) || op_at(k_view_k + 2)->op != GGML_OP_RESHAPE ||
++        op_at(k_view_k + 2)->src[0] != op_at(k_view_k + 1)) return 0;
++    if (!op_at(k_view_k + 3) || op_at(k_view_k + 3)->op != GGML_OP_NORM ||
++        op_at(k_view_k + 3)->src[0] != op_at(k_view_k + 2)) return 0;
++    if (!op_at(k_view_k + 4) || op_at(k_view_k + 4)->op != GGML_OP_MUL) return 0;
++    const ggml_tensor * kn_w = loopmap_match_vec_operand(op_at(k_view_k + 4), op_at(k_view_k + 3));
++    if (!kn_w) return 0;
++    if (!op_at(k_view_k + 5) || op_at(k_view_k + 5)->op != GGML_OP_ADD) return 0;
++    const ggml_tensor * kn_b = nullptr;
++    if (!loopmap_match_add_pair(op_at(k_view_k + 5), op_at(k_view_k + 4), kn_b)) return 0;
++    const int k_end_k = has_rope ? k_view_k + 6 : k_view_k + 5;
++    const ggml_tensor * k_end = op_at(k_end_k);
++    if (!k_end) return 0;
++    if (has_rope) {
++        if (k_end->op != GGML_OP_ROPE || k_end->src[0] != op_at(k_view_k + 5)) return 0;
++    } else {
++        if (k_end->op != GGML_OP_ADD) return 0;
++    }
++    bool kv_f16 = false;
++    int k_cast_k = -1;
++    int v_cast_k = -1;
++    if (op_at(k_end_k + 1) && op_at(k_end_k + 1)->op == GGML_OP_CPY &&
++        op_at(k_end_k + 1)->type == GGML_TYPE_F16 &&
++        op_at(k_end_k + 1)->src[0] == k_end &&
++        op_at(k_end_k + 2) && op_at(k_end_k + 2)->op == GGML_OP_PERMUTE &&
++        op_at(k_end_k + 2)->src[0] == op_at(k_end_k + 1) &&
++        op_at(k_end_k + 3) && op_at(k_end_k + 3)->op == GGML_OP_VIEW &&
++        op_at(k_end_k + 3)->src[0] == qkv_add &&
++        op_at(k_end_k + 4) && op_at(k_end_k + 4)->op == GGML_OP_CPY &&
++        op_at(k_end_k + 4)->type == GGML_TYPE_F16 &&
++        op_at(k_end_k + 4)->src[0] == op_at(k_end_k + 3) &&
++        op_at(k_end_k + 5) && op_at(k_end_k + 5)->op == GGML_OP_PERMUTE &&
++        op_at(k_end_k + 5)->src[0] == op_at(k_end_k + 4)) {
++        kv_f16 = true;
++        k_cast_k = k_end_k + 1;
++        v_cast_k = k_end_k + 4;
++    }
++    const int count = kv_f16 ? v_cast_k + 2 : k_end_k + 1;
++
++    const ggml_tensor * rope = has_rope ? op_at(5) : nullptr;
++    if (rope) {
++        if (!rope->src[1] || rope->src[1]->type != GGML_TYPE_I32) return 0;
++        if (rope->src[2] && rope->src[2]->type != GGML_TYPE_F32) return 0;
++        const int32_t * rop = (const int32_t *) rope->op_params;
++        const int mode = rop[2];
++        const int n_offs = rop[15];
++        float ext_factor;
++        memcpy(&ext_factor, rop + 7, sizeof(float));
++        if (mode != GGML_ROPE_TYPE_VISION || n_offs != 0 || ext_factor != 0.0f) return 0;
++        if (k_end->src[1] != rope->src[1] || k_end->src[2] != rope->src[2]) return 0;
++    }
++
++    const int dh = (int) qn_w->ne[0];
++    if (dh <= 0 || C % dh != 0) return 0;
++    const int nh = C / dh;
++    if (qn_b->ne[0] != dh || kn_w->ne[0] != dh || kn_b->ne[0] != dh) return 0;
++    if (has_rope) {
++        const int n_dims = ((const int32_t *) rope->op_params)[1];
++        if (n_dims != dh / 2 || dh % 2 != 0) return 0;
++    }
++    if (op_at(2)->ne[0] != dh || q_final->ne[0] != dh) return 0;
++    if (k_end->ne[0] != dh) return 0;
++    if (kv_f16) {
++        if (dh != 64 || getenv("LOOPMAP_QKV_OLD_KERNEL") != nullptr ||
++            getenv("LOOPMAP_QKV_WARP_OFF") != nullptr ||
++            getenv("LOOPMAP_QKV_GROUP_FRAME_OFF") != nullptr) return 0;
++        const ggml_tensor * kc = op_at(k_cast_k);
++        const ggml_tensor * vc = op_at(v_cast_k);
++        if (!kc || !vc) return 0;
++        if (!ggml_is_contiguous(kc) || !ggml_is_contiguous(vc)) return 0;
++        if (kc->ne[0] != dh || kc->ne[1] != nh || kc->ne[2] != T || kc->ne[3] != B) return 0;
++        if (vc->ne[0] != dh || vc->ne[1] != nh || vc->ne[2] != T || vc->ne[3] != B) return 0;
++    }
++
++    const bool qkv_can = kv_f16
++        ? loopmap_can_fuse(cgraph, i, count, { i + q_perm_k, i + k_cast_k, i + v_cast_k }, nullptr, false, true)
++        : loopmap_can_fuse(cgraph, i, count, { i + q_perm_k, i + k_end_k });
++    if (!qkv_can) return 0;
++
++    float eps_q = 0.0f, eps_k = 0.0f;
++    memcpy(&eps_q, op_at(2)->op_params, sizeof(float));
++    memcpy(&eps_k, op_at(k_view_k + 3)->op_params, sizeof(float));
++    if (eps_q != eps_k) return 0;
++
++    const ggml_tensor * q_store = q_final->src[0];
++    const ggml_tensor * k_store = kv_f16 ? op_at(k_cast_k) : k_end;
++    const ggml_tensor * v_store = kv_f16 ? op_at(v_cast_k) : nullptr;
++    if (!q_store || !k_store) return 0;
++    if (q_store->data != q_final->data) return 0;
++    if (q_store->ne[0] != dh || q_store->ne[1] != nh ||
++        q_store->ne[2] != T || q_store->ne[3] != B) return 0;
++    if (k_store->ne[0] != dh || k_store->ne[1] != nh ||
++        k_store->ne[2] != T || k_store->ne[3] != B) return 0;
++
++    loopmap_launch_qkv_dispatch(
++        rope,
++        (const float *) qkv_add->data, nullptr,
++        (const float *) qn_w->data, (const float *) qn_b->data,
++        (const float *) kn_w->data, (const float *) kn_b->data,
++        (float *) q_store->data, k_store->data,
++        v_store ? v_store->data : nullptr,
++        T, B, C, nh, dh, eps_q, kv_f16, false, cuda_ctx->stream());
++    CUDA_CHECK(cudaGetLastError());
++    return count - 1;
++}
++
++static int ggml_cuda_try_fuse_loopmap_chain(
++        ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
++    if (!loopmap_fusion_enabled()) return 0;
++    const ggml_tensor * node = cgraph->nodes[i];
++    if (!node) return 0;
++
++    // The raw-F16 linear path inserts an explicit F32 cast (CPY) before the
++    // bias ADD. When this node is such a cast followed by its bias ADD, start
++    // the fused chain at the CPY and read the F16 GEMM buffer directly; if the
++    // fusion does not match, the CPY executes normally (identical numerics).
++    int add_off = 0;
++    bool start_cpy = false;
++    const ggml_tensor * gemm_f16 = nullptr;
++    if (node->op == GGML_OP_CPY && node->type == GGML_TYPE_F32) {
++        const ggml_tensor * gf = loopmap_raw_gemm_f16(node);
++        if (!gf) return 0;
++        // The bias operand's broadcast VIEW is its own graph node between the
++        // cast and the ADD; skip it when locating the ADD.
++        int j = i + 1;
++        while (j < cgraph->n_nodes && cgraph->nodes[j]->op == GGML_OP_VIEW) ++j;
++        if (j >= cgraph->n_nodes) return 0;
++        const ggml_tensor * add = cgraph->nodes[j];
++        const ggml_tensor * r = nullptr, * b = nullptr, * gf2 = nullptr;
++        if (!add || add->op != GGML_OP_ADD || !loopmap_match_bias_add(add, &r, &b, &gf2)) return 0;
++        if (r != node || gf2 != gf) return 0;
++        start_cpy = true;
++        gemm_f16 = gf;
++        add_off = j - i;
++    }
++    const int add_i = i + add_off;
++    const ggml_tensor * add_node = cgraph->nodes[add_i];
++    if (!add_node || add_node->op != GGML_OP_ADD) return 0;
++    const ggml_tensor * raw = nullptr;
++    const ggml_tensor * bias = nullptr;
++    const ggml_tensor * gf = nullptr;
++    if (!loopmap_match_bias_add(add_node, &raw, &bias, &gf)) return 0;
++    if (start_cpy && raw != node) return 0;
++    const bool raw_f16 = start_cpy;
++    const void * gemm_ptr = raw_f16 ? (const void *) gemm_f16->data
++                                    : (const void *) raw->data;
++    const int64_t ncols = add_node->ne[0];
++    const int64_t nrows = add_node->ne[1] * add_node->ne[2] * add_node->ne[3];
++    if (ncols <= 0 || nrows <= 0) return 0;
++    // Fast sanity on the broadcast bias view: data must start at the view base.
++    if ((const char *) bias->data == nullptr ||
++        ggml_backend_buffer_get_size(bias->buffer) < (size_t) bias->ne[0] * sizeof(float)) return 0;
++
++    auto at = [&](int k) -> const ggml_tensor * {
++        const int idx = add_i + k;
++        return (idx >= 0 && idx < cgraph->n_nodes) ? cgraph->nodes[idx] : nullptr;
++    };
++    const int total_nodes = cgraph->n_nodes;
++
++    // P2: ADD(bias) -> MUL(ls) -> ADD(residual) -> RESHAPE -> NORM -> MUL(w) -> ADD(b)
++    if (add_i + 6 < total_nodes &&
++        at(1)->op == GGML_OP_MUL &&
++        at(2)->op == GGML_OP_ADD &&
++        at(3)->op == GGML_OP_RESHAPE &&
++        at(4)->op == GGML_OP_NORM &&
++        at(5)->op == GGML_OP_MUL &&
++        at(6)->op == GGML_OP_ADD) {
++        const ggml_tensor * mul = at(1);
++        const ggml_tensor * res_add = at(2);
++        const ggml_tensor * gamma = loopmap_match_vec_operand(mul, add_node);
++        const ggml_tensor * res_in = nullptr;
++        if (gamma && loopmap_match_add_pair(res_add, mul, res_in) &&
++            at(3)->src[0] == res_add &&
++            at(4)->src[0] == at(3) &&
++            at(4)->type == GGML_TYPE_F32) {
++            const ggml_tensor * norm_add = at(6);
++            const ggml_tensor * nw = loopmap_match_vec_operand(at(5), at(4));
++            const ggml_tensor * nb = nullptr;
++            const ggml_tensor * norm_out = norm_add;
++            bool norm_f16 = false;
++            int extra = 0;
++            if (add_i + 7 < total_nodes) {
++                const ggml_tensor * cp = at(7);
++                if (cp->op == GGML_OP_CPY && cp->type == GGML_TYPE_F16 &&
++                    cp->src[0] == norm_add) {
++                    norm_out = cp;
++                    norm_f16 = true;
++                    extra = 1;
++                }
++            }
++            if (nw && loopmap_match_add_pair(norm_add, at(5), nb) &&
++                loopmap_can_fuse(cgraph, i, add_off + 7 + extra,
++                    { add_i + 2, add_i + 6 + extra }, raw, true, true)) {
++                float eps = 0.0f;
++                memcpy(&eps, at(4)->op_params, sizeof(float));
++                float * res_out = (float *) res_add->data;
++                loopmap_launch_chain_dispatch(
++                    gemm_ptr, (const float *) bias->data,
++                    (const float *) gamma->data, (const float *) res_in->data,
++                    (const float *) nw->data, (const float *) nb->data,
++                    res_out, norm_out->data, nrows, ncols, eps, true, norm_f16,
++                    raw_f16, cuda_ctx->stream());
++                CUDA_CHECK(cudaGetLastError());
++                return add_off + 6 + extra;
++            }
++        }
++    }
++
++    // P1: ADD(bias) -> MUL(ls) -> ADD(residual) -> NORM -> MUL(w) -> ADD(b)
++    if (add_i + 5 < total_nodes &&
++        at(1)->op == GGML_OP_MUL &&
++        at(2)->op == GGML_OP_ADD &&
++        at(3)->op == GGML_OP_NORM &&
++        at(4)->op == GGML_OP_MUL &&
++        at(5)->op == GGML_OP_ADD) {
++        const ggml_tensor * mul = at(1);
++        const ggml_tensor * res_add = at(2);
++        const ggml_tensor * gamma = loopmap_match_vec_operand(mul, add_node);
++        const ggml_tensor * res_in = nullptr;
++        if (gamma && loopmap_match_add_pair(res_add, mul, res_in) &&
++            at(3)->src[0] == res_add &&
++            at(3)->type == GGML_TYPE_F32) {
++            const ggml_tensor * norm_add = at(5);
++            const ggml_tensor * nw = loopmap_match_vec_operand(at(4), at(3));
++            const ggml_tensor * nb = nullptr;
++            const ggml_tensor * norm_out = norm_add;
++            bool norm_f16 = false;
++            int extra = 0;
++            if (add_i + 6 < total_nodes) {
++                const ggml_tensor * cp = at(6);
++                if (cp->op == GGML_OP_CPY && cp->type == GGML_TYPE_F16 &&
++                    cp->src[0] == norm_add) {
++                    norm_out = cp;
++                    norm_f16 = true;
++                    extra = 1;
++                }
++            }
++            if (nw && loopmap_match_add_pair(norm_add, at(4), nb) &&
++                loopmap_can_fuse(cgraph, i, add_off + 6 + extra,
++                    { add_i + 2, add_i + 5 + extra }, raw, true, true)) {
++                float eps = 0.0f;
++                memcpy(&eps, at(3)->op_params, sizeof(float));
++                loopmap_launch_chain_dispatch(
++                    gemm_ptr, (const float *) bias->data,
++                    (const float *) gamma->data, (const float *) res_in->data,
++                    (const float *) nw->data, (const float *) nb->data,
++                    (float *) res_add->data, norm_out->data,
++                    nrows, ncols, eps, true, norm_f16, raw_f16,
++                    cuda_ctx->stream());
++                CUDA_CHECK(cudaGetLastError());
++                return add_off + 5 + extra;
++            }
++        }
++    }
++
++    // FC1: ADD(bias) -> UNARY(GELU_ERF) [-> CPY(F16)] — fuse bias into the
++    // GELU pass, writing the F16 copy directly when present.
++    if (add_i + 1 < total_nodes &&
++        at(1)->op == GGML_OP_UNARY &&
++        at(1)->type == GGML_TYPE_F32 &&
++        ggml_get_unary_op(at(1)) == GGML_UNARY_OP_GELU_ERF &&
++        at(1)->src[0] == add_node) {
++        const ggml_tensor * gelu = at(1);
++        const ggml_tensor * out = gelu;
++        bool f16_out = false;
++        int extra = 0;
++        if (add_i + 2 < total_nodes) {
++            const ggml_tensor * cp = at(2);
++            if (cp->op == GGML_OP_CPY && cp->type == GGML_TYPE_F16 &&
++                cp->src[0] == gelu) {
++                out = cp;
++                f16_out = true;
++                extra = 1;
++            }
++        }
++        if (loopmap_can_fuse(cgraph, i, add_off + 2 + extra,
++                { add_i + 1 + extra }, raw, !f16_out)) {
++            const int64_t total = ggml_nelements(out);
++            loopmap_launch_bias_gelu(
++                gemm_ptr, (const float *) bias->data,
++                out->data, total, ncols, f16_out, raw_f16, cuda_ctx->stream());
++            CUDA_CHECK(cudaGetLastError());
++            return add_off + 1 + extra;
++        }
++    }
++
++    // P3: ADD(bias) -> MUL(ls) -> ADD(residual) at the chain tail (last block).
++    if (add_i + 2 < total_nodes &&
++        at(1)->op == GGML_OP_MUL &&
++        at(2)->op == GGML_OP_ADD) {
++        const ggml_tensor * mul = at(1);
++        const ggml_tensor * res_add = at(2);
++        const ggml_tensor * gamma = loopmap_match_vec_operand(mul, add_node);
++        const ggml_tensor * res_in = nullptr;
++        if (gamma && loopmap_match_add_pair(res_add, mul, res_in) &&
++            at(2)->type == GGML_TYPE_F32 &&
++            loopmap_can_fuse(cgraph, i, add_off + 3, { add_i + 2 }, raw, true)) {
++            loopmap_launch_chain_dispatch(
++                gemm_ptr, (const float *) bias->data,
++                (const float *) gamma->data, (const float *) res_in->data,
++                nullptr, nullptr, (float *) res_add->data, nullptr,
++                nrows, ncols, 0.0f, false, false, raw_f16, cuda_ctx->stream());
++            CUDA_CHECK(cudaGetLastError());
++            return add_off + 2;
++        }
++    }
++    return 0;
++}
++
++// try and fuse nodes and return the number of nodes to skip
++
+ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
++    if (int n = ggml_cuda_try_fuse_loopmap_qkv(cuda_ctx, cgraph, i)) {
++        return n;
++    }
++    if (int n = ggml_cuda_try_fuse_loopmap_chain(cuda_ctx, cgraph, i)) {
++        return n;
++    }
+ 
+     // GroupNorm's affine parameters are channel vectors, possibly reached
+     // through weight-only views. Keep source rounding as part of STRICT_F32.
+@@ -6004,6 +7657,23 @@
+         // add alloc deps for performance positive fusions. This may increase the overall compute buffer size.
+         // TODO: consolidate fusion paths in graph_optimize and graph_compute
+         ggml_cuda_set_device(cuda_ctx->device);
++        // loopmap QKV normalize+rope fusion writes Q/K/V while reading the
++        // raw qkv GEMM output, so keep that raw tensor live until attention:
++        // otherwise graph allocation may reuse its buffer for Q or K.
++        for (int i = 0; i < cgraph->n_nodes; ++i) {
++            if (cgraph->nodes[i]->op != GGML_OP_ADD) continue;
++            const ggml_tensor * raw = nullptr;
++            const ggml_tensor * bias = nullptr;
++            const ggml_tensor * gf16 = nullptr;
++            if (!loopmap_match_qkv_add(cgraph->nodes[i], &raw, &bias, &gf16)) continue;
++            int j = i + 1;
++            while (j < cgraph->n_nodes && cgraph->nodes[j]->op != GGML_OP_FLASH_ATTN_EXT) ++j;
++            if (j < cgraph->n_nodes) {
++                const ggml_tensor * raw_base = raw;
++                while (raw_base->view_src) raw_base = raw_base->view_src;
++                params->add_alloc_dep(params->user_data, const_cast<ggml_tensor *>(raw_base), cgraph->nodes[j]);
++            }
++        }
+         for (int i = 0; i + 5 < cgraph->n_nodes; ++i) {
+             if (cgraph->nodes[i]->op != GGML_OP_MUL_MAT_ID) {
+                 continue;
+diff --git a/src/ggml-cuda/softmax.cu b/src/ggml-cuda/softmax.cu
+--- a/src/ggml-cuda/softmax.cu
++++ b/src/ggml-cuda/softmax.cu
+@@ -13,6 +13,7 @@
+ #endif // GGML_USE_HIP
+ 
+ #include <cstdint>
++#include <cstdlib>
+ #include <utility>
+ 
+ template <typename T>
+@@ -328,6 +329,79 @@
+     }
+ }
+ 
++// Warp-chunked softmax for medium-width rows (256 < ncols <= 1024), no mask
++// / sinks / ALiBi. 256 threads (8 warps) reproduce the exact reduction order
++// of the 32-chunk generic kernel: 32 logical 32-column chunks, each summed
++// with warp_reduce_sum, then one warp reduces the 32 chunk sums with the same
++// XOR butterfly. Max is exact (fmaxf), and the scale multiply uses the same
++// x*scale + 0 form before max/exp, so results are bit-identical while the
++// block is 4x smaller (fewer idle threads, better occupancy).
++// LOOPMAP_NO_FAST_SOFTMAX is the same-binary A/B control arm.
++static __global__ void soft_max_f32_warp32(
++        const float * __restrict__ x, float * __restrict__ dst,
++        const soft_max_params p) {
++    const int ncols = (int) p.ncols;
++    const int64_t rowx = blockIdx.x + blockIdx.y * (int64_t) gridDim.x +
++                         blockIdx.z * (int64_t) gridDim.x * gridDim.y;
++    const float * xr = x + rowx * ncols;
++    float * dr = dst + rowx * ncols;
++    const int tid = threadIdx.x;
++    const int lane = tid & 31;
++    const int warp = tid >> 5;
++
++    __shared__ float s_vals[1024];
++    __shared__ float s_sum[33];
++    __shared__ float s_max[8];
++
++    float mx = -INFINITY;
++#pragma unroll
++    for (int k = 0; k < 4; ++k) {
++        const int c = warp + k * 8;
++        const int col = c * 32 + lane;
++        if (col < ncols) {
++            const float val = xr[col] * p.scale + 0.0f;
++            s_vals[col] = val;
++            mx = fmaxf(mx, val);
++        }
++    }
++    mx = warp_reduce_max(mx);
++    if (lane == 0) s_max[warp] = mx;
++    __syncthreads();
++    float bmax = -INFINITY;
++#pragma unroll
++    for (int w = 0; w < 8; ++w) bmax = fmaxf(bmax, s_max[w]);
++
++#pragma unroll
++    for (int k = 0; k < 4; ++k) {
++        const int c = warp + k * 8;
++        const int col = c * 32 + lane;
++        float t = 0.0f;
++        if (col < ncols) {
++            const float val = expf(s_vals[col] - bmax);
++            s_vals[col] = val;
++            t = val;
++        }
++        t = warp_reduce_sum(t);
++        if (lane == 0) s_sum[c] = t;
++    }
++    __syncthreads();
++    if (warp == 0) {
++        float v = s_sum[lane];
++        v = warp_reduce_sum(v);
++        if (lane == 0) s_sum[32] = v;
++    }
++    __syncthreads();
++    const float inv_sum = 1.0f / s_sum[32];
++#pragma unroll
++    for (int k = 0; k < 4; ++k) {
++        const int c = warp + k * 8;
++        const int col = c * 32 + lane;
++        if (col < ncols) {
++            dr[col] = s_vals[col] * inv_sum;
++        }
++    }
++}
++
+ template <typename T>
+ static void soft_max_f32_cuda(const float *                                x,
+                               const T *                                    mask,
+@@ -339,6 +413,14 @@
+     int nth = WARP_SIZE;
+     const int64_t ncols_x = params.ncols;
+ 
++    if (mask == nullptr && sinks == nullptr && params.max_bias == 0.0f &&
++        !params.native_fast_math && ncols_x > 256 && ncols_x <= 1024 &&
++        getenv("LOOPMAP_NO_FAST_SOFTMAX") == nullptr) {
++        const dim3 block_nums(params.ne01, params.ne02, params.ne03);
++        soft_max_f32_warp32<<<block_nums, 256, 0, stream>>>(x, dst, params);
++        return;
++    }
++
+     while (nth < ncols_x && nth < CUDA_SOFT_MAX_BLOCK_SIZE) nth *= 2;
+     const dim3 block_dims(nth,     1, 1);
+     const dim3 block_nums(params.ne01, params.ne02, params.ne03);
+diff --git a/src/ggml-cuda/fattn.cu b/src/ggml-cuda/fattn.cu
+--- a/src/ggml-cuda/fattn.cu
++++ b/src/ggml-cuda/fattn.cu
+@@ -515,10 +515,11 @@
+ 
+ // Best FlashAttention kernel for a specific GPU:
+ enum best_fattn_kernel {
+-    BEST_FATTN_KERNEL_NONE    =   0,
++    BEST_FATTN_KERNEL_NONE    = 0,
+     BEST_FATTN_KERNEL_TILE    = 200,
+     BEST_FATTN_KERNEL_VEC     = 100,
+     BEST_FATTN_KERNEL_MMA_F16 = 400,
++    BEST_FATTN_KERNEL_MMA_F16_F32ACC = 300,
+ };
+ 
+ // K/V types for which there is a vector kernel template instance, other kernels convert these to f16:
+@@ -633,6 +634,30 @@
+         return BEST_FATTN_KERNEL_NONE;
+     }
+ 
++    // LoopMap long-sequence ME global attention: GGML_PREC_F32 on a LoopMap
++    // flash node selects the F32 VKQ-accumulator variant. The default
++    // mma-f16 kernel accumulates softmax-weighted V (and its online-softmax
++    // rescale) in FP16, which drifts on long key axes. Only the 64-head-dim,
++    // non-GQA, mask-less shape used there is instantiated; Q->ne[1] == 1 is
++    // left to the VEC decode kernel. Owner-scoped to the graph builder's
++    // loopmap.attn marker so no other task's GGML_PREC_F32 request changes
++    // kernel selection.
++    if (ggml_flash_attn_ext_get_prec(dst) == GGML_PREC_F32 &&
++        strncmp(dst->name, "loopmap.attn", 12) == 0) {
++        float logit_softcap = 0.0f;
++        memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
++        const bool f32acc_supported =
++                K->ne[0] == 64 && V->ne[0] == 64 && Q->ne[0] == 64 &&
++                gqa_ratio == 1 && Q->ne[1] > 1 && mask == nullptr &&
++                dst->src[4] == nullptr &&
++                ggml_get_op_params_i32(dst, 4) == 0 && max_bias == 0.0f &&
++                logit_softcap == 0.0f && turing_mma_available(cc) &&
++                cc >= GGML_CUDA_CC_AMPERE;
++        if (f32acc_supported) {
++            return BEST_FATTN_KERNEL_MMA_F16_F32ACC;
++        }
++    }
++
+     // For small batch sizes the vector kernel may be preferable over the kernels optimized for large batch sizes:
+     // 192 satisfies % 64 == 0 but has no vec instance (DKQ != DV); force it onto the MMA path.
+     const bool can_use_vector_kernel = Q->ne[0] <= 256 && Q->ne[0] % 64 == 0 && Q->ne[0] != 192 && K->ne[1] % FATTN_KQ_STRIDE == 0;
+@@ -744,6 +769,7 @@
+     switch (kernel) {
+         case BEST_FATTN_KERNEL_TILE:
+         case BEST_FATTN_KERNEL_MMA_F16:
++        case BEST_FATTN_KERNEL_MMA_F16_F32ACC:
+             need_f16_K = true;
+             need_f16_V = true;
+             break;
+@@ -780,6 +806,16 @@
+         case BEST_FATTN_KERNEL_MMA_F16:
+             ggml_cuda_flash_attn_ext_mma_f16(ctx, dst);
+             break;
++        case BEST_FATTN_KERNEL_MMA_F16_F32ACC: {
++            const ggml_tensor * Q = dst->src[0];
++            if (Q->ne[1] <= 16) {
++                ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 16, 1, true>(ctx, dst);
++            } else if (Q->ne[1] <= 32) {
++                ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 32, 1, true>(ctx, dst);
++            } else {
++                ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 64, 1, true>(ctx, dst);
++            }
++        } break;
+     }
+ }
+ 
+diff --git a/src/ggml-cuda/fattn-mma-f16.cuh b/src/ggml-cuda/fattn-mma-f16.cuh
+--- a/src/ggml-cuda/fattn-mma-f16.cuh
++++ b/src/ggml-cuda/fattn-mma-f16.cuh
+@@ -909,7 +909,16 @@
+         }
+ 
+ #if defined(TURING_MMA_AVAILABLE)
+-        if constexpr (cols_per_warp == 8) {
++        if constexpr (std::is_same_v<decltype(T_C_VKQ::x), float[T_C_VKQ::ne]>) {
++#pragma unroll
++            for (int i = 0; i < DV/T_C_VKQ::J; ++i) {
++#pragma unroll
++                for (int l = 0; l < T_C_VKQ::ne; ++l) {
++                    const int col = T_C_VKQ::get_i(l) >= 8 ? 1 : 0;
++                    VKQ_C[i].x[l] *= KQ_max_scale[col];
++                }
++            }
++        } else if constexpr (cols_per_warp == 8) {
+             const half2 KQ_max_scale_h2 = make_half2(KQ_max_scale[0], KQ_max_scale[cols_per_thread - 1]);
+ #pragma unroll
+             for (int i = 0; i < DV/T_C_VKQ::I; ++i) {
+@@ -1186,7 +1195,30 @@
+ };
+ #endif // defined(TURING_MMA_AVAILABLE)
+ 
+-template<int DKQ, int DV, int ncols1, int ncols2, int nwarps, bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup>
++// LoopMap: optional FP32 VKQ accumulation for the F16 MMA kernel. The
++// Turing/Ampere/Ada kernel accumulates the softmax-weighted V sum in FP16
++// (mma.sync ... f16.f16.f16.f16 plus a half-precision online-softmax
++// rescale), so the error grows over the key axis; long-sequence attention
++// drifts against torch/Vulkan, which accumulate in F32. This selector swaps
++// only the VKQ accumulator tile to float while keeping F16 inputs and the
++// existing wide ncols >= 16 layout.
++template <int DKQ, int ncols, bool use_f32acc>
++struct mma_tile_sizes_sel : mma_tile_sizes<DKQ, ncols> {};
++
++#if defined(TURING_MMA_AVAILABLE)
++template <int DKQ, int ncols>
++struct mma_tile_sizes_sel<DKQ, ncols, true> {
++    static_assert(ncols >= 16, "f32acc mma flash-attn requires ncols >= 16");
++    using T_A_KQ  = tile<16,  8, half2>; // row-major
++    using T_B_KQ  = tile<16,  8, half2>; // column-major
++    using T_C_KQ  = tile<16, 16, float>; // column-major
++    using T_A_VKQ = tile<16,  8, half2>; // row-major
++    using T_B_VKQ = tile<16,  8, half2>; // column-major
++    using T_C_VKQ = tile<16, 16, float>; // column-major
++};
++#endif
++
++template<int DKQ, int DV, int ncols1, int ncols2, int nwarps, bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup, bool use_f32acc = false>
+ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+         const float2 * const __restrict__ Q_f2,
+         const half2  * const __restrict__ K_h2,
+@@ -1217,12 +1249,17 @@
+ 
+     constexpr int warp_size = ggml_cuda_get_physical_warp_size();
+     constexpr int ncols = ncols1 * ncols2;
+-    using     T_A_KQ    = typename mma_tile_sizes<DKQ, ncols>::T_A_KQ;
+-    using     T_B_KQ    = typename mma_tile_sizes<DKQ, ncols>::T_B_KQ;
+-    using     T_C_KQ    = typename mma_tile_sizes<DKQ, ncols>::T_C_KQ;
+-    using     T_A_VKQ   = typename mma_tile_sizes<DKQ, ncols>::T_A_VKQ;
+-    using     T_B_VKQ   = typename mma_tile_sizes<DKQ, ncols>::T_B_VKQ;
+-    using     T_C_VKQ   = typename mma_tile_sizes<DKQ, ncols>::T_C_VKQ;
++    using     T_A_KQ    = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_A_KQ;
++    using     T_B_KQ    = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_B_KQ;
++    using     T_C_KQ    = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_C_KQ;
++    using     T_A_VKQ   = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_A_VKQ;
++    using     T_B_VKQ   = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_B_VKQ;
++    using     T_C_VKQ   = typename mma_tile_sizes_sel<DKQ, ncols, use_f32acc>::T_C_VKQ;
++    constexpr bool vkq_is_float = std::is_same_v<decltype(T_C_VKQ::x), float[T_C_VKQ::ne]>;
++    // Only the explicit f32acc variant uses the extra float shared-memory
++    // combine buffer that the host allocates for use_f32acc. AMD HIP's default
++    // float T_C_VKQ (use_f32acc == false) keeps the upstream half combine.
++    constexpr bool vkq_f32_combine = use_f32acc && vkq_is_float;
+ 
+     constexpr int  cols_per_warp   = T_B_KQ::I;
+     constexpr int  cols_per_thread = get_cols_per_thread();
+@@ -1254,7 +1291,8 @@
+ 
+     T_B_KQ    Q_B[(Q_in_reg ? DKQ/(2*T_B_KQ::J) : 1)];
+ #if defined(TURING_MMA_AVAILABLE)
+-    T_C_VKQ VKQ_C[cols_per_warp == 8 ? DV/T_C_VKQ::I : DV/(2*T_C_VKQ::J)];
++    T_C_VKQ VKQ_C[cols_per_warp == 8 ? DV/T_C_VKQ::I :
++                  (vkq_is_float ? DV/T_C_VKQ::J : DV/(2*T_C_VKQ::J))];
+ #elif defined(AMD_WMMA_AVAILABLE) && defined(RDNA3)
+     T_C_VKQ VKQ_C[DV % 32 != 0       ? DV/T_C_VKQ::J : DV/(2*T_C_VKQ::J)];
+ #elif defined(AMD_MFMA_AVAILABLE)
+@@ -1445,7 +1483,16 @@
+         }
+ 
+ #if defined(TURING_MMA_AVAILABLE)
+-        if constexpr (cols_per_warp == 8) {
++        if constexpr (vkq_is_float) {
++#pragma unroll
++            for (int i = 0; i < DV/T_C_VKQ::J; ++i) {
++#pragma unroll
++                for (int l = 0; l < T_C_VKQ::ne; ++l) {
++                    const int col = T_C_VKQ::get_i(l) >= 8 ? 1 : 0;
++                    VKQ_C[i].x[l] *= KQ_max_scale[col];
++                }
++            }
++        } else if constexpr (cols_per_warp == 8) {
+             const half2 KQ_max_scale_h2 = make_half2(KQ_max_scale[0], KQ_max_scale[cols_per_thread - 1]);
+ #pragma unroll
+             for (int i = 0; i < DV/T_C_VKQ::I; ++i) {
+@@ -1539,7 +1586,9 @@
+         // KQ_cmr = KQ combine max rowsum
+         // Use the 16 bytes of padding in each Q column to store the meta data: KQ max, KQ rowsum, KQ max scale.
+ #if defined(TURING_MMA_AVAILABLE)
+-        const int jc_cwm = threadIdx.y*cols_per_warp + T_C_VKQ::get_i(threadIdx.x % 4);
++        const int jc_cwm = threadIdx.y*cols_per_warp + (vkq_is_float
++            ? ((threadIdx.x % 2) * 8 + threadIdx.x / 4)
++            : T_C_VKQ::get_i(threadIdx.x % 4));
+         const float2 KQ_cmr = make_float2(KQ_max[threadIdx.x % cols_per_thread], KQ_rowsum[threadIdx.x % cols_per_thread]);
+         const bool thread_should_write = threadIdx.x % 4 < cols_per_thread;
+ #elif defined(AMD_WMMA_AVAILABLE) || defined(AMD_MFMA_AVAILABLE)
+@@ -1695,15 +1744,32 @@
+                 }
+             } else {
+                 static_assert(std::is_same_v<decltype(T_C_VKQ::x), float[T_C_VKQ::ne]>, "bad VKQ type");
+-                half * tile_Q_h = (half *) tile_Q;
++                if constexpr (vkq_f32_combine) {
++                    // LoopMap f32acc: keep the VKQ accumulator in F32 through
++                    // the shared-memory combine (the old path stored half here).
++                    float * vkq_s = (float *) (tile_Q + (nwarps * cols_per_warp) * tile_stride);
++#pragma unroll
++                    for (int k1 = 0; k1 < nbatch_combine; k1 += T_C_VKQ::J/2) {
++#pragma unroll
++                        for (int l = 0; l < T_C_VKQ::ne; ++l) {
++                            const int j = j0 + T_C_VKQ::get_i(l);
++                            const int k = 2*k1 + T_C_VKQ::get_j(l);
++                            vkq_s[j * DV + k] = VKQ_C[(k00 + k1)/(T_C_VKQ::J/2)].x[l];
++                        }
++                    }
++                } else {
++                    // Upstream AMD HIP default: T_C_VKQ is already float, but
++                    // the combine buffer is sized as half2; store half as before.
++                    half * tile_Q_h = (half *) tile_Q;
+ #pragma unroll
+-                for (int k1 = 0; k1 < nbatch_combine; k1 += T_C_VKQ::J/2) {
++                    for (int k1 = 0; k1 < nbatch_combine; k1 += T_C_VKQ::J/2) {
+ #pragma unroll
+-                    for (int l = 0; l < T_C_VKQ::ne; ++l) {
+-                        const int j = j0 + T_C_VKQ::get_i(l);
+-                        const int k = 2*k1 + T_C_VKQ::get_j(l);
++                        for (int l = 0; l < T_C_VKQ::ne; ++l) {
++                            const int j = j0 + T_C_VKQ::get_i(l);
++                            const int k = 2*k1 + T_C_VKQ::get_j(l);
+ 
+-                        tile_Q_h[j*(2*tile_stride) + k] = VKQ_C[(k00 + k1)/(T_C_VKQ::J/2)].x[l];
++                            tile_Q_h[j*(2*tile_stride) + k] = VKQ_C[(k00 + k1)/(T_C_VKQ::J/2)].x[l];
++                        }
+                     }
+                 }
+             }
+@@ -1752,7 +1818,13 @@
+ #pragma unroll
+                         for (int ip = 0; ip < np; ++ip) {
+                             const float KQ_crs = np == 1 ? 1.0f : meta_j[ip*cols_per_warp * tile_stride + 0];
+-                            const float2 dstk_val_add = __half22float2(tile_Q[(jc_tile_K + ip*cols_per_warp) * tile_stride + k]);
++                            float2 dstk_val_add;
++                            if constexpr (vkq_f32_combine) {
++                                const float2 * vkq_s2 = (const float2 *) (tile_Q + (nwarps * cols_per_warp) * tile_stride);
++                                dstk_val_add = vkq_s2[(jc_tile_K + ip*cols_per_warp) * (DV/2) + k];
++                            } else {
++                                dstk_val_add = __half22float2(tile_Q[(jc_tile_K + ip*cols_per_warp) * tile_stride + k]);
++                            }
+                             dstk_val.x += dstk_val_add.x*KQ_crs;
+                             dstk_val.y += dstk_val_add.y*KQ_crs;
+                         }
+@@ -1793,7 +1865,7 @@
+            (DKQ == 256 && DV == 256 && ncols1 == 8 && ncols2 == 8);
+ }
+ 
+-template<int DKQ, int DV, int ncols1, int ncols2, bool use_logit_softcap, bool V_is_K_view, bool use_sparse>
++template<int DKQ, int DV, int ncols1, int ncols2, bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool use_f32acc = false>
+ __launch_bounds__(ggml_cuda_fattn_mma_get_nthreads(DKQ, DV, ncols1*ncols2), ggml_cuda_fattn_mma_get_occupancy(DKQ, DV, ncols1*ncols2))
+ static __global__ void flash_attn_ext_f16(
+         const char * Q_ptr,
+@@ -1936,12 +2008,12 @@
+         constexpr bool is_fixup = false; // All but (potentially) the last iterations write their data to dst rather than the fixup buffer.
+         if (kb0_start == 0) {
+             constexpr bool needs_fixup = false; // CUDA block is working on an entire tile.
+-            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup>
++            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, use_f32acc>
+                 (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
+                  ne01, ne02, gqa_ratio, ne11, stride_Q1, stride_Q2, stride_K, stride_V, stride_mask, jt, zt_gqa, kb0_start, kb0_stop);
+         } else {
+             constexpr bool needs_fixup = true; // CUDA block is missing the beginning of a tile.
+-            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup>
++            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, use_f32acc>
+                 (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
+                  ne01, ne02, gqa_ratio, ne11, stride_Q1, stride_Q2, stride_K, stride_V, stride_mask, jt, zt_gqa, kb0_start, kb0_stop);
+         }
+@@ -1985,7 +2057,7 @@
+ 
+     constexpr bool is_fixup = true; // Last index writes its data to fixup buffer to avoid data races with other blocks.
+     constexpr bool needs_fixup = false;
+-    flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup>
++    flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, use_f32acc>
+         (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
+          ne01, ne02, gqa_ratio, ne11, stride_Q1, stride_Q2, stride_K, stride_V, stride_mask, jt, zt_gqa, kb0_start, kb0_stop);
+ #else
+@@ -2004,7 +2076,7 @@
+ 
+ bool ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(const int cc, const ggml_tensor * dst, const int ncols1, const int ncols2);
+ 
+-template <int DKQ, int DV, int ncols1, int ncols2>
++template <int DKQ, int DV, int ncols1, int ncols2, bool use_f32acc = false>
+ void ggml_cuda_flash_attn_ext_mma_f16_case(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const ggml_tensor * KQV = dst;
+     const int id = ggml_cuda_get_device();
+@@ -2034,7 +2106,8 @@
+     const size_t nbytes_shared_KV_2stage = nbatch_fa            *         (stride_tile_K + stride_tile_V) * sizeof(half2);
+     const size_t nbytes_shared_Q         = ncols                * (DKQ/2 + 4)                             * sizeof(half2);
+     const size_t nbytes_shared_mask      = ncols1               * (nbatch_fa/2 + 4)                       * sizeof(half2);
+-    const size_t nbytes_shared_combine   = nwarps*cols_per_warp * (nbatch_combine + 4)                    * sizeof(half2);
++    const size_t nbytes_shared_combine   = nwarps*cols_per_warp * (nbatch_combine + 4)                    * sizeof(half2)
++        + (use_f32acc ? size_t(nwarps*cols_per_warp) * (DV/2) * sizeof(float2) : 0);
+ 
+     const size_t nbytes_shared_KV = nstages <= 1 ? nbytes_shared_KV_1stage : nbytes_shared_KV_2stage;
+ 
+@@ -2058,7 +2131,7 @@
+         if constexpr (ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(DKQ, DV, ncols1, ncols2)) {
+             if (ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, ncols1, ncols2)) {
+                 constexpr bool use_sparse_kernel = true;
+-                fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel>;
++                fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, use_f32acc>;
+                 use_sparse = true;
+ 
+                 static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+@@ -2068,7 +2141,7 @@
+                 }
+             } else {
+                 constexpr bool use_sparse_kernel = false;
+-                fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel>;
++                fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, use_f32acc>;
+ 
+                 static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+                 if (!shared_memory_limit_raised[id]) {
+@@ -2080,7 +2153,7 @@
+ #endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+         {
+             constexpr bool use_sparse_kernel = false;
+-            fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel>;
++            fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, use_f32acc>;
+ 
+             static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+             if (!shared_memory_limit_raised[id]) {
+@@ -2091,7 +2164,7 @@
+     } else {
+         constexpr bool use_logit_softcap = true;
+         constexpr bool use_sparse_kernel = false;
+-        fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel>;
++        fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, use_f32acc>;
+ 
+         static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+         if (!shared_memory_limit_raised[id]) {
+@@ -2106,10 +2179,22 @@
+ }
+ 
+ 
++// LoopMap: the F32-accumulating variants of the 64x64 flash-attn MMA kernel
++// (used when the dst carries GGML_PREC_F32). ncols1 16/32/64 mirror the
++// upstream query-length-dependent dispatch; the ncols=8 tile is not
++// instantiated because the F32 selector requires ncols >= 16.
++extern template void ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 16, 1, true>(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++extern template void ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 32, 1, true>(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++extern template void ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 64, 1, true>(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++
+ #define DECL_FATTN_MMA_F16_CASE(DKQ, DV, ncols1, ncols2)                          \
+     template void ggml_cuda_flash_attn_ext_mma_f16_case                           \
+     <DKQ, DV, ncols1, ncols2>(ggml_backend_cuda_context & ctx, ggml_tensor * dst) \
+ 
++#define DECL_FATTN_MMA_F16_CASE_F32ACC(DKQ, DV, ncols1, ncols2)                   \
++    template void ggml_cuda_flash_attn_ext_mma_f16_case                           \
++    <DKQ, DV, ncols1, ncols2, true>(ggml_backend_cuda_context & ctx, ggml_tensor * dst)
++
+ #define DECL_FATTN_MMA_F16_CASE_ALL_NCOLS2(DKQ, DV, ncols)   \
+     extern DECL_FATTN_MMA_F16_CASE(DKQ, DV, (ncols)/ 1,  1); \
+     extern DECL_FATTN_MMA_F16_CASE(DKQ, DV, (ncols)/ 2,  2); \
+diff --git a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_1.cu b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_1.cu
+--- a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_1.cu
++++ b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_1.cu
+@@ -3,6 +3,7 @@
+ #include "../fattn-mma-f16.cuh"
+ 
+ DECL_FATTN_MMA_F16_CASE(64, 64, 16, 1);
++DECL_FATTN_MMA_F16_CASE_F32ACC(64, 64, 16, 1);
+ DECL_FATTN_MMA_F16_CASE(80, 80, 16, 1);
+ DECL_FATTN_MMA_F16_CASE(96, 96, 16, 1);
+ DECL_FATTN_MMA_F16_CASE(112, 112, 16, 1);
+diff --git a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_1.cu b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_1.cu
+--- a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_1.cu
++++ b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_1.cu
+@@ -3,6 +3,7 @@
+ #include "../fattn-mma-f16.cuh"
+ 
+ DECL_FATTN_MMA_F16_CASE(64, 64, 32, 1);
++DECL_FATTN_MMA_F16_CASE_F32ACC(64, 64, 32, 1);
+ DECL_FATTN_MMA_F16_CASE(80, 80, 32, 1);
+ DECL_FATTN_MMA_F16_CASE(96, 96, 32, 1);
+ DECL_FATTN_MMA_F16_CASE(112, 112, 32, 1);
+diff --git a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_64-ncols2_1.cu b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_64-ncols2_1.cu
+--- a/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_64-ncols2_1.cu
++++ b/src/ggml-cuda/template-instances/fattn-mma-f16-instance-ncols1_64-ncols2_1.cu
+@@ -3,6 +3,7 @@
+ #include "../fattn-mma-f16.cuh"
+ 
+ DECL_FATTN_MMA_F16_CASE(64, 64, 64, 1);
++DECL_FATTN_MMA_F16_CASE_F32ACC(64, 64, 64, 1);
+ DECL_FATTN_MMA_F16_CASE(80, 80, 64, 1);
+ DECL_FATTN_MMA_F16_CASE(96, 96, 64, 1);
+ DECL_FATTN_MMA_F16_CASE(112, 112, 64, 1);

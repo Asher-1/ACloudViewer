@@ -11,9 +11,12 @@
 #include "tasks/multi_view_recon/multi_view_recon_backend.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include "common/ggml_backend_utils.hpp"
 #include "tasks/multi_view_recon/multi_view_recon_common.hpp"
 
 namespace multi_view_recon {
@@ -48,6 +51,101 @@ void free_backend(Backend& be) {
     be.handle = nullptr;
     be.name.clear();
     be.lease.reset();
+}
+
+namespace {
+
+int count_family_gpus(const std::string& family) {
+    int count = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const enum ggml_backend_dev_type type =
+                ggml_common::dev_type_cached(dev);
+        if (type != GGML_BACKEND_DEVICE_TYPE_GPU &&
+            type != GGML_BACKEND_DEVICE_TYPE_IGPU)
+            continue;
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+        const char* reg_name = reg ? ggml_backend_reg_name(reg) : nullptr;
+        if (ggml_common::registry_backend_id(reg_name) == family) ++count;
+    }
+    return count;
+}
+
+}  // namespace
+
+bool resolve_sequence_parallel_devices(const std::string& device_request,
+                                       const std::string& resolved_device,
+                                       int num_gpus,
+                                       std::vector<std::string>* devices,
+                                       std::string* error) {
+    if (error) error->clear();
+    if (devices) devices->clear();
+    if (num_gpus <= 1) return true;
+    if (!devices) {
+        if (error) *error = "missing per-rank device list";
+        return false;
+    }
+    auto fail = [error](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    auto reuse = [devices, num_gpus](const std::string& device) {
+        devices->assign((size_t)num_gpus, device);
+        return true;
+    };
+
+    ggml_common::load_backends_once();
+    const std::string req = ggml_common::to_lower(
+            device_request.empty() ? "auto" : device_request);
+    const size_t colon = req.find(':');
+    const std::string name =
+            colon == std::string::npos ? req : req.substr(0, colon);
+    const bool explicit_index = colon != std::string::npos;
+    const int index = explicit_index ? std::atoi(req.c_str() + colon + 1) : 0;
+    const std::string resolved = ggml_common::to_lower(resolved_device);
+    const size_t resolved_colon = resolved.find(':');
+    const std::string resolved_family =
+            resolved_colon == std::string::npos
+                    ? resolved
+                    : resolved.substr(0, resolved_colon);
+
+    auto assign_family = [&](const std::string& family) -> bool {
+        if (family == "metal") return reuse("metal");
+        if (family != "cuda" && family != "vulkan")
+            return fail("num_gpus > 1 is not supported for device family '" +
+                        family + "'");
+        const int visible = count_family_gpus(family);
+        if (visible < num_gpus) {
+            const std::string label = family == "cuda" ? "CUDA" : "Vulkan";
+            return fail("num_gpus " + std::to_string(num_gpus) + " needs " +
+                        std::to_string(num_gpus) + " " + label +
+                        " device(s), but only " + std::to_string(visible) +
+                        " are visible; pass an explicit indexed device (e.g. "
+                        "--device " +
+                        family +
+                        ":0) to run multiple ranks on one device for "
+                        "protocol validation");
+        }
+        devices->resize((size_t)num_gpus);
+        for (int r = 0; r < num_gpus; ++r)
+            (*devices)[(size_t)r] = family + ":" + std::to_string(r);
+        return true;
+    };
+
+    if (name == "cpu") return reuse("cpu");
+    if (explicit_index) {
+        if (name == "cuda" || name == "vulkan" || name == "metal")
+            return reuse(name + ":" + std::to_string(index));
+        return fail("num_gpus: unsupported device '" + device_request + "'");
+    }
+    if (name.empty() || name == "auto" || name == "gpu") {
+        if (resolved.empty() || resolved == "cpu") return reuse("cpu");
+        return assign_family(resolved_family);
+    }
+    if (name == "cuda" || name == "vulkan" || name == "metal")
+        return assign_family(name);
+    return fail("num_gpus: unsupported device '" + device_request +
+                "' (want auto|cpu|cuda|vulkan|metal)");
 }
 
 }  // namespace multi_view_recon

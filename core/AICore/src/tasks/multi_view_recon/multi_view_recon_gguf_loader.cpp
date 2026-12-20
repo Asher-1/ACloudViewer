@@ -250,6 +250,123 @@ bool parse_meta(const gguf_context* g, VGGTMeta& m) {
             return false;
         }
         read_img_norm((P + "img_mean").c_str(), (P + "img_std").c_str());
+    } else if (m.architecture == "loopmap") {
+        // LoopMap: recurrent DINOv3 encoder + 24-block aggregator + camera
+        // head + DPT dense head, exported by
+        // loopmap-ggml/scripts/convert_loopmap_to_gguf.py. Every structural
+        // constant is hard-required and validated: a missing key fails the
+        // load instead of inheriting another architecture's defaults.
+        m.dtype = get_str(g, "loopmap.dtype", "?");
+        struct Req {
+            const char* key;
+            int* dst;
+            int min_value;
+        };
+        const Req required[] = {
+                {"loopmap.patch_size", &m.patch_size, 1},
+                {"loopmap.embed_dim", &m.embed_dim, 1},
+                {"loopmap.depth", &m.depth, 1},
+                {"loopmap.aa_depth", &m.aa_depth, 1},
+                {"loopmap.num_heads", &m.num_heads, 1},
+                {"loopmap.bb_num_heads", &m.bb_num_heads, 1},
+                {"loopmap.cam_num_heads", &m.cam_num_heads, 1},
+                {"loopmap.num_register_tokens", &m.num_register_tokens, 0},
+                {"loopmap.trunk_depth", &m.trunk_depth, 1},
+                {"loopmap.dpt_features", &m.dpt_features, 4},
+        };
+        for (const Req& r : required) {
+            if (gguf_find_key(g, r.key) < 0) {
+                log_error("loopmap: missing required GGUF key %s", r.key);
+                return false;
+            }
+            *r.dst = get_i32(g, r.key, 0);
+            if (*r.dst < r.min_value) {
+                log_error("loopmap: invalid GGUF value %s = %d (min %d)", r.key,
+                          *r.dst, r.min_value);
+                return false;
+            }
+        }
+        if (m.embed_dim % m.num_heads != 0 ||
+            m.embed_dim % m.bb_num_heads != 0 ||
+            (2 * m.embed_dim) % m.cam_num_heads != 0) {
+            log_error(
+                    "loopmap: embed_dim %d is not divisible by the head "
+                    "counts (bb=%d agg=%d cam=%d)",
+                    m.embed_dim, m.bb_num_heads, m.num_heads, m.cam_num_heads);
+            return false;
+        }
+        m.image_resolution = get_i32(g, "loopmap.image_resolution", 512);
+
+        std::vector<int> taps;
+        if (!get_i32_array(g, "loopmap.cached_layer_idx", taps) ||
+            taps.size() != 4) {
+            log_error(
+                    "loopmap: loopmap.cached_layer_idx must be an array of 4 "
+                    "indices");
+            return false;
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (taps[i] < 0 || taps[i] >= m.aa_depth) {
+                log_error("loopmap: cached_layer_idx[%d] = %d outside [0, %d)",
+                          i, taps[i], m.aa_depth);
+                return false;
+            }
+            if (i > 0 && taps[i] <= taps[i - 1]) {
+                log_error(
+                        "loopmap: cached_layer_idx must be strictly "
+                        "increasing");
+                return false;
+            }
+            m.cached_layer_idx[i] = taps[i];
+        }
+        if (m.cached_layer_idx[3] != m.aa_depth - 1) {
+            log_error(
+                    "loopmap: the final aggregator layer (%d) must be cached "
+                    "(got %d)",
+                    m.aa_depth - 1, m.cached_layer_idx[3]);
+            return false;
+        }
+
+        std::vector<int> reg;
+        if (gguf_find_key(g, "loopmap.register_attn_block_idx") < 0) {
+            log_error(
+                    "loopmap: loopmap.register_attn_block_idx must be an int "
+                    "array");
+            return false;
+        }
+        {
+            const int64_t id =
+                    gguf_find_key(g, "loopmap.register_attn_block_idx");
+            if (gguf_get_kv_type(g, id) != GGUF_TYPE_ARRAY) {
+                log_error(
+                        "loopmap: loopmap.register_attn_block_idx must be an "
+                        "int array");
+                return false;
+            }
+            const gguf_type at = gguf_get_arr_type(g, id);
+            if (at != GGUF_TYPE_INT32 && at != GGUF_TYPE_UINT32) {
+                log_error(
+                        "loopmap: loopmap.register_attn_block_idx must be an "
+                        "int array");
+                return false;
+            }
+            const size_t n = gguf_get_arr_n(g, id);
+            const void* p = gguf_get_arr_data(g, id);
+            reg.resize(n);
+            for (size_t i = 0; i < n; ++i) {
+                reg[i] = at == GGUF_TYPE_INT32 ? ((const int32_t*)p)[i]
+                                               : (int)((const uint32_t*)p)[i];
+            }
+        }
+        for (int idx : reg) {
+            if (idx < 0 || idx >= m.aa_depth) {
+                log_error("loopmap: register_attn_block_idx %d outside [0, %d)",
+                          idx, m.aa_depth);
+                return false;
+            }
+        }
+        m.register_attn_block_idx = std::move(reg);
+        read_img_norm("loopmap.img_mean", "loopmap.img_std");
     } else {
         // vggt-omega / original-VGGT (vggt.* key space; both keys were
         // written by convert_vggt_omega_to_gguf.py / convert_vggt_to_gguf.py
@@ -279,8 +396,9 @@ bool parse_meta(const gguf_context* g, VGGTMeta& m) {
             id >= 0) {
             const size_t n = gguf_get_arr_n(g, id);
             const int32_t* p = (const int32_t*)gguf_get_arr_data(g, id);
-            for (size_t i = 0; i < n && i < 5; i++)
-                m.register_attn_block_idx[i] = p[i];
+            m.register_attn_block_idx.clear();
+            for (size_t i = 0; i < n; i++)
+                m.register_attn_block_idx.push_back(p[i]);
         }
         read_img_norm("vggt.img_mean", "vggt.img_std");
     }

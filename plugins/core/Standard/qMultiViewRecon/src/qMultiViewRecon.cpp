@@ -14,6 +14,7 @@
 #include <ecvMainAppInterface.h>
 #include <ecvPluginDbNaming.h>
 #include <ecvPointCloud.h>
+#include <ecvPolyline.h>
 #include <ecvViewManager.h>
 
 #include <QDir>
@@ -31,6 +32,10 @@
 #include <vector>
 
 #include "MultiViewReconGeometry.h"
+#include "MultiViewReconLoopFilter.h"
+#include "MultiViewReconLoopMerge.h"
+#include "MultiViewReconLoopState.h"
+#include "MultiViewReconLoopStudio.h"
 #include "MultiViewReconModelCatalog.h"
 #include "MultiViewReconReconstructCommand.h"
 #include "MultiViewReconScene.h"
@@ -42,14 +47,98 @@
 
 #ifdef AICore_ENABLED
 #include "aicore/backend_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #endif
 
 namespace {
 
 constexpr ecvColor::Rgb kMapCameraPlaneColor(255, 25, 0);
 constexpr ecvColor::Rgb kMapCameraFrameColor(204, 25, 0);
+// Official LoopMap project page colors: LoopMap/reconstructed paths red
+// #d62839, ground truth trajectory charcoal, same as the upstream viewer's
+// FRUSTUM_RGBA.
+constexpr ecvColor::Rgb kLoopTrajectoryColor(214, 40, 57);
+constexpr ecvColor::Rgb kGtTrajectoryColor(40, 40, 40);
+constexpr float kTrajectoryLineWidth = 3.0f;
+constexpr int kMaxTrajectoryPoints = 2001;
 constexpr float kCameraBaselineFraction = 0.12f;
 constexpr float kFallbackCameraDisplaySize = 0.01f;
+
+// Camera centers from a row-major 4x4 pose array (translation slots 3/7/11).
+QVector<float> trajectoryXyzFromPoses16(const QVector<float>& poses16) {
+    QVector<float> xyz;
+    const int count = poses16.size() / 16;
+    if (count < 2) return xyz;
+    xyz.reserve(count * 3);
+    for (int i = 0; i < count; ++i) {
+        const float* p = poses16.constData() + (size_t)i * 16;
+        if (!std::isfinite(p[3]) || !std::isfinite(p[7]) ||
+            !std::isfinite(p[11])) {
+            continue;
+        }
+        xyz << p[3] << p[7] << p[11];
+    }
+    return xyz;
+}
+
+// Keeps finite xyz entries and resamples long sequences to at most
+// kMaxTrajectoryPoints vertices (same resampling bound as the SLAM trajectory).
+QVector<float> resampleTrajectoryXyz(const QVector<float>& xyz) {
+    QVector<float> finite;
+    const int count = xyz.size() / 3;
+    finite.reserve(xyz.size());
+    for (int i = 0; i < count; ++i) {
+        const float x = xyz[3 * i + 0];
+        const float y = xyz[3 * i + 1];
+        const float z = xyz[3 * i + 2];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+            continue;
+        }
+        finite << x << y << z;
+    }
+    const int valid = finite.size() / 3;
+    if (valid < 2 || valid <= kMaxTrajectoryPoints) return finite;
+    QVector<float> out;
+    out.reserve(kMaxTrajectoryPoints * 3);
+    for (int k = 0; k < kMaxTrajectoryPoints; ++k) {
+        const int idx = int(std::lround(double(k) * double(valid - 1) /
+                                        double(kMaxTrajectoryPoints - 1)));
+        out << finite.value(3 * idx, 0.0f) << finite.value(3 * idx + 1, 0.0f)
+            << finite.value(3 * idx + 2, 0.0f);
+    }
+    return out;
+}
+
+ccPolyline* makeTrajectoryPolyline(const QString& name,
+                                   const QVector<float>& xyz,
+                                   const CCVector3d& globalShift,
+                                   const ecvColor::Rgb& color,
+                                   const QString& kind) {
+    const int count = xyz.size() / 3;
+    if (count < 2) return nullptr;
+    auto* vertices = new ccPointCloud(name + QStringLiteral("_vertices"));
+    vertices->setGlobalShift(globalShift);
+    if (!vertices->reserve((unsigned)count)) {
+        delete vertices;
+        return nullptr;
+    }
+    for (int i = 0; i < count; ++i) {
+        vertices->addPoint(
+                CCVector3(xyz[3 * i + 0], xyz[3 * i + 1], xyz[3 * i + 2]));
+    }
+    auto* polyline = new ccPolyline(vertices);
+    polyline->addPointIndex(0, vertices->size());
+    polyline->addChild(vertices);
+    vertices->setVisible(false);
+    polyline->setName(name);
+    polyline->setClosed(false);
+    polyline->setWidth(kTrajectoryLineWidth);
+    polyline->setColor(color);
+    polyline->setMetaData(QStringLiteral("MultiViewRecon"), true);
+    polyline->setMetaData(QStringLiteral("MultiViewRecon/TrajectoryKind"),
+                          kind);
+    return polyline;
+}
 
 float medianCameraBaseline(std::vector<float> baselines) {
     if (baselines.empty()) return 0.0f;
@@ -122,7 +211,9 @@ bool isStagedReconName(const QString& name) {
            name.startsWith(QStringLiteral("MultiViewReconCameras_")) ||
            name.startsWith(QStringLiteral("MultiViewReconMasks_")) ||
            name.startsWith(QStringLiteral("MultiViewReconNormals_")) ||
-           name.startsWith(QStringLiteral("MultiViewReconViews_"));
+           name.startsWith(QStringLiteral("MultiViewReconViews_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconPasses_")) ||
+           name.startsWith(QStringLiteral("MultiViewReconTrajectory_"));
 }
 
 }  // namespace
@@ -138,11 +229,23 @@ qMultiViewRecon::qMultiViewRecon(QObject* parent)
             new QAction(tr("MultiViewRecon Multi-View Reconstruction"), this);
     m_action->setToolTip(
             tr("Universal feed-forward metric 3D reconstruction "
-               "(VGGT-Omega / Pi3 / Pi4 / MapAnything / DUSt3R, "
-               "GGML)"));
+               "(VGGT-Omega / Pi3 / Pi4 / MapAnything / DUSt3R / MoGe / "
+               "LoopMap, GGML)"));
     m_action->setIcon(
             QIcon(":/CC/plugin/qMultiViewRecon/images/qMultiViewRecon.svg"));
     connect(m_action, &QAction::triggered, this, &qMultiViewRecon::showDialog);
+}
+
+qMultiViewRecon::~qMultiViewRecon() {
+    if (m_worker != nullptr) {
+        m_worker->disconnect();
+        m_worker->requestTaskCancel();
+        if (m_worker->isRunning()) m_worker->wait(5000);
+        m_worker->releaseContextOnMainThread();
+        delete m_worker;
+        m_worker = nullptr;
+    }
+    clearLoopCache();
 }
 
 QList<QAction*> qMultiViewRecon::getActions() { return {m_action}; }
@@ -217,9 +320,11 @@ void qMultiViewRecon::showDialog() {
         ecvAICoreUi::bindDialogAction(m_action, m_dialog);
         m_dialog->setAppInterface(m_app);
         connect(m_dialog, &MultiViewReconDialog::runRequested, this,
-                &qMultiViewRecon::executeTask);
+                &qMultiViewRecon::onRunRequested);
         connect(m_dialog, &MultiViewReconDialog::cancelRequested, this,
                 &qMultiViewRecon::cancelTask);
+        connect(m_dialog, &MultiViewReconDialog::loopAutoSaveChanged, this,
+                &qMultiViewRecon::onLoopAutoSaveChanged);
         connect(m_dialog, &MultiViewReconDialog::pi4SceneImportRequested, this,
                 &qMultiViewRecon::importSceneZip);
         connect(m_dialog, &MultiViewReconDialog::refreshDbImagesRequested, this,
@@ -251,6 +356,63 @@ void qMultiViewRecon::ensureSceneStudio() {
             &MultiViewReconDialog::setPi4ChromeVisible);
     m_sceneStudio->setChromeVisible(m_dialog->pi4ChromeWanted());
     m_dialog->setPi4ChromeVisible(m_sceneStudio->chromeVisible());
+}
+
+void qMultiViewRecon::ensureLoopStudio() {
+    if (m_loopStudio != nullptr) return;
+    auto* mainWindow = static_cast<QMainWindow*>(m_app->getMainWindow());
+    if (mainWindow == nullptr) return;
+    m_loopStudio = new MultiViewReconLoopStudio(m_app, mainWindow);
+    mainWindow->addDockWidget(Qt::RightDockWidgetArea, m_loopStudio);
+    connect(m_loopStudio, &MultiViewReconLoopStudio::logMessage, m_dialog,
+            &MultiViewReconDialog::appendLog);
+    connect(m_loopStudio, &MultiViewReconLoopStudio::continueLoopRequested,
+            this, &qMultiViewRecon::continueLoop);
+    connect(m_loopStudio, &MultiViewReconLoopStudio::overwriteRunConfirmed,
+            this, &qMultiViewRecon::onOverwriteRunConfirmed);
+    connect(m_loopStudio, &MultiViewReconLoopStudio::autoSaveConfigRequested,
+            this, &qMultiViewRecon::onAutoSaveConfigRequestedFromStudio);
+}
+
+void qMultiViewRecon::clearLoopCache() {
+#ifdef AICore_ENABLED
+    if (m_loopCache.ctx != nullptr) {
+        aicore_multi_view_recon_free(m_loopCache.ctx);
+        m_loopCache.ctx = nullptr;
+    }
+#endif
+    if (!m_loopCache.statePath.isEmpty()) {
+        QFile::remove(m_loopCache.statePath);
+    }
+    if (!m_loopCache.metaPath.isEmpty()) {
+        QFile::remove(m_loopCache.metaPath);
+    }
+    m_loopCache = LoopStateCache();
+}
+
+QString qMultiViewRecon::makeTempStatePath(const QString& suffix) const {
+    return QDir::tempPath() + QStringLiteral("/acloudviewer_loopmap_") +
+           QUuid::createUuid().toString(QUuid::WithoutBraces) + suffix;
+}
+
+void qMultiViewRecon::onRunRequested(
+        const MultiViewReconDialog::Settings& settings) {
+    if (m_worker && m_worker->isRunning()) return;
+    if (m_loopStudio != nullptr && m_loopStudio->hasPasses() &&
+        m_loopStudio->needsOverwritePrompt()) {
+        m_pendingRunSettings = settings;
+        m_hasPendingRunSettings = true;
+        m_loopStudio->requestOverwritePromptForRun();
+        return;
+    }
+    executeTask(settings);
+}
+
+void qMultiViewRecon::onOverwriteRunConfirmed() {
+    if (!m_hasPendingRunSettings) return;
+    const MultiViewReconDialog::Settings settings = m_pendingRunSettings;
+    m_hasPendingRunSettings = false;
+    executeTask(settings);
 }
 
 void qMultiViewRecon::importSceneZip() {
@@ -333,9 +495,131 @@ void qMultiViewRecon::clearStagedInputFiles() {
     m_stagedInputFiles.clear();
 }
 
+MultiViewReconWorker::Settings qMultiViewRecon::buildWorkerSettings(
+        const MultiViewReconDialog::Settings& settings, bool continuation) {
+    QString workerDevice = settings.device;
+#ifdef AICore_ENABLED
+    if (aicore_warmup_backend(workerDevice.toUtf8().constData()) != 0) {
+        if (aicore_is_gpu_device(workerDevice.toUtf8().constData())) {
+            workerDevice = QStringLiteral("cpu");
+            if (m_dialog != nullptr) {
+                m_dialog->appendLog(
+                        tr("[MultiViewRecon] GPU backend unavailable — "
+                           "using CPU for this run."));
+            }
+        }
+    }
+#endif
+    MultiViewReconWorker::Settings ws;
+    ws.modelPath = settings.modelPath;
+    ws.imagePaths = settings.imagePaths;
+    ws.threads = settings.threads;
+    ws.device = workerDevice;
+    ws.imageSize = settings.imageSize;
+    ws.resizeMode = settings.resizeMode;
+    ws.outSizeOriginal = settings.outSizeOriginal;
+    ws.addPointCloud = settings.addPointCloud;
+    ws.addDepthRasters = settings.addDepthRasters;
+    ws.addPerViewClouds = settings.addPerViewClouds;
+    ws.responsiveStreaming = settings.responsiveStreaming;
+    ws.minConf = settings.minConf;
+    // pi4 page: video sampling (official loader) + dense motion tracking;
+    // the per-frame dense points feed the scene studio.
+    ws.videoPath = settings.videoPath;
+    ws.stride = settings.stride;
+    ws.maxFrames = settings.maxFrames;
+    ws.tracking = settings.pi4Input && settings.tracking;
+    ws.queryFrame = settings.queryFrame;
+    ws.keepFramePoints = settings.pi4Input;
+    ws.bundleAdjust = settings.bundleAdjust;
+    ws.loopMaxSteps = settings.loopMaxSteps;
+    ws.loopCutoff = settings.loopCutoff;
+    ws.loopPatience = settings.loopPatience;
+    ws.loopDecodeSteps = settings.loopDecodeSteps;
+    ws.loopDecodeAll = settings.loopDecodeAll;
+    ws.loopF32Accuracy = settings.loopF32Accuracy;
+    // LoopMap page video input + keyframe-SLAM selection.
+    ws.loopSlam = settings.loopSlam;
+    ws.loopVideoPath = settings.loopVideoPath;
+    ws.loopVideoFps = settings.loopVideoFps;
+    ws.loopSlamFps = settings.loopSlamFps;
+    ws.loopSlamMaxKeyframes = settings.loopSlamMaxKeyframes;
+    ws.loopSlamTokenBudget = settings.loopSlamTokenBudget;
+    ws.loopSlamKeyframeHz = settings.loopSlamKeyframeHz;
+    ws.loopSlamMinKeyframeHz = settings.loopSlamMinKeyframeHz;
+    ws.loopAccelerate = settings.loopAccelerate;
+    ws.loopAccelerateBackend = settings.loopAccelerateBackend;
+    ws.loopMemoryPreset = settings.loopMemoryPreset;
+    ws.loopQuantizeWeights = settings.loopQuantizeWeights;
+    ws.loopChunkTokens = settings.loopChunkTokens;
+    ws.loopRetainedOutputs = settings.loopRetainedOutputs;
+    ws.loopNumGpus = settings.loopNumGpus;
+    if (continuation) {
+        // The retained timeline/processed images replace disk inputs; skip
+        // the reference discovery/validation (the stored anchor is reused).
+        return ws;
+    }
+    const bool pi4Video = !settings.videoPath.isEmpty();
+    const bool loopVideo = !settings.loopVideoPath.isEmpty();
+    if (!settings.refImagesPath.isEmpty()) {
+        // The user's own camera positions (model_aligner text). Names are
+        // matched against the resolved paths, so DB-staged copies (random
+        // file names) are not matched and fail the run loudly.
+        ws.refImagesPath = settings.refImagesPath;
+        ws.refIsGps = settings.refIsGps;
+    } else if (settings.anchorToReferenceFrame && !pi4Video && !loopVideo) {
+        MultiViewReconModelEntry modelEntry;
+        const bool knownModel = MultiViewReconHelpers::findModelByFilename(
+                QFileInfo(settings.modelPath).fileName(), &modelEntry);
+        if (knownModel &&
+            !MultiViewReconHelpers::publishesCameraPoses(modelEntry.variant)) {
+            if (m_dialog != nullptr) {
+                m_dialog->appendLog(
+                        tr("[MultiViewRecon] %1 publishes no camera poses; "
+                           "the benchmark reference-frame anchor is not "
+                           "applicable and the result keeps the model's own "
+                           "camera frame.")
+                                .arg(modelEntry.displayName));
+            }
+        } else {
+            // Resolved paths: DB-staged copies never sit in a benchmark scene.
+            ws.gtMetaPath = MultiViewReconSceneMeta::discover(ws.imagePaths);
+            if (ws.gtMetaPath.isEmpty() && m_dialog != nullptr) {
+                m_dialog->appendLog(
+                        tr("[MultiViewRecon] Not a benchmark scene (no "
+                           "scene_meta.json beside images/) and no reference "
+                           "cameras file: the result keeps the model's "
+                           "official output frame and unit."));
+            }
+        }
+    }
+    return ws;
+}
+
+void qMultiViewRecon::startWorker(const MultiViewReconWorker::Settings& ws,
+                                  bool continuation) {
+    m_workerIsContinuation = continuation;
+    m_lastTaskLoopMap = false;
+    m_worker = new MultiViewReconWorker(ws, this);
+    connect(m_worker, &MultiViewReconWorker::logMessage, m_dialog,
+            &MultiViewReconDialog::appendLog, Qt::QueuedConnection);
+    connect(m_worker, &MultiViewReconWorker::progressUpdate, this,
+            &qMultiViewRecon::onWorkerProgress, Qt::QueuedConnection);
+    connect(m_worker, &MultiViewReconWorker::resultReady, this,
+            &qMultiViewRecon::onResultReady, Qt::QueuedConnection);
+    connect(m_worker, &MultiViewReconWorker::taskFinished, this,
+            &qMultiViewRecon::onTaskFinished, Qt::QueuedConnection);
+    connect(m_worker, &MultiViewReconWorker::modelInfoReady, m_dialog,
+            &MultiViewReconDialog::appendLog, Qt::QueuedConnection);
+    m_dialog->setRunning(true);
+    m_worker->start();
+}
+
 void qMultiViewRecon::executeTask(
         const MultiViewReconDialog::Settings& settings) {
     if (m_worker && m_worker->isRunning()) return;
+    clearLoopCache();
+    m_hasPendingRunSettings = false;
 
     // Materialized-result cleanup (qLingbotMap lesson): remove the previous
     // run's outputs before starting a new one, otherwise the old cloud /
@@ -343,6 +627,7 @@ void qMultiViewRecon::executeTask(
     // "reconstruction out of sync". The scene studio holds pointers into
     // that subtree: detach it first.
     if (m_sceneStudio) m_sceneStudio->reset();
+    if (m_loopStudio) m_loopStudio->reset();
     if (m_app != nullptr) {
         ccHObject* root = m_app->dbRootObject();
         if (root != nullptr) {
@@ -387,108 +672,334 @@ void qMultiViewRecon::executeTask(
     clearStagedInputFiles();
 
     const bool pi4Video = !settings.videoPath.isEmpty();
+    const bool loopVideo = !settings.loopVideoPath.isEmpty();
     if (settings.modelPath.isEmpty()) {
         m_dialog->appendLog(tr("[Error] Model required."));
         return;
     }
-    if (settings.imagePaths.isEmpty() && !pi4Video) {
+    if (settings.imagePaths.isEmpty() && !pi4Video && !loopVideo) {
         m_dialog->appendLog(tr("[Error] No input images."));
         return;
     }
 
     MultiViewReconDialog::Settings workerSettings = settings;
-    // pi4 Video input: the worker samples the video itself; the image list
-    // (and its DB staging) is not part of that run.
-    if (pi4Video) workerSettings.imagePaths.clear();
+    // pi4 Video input / LoopMap video input: the worker samples the video
+    // itself; the image list (and its DB staging) is not part of that run.
+    if (pi4Video || loopVideo) workerSettings.imagePaths.clear();
     if (!workerSettings.imagePaths.isEmpty() &&
         !resolveInputPaths(workerSettings)) {
         m_dialog->appendLog(tr("[Error] No resolvable input images."));
         return;
     }
 
-    QString workerDevice = settings.device;
-#ifdef AICore_ENABLED
-    if (aicore_warmup_backend(workerDevice.toUtf8().constData()) != 0) {
-        if (aicore_is_gpu_device(workerDevice.toUtf8().constData())) {
-            workerDevice = QStringLiteral("cpu");
-            m_dialog->appendLog(
-                    tr("[MultiViewRecon] GPU backend unavailable — using CPU "
-                       "for this run."));
-        }
-    }
-#endif
-    workerSettings.device = workerDevice;
-
     m_currentSettings = settings;
-    MultiViewReconWorker::Settings ws;
-    ws.modelPath = workerSettings.modelPath;
-    ws.imagePaths = workerSettings.imagePaths;
-    ws.threads = workerSettings.threads;
-    ws.device = workerDevice;
-    ws.imageSize = workerSettings.imageSize;
-    ws.resizeMode = workerSettings.resizeMode;
-    ws.outSizeOriginal = workerSettings.outSizeOriginal;
-    ws.addPointCloud = workerSettings.addPointCloud;
-    ws.addDepthRasters = workerSettings.addDepthRasters;
-    ws.addPerViewClouds = workerSettings.addPerViewClouds;
-    ws.responsiveStreaming = workerSettings.responsiveStreaming;
-    ws.minConf = workerSettings.minConf;
-    // pi4 page: video sampling (official loader) + dense motion tracking;
-    // the per-frame dense points feed the scene studio.
-    ws.videoPath = workerSettings.videoPath;
-    ws.stride = workerSettings.stride;
-    ws.maxFrames = workerSettings.maxFrames;
-    ws.tracking = workerSettings.pi4Input && workerSettings.tracking;
-    ws.queryFrame = workerSettings.queryFrame;
-    ws.keepFramePoints = workerSettings.pi4Input;
-    ws.bundleAdjust = workerSettings.bundleAdjust;
-    if (!workerSettings.refImagesPath.isEmpty()) {
-        // The user's own camera positions (model_aligner text). Names are
-        // matched against the resolved paths, so DB-staged copies (random
-        // file names) are not matched and fail the run loudly.
-        ws.refImagesPath = workerSettings.refImagesPath;
-        ws.refIsGps = workerSettings.refIsGps;
-    } else if (workerSettings.anchorToReferenceFrame && !pi4Video) {
-        MultiViewReconModelEntry modelEntry;
-        const bool knownModel = MultiViewReconHelpers::findModelByFilename(
-                QFileInfo(workerSettings.modelPath).fileName(), &modelEntry);
-        if (knownModel &&
-            !MultiViewReconHelpers::publishesCameraPoses(modelEntry.variant)) {
-            m_dialog->appendLog(
-                    tr("[MultiViewRecon] %1 publishes no camera poses; the "
-                       "benchmark reference-frame anchor is not applicable "
-                       "and the result keeps the model's own camera frame.")
-                            .arg(modelEntry.displayName));
-        } else {
-            // Resolved paths: DB-staged copies never sit in a benchmark scene.
-            ws.gtMetaPath = MultiViewReconSceneMeta::discover(ws.imagePaths);
-            if (ws.gtMetaPath.isEmpty()) {
-                m_dialog->appendLog(tr(
-                        "[MultiViewRecon] Not a benchmark scene (no "
-                        "scene_meta.json beside images/) and no reference "
-                        "cameras file: the result keeps the model's official "
-                        "output frame and unit."));
-            }
-        }
-    }
-
-    m_worker = new MultiViewReconWorker(ws, this);
-    connect(m_worker, &MultiViewReconWorker::logMessage, m_dialog,
-            &MultiViewReconDialog::appendLog, Qt::QueuedConnection);
-    connect(m_worker, &MultiViewReconWorker::progressUpdate, this,
-            &qMultiViewRecon::onWorkerProgress, Qt::QueuedConnection);
-    connect(m_worker, &MultiViewReconWorker::resultReady, this,
-            &qMultiViewRecon::onResultReady, Qt::QueuedConnection);
-    connect(m_worker, &MultiViewReconWorker::taskFinished, this,
-            &qMultiViewRecon::onTaskFinished, Qt::QueuedConnection);
-    connect(m_worker, &MultiViewReconWorker::modelInfoReady, m_dialog,
-            &MultiViewReconDialog::appendLog, Qt::QueuedConnection);
-    m_dialog->setRunning(true);
-    m_worker->start();
+    MultiViewReconWorker::Settings ws =
+            buildWorkerSettings(workerSettings, false);
+    m_pendingStatePath = makeTempStatePath(QStringLiteral(".lmapstate"));
+    m_pendingStateMetaPath = makeTempStatePath(QStringLiteral(".json"));
+    ws.loopStatePath = m_pendingStatePath;
+    ws.loopStateMetaPath = m_pendingStateMetaPath;
+    startWorker(ws, false);
 }
 
 void qMultiViewRecon::cancelTask() {
     if (m_worker && m_worker->isRunning()) m_worker->requestTaskCancel();
+}
+
+bool qMultiViewRecon::loopStateCacheUsable(QString* reason) const {
+    const auto fail = [reason](const QString& why) {
+        if (reason != nullptr) *reason = why;
+        return false;
+    };
+    if (!m_loopCache.valid) {
+        return fail(QStringLiteral("no cached LoopMap state"));
+    }
+    if (m_loopCache.statePath.isEmpty() ||
+        !QFileInfo::exists(m_loopCache.statePath) ||
+        QFileInfo(m_loopCache.statePath).size() <= 0) {
+        return fail(QStringLiteral("state file missing"));
+    }
+    if (m_loopCache.metaPath.isEmpty() ||
+        !QFileInfo::exists(m_loopCache.metaPath)) {
+        return fail(QStringLiteral("state metadata missing"));
+    }
+    MultiViewReconLoopState::StateMetadata cached;
+    QString error;
+    if (!MultiViewReconLoopState::readMetadata(m_loopCache.metaPath, &cached,
+                                               &error)) {
+        return fail(error);
+    }
+    if (!MultiViewReconLoopState::metadataMatches(m_loopCache.expected, cached,
+                                                  &error)) {
+        return fail(error);
+    }
+    return true;
+}
+
+void qMultiViewRecon::continueLoop(int morePasses) {
+    if (m_dialog == nullptr) return;
+    if (m_worker && m_worker->isRunning()) {
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Busy: wait for the current task to finish "
+                   "before continuing the loop."));
+        return;
+    }
+    if (m_loopStudio == nullptr || !m_loopStudio->hasPasses()) {
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Reconstruct first, then continue the "
+                   "loop."));
+        return;
+    }
+    const MultiViewReconResult* shown = m_loopStudio->result();
+    if (shown == nullptr || shown->architecture != QStringLiteral("loopmap")) {
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Reconstruct first, then continue the "
+                   "loop."));
+        return;
+    }
+    if (morePasses < 1) {
+        m_dialog->appendLog(tr("[MultiViewRecon] Run at least one more pass."));
+        return;
+    }
+    const int done = shown->loopExecutedSteps > 0 ? shown->loopExecutedSteps
+                                                  : shown->loopMaxSteps;
+    const int total = done + morePasses;
+    MultiViewReconDialog::Settings next = m_currentSettings;
+    next.loopMaxSteps = total;
+    if (next.loopDecodeAll) {
+        next.loopDecodeSteps.clear();
+    } else {
+        // Upstream continue_loop keeps every pass already decoded (the old
+        // K_stop becomes K<old> when the moving rule fires between passes)
+        // and decodes the new last pass (plus every new pass with Decode all
+        // passes). A fresh loop decodes its endpoint, the listed passes and
+        // stops after the last listed pass, so total must be listed too.
+        std::vector<int> steps = next.loopDecodeSteps;
+        for (const MultiViewReconLoopPass& pass : shown->loopPasses)
+            steps.push_back(pass.step);
+        if (shown->loopStopStep > 0) steps.push_back(shown->loopStopStep);
+        if (shown->loopExecutedSteps > 0)
+            steps.push_back(shown->loopExecutedSteps);
+        steps.push_back(total);
+        std::sort(steps.begin(), steps.end());
+        steps.erase(std::unique(steps.begin(), steps.end()), steps.end());
+        steps.erase(std::remove_if(steps.begin(), steps.end(),
+                                   [total](int step) {
+                                       return step < 1 || step > total;
+                                   }),
+                    steps.end());
+        next.loopDecodeSteps = steps;
+    }
+    m_currentSettings = next;
+    const bool hasRetainedImages =
+            shown->viewCount > 0 &&
+            shown->loopImages.size() == shown->viewCount &&
+            shown->denseHeight > 0 && shown->denseWidth > 0;
+    QString stateReason;
+    const bool stateUsable = loopStateCacheUsable(&stateReason);
+    const auto mode = MultiViewReconLoopState::chooseContinueMode(
+            morePasses, stateUsable, hasRetainedImages);
+    if (mode == MultiViewReconLoopState::ContinueMode::FullRerun &&
+        !hasRetainedImages && !stateUsable) {
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Continue the loop: no cached loop state "
+                   "or retained images; running a fresh loop."));
+        executeTask(next);
+        return;
+    }
+    if (m_loopCache.statePath.isEmpty()) {
+        m_loopCache.statePath = makeTempStatePath(QStringLiteral(".lmapstate"));
+        m_loopCache.metaPath = makeTempStatePath(QStringLiteral(".json"));
+    }
+    MultiViewReconWorker::Settings ws = buildWorkerSettings(next, true);
+    MultiViewReconLoopState::MultiViewReconLoopResume resume;
+    resume.enabled = true;
+    resume.mode = static_cast<int>(mode);
+    resume.statePath = m_loopCache.statePath;
+    resume.metaPath = m_loopCache.metaPath;
+    resume.prevExecutedSteps = done;
+    resume.prevStopStep = shown->loopStopStep;
+    resume.prevStopped = shown->loopStopped;
+    resume.prevMaxSteps = shown->loopMaxSteps > 0 ? shown->loopMaxSteps : done;
+    resume.totalMaxSteps = total;
+    resume.denseHeight = shown->denseHeight;
+    resume.denseWidth = shown->denseWidth;
+    for (const MultiViewReconLoopPass& pass : shown->loopPasses) {
+        resume.prevDecodedSteps.append(pass.step);
+    }
+    resume.loopImages = shown->loopImages;
+    resume.frameLabels = shown->frameLabels;
+    resume.originalInputPaths = next.imagePaths;
+    resume.sourceLabel = shown->sourceLabel;
+    resume.sourcePath = shown->sourcePath;
+    resume.sourceFps = shown->sourceFps;
+    resume.sourceFrameIndices = shown->sourceFrameIndices;
+    resume.loopSlam = shown->loopSlam;
+    resume.loopSourceFrameCount = shown->loopSourceFrameCount;
+    resume.loopKeyframePositions = shown->loopKeyframePositions;
+    resume.loopTimestamps = shown->loopTimestamps;
+    resume.loopTimestampSource = shown->loopTimestampSource;
+    resume.loopSequenceLabels = shown->loopSequenceLabels;
+    resume.loopKeyframeStride = shown->loopKeyframeStride;
+    resume.loopPatchesPerFrame = shown->loopPatchesPerFrame;
+    resume.loopStreamHz = shown->loopStreamHz;
+    resume.loopKeyframeTokenBudget = shown->loopKeyframeTokenBudget;
+    resume.loopKeyframeMaxKeyframes = shown->loopKeyframeMaxKeyframes;
+    resume.loopKeyframeHz = shown->loopKeyframeHz;
+    resume.loopKeyframeMinKeyframeHz = shown->loopKeyframeMinKeyframeHz;
+    resume.loopDecodeAll = next.loopDecodeAll;
+    resume.anchored = shown->loopAnchored;
+    resume.anchorR = shown->loopAnchorR;
+    resume.anchorT = shown->loopAnchorT;
+    resume.anchorS = shown->loopAnchorS;
+    resume.referenceFrame = shown->referenceFrame;
+    resume.referenceScale = shown->referenceScale;
+    for (int k = 0; k < 3; ++k) {
+        resume.referenceOffset[k] = shown->referenceOffset[k];
+    }
+    resume.modelPath =
+            shown->modelPath.isEmpty() ? next.modelPath : shown->modelPath;
+    resume.modelDigest = m_loopCache.modelDigest;
+    resume.inputDigest = m_loopCache.inputDigest;
+    resume.prevLoadSeconds = shown->loopLoadSeconds;
+    resume.prevLoopSeconds = shown->loopLoopSeconds;
+    resume.accelerateResolved = shown->loopAccelerateResolved;
+    resume.memoryResolved = shown->loopMemoryResolved;
+    ws.loopResume = resume;
+    ws.loopStatePath = resume.statePath;
+    ws.loopStateMetaPath = resume.metaPath;
+    if (m_loopCache.ctx != nullptr) {
+        ws.loopReuseContext = m_loopCache.ctx;
+        m_loopCache.ctx = nullptr;
+    }
+    const QString modeName =
+            mode == MultiViewReconLoopState::ContinueMode::ResumeState
+                    ? QStringLiteral("resume_state")
+            : mode == MultiViewReconLoopState::ContinueMode::
+                                    RebuildStateThenResume
+                    ? QStringLiteral("rebuild_state_resume")
+                    : QStringLiteral("full_rerun_retained_images");
+    m_dialog->appendLog(
+            tr("[MultiViewRecon] Continue the loop: pass %1 -> %2 (%3 more "
+               "pass(es)).")
+                    .arg(done)
+                    .arg(total)
+                    .arg(morePasses));
+    m_dialog->appendLog(
+            tr("[MultiViewRecon] LoopMap continue mode: %1%2.")
+                    .arg(modeName, stateUsable ? QString()
+                                               : QStringLiteral(" (%1)").arg(
+                                                         stateReason)));
+    startWorker(ws, true);
+}
+
+void qMultiViewRecon::applyAutoSaveConfig(bool enabled, const QString& dir) {
+    const QString trimmed = dir.trimmed();
+    m_currentSettings.loopAutoSave = enabled;
+    m_currentSettings.loopAutoSaveDir = trimmed;
+    if (m_loopStudio != nullptr) {
+        m_loopStudio->setAutoSaveConfig(enabled, trimmed);
+    }
+    if (!enabled) return;
+    QString reason;
+    if (!MultiViewReconLoopState::autoSaveDirectoryValid(trimmed, &reason)) {
+        if (m_dialog != nullptr) {
+            m_dialog->appendLog(
+                    tr("[Warning] LoopMap auto-save folder invalid: %1")
+                            .arg(reason));
+        }
+        if (m_loopStudio != nullptr) {
+            m_loopStudio->notifyAutoSaveResult(false, trimmed, reason);
+        }
+        return;
+    }
+    if (m_loopStudio != nullptr && m_loopStudio->hasPasses() &&
+        m_loopStudio->result() != nullptr &&
+        m_loopStudio->result()->architecture == QStringLiteral("loopmap") &&
+        !m_loopStudio->autoSaved()) {
+        autoSaveCurrentLoopResult();
+    }
+}
+
+void qMultiViewRecon::onLoopAutoSaveChanged(bool enabled, const QString& dir) {
+    applyAutoSaveConfig(enabled, dir);
+}
+
+void qMultiViewRecon::onAutoSaveConfigRequestedFromStudio(bool enabled,
+                                                          const QString& dir) {
+    if (m_dialog != nullptr) {
+        m_dialog->setLoopAutoSaveConfig(enabled, dir);
+    }
+    applyAutoSaveConfig(enabled, dir);
+}
+
+MultiViewReconLoopExport::RunFolderOptions
+qMultiViewRecon::loopRunFolderOptions(
+        const MultiViewReconResult& result) const {
+    MultiViewReconLoopExport::RunFolderOptions options;
+    options.source = result.sourcePath.isEmpty() ? result.sourceLabel
+                                                 : result.sourcePath;
+    options.timestampSource = result.loopTimestampSource;
+    options.streamHz = result.loopStreamHz;
+    options.patchesPerFrame = result.loopPatchesPerFrame;
+    options.stride = result.loopKeyframeStride;
+    options.tokenBudget = result.loopKeyframeTokenBudget;
+    options.maxKeyframes = result.loopKeyframeMaxKeyframes;
+    options.keyframeHz = result.loopKeyframeHz;
+    options.minKeyframeHz = result.loopKeyframeMinKeyframeHz;
+    options.maxSteps = result.loopMaxSteps;
+    options.cutoff = result.loopCutoff;
+    options.patience = result.loopPatience;
+    options.accelerate = result.loopAccelerateResolved;
+    options.memoryEfficient =
+            !result.loopMemoryResolved.isEmpty() &&
+            result.loopMemoryResolved != QStringLiteral("off");
+    options.numGpus = result.loopNumGpus;
+    options.loadSeconds = result.loopLoadSeconds;
+    options.loopSeconds = result.loopLoopSeconds;
+    options.maxPoints = 2000000;
+    if (result.referenceOffset[0] != 0.0 || result.referenceOffset[1] != 0.0 ||
+        result.referenceOffset[2] != 0.0) {
+        options.hasPlyOffset = true;
+        for (int k = 0; k < 3; ++k) {
+            options.plyOffset[k] = result.referenceOffset[k];
+        }
+    }
+    return options;
+}
+
+void qMultiViewRecon::autoSaveCurrentLoopResult() {
+    if (m_loopStudio == nullptr || !m_loopStudio->hasPasses()) return;
+    if (!m_currentSettings.loopAutoSave) return;
+    const QString dir = m_currentSettings.loopAutoSaveDir.trimmed();
+    QString reason;
+    if (!MultiViewReconLoopState::autoSaveDirectoryValid(dir, &reason)) {
+        if (m_dialog != nullptr) {
+            m_dialog->appendLog(
+                    tr("[Warning] LoopMap auto-save skipped: %1").arg(reason));
+        }
+        m_loopStudio->notifyAutoSaveResult(false, dir, reason);
+        return;
+    }
+    const MultiViewReconResult* result = m_loopStudio->result();
+    if (result == nullptr || result->loopPasses.isEmpty()) return;
+    const auto options = loopRunFolderOptions(*result);
+    QString error;
+    if (!MultiViewReconLoopExport::exportRunFolder(*result, dir, options,
+                                                   &error)) {
+        if (m_dialog != nullptr) {
+            m_dialog->appendLog(
+                    tr("[Warning] LoopMap auto-save failed: %1").arg(error));
+        }
+        m_loopStudio->notifyAutoSaveResult(false, dir, error);
+        return;
+    }
+    m_loopStudio->notifyAutoSaveResult(true, dir, QString());
+    if (m_dialog != nullptr) {
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Auto-saved LoopMap run folder -> %1")
+                        .arg(dir));
+    }
 }
 
 void qMultiViewRecon::onWorkerProgress(int current, int total) {
@@ -514,7 +1025,164 @@ void qMultiViewRecon::onWorkerProgress(int current, int total) {
 
 void qMultiViewRecon::onResultReady(const MultiViewReconResult& result) {
     if (!m_app) return;
+    m_lastTaskLoopMap = result.architecture == QStringLiteral("loopmap");
+    if (m_workerIsContinuation) {
+        handleContinueResult(result);
+        return;
+    }
     addResultToDb(result);
+}
+
+ccHObject* qMultiViewRecon::addLoopPassGroup(
+        const MultiViewReconResult& result,
+        const MultiViewReconLoopPass& pass,
+        const QString& modelTag,
+        const CCVector3d& globalShift,
+        bool isStop,
+        const MultiViewReconLoopFilter::Filters& displayFilters) {
+    auto* group = new ccHObject(QStringLiteral("MultiViewReconPass_K%1_%2")
+                                        .arg(pass.step)
+                                        .arg(modelTag));
+    group->setMetaData(QStringLiteral("MultiViewRecon"), true);
+    group->setMetaData(QStringLiteral("MultiViewRecon/PassStep"),
+                       static_cast<qlonglong>(pass.step));
+    group->setMetaData(QStringLiteral("MultiViewRecon/PassStop"), isStop);
+    MultiViewReconLoopFilter::Selection selection;
+    bool haveSelection = false;
+    if (MultiViewReconLoopFilter::hasDenseGrid(result, pass)) {
+        QString selectError;
+        if (MultiViewReconLoopFilter::selectDisplayPoints(
+                    result, pass, displayFilters, {}, &selection,
+                    &selectError)) {
+            haveSelection = true;
+        } else {
+            m_dialog->appendLog(
+                    tr("[Warning] LoopMap pass %1 display selection "
+                       "failed: %2")
+                            .arg(pass.step)
+                            .arg(selectError));
+        }
+    }
+    if (!haveSelection) {
+        selection.xyz = pass.previewPoints;
+        selection.rgb = pass.previewColors;
+    }
+    const int n = selection.pointCount();
+    if (n > 0) {
+        const QString cloudName = ecvPluginDbNaming::makeUnique(
+                QStringLiteral("MultiViewReconPassCloud_K%1_%2")
+                        .arg(pass.step)
+                        .arg(modelTag),
+                m_app);
+        auto* cloud = new ccPointCloud(cloudName);
+        if (cloud->reserve(n)) {
+            for (int p = 0; p < n; ++p) {
+                cloud->addPoint(CCVector3(selection.xyz[p * 3 + 0],
+                                          selection.xyz[p * 3 + 1],
+                                          selection.xyz[p * 3 + 2]));
+            }
+            if (cloud->reserveTheRGBTable()) {
+                for (int p = 0; p < n; ++p) {
+                    const int ci = 3 * p;
+                    cloud->addRGBColor(
+                            ecvColor::Rgb(selection.rgb.value(ci, 255),
+                                          selection.rgb.value(ci + 1, 255),
+                                          selection.rgb.value(ci + 2, 255)));
+                }
+                cloud->showColors(true);
+            }
+            cloud->setPointSize(2);
+            cloud->setMetaData(QStringLiteral("MultiViewRecon"), true);
+            cloud->setMetaData(QStringLiteral("MultiViewRecon/PassStep"),
+                               static_cast<qlonglong>(pass.step));
+            cloud->setGlobalShift(globalShift);
+            cloud->setVisible(false);
+            group->addChild(cloud);
+        } else {
+            delete cloud;
+        }
+    }
+    if (result.viewCount > 0 &&
+        pass.camPoses16.size() == result.viewCount * 16 &&
+        pass.intrinsics.size() == result.viewCount * 4) {
+        std::vector<float> baselines;
+        for (int i = 1; i < result.viewCount; ++i) {
+            const float* a = pass.camPoses16.constData() + (i - 1) * 16;
+            const float* b = pass.camPoses16.constData() + i * 16;
+            const float dx = b[3] - a[3];
+            const float dy = b[7] - a[7];
+            const float dz = b[11] - a[11];
+            const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (std::isfinite(d) && d > 1e-6f) baselines.push_back(d);
+        }
+        const float medianBaseline = medianCameraBaseline(std::move(baselines));
+        const float planeWidth =
+                medianBaseline > 0.0f ? medianBaseline * kCameraBaselineFraction
+                                      : kFallbackCameraDisplaySize;
+        const float displaySize = planeWidth *
+                                  ecvCameraSensorDisplay::kBaseCameraWidth /
+                                  std::max(1, result.denseWidth);
+        auto* cameras =
+                new ccHObject(QStringLiteral("MultiViewReconPassCameras_K%1_%2")
+                                      .arg(pass.step)
+                                      .arg(modelTag));
+        cameras->setMetaData(QStringLiteral("MultiViewRecon"), true);
+        int added = 0;
+        for (int i : MultiViewReconGeometry::camera_layer_view_indices(
+                     result.viewCount)) {
+            const float* pose = pass.camPoses16.constData() + (size_t)i * 16;
+            bool finitePose = true;
+            for (int k = 0; k < 16; ++k)
+                finitePose = finitePose && std::isfinite(pose[k]);
+            if (!finitePose) continue;
+            const float focal = MultiViewReconGeometry::camera_layer_focal_px(
+                    pass.intrinsics.value(i * 4, 0.0f), result.denseHeight);
+            auto* sensor =
+                    buildMapCameraSensor(pose, focal, result.denseWidth,
+                                         result.denseHeight, displaySize);
+            if (sensor == nullptr) continue;
+            sensor->setName(QStringLiteral("MultiViewReconPassCam_K%1_%2_%3")
+                                    .arg(pass.step)
+                                    .arg(i + 1)
+                                    .arg(modelTag));
+            sensor->setMetaData(QStringLiteral("MultiViewRecon"), true);
+            sensor->setVisible(false);
+            cameras->addChild(sensor);
+            ++added;
+        }
+        if (added > 0) {
+            group->addChild(cameras);
+        } else {
+            delete cameras;
+        }
+    }
+    {
+        // Per-pass reconstructed trajectory: full camera path of this pass
+        // (reconstruction: camera poses in input order; SLAM: interpolated
+        // full-sequence trajectory), red #d62839 like the official project
+        // page. Playback only toggles its visibility.
+        const QVector<float>& poses = !pass.trajectoryPoses16.isEmpty()
+                                              ? pass.trajectoryPoses16
+                                              : pass.camPoses16;
+        const QVector<float> centers =
+                resampleTrajectoryXyz(trajectoryXyzFromPoses16(poses));
+        auto* passTrajectory = makeTrajectoryPolyline(
+                QStringLiteral("MultiViewReconPassTrajectory_K%1_%2")
+                        .arg(pass.step)
+                        .arg(modelTag),
+                centers, globalShift, kLoopTrajectoryColor,
+                QStringLiteral("reconstructed"));
+        if (passTrajectory != nullptr) {
+            passTrajectory->setMetaData(
+                    QStringLiteral("MultiViewRecon/PassStep"),
+                    static_cast<qlonglong>(pass.step));
+            passTrajectory->setMetaData(
+                    QStringLiteral("MultiViewRecon/PassStop"), isStop);
+            passTrajectory->setVisible(false);
+            group->addChild(passTrajectory);
+        }
+    }
+    return group;
 }
 
 void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
@@ -541,7 +1209,8 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                                                 .arg(modelTag, deviceTag));
         rootGroup->setMetaData(QStringLiteral("MultiViewRecon"), true);
         dbStage = QStringLiteral("depth/conf/cam folders");
-        ccHObject* mergedCloud = nullptr;  // the DB selection target
+        ccHObject* mergedCloud = nullptr;     // the DB selection target
+        ccHObject* loopPassFolder = nullptr;  // LoopMap iteration passes
         auto* depthFolder = new ccHObject(
                 QStringLiteral("MultiViewReconDepth_%1").arg(modelTag));
         auto* confFolder = new ccHObject(
@@ -922,13 +1591,167 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
             rootGroup->removeChild(normalFolder);
         if (perViewFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(perViewFolder);
+
+        // LoopMap iteration studio inputs: one display cloud + (optional)
+        // camera frusta per decoded pass. The studio plays these entities
+        // (visibility/style only, no DB-tree edits) and exports them via
+        // MultiViewReconLoopExport. A pass folder is built for every LoopMap
+        // run with decoded passes (including a single K_stop pass) so the
+        // display/camera/filter controls stay usable; Play/slider only
+        // activate with more than one pass, matching the upstream viewer
+        // (which hides the K slider when there are fewer than two passes).
+        // The merged cloud is unchecked whenever the pass folder exists so it
+        // does not occlude the pass clouds.
+        if (result.architecture == QStringLiteral("loopmap") &&
+            !result.loopPasses.isEmpty()) {
+            dbStage = QStringLiteral("LoopMap pass folder");
+            loopPassFolder = new ccHObject(
+                    QStringLiteral("MultiViewReconPasses_%1").arg(modelTag));
+            loopPassFolder->setMetaData(QStringLiteral("MultiViewRecon"), true);
+            MultiViewReconLoopFilter::Filters displayFilters;
+            displayFilters.maxPoints =
+                    MultiViewReconLoopFilter::viewerMaxPoints(
+                            (int)result.loopPasses.size());
+            for (const MultiViewReconLoopPass& pass : result.loopPasses) {
+                ccHObject* group =
+                        addLoopPassGroup(result, pass, modelTag, globalShift,
+                                         pass.isStop, displayFilters);
+                if (group != nullptr) loopPassFolder->addChild(group);
+            }
+            rootGroup->addChild(loopPassFolder);
+            if (mergedCloud != nullptr) {
+                mergedCloud->setEnabled(false);
+                m_dialog->appendLog(tr(
+                        "[MultiViewRecon] Merged cloud unchecked while the "
+                        "LoopMap iteration studio plays the decoded passes."));
+            }
+        }
+        // Ground-truth/reference camera trajectory overlay (project-page
+        // parity: charcoal GT path over the red per-pass reconstructed paths).
+        if (!result.gtTrajectoryPoints.isEmpty()) {
+            const QVector<float> gtCenters =
+                    resampleTrajectoryXyz(result.gtTrajectoryPoints);
+            if (gtCenters.size() / 3 >= 2) {
+                const QString gtName = ecvPluginDbNaming::makeUnique(
+                        QStringLiteral("MultiViewReconGtTrajectory_%1")
+                                .arg(modelTag),
+                        m_app);
+                auto* gtTrajectory = makeTrajectoryPolyline(
+                        gtName, gtCenters, globalShift, kGtTrajectoryColor,
+                        QStringLiteral("ground_truth"));
+                if (gtTrajectory != nullptr) {
+                    gtTrajectory->setMetaData(
+                            QStringLiteral("MultiViewRecon/GtTrajectory"),
+                            true);
+                    gtTrajectory->setMetaData(
+                            QStringLiteral("MultiViewRecon/Points"),
+                            static_cast<qlonglong>(gtCenters.size() / 3));
+                    gtTrajectory->setEnabled(true);
+                    gtTrajectory->setVisible(true);
+                    rootGroup->addChild(gtTrajectory);
+                    m_dialog->appendLog(
+                            tr("[MultiViewRecon] Added GT trajectory '%1' "
+                               "(%2 camera(s), charcoal).")
+                                    .arg(gtName)
+                                    .arg(gtCenters.size() / 3));
+                }
+            }
+        }
+        // Keyframe-SLAM trajectory: the interpolated full-sequence camera
+        // path of the displayed pass (K_stop) as a thin polyline, matching
+        // the upstream viewer's dark interpolated line.
+        if (result.architecture == QStringLiteral("loopmap") &&
+            result.loopSlam && result.loopSourceFrameCount > 1 &&
+            !result.loopPasses.isEmpty()) {
+            const MultiViewReconLoopPass* primary = nullptr;
+            for (const MultiViewReconLoopPass& pass : result.loopPasses) {
+                if (pass.step == result.loopStopStep) primary = &pass;
+            }
+            if (primary == nullptr) {
+                for (const MultiViewReconLoopPass& pass : result.loopPasses) {
+                    if (pass.isStop) primary = &pass;
+                }
+            }
+            if (primary == nullptr) primary = &result.loopPasses.last();
+            if (primary != nullptr &&
+                primary->trajectoryPoses16.size() ==
+                        result.loopSourceFrameCount * 16) {
+                dbStage = QStringLiteral("SLAM trajectory");
+                const int frames = result.loopSourceFrameCount;
+                const int keepCount = std::min(frames, 2001);
+                std::vector<int> keep;
+                keep.reserve((size_t)keepCount);
+                if (keepCount == frames) {
+                    for (int i = 0; i < frames; ++i) keep.push_back(i);
+                } else {
+                    for (int k = 0; k < keepCount; ++k) {
+                        const double t = double(k) * double(frames - 1) /
+                                         double(keepCount - 1);
+                        keep.push_back(int(std::lround(t)));
+                    }
+                    std::sort(keep.begin(), keep.end());
+                    keep.erase(std::unique(keep.begin(), keep.end()),
+                               keep.end());
+                }
+                const QString polyName = ecvPluginDbNaming::makeUnique(
+                        QStringLiteral("MultiViewReconTrajectory_%1")
+                                .arg(modelTag),
+                        m_app);
+                auto* vertices = new ccPointCloud(polyName +
+                                                  QStringLiteral("_vertices"));
+                vertices->setGlobalShift(globalShift);
+                if (vertices->reserve((unsigned)keep.size())) {
+                    for (int idx : keep) {
+                        const float* pose =
+                                primary->trajectoryPoses16.constData() +
+                                (size_t)idx * 16;
+                        if (std::isfinite(pose[3]) && std::isfinite(pose[7]) &&
+                            std::isfinite(pose[11])) {
+                            vertices->addPoint(
+                                    CCVector3(pose[3], pose[7], pose[11]));
+                        }
+                    }
+                    if (vertices->size() >= 2) {
+                        auto* polyline = new ccPolyline(vertices);
+                        polyline->addPointIndex(0, vertices->size());
+                        polyline->addChild(vertices);
+                        vertices->setVisible(false);
+                        polyline->setName(polyName);
+                        polyline->setClosed(false);
+                        polyline->setWidth(kTrajectoryLineWidth);
+                        polyline->setColor(kLoopTrajectoryColor);
+                        polyline->setMetaData(QStringLiteral("MultiViewRecon"),
+                                              true);
+                        polyline->setMetaData(
+                                QStringLiteral("MultiViewRecon/LoopSlam"),
+                                true);
+                        polyline->setMetaData(
+                                QStringLiteral("MultiViewRecon/TrajectoryKind"),
+                                QStringLiteral("reconstructed"));
+                        polyline->setMetaData(
+                                QStringLiteral("MultiViewRecon/Keyframes"),
+                                static_cast<qlonglong>(
+                                        result.loopKeyframePositions.size()));
+                        // The per-pass trajectories under each pass group own
+                        // the animated path; this K_stop entity stays hidden
+                        // to avoid drawing a duplicate static red line.
+                        polyline->setVisible(false);
+                        rootGroup->addChild(polyline);
+                    } else {
+                        delete vertices;
+                    }
+                } else {
+                    delete vertices;
+                }
+            }
+        }
         if (rootGroup->getChildrenNumber() == 0) {
             delete rootGroup;
             return;
         }
         // pi4 scene studio: per-frame static clouds + dynamic layer + track
         // polylines under the run group, driven by the official viewer rules.
-        if (!result.framePoints.isEmpty()) {
+        if (!result.framePoints.isEmpty() && !result.frameImages.isEmpty()) {
             dbStage = QStringLiteral("scene studio");
             MultiViewReconScene::Scene scene;
             QString sceneError;
@@ -1008,6 +1831,71 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
         }
         m_dialog->appendLog(tr("[MultiViewRecon] Results grouped under '%1'.")
                                     .arg(rootGroup->getName()));
+        if (result.architecture == QStringLiteral("loopmap") &&
+            !result.loopPasses.isEmpty()) {
+            ensureLoopStudio();
+            if (m_loopStudio != nullptr &&
+                m_loopStudio->setPasses(result, rootGroup, loopPassFolder,
+                                        modelTag, globalShift)) {
+                m_dialog->appendLog(
+                        tr("[MultiViewRecon] LoopMap iteration studio: %1 "
+                           "decoded pass(es)%2.")
+                                .arg(result.loopPasses.size())
+                                .arg(result.loopPasses.size() > 1
+                                             ? tr(", play-through active")
+                                             : tr(" (tick 'Decode all passes' "
+                                                  "in the LoopMap page for "
+                                                  "iteration playback)")));
+                m_loopStudio->show();
+                m_loopStudio->raise();
+                if (result.loopPasses.size() > 1) {
+                    m_loopStudio->setPlaying(true);
+                }
+            }
+            if (m_loopStudio != nullptr) {
+                m_loopCache = LoopStateCache();
+                m_loopCache.valid = result.loopStateSaved &&
+                                    !result.loopStatePath.isEmpty();
+                m_loopCache.statePath = result.loopStatePath;
+                m_loopCache.metaPath = result.loopStateMetaPath;
+                m_loopCache.modelDigest = result.loopModelDigest;
+                m_loopCache.inputDigest = result.loopInputDigest;
+                m_loopCache.rootGroup = rootGroup;
+                m_loopCache.passFolder = loopPassFolder;
+                m_loopCache.modelTag = modelTag;
+                m_loopCache.globalShift = globalShift;
+                MultiViewReconLoopState::StateMetadata expected;
+                expected.modelDigest = result.loopModelDigest;
+                expected.inputDigest = result.loopInputDigest;
+                expected.viewCount = result.viewCount;
+                expected.height = result.denseHeight;
+                expected.width = result.denseWidth;
+                expected.accelerate = m_currentSettings.loopAccelerate;
+                expected.accelerateBackend =
+                        m_currentSettings.loopAccelerateBackend;
+                expected.memoryPreset = m_currentSettings.loopMemoryPreset;
+                expected.quantizeWeights =
+                        m_currentSettings.loopQuantizeWeights;
+                expected.chunkTokens = m_currentSettings.loopChunkTokens;
+                expected.retainedOutputs =
+                        m_currentSettings.loopRetainedOutputs;
+                expected.f32Accuracy = m_currentSettings.loopF32Accuracy;
+                expected.numGpus = m_currentSettings.loopNumGpus;
+                expected.cutoff = m_currentSettings.loopCutoff;
+                expected.patience = m_currentSettings.loopPatience;
+                expected.accelerateResolved = result.loopAccelerateResolved;
+                expected.memoryResolved = result.loopMemoryResolved;
+                expected.maxSteps = result.loopMaxSteps;
+                expected.stepsDone = result.loopExecutedSteps;
+                expected.stopStep = result.loopStopStep;
+                expected.stopped = result.loopStopped;
+                m_loopCache.expected = expected;
+                m_loopStudio->setAutoSaveConfig(
+                        m_currentSettings.loopAutoSave,
+                        m_currentSettings.loopAutoSaveDir);
+                autoSaveCurrentLoopResult();
+            }
+        }
     } catch (const std::exception& e) {
         aicore_inference_log::log(
                 QStringLiteral(
@@ -1023,13 +1911,160 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
     }
 }
 
+void qMultiViewRecon::handleContinueResult(const MultiViewReconResult& result) {
+    if (m_app == nullptr || m_dialog == nullptr || m_loopStudio == nullptr) {
+        return;
+    }
+    try {
+        ccHObject* passFolder = m_loopCache.passFolder;
+        if (passFolder == nullptr) {
+            m_dialog->appendLog(
+                    tr("[Warning] Continue the loop result ignored: pass "
+                       "folder unavailable."));
+            return;
+        }
+        const MultiViewReconResult* oldResult = m_loopStudio->result();
+        QVector<int> oldSteps;
+        int mergedStop = 0;
+        if (oldResult != nullptr) {
+            for (const MultiViewReconLoopPass& pass : oldResult->loopPasses) {
+                oldSteps.append(pass.step);
+                mergedStop = std::max(mergedStop, pass.step);
+            }
+        }
+        QVector<MultiViewReconLoopPass> newPasses;
+        for (const MultiViewReconLoopPass& pass : result.loopPasses) {
+            if (oldSteps.contains(pass.step)) continue;
+            newPasses.append(pass);
+            mergedStop = std::max(mergedStop, pass.step);
+        }
+        std::sort(newPasses.begin(), newPasses.end(),
+                  [](const MultiViewReconLoopPass& a,
+                     const MultiViewReconLoopPass& b) {
+                      return a.step < b.step;
+                  });
+        if (mergedStop <= 0) mergedStop = std::max(result.loopStopStep, 1);
+        const int oldCount =
+                oldResult != nullptr ? oldResult->loopPasses.size() : 0;
+        MultiViewReconLoopFilter::Filters displayFilters;
+        displayFilters.maxPoints = MultiViewReconLoopFilter::viewerMaxPoints(
+                std::max(1, oldCount + (int)newPasses.size()));
+        QStringList appended;
+        for (const MultiViewReconLoopPass& pass : newPasses) {
+            ccHObject* group = addLoopPassGroup(
+                    result, pass, m_loopCache.modelTag, m_loopCache.globalShift,
+                    pass.step == mergedStop, displayFilters);
+            if (group == nullptr) continue;
+            passFolder->addChild(group);
+            m_app->addToDB(group, false, false, false, true);
+            appended << QString::number(pass.step);
+        }
+        // Relabel K_stop on every existing/new pass group and its per-pass
+        // trajectory metadata (old child nodes stay untouched).
+        for (unsigned gi = 0; gi < passFolder->getChildrenNumber(); ++gi) {
+            ccHObject* group = passFolder->getChild(gi);
+            if (group == nullptr) continue;
+            const int step =
+                    (int)group
+                            ->getMetaData(QStringLiteral("MultiViewRecon/"
+                                                         "PassStep"))
+                            .toLongLong();
+            const bool stop = step == mergedStop;
+            group->setMetaData(QStringLiteral("MultiViewRecon/PassStop"), stop);
+            for (unsigned ci = 0; ci < group->getChildrenNumber(); ++ci) {
+                ccHObject* child = group->getChild(ci);
+                if (child == nullptr) continue;
+                const QVariant childStep = child->getMetaData(
+                        QStringLiteral("MultiViewRecon/PassStep"));
+                if (childStep.isValid()) {
+                    child->setMetaData(
+                            QStringLiteral("MultiViewRecon/PassStop"), stop);
+                }
+            }
+        }
+        m_app->updateUI();
+        if (!m_loopStudio->appendResult(result)) {
+            m_dialog->appendLog(
+                    tr("[Warning] Continue the loop merged no new pass."));
+        }
+        if (result.loopStateSaved && !result.loopStatePath.isEmpty()) {
+            m_loopCache.valid = true;
+            m_loopCache.statePath = result.loopStatePath;
+            m_loopCache.metaPath = result.loopStateMetaPath;
+            if (!result.loopModelDigest.isEmpty()) {
+                m_loopCache.modelDigest = result.loopModelDigest;
+                m_loopCache.expected.modelDigest = result.loopModelDigest;
+            }
+            if (!result.loopInputDigest.isEmpty()) {
+                m_loopCache.inputDigest = result.loopInputDigest;
+                m_loopCache.expected.inputDigest = result.loopInputDigest;
+            }
+        }
+        m_loopStudio->setAutoSaveConfig(m_currentSettings.loopAutoSave,
+                                        m_currentSettings.loopAutoSaveDir);
+        autoSaveCurrentLoopResult();
+        m_dialog->appendLog(
+                tr("[MultiViewRecon] Continue the loop: appended pass(es) "
+                   "[%1], K_stop now pass %2.")
+                        .arg(appended.join(QLatin1Char(',')))
+                        .arg(mergedStop));
+    } catch (const std::exception& e) {
+        aicore_inference_log::log(
+                QStringLiteral(
+                        "[Error] [MultiViewRecon] Continue DB append failed: "
+                        "%1")
+                        .arg(QString::fromUtf8(e.what())));
+    } catch (...) {
+        aicore_inference_log::log(
+                QStringLiteral("[Error] [MultiViewRecon] Continue DB append "
+                               "failed: unknown exception"));
+    }
+}
+
 void qMultiViewRecon::onTaskFinished(bool success) {
     m_dialog->setRunning(false);
     if (m_worker) {
-        m_worker->releaseContextOnMainThread();
+        struct aicore_multi_view_recon_ctx* keep = nullptr;
+        if (success && m_lastTaskLoopMap && m_loopCache.passFolder != nullptr) {
+            keep = m_worker->takeContextOnMainThread();
+        }
+        if (keep != nullptr) {
+#ifdef AICore_ENABLED
+            if (m_loopCache.ctx != nullptr) {
+                aicore_multi_view_recon_free(m_loopCache.ctx);
+            }
+#endif
+            m_loopCache.ctx = keep;
+        } else {
+            m_worker->releaseContextOnMainThread();
+        }
         m_worker->deleteLater();
         m_worker = nullptr;
     }
+    if (!success) {
+        if (!m_workerIsContinuation) {
+            if (!m_pendingStatePath.isEmpty()) {
+                QFile::remove(m_pendingStatePath);
+            }
+            if (!m_pendingStateMetaPath.isEmpty()) {
+                QFile::remove(m_pendingStateMetaPath);
+            }
+            m_pendingStatePath.clear();
+            m_pendingStateMetaPath.clear();
+        }
+        m_dialog->appendLog(tr("[Error] Task failed."));
+    } else if (!m_workerIsContinuation) {
+        if (!m_lastTaskLoopMap) {
+            if (!m_pendingStatePath.isEmpty()) {
+                QFile::remove(m_pendingStatePath);
+            }
+            if (!m_pendingStateMetaPath.isEmpty()) {
+                QFile::remove(m_pendingStateMetaPath);
+            }
+        }
+        m_pendingStatePath.clear();
+        m_pendingStateMetaPath.clear();
+    }
     clearStagedInputFiles();
-    if (!success) m_dialog->appendLog(tr("[Error] Task failed."));
+    m_workerIsContinuation = false;
 }

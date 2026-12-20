@@ -18,7 +18,11 @@ endfunction()
 add_executable( test_qmultiviewrecon_helpers test_multi_view_recon_helpers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopSlam.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopExport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopFilter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconEvaluation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconScene.cpp
@@ -225,7 +229,9 @@ add_executable( multi_view_recon_worker_parity_harness worker_parity_harness.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconWorker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopSlam.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconEvaluation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconScene.cpp

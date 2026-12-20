@@ -151,6 +151,106 @@ class CandidateEnvTest(unittest.TestCase):
                 else:
                     os.environ[key] = saved[key]
 
+    def test_loopmap_profile_adds_the_parity_accuracy_knobs(self):
+        keys = ("GGML_CUDA_DISABLE_TF32", "GGML_CUDA_CUBLAS_COMPUTE_TYPE",
+                "GGML_VK_DISABLE_F16", "GGML_VK_DISABLE_COOPMAT",
+                "GGML_VK_DISABLE_COOPMAT2", "GGML_VK_DISABLE_DOT2",
+                "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT")
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            for key in keys:
+                os.environ.pop(key, None)
+            cuda = PARITY.candidate_env("cuda", loopmap=True)
+            self.assertEqual(cuda.get("GGML_CUDA_DISABLE_TF32"), "1")
+            self.assertEqual(cuda.get("GGML_CUDA_CUBLAS_COMPUTE_TYPE"), "f32")
+            self.assertNotIn("GGML_VK_DISABLE_F16", cuda)
+            vulkan = PARITY.candidate_env("vulkan", loopmap=True)
+            for key in ("GGML_VK_DISABLE_F16", "GGML_VK_DISABLE_COOPMAT",
+                        "GGML_VK_DISABLE_COOPMAT2", "GGML_VK_DISABLE_DOT2",
+                        "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT"):
+                self.assertEqual(vulkan.get(key), "1", key)
+            self.assertNotIn("GGML_CUDA_CUBLAS_COMPUTE_TYPE", vulkan)
+            # Non-loopmap rows must keep the calibrated narrow profile.
+            self.assertNotIn("GGML_CUDA_CUBLAS_COMPUTE_TYPE",
+                             PARITY.candidate_env("cuda"))
+            self.assertNotIn("GGML_VK_DISABLE_F16",
+                             PARITY.candidate_env("vulkan"))
+        finally:
+            for key in keys:
+                if saved[key] is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = saved[key]
+
+
+class LoopMapReferenceTest(unittest.TestCase):
+
+    def test_catalog_name_selects_loopmap_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cpp, _ = NewerSourceTest().make_tree(root)
+            cli = cpp / "build-cpu" / "bin" / "loopmap-cli"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("elf")
+            self.assertEqual(PARITY.upstream_cli(root, "cpu", loopmap=True),
+                             cli)
+            self.assertTrue(
+                PARITY.is_loopmap_model(
+                    Path("multi_view_recon_models/loopmap-f16.gguf")))
+            self.assertFalse(
+                PARITY.is_loopmap_model(
+                    Path("multi_view_recon_models/moge3-q8_0.gguf")))
+
+    def test_reference_normalization_maps_pixel_intrinsics_and_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            ref = out / "ref"
+            ref.mkdir()
+            for name in ("up.pose_enc.bin", "up.c2w.bin", "up.depth.bin",
+                         "up.points.bin"):
+                (ref / name).write_bytes(b"\x00\x01\x02\x03")
+            # Two views of a pixel 3x3 matrix: fx at 0, fy at 4, cx at 2,
+            # cy at 5; every other entry is ignored.
+            matrix = []
+            for view in range(2):
+                base = float(view * 100)
+                matrix.extend(
+                    [base + 1, 0, base + 3, 0, base + 2, base + 4, 0, 0, 1])
+            (ref / "up.intrinsics.bin").write_bytes(
+                np.asarray(matrix, dtype="<f4").tobytes())
+            meta = {
+                "stop_step": 4,
+                "stopped": True,
+                "executed_steps": 4,
+                "passes": [4],
+                "signals": [0.6, 0.25, 0.125],
+                "out_h": 368,
+                "out_w": 512,
+            }
+            (ref / "up.meta.json").write_text(__import__("json").dumps(meta))
+            geometry = {
+                "S": 2,
+                "H": 368,
+                "W": 512,
+                "loop_stop_step": 4,
+                "loop_stopped": 1,
+                "loop_executed_steps": 4,
+                "loop_pass_count": 1,
+                "n_signals": 3
+            }
+            norm = PARITY.convert_loopmap_reference(out, geometry)
+            got = np.fromfile(norm / "intrinsics.bin", dtype="<f4")
+            expected = np.asarray([1, 2, 3, 4, 101, 102, 103, 104], dtype="<f4")
+            np.testing.assert_array_equal(got, expected)
+            signals = np.fromfile(norm / "signals.bin", dtype="<f4")
+            np.testing.assert_array_equal(
+                signals, np.asarray([0.6, 0.25, 0.125], dtype="<f4"))
+            self.assertTrue((norm / "camera_to_world.bin").is_file())
+            # A stopping-rule mismatch must fail closed.
+            bad = dict(geometry, loop_stop_step=5)
+            with self.assertRaises(ValueError):
+                PARITY.convert_loopmap_reference(out, bad)
+
 
 class BoundRatioTest(unittest.TestCase):
     exact = {"raw_atol": {"*": 0.0}, "raw_mean_abs_max": {}, "raw_within": {}}
@@ -339,13 +439,39 @@ class ParityProfileTest(unittest.TestCase):
                          "frames-ggml-drift")
 
     def test_every_other_catalog_row_keeps_the_exact_contract(self):
-        rows = catalog_rows() - PARITY.GGML_DRIFT_ROWS
+        rows = catalog_rows() - PARITY.GGML_DRIFT_ROWS - \
+                PARITY.LOOPMAP_DRIFT_ROWS
         self.assertTrue(rows)
         for model, backend in rows:
             if model.startswith("pi4-"):
                 continue
             self.assertEqual(self.route("any", f"{model}.gguf", backend),
                              "frames", (model, backend))
+
+    def test_loopmap_cpu_rows_are_exact_and_gpu_rows_are_calibrated(self):
+        for backend in ("cpu", "cuda", "vulkan"):
+            for model in ("loopmap-f16.gguf", "loopmap-q8_0.gguf"):
+                expected = ("frames" if backend == "cpu" else "frames-loopmap")
+                self.assertEqual(self.route("loopmap", model, backend),
+                                 expected, (model, backend))
+        # Tracking is a Pi4-only head; loopmap keeps its own profile.
+        self.assertEqual(
+            PARITY.parity_profile("loopmap", "loopmap-f16.gguf", "cuda", True),
+            "frames-loopmap")
+
+    def test_every_loopmap_drift_row_is_a_catalog_model(self):
+        stems = {model for model, _ in catalog_rows()}
+        self.assertTrue({stem for stem, _ in PARITY.LOOPMAP_DRIFT_ROWS}
+                        <= stems,
+                        "retired model in LOOPMAP_DRIFT_ROWS or empty catalog")
+        loopmap_stems = {stem for stem in stems if stem.startswith("loopmap-")}
+        self.assertEqual(
+            {
+                row for row in PARITY.LOOPMAP_DRIFT_ROWS
+                if row[0] in loopmap_stems
+            }, {(stem, backend)
+                for stem in loopmap_stems
+                for backend in ("cuda", "vulkan")})
 
     def test_every_drift_row_is_a_catalog_model(self):
         # A retired model must not linger in the routing table.

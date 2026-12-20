@@ -25,6 +25,7 @@
 #                           multi_view_recon builder + querysplat decoder graph +
 #                           gsplat-semantics CPU rasterizer + TTO + LPIPS)
 #   src/tasks/lingbot/    — LingBot-Map streaming RGB-D reconstruction
+#   src/skyseg/           — shared SkySeg native sky segmentation module
 #   src/tasks/loma/       — LoMa feature extraction and matching
 #   src/tasks/reid/       — appearance embeddings for multi-object tracking
 #   src/tasks/anycalib/   — AnyCalib single-image intrinsics (catalog; runtime gates pending)
@@ -74,6 +75,7 @@ set(AICORE_GKD_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/gkd)
 set(AICORE_MULTI_VIEW_RECON_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/multi_view_recon)
 set(AICORE_QUERYSPLAT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/querysplat)
 set(AICORE_LINGBOT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/lingbot)
+set(AICORE_SKYSEG_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/skyseg)
 set(AICORE_SAM3D_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/sam3d)
 set(AICORE_OPENPCDET_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/openpcdet)
 
@@ -160,6 +162,7 @@ file(GLOB AICORE_QUERYSPLAT_SOURCES CONFIGURE_DEPENDS
 file(GLOB AICORE_QUERYSPLAT_HEADERS CONFIGURE_DEPENDS
     ${AICORE_QUERYSPLAT_SRC_DIR}/*.hpp)
 file(GLOB AICORE_LINGBOT_SOURCES CONFIGURE_DEPENDS ${AICORE_LINGBOT_SRC_DIR}/*.cpp)
+file(GLOB AICORE_SKYSEG_SOURCES CONFIGURE_DEPENDS ${AICORE_SKYSEG_SRC_DIR}/*.cpp)
 file(GLOB AICORE_SAM3D_SOURCES CONFIGURE_DEPENDS ${AICORE_SAM3D_SRC_DIR}/*.cpp)
 file(GLOB AICORE_SAM3D_HEADERS CONFIGURE_DEPENDS
     ${AICORE_SAM3D_SRC_DIR}/*.hpp ${AICORE_SAM3D_SRC_DIR}/*.h)
@@ -210,6 +213,9 @@ if(NOT EXISTS ${AICORE_SAM3_SRC_DIR}/sam3.cpp)
 endif()
 if(NOT EXISTS ${AICORE_LINGBOT_SRC_DIR}/lingbot_model.cpp)
     message(FATAL_ERROR "AICore: missing LingBot-Map module at ${AICORE_LINGBOT_SRC_DIR}")
+endif()
+if(NOT EXISTS ${AICORE_SKYSEG_SRC_DIR}/skyseg_model.cpp)
+    message(FATAL_ERROR "AICore: missing SkySeg module at ${AICORE_SKYSEG_SRC_DIR}")
 endif()
 if(NOT EXISTS ${AICORE_TRELLIS_SRC_DIR}/trellis2.cpp)
     message(FATAL_ERROR "AICore: missing TRELLIS module at ${AICORE_TRELLIS_SRC_DIR}")
@@ -264,6 +270,7 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_MULTI_VIEW_RECON_SOURCES}
     ${AICORE_QUERYSPLAT_SOURCES} ${AICORE_QUERYSPLAT_HEADERS}
     ${AICORE_LINGBOT_SOURCES}
+    ${AICORE_SKYSEG_SOURCES}
     ${AICORE_OPENPCDET_SOURCES}
     ${AICORE_SAM3D_SOURCES} ${AICORE_SAM3D_HEADERS}
     ${AICORE_API_HEADERS}
@@ -283,8 +290,8 @@ set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME AICore)
 set_source_files_properties(
     ${AICORE_LINGBOT_SRC_DIR}/lingbot_model.cpp
     ${AICORE_LINGBOT_SRC_DIR}/lingbot_capi.cpp
-    ${AICORE_LINGBOT_SRC_DIR}/lingbot_skyseg.cpp
     ${AICORE_LINGBOT_SRC_DIR}/lingbot_gguf_loader.cpp
+    ${AICORE_SKYSEG_SRC_DIR}/skyseg_model.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # MultiViewRecon host-side floating-point parity: the reference implementation
@@ -303,6 +310,10 @@ set_source_files_properties(
     ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_gguf_loader.cpp
     ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_image_io.cpp
     ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_encoder_runtime.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_loopmap.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_loopmap_camera.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_loopmap_schedule.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_loopmap_sparse.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # QuerySplat host-side floating-point parity: same reasoning as the
@@ -900,6 +911,7 @@ if(AICore_BUILD_TESTS)
             ${AICORE_TAGGING_SOURCES}
             ${AICORE_GKD_SOURCES}
             ${AICORE_LINGBOT_SOURCES}
+            ${AICORE_SKYSEG_SOURCES}
             ${AICORE_REID_SOURCES}
             ${AICORE_TRACKING_SOURCES}
             ${AICORE_OPENPCDET_SOURCES}

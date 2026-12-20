@@ -323,7 +323,7 @@ Twenty-three GUI plugins share one native inference library — **`libAICore.so`
 <tr>
 <td width="33%" align="center">
 <div style="display:flex;gap:6px;"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qMultiViewRecon/images/courtyard_reconstruction.png" width="49%"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qMultiViewRecon/images/relief_reconstruction.png" width="49%"></div>
-<br><sub><b>qMultiViewRecon</b> — multi-view and monocular feed-forward metric reconstruction (VGGT-Omega, MoGe-2/MoGe-3 &amp; more families)</sub>
+<br><sub><b>qMultiViewRecon</b> — multi-view and monocular feed-forward metric reconstruction (VGGT-Omega, MoGe-2/MoGe-3, LoopMap &amp; more families)</sub>
 </td>
 <td width="33%" align="center">
 <div style="display:flex;gap:6px;"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qLingbotMap/images/courthouse_reconstruction.png" width="49%"><img src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/plugins/core/Standard/qLingbotMap/images/loop_reconstruction.png" width="49%"></div>

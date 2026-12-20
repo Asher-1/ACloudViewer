@@ -1,3 +1,10 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
 // Graph-builder registry: one IGraphBuilder implementation per model
 // architecture, routed by the GGUF general.architecture key.
 //
@@ -25,6 +32,7 @@
 #include "tasks/multi_view_recon/multi_view_recon_common.hpp"
 #include "tasks/multi_view_recon/multi_view_recon_gguf_loader.hpp"
 #include "tasks/multi_view_recon/multi_view_recon_graph.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_loopmap.hpp"
 
 namespace multi_view_recon {
 
@@ -42,6 +50,32 @@ public:
                       const RuntimeOptions& opts) = 0;
     // One inference: imgs is (S,3,H,W) C-order f32 in [0,1].
     virtual bool run(const float* imgs, VGGTOutputs& out) = 0;
+
+    // LoopMap-only refinement-loop extension. Builders that do not implement
+    // the loop return the defaults (unsupported / no-op).
+    virtual bool loop_supported() const { return false; }
+    virtual bool run_loop_state(const float* imgs,
+                                LoopMapState* state,
+                                VGGTOutputs& out) {
+        (void)state;
+        return run(imgs, out);
+    }
+    virtual void set_loop_max_steps(int max_steps) { (void)max_steps; }
+    virtual void set_loop_decode_steps(const std::vector<int>& steps) {
+        (void)steps;
+    }
+    virtual void set_loop_progress_callback(LoopProgressCallback callback,
+                                            void* user_data) {
+        (void)callback;
+        (void)user_data;
+    }
+    // Failure reporting for the runtime facade (out-of-memory is a capacity
+    // fact the caller may resolve by shrinking the view batch).
+    virtual bool failed_out_of_memory() const { return false; }
+    virtual const std::string& init_error_text() const {
+        static const std::string empty;
+        return empty;
+    }
 };
 
 // Registry of architecture-keyed factories. Keys are the normalized

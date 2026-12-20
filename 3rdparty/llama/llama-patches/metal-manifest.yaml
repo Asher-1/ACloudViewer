@@ -14,3 +14,7 @@ patches:
     note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads and norm fusion operand ownership. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
   - file: 0031-acv-metal-vision-ops.patch
     note: "Metal F32 BatchNorm, contiguous zero-padded GridSample and original UPN Grounding deformable attention. Require identical-input GPU operator truth and full original-source model gates on an Apple host; static replay is not native compilation or device acceptance."
+  - file: 0027-acv-ggml-alloc-chunk-reserve.patch
+    note: "ggml gallocr per-chunk size query / explicit chunk pool reservation API (ggml_gallocr_get_chunk_sizes, ggml_gallocr_reserve_chunks) for the LoopMap memory-efficient graph inventory. Preserve every existing gallocr reserve/alloc path and numerics."
+  - file: 0028-acv-ggml-mul-mat-ext.patch
+    note: "ggml_mul_mat_ext explicit scale operands (src[2] F32 per-output-row scale) API for weight-only Q8_0 W8A16. Preserve ggml_mul_mat/ggml_mul_mat_cast behavior and all backend defaults."

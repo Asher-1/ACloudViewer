@@ -36,6 +36,35 @@ void set_error(std::string* error, const std::string& message) {
     if (error != nullptr) *error = message;
 }
 
+struct LoopProgressBridge {
+    const Options::LoopProgressHook* hook = nullptr;
+    int chunk = 0;
+};
+
+void loop_progress_trampoline(void* user_data,
+                              int32_t step,
+                              int32_t max_steps,
+                              double signal_rmse,
+                              int32_t is_endpoint,
+                              double pass_ms,
+                              double elapsed_ms) {
+    auto* bridge = static_cast<LoopProgressBridge*>(user_data);
+    if (bridge != nullptr && bridge->hook != nullptr && *bridge->hook) {
+        (*bridge->hook)(bridge->chunk, (int)step, (int)max_steps, signal_rmse,
+                        is_endpoint != 0, pass_ms, elapsed_ms);
+    }
+}
+
+struct LoopProgressScope {
+    aicore_multi_view_recon_ctx* ctx = nullptr;
+    ~LoopProgressScope() {
+        if (ctx != nullptr) {
+            aicore_multi_view_recon_ctx_set_loop_progress_callback(ctx, nullptr,
+                                                                   nullptr);
+        }
+    }
+};
+
 std::string ctx_error(const aicore_multi_view_recon_ctx* ctx) {
     const char* e = aicore_multi_view_recon_last_error(ctx);
     return e != nullptr && e[0] != '\0' ? std::string(e)
@@ -162,6 +191,36 @@ void apply_to_finite(const Sim3& s, std::vector<float>& P) {
     }
 }
 
+void transform_loop_pass_view(LoopPass& pass,
+                              size_t view,
+                              size_t plane,
+                              const Sim3& s) {
+    if (view * 16 + 16 <= pass.cameraToWorld.size()) {
+        float* c = &pass.cameraToWorld[view * 16];
+        if (std::isfinite(c[0]))
+            MultiViewReconGeometry::sim3_apply_c2w(s, c, c);
+    }
+    if (view * plane + plane <= pass.depth.size()) {
+        float* d = &pass.depth[view * plane];
+        for (size_t q = 0; q < plane; ++q) {
+            if (std::isfinite(d[q])) d[q] *= s.s;
+        }
+    }
+    const size_t base = view * plane * 3;
+    if (base + plane * 3 <= pass.points.size()) {
+        float* p = &pass.points[base];
+        for (size_t q = 0; q < plane; ++q) {
+            if (std::isfinite(p[q * 3])) {
+                MultiViewReconGeometry::apply_sim3(s.R, s.t, s.s, &p[q * 3], 1,
+                                                   &p[q * 3]);
+            }
+        }
+    }
+    if (view < pass.previewXyz.size()) {
+        apply_to_finite(s, pass.previewXyz[view]);
+    }
+}
+
 // Nearest source-pixel color through the view's valid rect, honoring the
 // borrowed view's real stride and channel order.
 void sample_rgb(
@@ -201,6 +260,41 @@ void sample_rgb(
 }
 
 }  // namespace
+
+bool processedRgbGrid(const aicore_image_view& view,
+                      const aicore_multi_view_recon_ctx* ctx,
+                      int viewIndex,
+                      int height,
+                      int width,
+                      std::vector<uint8_t>* out) {
+    if (out == nullptr || ctx == nullptr || height <= 0 || width <= 0 ||
+        view.data == nullptr || view.width <= 0 || view.height <= 0) {
+        return false;
+    }
+    // Prefer the exact resized model input retained by AICore (upstream
+    // load_images pixels); fall back to nearest sampling only when the
+    // preprocessing grid differs from the result grid (e.g. MoGe out_size).
+    int32_t processedHeight = 0;
+    int32_t processedWidth = 0;
+    const unsigned char* processed =
+            aicore_multi_view_recon_result_processed_rgb(
+                    ctx, viewIndex, &processedHeight, &processedWidth);
+    if (processed != nullptr && processedHeight == height &&
+        processedWidth == width) {
+        out->assign(processed,
+                    processed + static_cast<size_t>(height) * width * 3);
+        return true;
+    }
+    const Rect r = valid_rect(ctx, viewIndex, height, width);
+    out->assign(static_cast<size_t>(height) * width * 3, 0);
+    for (int y = r.y0; y < r.y0 + r.h; ++y) {
+        for (int x = r.x0; x < r.x0 + r.w; ++x) {
+            sample_rgb(view, r, x, y,
+                       &(*out)[(static_cast<size_t>(y) * width + x) * 3]);
+        }
+    }
+    return true;
+}
 
 // Re-lift scene-frame points through a refined camera. Each point's pixel is
 // recovered from the camera frame it was lifted with (M0 / K0), then
@@ -279,7 +373,16 @@ MultiViewReconBundleAdjust::Report run_bundle_adjustment(
                                                ? r.frameConf[(size_t)v]
                                                : std::vector<float>();
         view.points = fp.size() == plane * 3 ? fp.data() : nullptr;
-        view.conf = fc.size() == plane ? fc.data() : nullptr;
+        bool finiteConf = false;
+        if (fc.size() == plane) {
+            for (float c : fc) {
+                if (std::isfinite(c)) {
+                    finiteConf = true;
+                    break;
+                }
+            }
+        }
+        view.conf = finiteConf ? fc.data() : nullptr;
         std::memcpy(view.c2w, &r.c2w[(size_t)v * 16], 16 * sizeof(float));
         for (int k = 0; k < 4; ++k) view.K[k] = r.intrinsics[(size_t)v * 4 + k];
         if (haveTracking) {
@@ -337,6 +440,38 @@ MultiViewReconBundleAdjust::Report run_bundle_adjustment(
         }
     }
 
+    // The primary K_stop pass mirrors the assembled scene: keep its cameras,
+    // intrinsics and dense/display geometry in sync with the refined result.
+    // The other decoded passes remain their own intermediate reconstructions.
+    for (LoopPass& pass : r.loopPasses) {
+        if (pass.step != r.loopStopStep ||
+            pass.cameraToWorld.size() != (size_t)n * 16 ||
+            pass.intrinsics.size() != (size_t)n * 4 ||
+            pass.points.size() != (size_t)n * plane * 3) {
+            continue;
+        }
+        for (int v = 0; v < n; ++v) {
+            const float* M0 = &r.c2w[(size_t)v * 16];
+            const float* M1 = &outC2w[(size_t)v * 16];
+            const float* K0 = &outK0[(size_t)v * 4];
+            const float* K1 = &outK[(size_t)v * 4];
+            if (!std::isfinite(M0[0]) || !std::isfinite(M1[0]) ||
+                !(K0[0] > 0.0f) || !(K1[0] > 0.0f) || !(K0[1] > 0.0f) ||
+                !(K1[1] > 0.0f)) {
+                continue;
+            }
+            relift_points(M0, K0, M1, K1, rep.alignScale,
+                          &pass.points[(size_t)v * plane * 3], plane);
+            if ((size_t)v < pass.previewXyz.size()) {
+                std::vector<float>& preview = pass.previewXyz[(size_t)v];
+                relift_points(M0, K0, M1, K1, rep.alignScale, preview.data(),
+                              preview.size() / 3);
+            }
+            std::memcpy(&pass.cameraToWorld[(size_t)v * 16], M1,
+                        16 * sizeof(float));
+            std::memcpy(&pass.intrinsics[(size_t)v * 4], K1, 4 * sizeof(float));
+        }
+    }
     r.c2w = outC2w;
     for (int v = 0; v < n; ++v) {
         r.focalPx[(size_t)v] = outK[(size_t)v * 4];
@@ -355,26 +490,42 @@ int run(aicore_multi_view_recon_ctx* ctx,
         std::string* error,
         const ViewHook& hook,
         const ChunkGate& gate,
-        const CancelGate& cancel) {
-    if (ctx == nullptr || views == nullptr || n < 1 || out == nullptr) {
+        const CancelGate& cancel,
+        const MemoryNoteHook& memoryNote) {
+    const bool resumingLoop = options.resumeState != nullptr;
+    if (ctx == nullptr || (views == nullptr && !resumingLoop) || n < 1 ||
+        out == nullptr) {
         set_error(error, "invalid arguments");
         return kError;
     }
     *out = Result();
+    LoopProgressBridge progressBridge;
+    progressBridge.hook =
+            options.loopProgress ? &options.loopProgress : nullptr;
+    LoopProgressScope progressScope;
+    if (progressBridge.hook != nullptr) {
+        progressScope.ctx = ctx;
+        aicore_multi_view_recon_ctx_set_loop_progress_callback(
+                ctx, loop_progress_trampoline, &progressBridge);
+    }
     // Tracking pairs every view with the query frame in one forward: a
     // single pass is the only semantics the head defines (and forbids the
-    // OOM re-plan below, which would drop the pairs).
-    int K = options.tracking
+    // OOM re-plan below, which would drop the pairs). A resumed loop state is
+    // always one chunk over the state's own geometry.
+    int K = resumingLoop ? n
+            : options.tracking
                     ? n
                     : std::min(n, std::max(2, options.maxFramesPerPass));
     std::vector<int> starts =
-            MultiViewReconGeometry::plan_chunk_starts(n, K, options.overlap);
-    int nc = (int)starts.size();
+            resumingLoop ? std::vector<int>{0}
+                         : MultiViewReconGeometry::plan_chunk_starts(
+                                   n, K, options.overlap);
+    int nc = resumingLoop ? 1 : (int)starts.size();
     // Smallest pass that still advances the window past the shared frames.
     const int minK = std::min(n, std::max(2, options.overlap + 1));
     out->requestedFramesPerPass = K;
     out->views = n;
-    out->tracking = options.tracking;
+    out->tracking = options.tracking && !resumingLoop;
     out->queryFrame = options.queryFrame;
     out->c2w.assign((size_t)n * 16, kNaN);
     out->focalPx.assign((size_t)n, kNaN);
@@ -402,10 +553,20 @@ int run(aicore_multi_view_recon_ctx* ctx,
         }
         const int st = starts[(size_t)ci];
         const int count = std::min(K, n - st);
-        const int runRc =
-                aicore_multi_view_recon_run_images(ctx, views + st, count);
+        progressBridge.chunk = ci;
+        int runRc = 0;
+        if (resumingLoop) {
+            runRc = aicore_multi_view_recon_resume_state(ctx,
+                                                         options.resumeState);
+        } else if (options.captureLoopState != nullptr && nc == 1 && ci == 0 &&
+                   views != nullptr) {
+            runRc = aicore_multi_view_recon_run_images_state(
+                    ctx, views + st, count, options.captureLoopState);
+        } else {
+            runRc = aicore_multi_view_recon_run_images(ctx, views + st, count);
+        }
         if (runRc == kRunOutOfMemory && ci == 0 && K > minK &&
-            !options.tracking) {
+            !options.tracking && !resumingLoop) {
             // The device refused this pass size before anything ran and
             // before any hook fired, so re-planning the whole scene with a
             // halved pass is side-effect free. Halving bounds the retries
@@ -417,6 +578,7 @@ int run(aicore_multi_view_recon_ctx* ctx,
                                                                options.overlap);
             nc = (int)starts.size();
             out->memoryNotes.push_back(ctx_error(ctx));
+            if (memoryNote) memoryNote(out->memoryNotes.back());
             --ci;
             continue;
         }
@@ -452,10 +614,57 @@ int run(aicore_multi_view_recon_ctx* ctx,
         Chunk chunk;
         chunk.start = st;
         chunk.count = count;
+        chunk.loopStopStep = aicore_multi_view_recon_result_stop_step(ctx);
+        chunk.loopStopped = aicore_multi_view_recon_result_stopped(ctx) != 0;
+        chunk.loopExecutedSteps =
+                aicore_multi_view_recon_result_executed_steps(ctx);
+        chunk.loopPassCount =
+                aicore_multi_view_recon_result_loop_pass_count(ctx);
+        for (int32_t pi = 0; pi < chunk.loopPassCount; ++pi) {
+            chunk.loopPassSteps.push_back(
+                    aicore_multi_view_recon_result_loop_pass_step(ctx, pi));
+        }
+        {
+            int32_t nsig = 0;
+            const float* sig =
+                    aicore_multi_view_recon_result_signals(ctx, &nsig);
+            if (sig != nullptr && nsig > 0) {
+                chunk.loopSignals.assign(sig, sig + nsig);
+            }
+        }
+        if (chunk.loopPassCount > 0) {
+            aicore_multi_view_recon_loop_timings loopTiming{};
+            loopTiming.struct_size = sizeof(loopTiming);
+            loopTiming.abi_version =
+                    AICORE_MULTI_VIEW_RECON_LOOP_TIMINGS_ABI_VERSION;
+            if (aicore_multi_view_recon_result_loop_timings(ctx, &loopTiming) ==
+                0) {
+                chunk.loopTiming.buildGraphsMs = loopTiming.build_graphs_ms;
+                chunk.loopTiming.encodeMs = loopTiming.encode_ms;
+                chunk.loopTiming.refineTotalMs = loopTiming.refine_total_ms;
+                chunk.loopTiming.decodeTotalMs = loopTiming.decode_total_ms;
+                chunk.loopTiming.inferenceTotalMs =
+                        loopTiming.inference_total_ms;
+            }
+            int32_t passTimingCount = 0;
+            const double* passMs = aicore_multi_view_recon_result_loop_pass_ms(
+                    ctx, &passTimingCount);
+            if (passMs != nullptr && passTimingCount > 0) {
+                chunk.loopPassMs.assign(passMs, passMs + passTimingCount);
+                chunk.loopTimingSteps.reserve((size_t)passTimingCount);
+                for (int32_t pi = 0; pi < passTimingCount; ++pi) {
+                    chunk.loopTimingSteps.push_back(
+                            aicore_multi_view_recon_result_loop_pass_timing_step(
+                                    ctx, pi));
+                }
+            }
+        }
         aicore_pipeline_timings timings{};
         if (aicore_multi_view_recon_last_pipeline_timings(ctx, &timings) == 0) {
             chunk.e2eMs = timings.e2e_ms;
             out->e2eMs += timings.e2e_ms;
+            chunk.preprocessMs = timings.preprocess_ms;
+            out->preprocessMs += timings.preprocess_ms;
         }
 
         // ---- boundary fit: raw shared-frame points -> their aligned copy
@@ -516,6 +725,161 @@ int run(aicore_multi_view_recon_ctx* ctx,
             chunk.residualMedian = res[m / 2];
         }
 
+        // ---- LoopMap decoded passes: capture every decoded pass while the
+        // chunk's context still holds all pass outputs, then restore the
+        // primary K_stop selection before the emit section below. ----
+        if (options.captureLoopPasses && chunk.loopPassCount > 0) {
+            const size_t plane = (size_t)H * W;
+            const int32_t passCount = chunk.loopPassCount;
+            const int stopStep = aicore_multi_view_recon_result_stop_step(ctx);
+            const int32_t passStride =
+                    aicore_multi_view_recon_result_pose_stride(ctx);
+            std::vector<uint8_t> passEdge((size_t)H * W, 0);
+            for (int32_t pi = 0; pi < passCount; ++pi) {
+                const int step =
+                        aicore_multi_view_recon_result_loop_pass_step(ctx, pi);
+                if (step <= 0 ||
+                    aicore_multi_view_recon_result_select_loop_pass(ctx, pi) !=
+                            0) {
+                    continue;
+                }
+                LoopPass* pass = nullptr;
+                for (LoopPass& candidate : out->loopPasses) {
+                    if (candidate.step == step) {
+                        pass = &candidate;
+                        break;
+                    }
+                }
+                if (pass == nullptr) {
+                    out->loopPasses.emplace_back();
+                    pass = &out->loopPasses.back();
+                    pass->step = step;
+                    pass->isStop = step == stopStep;
+                    pass->cameraToWorld.assign((size_t)n * 16, kNaN);
+                    pass->intrinsics.assign((size_t)n * 4, kNaN);
+                    pass->depth.assign((size_t)n * plane, kNaN);
+                    pass->points.assign((size_t)n * plane * 3, kNaN);
+                    pass->previewXyz.resize((size_t)n);
+                    pass->previewRgb.resize((size_t)n);
+                    for (size_t ti = 0; ti < chunk.loopTimingSteps.size();
+                         ++ti) {
+                        if (chunk.loopTimingSteps[ti] == step &&
+                            ti < chunk.loopPassMs.size()) {
+                            pass->passMs = chunk.loopPassMs[ti];
+                            break;
+                        }
+                    }
+                }
+                const float* passPoints =
+                        aicore_multi_view_recon_result_points(ctx);
+                const float* passDepth =
+                        aicore_multi_view_recon_result_depth(ctx);
+                const float* passC2w =
+                        aicore_multi_view_recon_result_camera_to_world(ctx);
+                const float* passPose =
+                        aicore_multi_view_recon_result_pose(ctx);
+                const float* passIntr =
+                        aicore_multi_view_recon_result_intrinsics(ctx);
+                for (int i = 0; i < count; ++i) {
+                    const int g = st + i;
+                    if (covered[(size_t)g]) continue;
+                    const Rect r = valid_rect(ctx, i, H, W);
+                    float raw[16];
+                    bool haveC2w = false;
+                    if (passC2w != nullptr) {
+                        std::memcpy(raw, passC2w + (size_t)i * 16,
+                                    16 * sizeof(float));
+                        haveC2w = true;
+                    } else if (passPose != nullptr && passStride == 9) {
+                        MultiViewReconGeometry::pose_enc_to_c2w(
+                                passPose + (size_t)i * 9, raw);
+                        haveC2w = true;
+                    } else if (passPose != nullptr && passStride == 16) {
+                        std::memcpy(raw, passPose + (size_t)i * 16,
+                                    16 * sizeof(float));
+                        haveC2w = true;
+                    }
+                    if (haveC2w) {
+                        float* dst = &pass->cameraToWorld[(size_t)g * 16];
+                        MultiViewReconGeometry::sim3_apply_c2w(chunk.toGlobal,
+                                                               raw, dst);
+                    }
+                    if (passIntr != nullptr) {
+                        std::memcpy(&pass->intrinsics[(size_t)g * 4],
+                                    passIntr + (size_t)i * 4,
+                                    4 * sizeof(float));
+                    } else if (passPose != nullptr && passStride == 9) {
+                        float k[4];
+                        MultiViewReconGeometry::fov_to_intrinsics(
+                                passPose[(size_t)i * 9 + 7],
+                                passPose[(size_t)i * 9 + 8], W, H, k);
+                        std::memcpy(&pass->intrinsics[(size_t)g * 4], k,
+                                    4 * sizeof(float));
+                    }
+                    if (passDepth != nullptr) {
+                        const float* sd = passDepth + (size_t)i * plane;
+                        float* dd = &pass->depth[(size_t)g * plane];
+                        for (size_t q = 0; q < plane; ++q) {
+                            dd[q] = std::isfinite(sd[q])
+                                            ? sd[q] * chunk.toGlobal.s
+                                            : kNaN;
+                        }
+                    }
+                    if (options.depthEdgeRtol > 0.0f && passDepth != nullptr) {
+                        MultiViewReconGeometry::depth_edge_mask(
+                                passDepth + (size_t)i * plane, H, W,
+                                options.depthEdgeRtol, passEdge.data());
+                    } else {
+                        std::fill(passEdge.begin(), passEdge.end(), uint8_t(0));
+                    }
+                    std::vector<float>& pv = pass->previewXyz[(size_t)g];
+                    std::vector<uint8_t>& pc = pass->previewRgb[(size_t)g];
+                    if (passPoints != nullptr) {
+                        float* dp = &pass->points[(size_t)g * plane * 3];
+                        const float* sp = passPoints + (size_t)i * plane * 3;
+                        for (size_t q = 0; q < plane; ++q) {
+                            float pt[3] = {sp[q * 3 + 0], sp[q * 3 + 1],
+                                           sp[q * 3 + 2]};
+                            if (!std::isfinite(pt[0]) ||
+                                !std::isfinite(pt[1]) ||
+                                !std::isfinite(pt[2])) {
+                                continue;
+                            }
+                            MultiViewReconGeometry::apply_sim3(
+                                    chunk.toGlobal.R, chunk.toGlobal.t,
+                                    chunk.toGlobal.s, pt, 1, pt);
+                            dp[q * 3 + 0] = pt[0];
+                            dp[q * 3 + 1] = pt[1];
+                            dp[q * 3 + 2] = pt[2];
+                        }
+                        for (int y = r.y0; y < r.y0 + r.h; ++y) {
+                            for (int x = r.x0; x < r.x0 + r.w; ++x) {
+                                const size_t idx = (size_t)y * W + x;
+                                if (passEdge[idx]) continue;
+                                const float* pt = &dp[idx * 3];
+                                if (!std::isfinite(pt[0])) continue;
+                                uint8_t rgb[3] = {128, 128, 128};
+                                if (views != nullptr) {
+                                    sample_rgb(views[g], r, x, y, rgb);
+                                }
+                                pv.insert(pv.end(), pt, pt + 3);
+                                pc.insert(pc.end(), rgb, rgb + 3);
+                            }
+                        }
+                    }
+                }
+            }
+            int32_t primaryIndex = 0;
+            for (int32_t pi = 0; pi < passCount; ++pi) {
+                if (aicore_multi_view_recon_result_loop_pass_step(ctx, pi) ==
+                    stopStep) {
+                    primaryIndex = pi;
+                    break;
+                }
+            }
+            aicore_multi_view_recon_result_select_loop_pass(ctx, primaryIndex);
+        }
+
         // ---- emit: each global view once, from its first covering chunk
         const float* conf = aicore_multi_view_recon_result_conf(ctx);
         const float* pose = aicore_multi_view_recon_result_pose(ctx);
@@ -566,8 +930,14 @@ int run(aicore_multi_view_recon_ctx* ctx,
                     }
                 } else {
                     fp = P;
-                    fc.assign(plane, kNaN);
+                    // Confidence-less architectures (LoopMap): keep
+                    // frameConf empty instead of a NaN-filled array; BA
+                    // treats an absent confidence map as the official
+                    // confidence-less rule, while a non-empty NaN array
+                    // would reject every sampled pixel.
+                    fc.clear();
                     if (vc != nullptr) {
+                        fc.assign(plane, kNaN);
                         for (int y = r.y0; y < r.y0 + r.h; ++y) {
                             std::memcpy(&fc[(size_t)y * W + r.x0],
                                         vc + (size_t)y * W + r.x0,
@@ -591,8 +961,10 @@ int run(aicore_multi_view_recon_ctx* ctx,
                         if (!std::isfinite(p[0])) continue;
                         // A NaN confidence cannot be ranked by any rule.
                         if (vc != nullptr && !std::isfinite(c)) continue;
-                        uint8_t rgb[3];
-                        sample_rgb(views[g], r, x, y, rgb);
+                        uint8_t rgb[3] = {128, 128, 128};
+                        if (views != nullptr) {
+                            sample_rgb(views[g], r, x, y, rgb);
+                        }
                         cloud.xyz.insert(cloud.xyz.end(), p, p + 3);
                         cloud.rgb.insert(cloud.rgb.end(), rgb, rgb + 3);
                         if (vc != nullptr) cloud.conf.push_back(c);
@@ -615,8 +987,16 @@ int run(aicore_multi_view_recon_ctx* ctx,
             if (wantAnchor) anchors[(size_t)g] = P;
             // Chunk-frame pose of every view (shared ones too: the
             // per-chunk reference anchor fits all of a chunk's centers).
+            // LoopMap publishes the official camera-to-world separately;
+            // prefer it over re-decoding pose_enc so the cameras match the
+            // upstream runtime exactly.
+            const float* officialC2w =
+                    aicore_multi_view_recon_result_camera_to_world(ctx);
             float raw[16];
-            if (posed && stride == 9) {
+            if (officialC2w != nullptr) {
+                std::memcpy(raw, officialC2w + (size_t)i * 16,
+                            16 * sizeof(float));
+            } else if (posed && stride == 9) {
                 MultiViewReconGeometry::pose_enc_to_c2w(pose + (size_t)i * 9,
                                                         raw);
             } else if (posed) {
@@ -630,8 +1010,25 @@ int run(aicore_multi_view_recon_ctx* ctx,
             }
             if (!first) continue;
             covered[(size_t)g] = 1;
+            if (options.captureLoopPasses && arch == "loopmap") {
+                if (out->processedImages.size() != (size_t)n) {
+                    out->processedImages.resize((size_t)n);
+                }
+                if (views != nullptr) {
+                    processedRgbGrid(views[g], ctx, i, H, W,
+                                     &out->processedImages[(size_t)g]);
+                }
+            }
             float* c2w = &out->c2w[(size_t)g * 16];
-            if (posed && stride == 9) {
+            const float* intr = aicore_multi_view_recon_result_intrinsics(ctx);
+            if (intr != nullptr) {
+                // MoGe-2/MoGe-3 (pose-less) and LoopMap publish pixel
+                // pinhole intrinsics directly; use them verbatim.
+                const float* k = intr + (size_t)i * 4;
+                out->focalPx[(size_t)g] = k[0];
+                for (int c = 0; c < 4; ++c)
+                    out->intrinsics[(size_t)g * 4 + c] = k[c];
+            } else if (posed && stride == 9) {
                 const float* row = pose + (size_t)i * 9;
                 float k[4];
                 MultiViewReconGeometry::fov_to_intrinsics(row[7], row[8], W, H,
@@ -639,17 +1036,6 @@ int run(aicore_multi_view_recon_ctx* ctx,
                 out->focalPx[(size_t)g] = k[0];
                 for (int c = 0; c < 4; ++c)
                     out->intrinsics[(size_t)g * 4 + c] = k[c];
-            }
-            if (!posed) {
-                // Monocular MoGe-2/MoGe-3 publish pixel intrinsics directly.
-                const float* intr =
-                        aicore_multi_view_recon_result_intrinsics(ctx);
-                if (intr != nullptr) {
-                    const float* k = intr + (size_t)i * 4;
-                    out->focalPx[(size_t)g] = k[0];
-                    for (int c = 0; c < 4; ++c)
-                        out->intrinsics[(size_t)g * 4 + c] = k[c];
-                }
             }
             if (posed) {
                 MultiViewReconGeometry::sim3_apply_c2w(chunk.toGlobal, raw,
@@ -691,6 +1077,63 @@ int run(aicore_multi_view_recon_ctx* ctx,
             out->tracking = !out->tracks.empty();
         }
         out->chunks.push_back(chunk);
+    }
+    if (!out->chunks.empty()) {
+        const Chunk& c0 = out->chunks.front();
+        if (c0.loopPassCount > 0) {
+            out->loopStopStep = c0.loopStopStep;
+            out->loopStopped = c0.loopStopped;
+            out->loopExecutedSteps = c0.loopExecutedSteps;
+            out->loopSignals = c0.loopSignals;
+            out->loopTimingSteps = c0.loopTimingSteps;
+            out->loopPassMs = c0.loopPassMs;
+        }
+    }
+    if (!out->loopPasses.empty()) {
+        std::sort(out->loopPasses.begin(), out->loopPasses.end(),
+                  [](const LoopPass& a, const LoopPass& b) {
+                      return a.step < b.step;
+                  });
+        const size_t passCount = out->loopPasses.size();
+        const size_t perPassBudget = std::max<size_t>(
+                200000, 4000000 / std::max<size_t>(1, passCount));
+        for (LoopPass& pass : out->loopPasses) {
+            size_t total = 0;
+            for (const auto& view : pass.previewXyz) total += view.size() / 3;
+            if (total <= perPassBudget) continue;
+            const double scale = double(perPassBudget) / double(total);
+            size_t remaining = perPassBudget;
+            for (size_t vi = 0; vi < pass.previewXyz.size(); ++vi) {
+                std::vector<float>& xyz = pass.previewXyz[vi];
+                std::vector<uint8_t>& rgb = pass.previewRgb[vi];
+                const size_t npts = xyz.size() / 3;
+                if (npts == 0) continue;
+                size_t quota =
+                        vi + 1 == pass.previewXyz.size()
+                                ? remaining
+                                : std::min(remaining,
+                                           size_t(std::llround(double(npts) *
+                                                               scale)));
+                quota = std::min(quota, npts);
+                remaining -= quota;
+                if (quota >= npts) continue;
+                if (quota == 0) {
+                    xyz.clear();
+                    rgb.clear();
+                    continue;
+                }
+                std::vector<float> nxyz(quota * 3);
+                std::vector<uint8_t> nrgb(quota * 3);
+                for (size_t ki = 0; ki < quota; ++ki) {
+                    const size_t src = (ki * npts) / quota;
+                    std::memcpy(&nxyz[ki * 3], &xyz[src * 3],
+                                3 * sizeof(float));
+                    std::memcpy(&nrgb[ki * 3], &rgb[src * 3], 3);
+                }
+                xyz.swap(nxyz);
+                rgb.swap(nrgb);
+            }
+        }
     }
     if (options.bundleAdjust) {
         MultiViewReconBundleAdjust::Options baOptions =
@@ -824,6 +1267,12 @@ void transform_result(Result& r, const Sim3& s) {
     }
     apply_to_finite(s, r.tracks3d);
     for (std::vector<float>& P : r.framePoints) apply_to_finite(s, P);
+    const size_t plane = (size_t)r.width * r.height;
+    for (LoopPass& pass : r.loopPasses) {
+        for (int v = 0; v < r.views; ++v) {
+            transform_loop_pass_view(pass, (size_t)v, plane, s);
+        }
+    }
 }
 
 namespace {
@@ -967,6 +1416,13 @@ bool anchor_per_chunk(Result& r,
         res.push_back(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
     }
     for (size_t ci = 0; ci < nc; ++ci) r.chunks[ci].toGlobal = fits[ci].sim3;
+    const size_t plane = (size_t)r.width * r.height;
+    for (LoopPass& pass : r.loopPasses) {
+        for (size_t g = 0; g < owner.size(); ++g) {
+            if (owner[g] < 0) continue;
+            transform_loop_pass_view(pass, g, plane, rebase[(size_t)owner[g]]);
+        }
+    }
 
     a->perChunk = true;
     a->chunks = fits;

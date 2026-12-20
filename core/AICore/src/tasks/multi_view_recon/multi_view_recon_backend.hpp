@@ -51,4 +51,22 @@ Backend init_backend(const std::string& device_request,
 /* Release a Backend. Safe to call on a default-constructed struct. */
 void free_backend(Backend& be);
 
+/* Resolve the per-rank device requests for LoopMap sequence-parallel execution
+ * (upstream ParallelLoopMapper / cpp_ggml rank_devices_for):
+ * - num_gpus <= 1: succeeds with an empty list;
+ * - "cpu": every rank reuses cpu;
+ * - explicit indexed GPU request (cuda:N / vulkan:N / metal[:N]): every rank
+ *   reuses that device (single-device protocol validation);
+ * - unindexed "cuda"/"vulkan"/"gpu" or "auto" resolved to a GPU family:
+ *   requires at least num_gpus visible devices of the family and assigns
+ *   family:0..P-1;
+ * - Metal: every rank reuses the single shared device.
+ * resolved_device is the canonical root backend device ("cuda", "cuda:1",
+ * "vulkan", "metal", "cpu"). On failure returns false and fills *error. */
+bool resolve_sequence_parallel_devices(const std::string& device_request,
+                                       const std::string& resolved_device,
+                                       int num_gpus,
+                                       std::vector<std::string>* devices,
+                                       std::string* error);
+
 }  // namespace multi_view_recon

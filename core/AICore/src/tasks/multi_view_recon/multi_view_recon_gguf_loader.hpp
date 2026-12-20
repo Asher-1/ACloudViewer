@@ -1,3 +1,10 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
 // GGUF loader for VGGT-Omega weights + metadata (multi_view_recon).
 // Loads every tensor onto the host (mmapped by gguf), exposes scalar/array
 // metadata needed to drive the graph, and hands tensors to the model.
@@ -38,7 +45,13 @@ struct VGGTMeta {
     int dec_embed_dim = 0;
     int dec_num_heads = 0;
     int cached_layer_idx[4] = {4, 11, 17, 23};
-    int register_attn_block_idx[5] = {2, 6, 9, 14, 20};
+    std::vector<int> register_attn_block_idx = {2, 6, 9, 14, 20};
+    // LoopMap: per-module head counts (the DINOv3 encoder and the camera
+    // trunk hardcode 16 heads while the aggregator takes the checkpoint's
+    // num_heads) and the checkpoint's nominal input resolution.
+    int bb_num_heads = 16;
+    int cam_num_heads = 16;
+    int image_resolution = 0;
 
     float img_mean[3] = {0.485f, 0.456f, 0.406f};
     float img_std[3] = {0.229f, 0.224f, 0.225f};

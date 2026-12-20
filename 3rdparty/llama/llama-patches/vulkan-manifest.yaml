@@ -22,3 +22,9 @@ patches:
     note: "MoGe support: Vulkan pad.comp mode 2 (replicate / edge clamp) selected by op_params[8]==2, used by the MoGe ConvStack. Mode 0 zero and mode 1 circular remain unchanged."
   - file: 0024-acv-vulkan-moge-perf.patch
     note: "MoGe Vulkan parity with upstream MultiViewRecon: adjacent-ow im2col tiling (s0==1, bit-exact with tile==1) and a pristine coopmat1 FMHA route for the MoGe flash-attention nodes while GEMMs keep the device coopmat2 path. Preserve existing non-MoGe dispatch and numerics."
+  - file: 0027-acv-ggml-alloc-chunk-reserve.patch
+    note: "ggml gallocr per-chunk size query / explicit chunk pool reservation API (ggml_gallocr_get_chunk_sizes, ggml_gallocr_reserve_chunks) for the LoopMap memory-efficient graph inventory. Preserve every existing gallocr reserve/alloc path and numerics."
+  - file: 0028-acv-ggml-mul-mat-ext.patch
+    note: "ggml_mul_mat_ext explicit scale operands (src[2] F32 per-output-row scale) API for weight-only Q8_0 W8A16. Preserve ggml_mul_mat/ggml_mul_mat_cast behavior and all backend defaults."
+  - file: 0033-acv-vulkan-loopmap-w8a16.patch
+    note: "Vulkan LoopMap fast path: W8A16 resident dequantization (dequant_q8_0_scale shader/pipeline consuming the F32 per-output-channel scale in binding 2 and routing Q8_0 src[2]-scaled matmuls through the F16 dequant GEMM path with the same B-kernel selection as the staged-F16 reference) plus the owner-marked (loopmap.norm) non-strict NORM+MUL+ADD fusion (norm_f32_mul_add pipeline, 4 bindings, precise three-step rounding, LOOPMAP_NO_VK_NORM_FUSION control) and row-width matched F32 norm launch-size variants (BLOCK_SIZE 64/128/256 for plain and fused norm; with BLOCK_SIZE >= ne00 each active thread reduces one element, so the tree pairing and results stay bit-identical; LOOPMAP_NO_VK_NORM_LAUNCH same-binary A/B control). Preserve every non-W8A16/non-LoopMap Vulkan matmul and norm path and existing task numerics."

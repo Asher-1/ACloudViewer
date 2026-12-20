@@ -288,7 +288,9 @@ def multi_view_data(result, images=(), resize_mode='balanced'):
                     'pose_stride', 'cam2world', 'w2c', 'intrinsics',
                     'valid_sizes', 'mask', 'scale', 'embedding', 'timings',
                     'query_frame', 'tracks', 'visibility', 'track_confidence',
-                    'dynamic_mask', 'tracks_3d', 'display_confidence')
+                    'dynamic_mask', 'tracks_3d', 'display_confidence',
+                    'loop_stop_step', 'loop_stopped', 'loop_executed_steps',
+                    'loop_signals', 'loop_pass_steps')
         if hasattr(result, key)
     }
     depth = np.asarray(data['depth'])

@@ -1826,6 +1826,8 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // can shrink the view batch instead of treating it as a model error.
     bool out_of_memory = false;
     std::string init_error;
+    bool failed_out_of_memory() const override { return out_of_memory; }
+    const std::string& init_error_text() const override { return init_error; }
     // Op-scratch upper bound of compute that runs outside `graph` after it
     // (the pi4 tracker stages, set once their graphs exist). The CUDA pool
     // is shared and caches freed buffers, so its device high-water mark is
@@ -1845,7 +1847,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
             for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
                 ggml_tensor* node = ggml_graph_node(graph, i);
                 if (node->op == GGML_OP_FLASH_ATTN_EXT) {
-                    ggml_flash_attn_ext_set_prec(node, GGML_PREC_F32);
+                    ggml_prec_set_acc(node, GGML_PREC_F32);
                 }
             }
         }
@@ -10826,26 +10828,45 @@ VGGTRuntime::VGGTRuntime(const GGUFModel& model,
                          int width,
                          const RuntimeOptions& opts)
     : s_(n_views), h_(height), w_(width) {
-    impl_.reset(dynamic_cast<Impl*>(
-            create_builder(model.meta.architecture).release()));
+    impl_ = create_builder(model.meta.architecture);
     if (!impl_) {
-        // create_builder already logs unknown architectures; this catches a
-        // builder registered under the right key but not derived from Impl
-        // (the shared-component base every builder must go through)
-        log_error("builder for '%s' does not derive VGGTRuntime::Impl",
-                  model.meta.architecture.c_str());
+        // create_builder already logs unknown architectures.
         return;
     }
     if (!impl_->init(model, backend, n_views, height, width, opts)) {
-        out_of_memory_ = impl_->out_of_memory;
-        error_ = impl_->init_error;
+        out_of_memory_ = impl_->failed_out_of_memory();
+        error_ = impl_->init_error_text();
         impl_.reset();
     }
 }
 
 bool VGGTRuntime::run(const float* images_f32, VGGTOutputs& out) {
-    if (!impl_ || !impl_->graph) return false;
+    if (!impl_) return false;
     return impl_->run(images_f32, out);
+}
+
+bool VGGTRuntime::supports_loop() const {
+    return impl_ && impl_->loop_supported();
+}
+
+bool VGGTRuntime::run_loop(const float* images_f32,
+                           LoopMapState* state,
+                           VGGTOutputs& out) {
+    if (!impl_ || !impl_->loop_supported()) return false;
+    return impl_->run_loop_state(images_f32, state, out);
+}
+
+void VGGTRuntime::set_loop_max_steps(int max_steps) {
+    if (impl_) impl_->set_loop_max_steps(max_steps);
+}
+
+void VGGTRuntime::set_loop_decode_steps(const std::vector<int>& decode_steps) {
+    if (impl_) impl_->set_loop_decode_steps(decode_steps);
+}
+
+void VGGTRuntime::set_loop_progress_callback(LoopProgressCallback callback,
+                                             void* user_data) {
+    if (impl_) impl_->set_loop_progress_callback(callback, user_data);
 }
 
 // Out-of-line so translation units holding only the hpp (e.g. the test

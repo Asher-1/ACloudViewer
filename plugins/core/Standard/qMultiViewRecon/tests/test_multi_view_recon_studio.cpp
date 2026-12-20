@@ -30,6 +30,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QFile>
 #include <QFrame>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -41,8 +42,11 @@
 #include <QScreen>
 #include <QSlider>
 #include <QSurfaceFormat>
+#include <QTemporaryDir>
 #include <cstring>
 
+#include "MultiViewReconLoopMerge.h"
+#include "MultiViewReconLoopState.h"
 #include "MultiViewReconScene.h"
 #include "MultiViewReconSceneOverlay.h"
 #include "MultiViewReconSceneStudio.h"
@@ -1103,6 +1107,186 @@ TEST(MultiViewReconSceneStudioTest, Pi4UiActionAndDockCloseShareOneState) {
     QApplication::processEvents();
     EXPECT_FALSE(studio.chromeVisible());
     EXPECT_FALSE(action->isChecked());
+}
+
+TEST(MultiViewReconLoopStudioLogic,
+     AppendSemanticsPreserveOldPassesAndRelabelStop) {
+    MultiViewReconResult original;
+    original.viewCount = 2;
+    original.denseWidth = 4;
+    original.denseHeight = 4;
+    original.loopMaxSteps = 3;
+    original.loopExecutedSteps = 3;
+    original.loopStopStep = 3;
+    original.loopSignals = {0.5f, 0.25f};
+    QImage red(4, 4, QImage::Format_RGB888);
+    red.fill(qRgb(255, 0, 0));
+    original.loopImages << red << red;
+    for (int step = 1; step <= 3; ++step) {
+        MultiViewReconLoopPass pass;
+        pass.step = step;
+        pass.isStop = step == 3;
+        pass.previewPoints = {float(step), 0.0f, 0.0f};
+        pass.previewCount = 1;
+        original.loopPasses.append(pass);
+    }
+    MultiViewReconResult delta;
+    delta.loopMaxSteps = 4;
+    delta.loopExecutedSteps = 4;
+    delta.loopStopStep = 4;
+    delta.loopSignals = {0.5f, 0.25f, 0.125f};
+    MultiViewReconLoopPass duplicate;
+    duplicate.step = 3;
+    duplicate.previewPoints = {33.0f, 0.0f, 0.0f};
+    duplicate.previewCount = 1;
+    MultiViewReconLoopPass added;
+    added.step = 4;
+    added.isStop = true;
+    added.previewPoints = {4.0f, 0.0f, 0.0f};
+    added.previewCount = 1;
+    delta.loopPasses << duplicate << added;
+
+    MultiViewReconResult merged = original;
+    ASSERT_TRUE(MultiViewReconLoopMerge::appendLoopResult(&merged, delta));
+    ASSERT_EQ(merged.loopPasses.size(), 4);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(merged.loopPasses[i].step, i + 1);
+    }
+    // The old K3 record is kept (the delta's duplicate step 3 is ignored).
+    EXPECT_FLOAT_EQ(merged.loopPasses[2].previewPoints[0], 3.0f);
+    EXPECT_FALSE(merged.loopPasses[2].isStop);
+    EXPECT_TRUE(merged.loopPasses[3].isStop);
+    EXPECT_FLOAT_EQ(merged.loopPasses[3].previewPoints[0], 4.0f);
+    EXPECT_EQ(merged.loopStopStep, 4);
+    EXPECT_EQ(merged.loopExecutedSteps, 4);
+    EXPECT_EQ(merged.loopMaxSteps, 4);
+    ASSERT_EQ(merged.loopSignals.size(), 3);
+    EXPECT_FLOAT_EQ(merged.loopSignals[2], 0.125f);
+    EXPECT_EQ(merged.loopImages.size(), 2);
+}
+
+TEST(MultiViewReconLoopStudioLogic, StateFallbackModesAndMetadataValidation) {
+    using namespace MultiViewReconLoopState;
+    EXPECT_EQ(chooseContinueMode(4, true, true), ContinueMode::ResumeState);
+    EXPECT_EQ(chooseContinueMode(8, true, false), ContinueMode::ResumeState);
+    EXPECT_EQ(chooseContinueMode(4, false, true),
+              ContinueMode::RebuildStateThenResume);
+    EXPECT_EQ(chooseContinueMode(4, false, false), ContinueMode::FullRerun);
+    EXPECT_EQ(chooseContinueMode(9, true, true), ContinueMode::FullRerun);
+
+    StateMetadata expected;
+    expected.modelDigest = QString(64, QLatin1Char('a'));
+    expected.inputDigest = QString(64, QLatin1Char('b'));
+    expected.viewCount = 3;
+    expected.height = 336;
+    expected.width = 512;
+    expected.accelerate = QStringLiteral("balanced");
+    expected.memoryPreset = QStringLiteral("on");
+    expected.numGpus = 2;
+    expected.cutoff = 0.2;
+    expected.patience = 1;
+    QString reason;
+    StateMetadata cached = expected;
+    EXPECT_TRUE(metadataMatches(expected, cached, &reason));
+    cached = expected;
+    cached.modelDigest = QString(64, QLatin1Char('c'));
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+    EXPECT_FALSE(reason.isEmpty());
+    cached = expected;
+    cached.inputDigest = QString(64, QLatin1Char('d'));
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+    cached = expected;
+    cached.width = 513;
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+    cached = expected;
+    cached.numGpus = 1;
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+    cached = expected;
+    cached.memoryPreset = QStringLiteral("off");
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+    cached = expected;
+    cached.f32Accuracy = !expected.f32Accuracy;
+    EXPECT_FALSE(metadataMatches(expected, cached, &reason));
+
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const QString sidecar = temp.filePath(QStringLiteral("state.json"));
+    reason.clear();
+    EXPECT_TRUE(writeMetadataAtomic(sidecar, expected, &reason));
+    StateMetadata loaded;
+    EXPECT_TRUE(readMetadata(sidecar, &loaded, &reason));
+    EXPECT_TRUE(metadataMatches(expected, loaded, &reason));
+
+    const QVector<int> previous = {1, 2, 3};
+    const std::vector<int> requested = {1, 2, 3, 4};
+    EXPECT_EQ(continuationDecodeSteps(false, 4, previous, requested, 4),
+              std::vector<int>({4}));
+    EXPECT_EQ(continuationDecodeSteps(true, 4, previous, {}, 4),
+              std::vector<int>({4}));
+    EXPECT_EQ(continuationDecodeSteps(true, 4, previous, {}, 6),
+              std::vector<int>({4, 5, 6}));
+
+    QImage first(4, 4, QImage::Format_RGB888);
+    first.fill(qRgb(10, 20, 30));
+    QVector<QImage> images;
+    images << first;
+    const QString digest = inputDigest(images, 4, 4);
+    EXPECT_FALSE(digest.isEmpty());
+    EXPECT_EQ(digest, inputDigest(images, 4, 4));
+    EXPECT_TRUE(inputDigest(images, 5, 4).isEmpty());
+    first.setPixel(0, 0, qRgb(200, 20, 30));
+    images[0] = first;
+    EXPECT_NE(digest, inputDigest(images, 4, 4));
+}
+
+TEST(MultiViewReconLoopStudioLogic, AutoSaveDirectoryValidityAndAtomicWrite) {
+    using namespace MultiViewReconLoopState;
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    QString reason;
+    EXPECT_TRUE(autoSaveDirectoryValid(temp.path(), &reason));
+    EXPECT_FALSE(autoSaveDirectoryValid(QString(), &reason));
+    EXPECT_FALSE(reason.isEmpty());
+    const QString filePath = temp.filePath(QStringLiteral("plain.txt"));
+    {
+        QFile file(filePath);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("x");
+    }
+    EXPECT_FALSE(autoSaveDirectoryValid(filePath, &reason));
+    EXPECT_FALSE(autoSaveDirectoryValid(
+            temp.filePath(QStringLiteral("missing/sub")), &reason));
+
+    QString error;
+    const QString target = temp.filePath(QStringLiteral("atomic.txt"));
+    EXPECT_TRUE(writeBytesAtomic(target, QByteArray("first"), &error));
+    EXPECT_TRUE(writeBytesAtomic(target, QByteArray("second"), &error));
+    {
+        QFile file(target);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        EXPECT_EQ(file.readAll(), QByteArray("second"));
+    }
+    const QString staged = target + QStringLiteral(".tmp");
+    {
+        QFile file(staged);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("third");
+    }
+    EXPECT_TRUE(replaceFileAtomic(staged, target, &error));
+    {
+        QFile file(target);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        EXPECT_EQ(file.readAll(), QByteArray("third"));
+    }
+}
+
+TEST(MultiViewReconLoopStudioLogic, OverwritePromptTriggerConditions) {
+    using MultiViewReconLoopState::needsOverwritePrompt;
+    EXPECT_FALSE(needsOverwritePrompt(false, false, false));
+    EXPECT_FALSE(needsOverwritePrompt(false, true, true));
+    EXPECT_TRUE(needsOverwritePrompt(true, false, false));
+    EXPECT_FALSE(needsOverwritePrompt(true, true, false));
+    EXPECT_FALSE(needsOverwritePrompt(true, false, true));
 }
 
 }  // namespace

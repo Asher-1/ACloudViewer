@@ -18,9 +18,21 @@ f32 (S,3,H,W) tensor AICore consumed.  The row is:
      numerically chaotic, so mean/within-tolerance bounds replace the exact
      ones); ``frames-ggml-drift`` for the measured (model, backend) pairs
      whose operator path the two ggml builds implement differently -- see
-     GGML_DRIFT_ROWS / parity_profile; ``frames-pi4-tracking`` when
-     --tracking-query >= 0 (pi4 only: the dense motion tracking head on a
-     square feed, since the reference tracker aborts on non-square frames).
+     GGML_DRIFT_ROWS / parity_profile; ``frames-loopmap`` for the LoopMap GPU
+     rows against loopmap-ggml (the ggml v0.27.0 vs v1.2.0 operator-path
+     difference; LOOPMAP_DRIFT_ROWS, CPU rows stay atol 0);
+     ``frames-pi4-tracking`` when --tracking-query >= 0 (pi4 only: the dense
+     motion tracking head on a square feed, since the reference tracker aborts
+     on non-square frames).
+
+ LoopMap models use the loopmap-ggml reference checkout instead of
+ MultiViewRecon: the runner resolves ``build-<backend>/bin/loopmap-cli`` under
+ the same ``--reference`` root, runs it on the same frames with its default
+ F32-accuracy profile, and requires the adaptive stopping metadata
+ (stop_step / stopped / executed_steps / passes / signal count) to match the
+ candidate geometry.json; the K_stop outputs are normalized to the candidate
+ file contract (pixel [S,4] intrinsics, float32 signals.bin) before the
+ comparator.
 
 ``--input-mode images`` is the second gate: both programs decode and resample
 the SAME lossless files, so no tensor is handed over and the only difference
@@ -88,6 +100,23 @@ def bound_ratio(report: dict, thresholds: dict) -> float:
             worst = float("inf")
 
     for name, stats in report["raw"].items():
+        if "max_abs" not in stats:
+            # camera_to_world.bin carries the nested pose statistics produced
+            # by compare_multi_view_recon_parity.c2w_pose_stats.
+            matrix = stats.get("matrix") or {}
+            if "max_abs" in matrix and thresholds.get("c2w_matrix_atol") \
+                    is not None:
+                raise_to(matrix["max_abs"], thresholds["c2w_matrix_atol"])
+            center = stats.get("camera_center") or {}
+            if "max_abs" in center and thresholds.get("pose_center_atol") \
+                    is not None:
+                raise_to(center["max_abs"], thresholds["pose_center_atol"])
+            for axis in ("right", "forward", "renderer_up"):
+                angle = (stats.get(axis) or {}).get("max_angle_deg")
+                if angle is not None and \
+                        thresholds.get("pose_angle_deg_max") is not None:
+                    raise_to(angle, thresholds["pose_angle_deg_max"])
+            continue
         atol = thresholds["raw_atol"].get(name, thresholds["raw_atol"]["*"])
         if math.isfinite(atol):
             raise_to(stats["max_abs"], atol)
@@ -123,6 +152,21 @@ UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin",
                          # pi4 --tracking motion-decoder tokens: an internal
                          # head input, not a public AICore result
                          "motion.bin"}
+# loopmap-cli device names (lowercase; loopmap backend.hpp init_backend).
+LOOPMAP_BACKEND_NAMES = {"cpu": "cpu", "cuda": "cuda",
+                         "vulkan": "vulkan", "metal": "metal"}
+# LoopMap GPU rows measured NOT bit-exact against the pinned loopmap-ggml
+# reference (ggml v1.2.0 + its kernel patches) on the sacre_coeur 2-view
+# 512x368 fixture: AICore's ggml v0.27.0 implements a different CUDA/Vulkan
+# operator schedule for the same F32-accuracy graph profile (Vulkan is
+# ULP-level, CUDA carries the conv2d-transpose/im2col/norm reduction-order
+# difference), while CPU rows are bit-exact (atol 0).
+LOOPMAP_DRIFT_ROWS = frozenset({
+    ("loopmap-f16", "cuda"),
+    ("loopmap-q8_0", "cuda"),
+    ("loopmap-f16", "vulkan"),
+    ("loopmap-q8_0", "vulkan"),
+})
 # (catalog model stem, backend) rows measured NOT bit-exact against the
 # pinned reference (sacre_coeur 3 views / dust3r 2 views, 2026-11-28, every
 # catalog row on cpu/cuda/vulkan, 75 rows).  Bit-exactness is a per-row fact,
@@ -191,6 +235,10 @@ def parity_profile(architecture: str, model_name: str, backend: str,
     """
     if architecture == "pi4":
         return "frames-pi4-tracking" if tracking else "frames-pi4"
+    if architecture == "loopmap":
+        if (Path(model_name).stem, backend) in LOOPMAP_DRIFT_ROWS:
+            return "frames-loopmap"
+        return "frames"
     if (Path(model_name).stem, backend) in GGML_DRIFT_ROWS:
         return "frames-ggml-drift"
     return "frames"
@@ -208,8 +256,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image2", required=True)
     parser.add_argument("--backend", required=True)
     parser.add_argument("--reference", default="",
-                        help="pinned upstream reference checkout root; "
-                             "empty = not configured.")
+                        help="pinned upstream reference checkout root "
+                             "(MultiViewRecon for vggt-cli models, loopmap-ggml "
+                             "for loopmap-cli models); empty = not configured.")
     parser.add_argument("--expect-revision", required=True)
     parser.add_argument("--expect-ggml-revision", required=True)
     parser.add_argument("--expect-ggml-diff-sha256", required=True)
@@ -267,13 +316,19 @@ def upstream_source_root(root: Path) -> Path:
     return legacy if (legacy / "src").is_dir() else root
 
 
-def upstream_cli(root: Path, backend: str) -> Path:
-    """vggt-cli path for either the root or the legacy ``cpp_ggml/`` layout."""
+def upstream_cli(root: Path, backend: str, loopmap: bool = False) -> Path:
+    """Reference CLI path for either the root or the legacy ``cpp_ggml/`` layout."""
+    name = "loopmap-cli" if loopmap else "vggt-cli"
     for source in (upstream_source_root(root), root / "cpp_ggml"):
-        cli = source / f"build-{backend}" / "bin" / "vggt-cli"
+        cli = source / f"build-{backend}" / "bin" / name
         if cli.is_file():
             return cli
-    return upstream_source_root(root) / f"build-{backend}" / "bin" / "vggt-cli"
+    return upstream_source_root(root) / f"build-{backend}" / "bin" / name
+
+
+def is_loopmap_model(model: Path) -> bool:
+    """Catalog filename convention: the loopmap family ships as loopmap-*."""
+    return Path(model).name.startswith("loopmap-")
 
 
 def reference_identity(root: Path) -> dict:
@@ -351,8 +406,81 @@ def convert_reference_intrinsics(out_dir: Path, geometry: dict) -> None:
     ref.write_bytes(struct.pack("<%df" % len(pixels), *pixels))
 
 
+def _f32_values(path: Path) -> list[float]:
+    raw = path.read_bytes()
+    if len(raw) % 4:
+        raise ValueError(f"{path}: byte length {len(raw)} is not a multiple of 4")
+    return list(struct.unpack("<%df" % (len(raw) // 4), raw))
 
-def candidate_env(backend: str) -> dict:
+
+def convert_loopmap_reference(out_dir: Path, geometry: dict) -> Path:
+    """Validate loopmap-cli metadata and normalize its outputs.
+
+    loopmap-cli writes the K_stop aliases ``up.{pose_enc,c2w,intrinsics,
+    depth,points}.bin`` plus ``up.meta.json`` (intrinsics are the pixel 3x3
+    matrix; the transition signals exist only in the metadata). The comparator
+    consumes candidate-named files, so this writes ``out/ref_norm`` under the
+    candidate contract: [S,4] pixel intrinsics and a float32 signals.bin.
+    """
+    ref = out_dir / "ref"
+    meta = json.loads((ref / "up.meta.json").read_text(encoding="utf-8"))
+    if meta.get("out_h") != geometry["H"] or \
+            meta.get("out_w") != geometry["W"]:
+        raise ValueError(
+            f"reference geometry {meta.get('out_h')}x{meta.get('out_w')} != "
+            f"candidate {geometry['H']}x{geometry['W']}")
+    stop_step = int(geometry.get("loop_stop_step", 0))
+    if (meta.get("stop_step") != stop_step or
+            bool(meta.get("stopped")) !=
+            bool(geometry.get("loop_stopped")) or
+            int(meta.get("executed_steps", -1)) !=
+            int(geometry.get("loop_executed_steps", -2))):
+        raise ValueError(
+            f"loop stopping metadata differs: reference stop_step="
+            f"{meta.get('stop_step')} stopped={meta.get('stopped')} "
+            f"executed={meta.get('executed_steps')} vs candidate K_stop="
+            f"{stop_step} stopped={geometry.get('loop_stopped')} executed="
+            f"{geometry.get('loop_executed_steps')}")
+    if list(meta.get("passes") or []) != [stop_step] or \
+            int(geometry.get("loop_pass_count", 0)) != 1:
+        raise ValueError(
+            f"decoded pass set differs: reference {meta.get('passes')} vs "
+            f"candidate pass_count {geometry.get('loop_pass_count')}")
+    signals = list(meta.get("signals") or [])
+    if len(signals) != int(geometry.get("n_signals", -1)):
+        raise ValueError(
+            f"signal count differs: reference {len(signals)} vs candidate "
+            f"{geometry.get('n_signals')}")
+    norm = out_dir / "ref_norm"
+    if norm.exists():
+        shutil.rmtree(norm)
+    norm.mkdir(parents=True)
+    for source, target in (("up.pose_enc.bin", "pose.bin"),
+                           ("up.c2w.bin", "camera_to_world.bin"),
+                           ("up.depth.bin", "depth.bin"),
+                           ("up.points.bin", "points.bin")):
+        if not (ref / source).is_file():
+            raise ValueError(f"missing reference output {source}")
+        shutil.copyfile(ref / source, norm / target)
+    values = _f32_values(ref / "up.intrinsics.bin")
+    views = int(geometry["S"])
+    if len(values) != views * 9:
+        raise ValueError(
+            f"reference intrinsics has {len(values)} floats, expected "
+            f"{views * 9}")
+    pixels = []
+    for view in range(views):
+        matrix = values[view * 9:(view + 1) * 9]
+        pixels.extend((matrix[0], matrix[4], matrix[2], matrix[5]))
+    (norm / "intrinsics.bin").write_bytes(
+        struct.pack("<%df" % len(pixels), *pixels))
+    (norm / "signals.bin").write_bytes(
+        struct.pack("<%df" % len(signals), *signals))
+    return norm
+
+
+
+def candidate_env(backend: str, loopmap: bool = False) -> dict:
     """Environment for the candidate probe.
 
     Upstream MultiViewRecon v0.27.0's vggt-cli resolves BackendOptions defaults
@@ -362,12 +490,27 @@ def candidate_env(backend: str) -> dict:
     mirrors those defaults on the candidate probe so both sides run the same
     backend profile; ggml snapshots both knobs process-wide at device init, so
     there is no task-local switch.
+
+    loopmap-cli's default F32-accuracy profile is wider: CUDA forces the F32
+    cuBLAS compute type (``GGML_CUDA_CUBLAS_COMPUTE_TYPE=f32``) and Vulkan
+    disables the fp16/coopmat/dot shader families (F16, COOPMAT, COOPMAT2,
+    DOT2, INTEGER_DOT_PRODUCT). Those knobs are only added for loopmap rows so
+    the calibrated vggt rows keep their existing environment.
     """
     env = dict(os.environ)
     if backend == "cuda" and "GGML_CUDA_DISABLE_TF32" not in env:
         env["GGML_CUDA_DISABLE_TF32"] = "1"
     if backend == "vulkan" and "GGML_VK_DISABLE_COOPMAT2" not in env:
         env["GGML_VK_DISABLE_COOPMAT2"] = "1"
+    if loopmap:
+        if backend == "cuda" and "GGML_CUDA_CUBLAS_COMPUTE_TYPE" not in env:
+            env["GGML_CUDA_CUBLAS_COMPUTE_TYPE"] = "f32"
+        if backend == "vulkan":
+            for key in ("GGML_VK_DISABLE_F16", "GGML_VK_DISABLE_COOPMAT",
+                        "GGML_VK_DISABLE_COOPMAT2", "GGML_VK_DISABLE_DOT2",
+                        "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT"):
+                if key not in env:
+                    env[key] = "1"
     return env
 
 
@@ -476,7 +619,7 @@ def main() -> int:
     args = parse_args()
     backend = args.backend.lower()
     if backend not in UPSTREAM_BACKEND_NAMES:
-        return skip(f"no upstream vggt-cli backend name for '{args.backend}'")
+        return skip(f"no upstream reference backend name for '{args.backend}'")
     images = args.input_mode == "images"
     if images:
         row = (Path(args.model.name).stem, backend)
@@ -495,9 +638,78 @@ def main() -> int:
     if not args.reference:
         return skip("pinned upstream reference not configured "
                     "(validate_all --reference "
-                    "multi_view_recon_ggml=<checkout>)")
+                    "multi_view_recon_ggml=<checkout> or "
+                    "loopmap_ggml=<checkout>)")
     root = Path(args.reference).expanduser().resolve()
-    cli = upstream_cli(root, backend)
+
+    # Thread count is resolved here so both programs use the same value
+    # (both treat 0 as hardware concurrency, but only an explicit number is
+    # auditable in the report).
+    threads = args.threads if args.threads > 0 else (os.cpu_count() or 1)
+    out = args.out.resolve()
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "ref").mkdir(parents=True)
+
+    square_side = 0
+    if args.square_feed:
+        if args.tracking_query < 0:
+            return fail("--square-feed only applies to --tracking-query rows")
+        try:
+            args.image, args.image2, square_side = square_feed(
+                Path(args.image), Path(args.image2), out)
+        except (OSError, ValueError) as exc:
+            return fail(f"cannot build the square feed: {exc}")
+
+    tracking = args.tracking_query >= 0
+    # The architecture selects the reference CLI (vggt-cli vs loopmap-cli) and
+    # its backend-profile environment. The catalog filename hints the family
+    # before the probe; if the probe reports a different family the probe is
+    # re-run with the matching profile.
+    loopmap_hint = not images and is_loopmap_model(args.model)
+    probe_argv = [str(args.probe), str(args.model), args.image, args.image2,
+                  backend, str(out), "2" if images else str(args.views),
+                  "1", "0", str(threads), ""]
+    probe_argv += ([str(args.image_size)] if images else []) + \
+                  ([str(args.tracking_query)] if tracking else [])
+    code, text = run(probe_argv, candidate_env(backend, loopmap_hint),
+                     out / "candidate.log", args.timeout)
+    if code != 0:
+        print(text[-4000:], file=sys.stderr)
+        return code if code == SKIP else fail(f"candidate probe exit {code}")
+    geometry = json.loads((out / "geometry.json").read_text(encoding="utf-8"))
+    loopmap = geometry.get("architecture") == "loopmap"
+    if loopmap != loopmap_hint:
+        candidate_dir = out / "candidate"
+        if candidate_dir.exists():
+            shutil.rmtree(candidate_dir)
+        code, text = run(probe_argv, candidate_env(backend, loopmap),
+                         out / "candidate.log", args.timeout)
+        if code != 0:
+            print(text[-4000:], file=sys.stderr)
+            return code if code == SKIP else fail(f"candidate probe exit {code}")
+        geometry = json.loads(
+                (out / "geometry.json").read_text(encoding="utf-8"))
+        loopmap = geometry.get("architecture") == "loopmap"
+    probe_json = last_json(text)
+    if probe_json is None:
+        return fail("candidate probe printed no validation JSON")
+    if images:
+        # A frames probe would still produce exports here, so name the row it
+        # actually ran instead of comparing two different contracts.
+        if geometry.get("input") != "images":
+            return fail("--input-mode images needs the images probe "
+                        "(test_multi_view_recon_upstream_images); the "
+                        f"candidate reported input={geometry.get('input')!r}")
+        if geometry.get("resize_mode") not in UPSTREAM_RESIZE_MODES:
+            return fail("candidate resize mode "
+                        f"{geometry.get('resize_mode')!r} is not a vggt-cli "
+                        f"--resize-mode ({UPSTREAM_RESIZE_MODES})")
+    if loopmap and images:
+        return fail("--input-mode images is not calibrated for loopmap "
+                    "models (use --input-mode frames)")
+
+    cli = upstream_cli(root, backend, loopmap)
     if not cli.is_file():
         return skip(f"no upstream reference build for {backend}: {cli}")
     try:
@@ -522,55 +734,9 @@ def main() -> int:
     ref_env = reference_env(args.build, root)
     foreign = foreign_ggml(cli, ref_env, root)
     if foreign:
-        return fail("reference vggt-cli would bind a libggml outside the "
+        return fail("reference CLI would bind a libggml outside the "
                     f"reference checkout: {', '.join(foreign)}")
 
-    # Thread count is resolved here so both programs use the same value
-    # (both treat 0 as hardware concurrency, but only an explicit number is
-    # auditable in the report).
-    threads = args.threads if args.threads > 0 else (os.cpu_count() or 1)
-    out = args.out.resolve()
-    if out.exists():
-        shutil.rmtree(out)
-    (out / "ref").mkdir(parents=True)
-
-    square_side = 0
-    if args.square_feed:
-        if args.tracking_query < 0:
-            return fail("--square-feed only applies to --tracking-query rows")
-        try:
-            args.image, args.image2, square_side = square_feed(
-                Path(args.image), Path(args.image2), out)
-        except (OSError, ValueError) as exc:
-            return fail(f"cannot build the square feed: {exc}")
-
-    tracking = [str(args.tracking_query)] if args.tracking_query >= 0 else []
-    probe_argv = [str(args.probe), str(args.model), args.image, args.image2,
-                  backend, str(out), "2" if images else str(args.views),
-                  "1", "0", str(threads), ""]
-    probe_argv += ([str(args.image_size)] if images else []) + tracking
-    code, text = run(probe_argv, candidate_env(backend), out / "candidate.log",
-                     args.timeout)
-    if code != 0:
-        print(text[-4000:], file=sys.stderr)
-        return code if code == SKIP else fail(f"candidate probe exit {code}")
-    probe_json = last_json(text)
-    geometry = json.loads((out / "geometry.json").read_text(encoding="utf-8"))
-    if probe_json is None:
-        return fail("candidate probe printed no validation JSON")
-    if images:
-        # A frames probe would still produce exports here, so name the row it
-        # actually ran instead of comparing two different contracts.
-        if geometry.get("input") != "images":
-            return fail("--input-mode images needs the images probe "
-                        "(test_multi_view_recon_upstream_images); the "
-                        f"candidate reported input={geometry.get('input')!r}")
-        if geometry.get("resize_mode") not in UPSTREAM_RESIZE_MODES:
-            return fail("candidate resize mode "
-                        f"{geometry.get('resize_mode')!r} is not a vggt-cli "
-                        f"--resize-mode ({UPSTREAM_RESIZE_MODES})")
-
-    tracking = args.tracking_query >= 0
     if tracking:
         # The reference tracker only exists for pi4 and builds a square
         # refinement grid (G = h/4 for both axes), so it aborts in
@@ -584,7 +750,15 @@ def main() -> int:
     tracking_cli = (["--tracking", "--query-frame",
                      str(args.tracking_query)]
                     if args.tracking_query >= 0 else [])
-    if images:
+    if loopmap:
+        reference_argv = [str(cli), "--model", str(args.model),
+                          "--bin", str(out / "frames.bin"),
+                          "--H", str(geometry["H"]), "--W", str(geometry["W"]),
+                          "--S", str(geometry["S"]),
+                          "--device", LOOPMAP_BACKEND_NAMES[backend],
+                          "--threads", str(threads),
+                          "--out-prefix", str(out / "ref" / "up")]
+    elif images:
         # The preprocessing target is the contract, not a default: hand the
         # reference the candidate's own effective (patch-floored) size.  One
         # --images per file: the reference parser pushes exactly one value per
@@ -606,24 +780,51 @@ def main() -> int:
     code, text = run(reference_argv, ref_env, out / "reference.log", args.timeout)
     if code != 0:
         print(text[-4000:], file=sys.stderr)
-        return fail(f"reference vggt-cli exit {code}")
-    meta = json.loads((out / "ref" / "up.meta.json").read_text(encoding="utf-8"))
-    if meta.get("backend") != UPSTREAM_BACKEND_NAMES[backend]:
-        return fail(f"reference resolved backend {meta.get('backend')!r}, "
-                    f"requested {UPSTREAM_BACKEND_NAMES[backend]!r}")
-    if [meta.get(key) for key in ("S", "H", "W")] != \
-            [geometry[key] for key in ("S", "H", "W")]:
-        return fail(f"reference geometry {meta} != candidate {geometry}")
-    convert_reference_intrinsics(out, geometry)
-
-    candidate = {path.name for path in (out / "candidate").glob("*.bin")}
-    reference = {path.name.removeprefix("up.")
-                 for path in (out / "ref").glob("up.*.bin")}
-    unmatched = sorted(candidate - reference)
-    unexpected = sorted(reference - candidate - UPSTREAM_ONLY_OUTPUTS)
-    if unmatched or unexpected:
-        return fail(f"output sets differ: candidate-only {unmatched}, "
-                    f"reference-only {unexpected}")
+        cli_name = "loopmap-cli" if loopmap else "vggt-cli"
+        return fail(f"reference {cli_name} exit {code}")
+    loop_info = None
+    if loopmap:
+        try:
+            compare_ref = convert_loopmap_reference(out, geometry)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return fail(f"loopmap reference contract: {exc}")
+        meta = json.loads(
+                (out / "ref" / "up.meta.json").read_text(encoding="utf-8"))
+        backend_name = backend
+        loop_info = {
+            "stop_step": meta.get("stop_step"),
+            "stopped": meta.get("stopped"),
+            "executed_steps": meta.get("executed_steps"),
+            "passes": meta.get("passes"),
+            "signals": meta.get("signals"),
+        }
+        candidate = {path.name for path in (out / "candidate").glob("*.bin")}
+        reference = {path.name for path in compare_ref.glob("*.bin")}
+        unmatched = sorted(candidate - reference)
+        unexpected = sorted(reference - candidate)
+        if unmatched or unexpected:
+            return fail(f"output sets differ: candidate-only {unmatched}, "
+                        f"reference-only {unexpected}")
+    else:
+        meta = json.loads(
+                (out / "ref" / "up.meta.json").read_text(encoding="utf-8"))
+        if meta.get("backend") != UPSTREAM_BACKEND_NAMES[backend]:
+            return fail(f"reference resolved backend {meta.get('backend')!r}, "
+                        f"requested {UPSTREAM_BACKEND_NAMES[backend]!r}")
+        if [meta.get(key) for key in ("S", "H", "W")] != \
+                [geometry[key] for key in ("S", "H", "W")]:
+            return fail(f"reference geometry {meta} != candidate {geometry}")
+        convert_reference_intrinsics(out, geometry)
+        compare_ref = out / "ref"
+        backend_name = meta["backend"]
+        candidate = {path.name for path in (out / "candidate").glob("*.bin")}
+        reference = {path.name.removeprefix("up.")
+                     for path in (out / "ref").glob("up.*.bin")}
+        unmatched = sorted(candidate - reference)
+        unexpected = sorted(reference - candidate - UPSTREAM_ONLY_OUTPUTS)
+        if unmatched or unexpected:
+            return fail(f"output sets differ: candidate-only {unmatched}, "
+                        f"reference-only {unexpected}")
 
     report_path = out / "parity.json"
     profile = ("images" if images else
@@ -631,7 +832,7 @@ def main() -> int:
                               backend, tracking))
     code, text = run([sys.executable, str(COMPARATOR), "--profile", profile,
                       "--candidate-raw", str(out / "candidate"),
-                      "--reference-raw", str(out / "ref"),
+                      "--reference-raw", str(compare_ref),
                       "--report", str(report_path)],
                      None, out / "compare.log", args.timeout)
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -651,9 +852,11 @@ def main() -> int:
                              for name, stats in report["raw"].items()
                              if "max_abs" in stats},
         "failures": report["failures"],
-        "reference": dict(identity, backend=meta["backend"],
+        "reference": dict(identity, backend=backend_name,
                           cli_sha256=sha256_file(cli)),
     }
+    if loop_info is not None:
+        probe_json["upstream_parity"]["loop"] = loop_info
     print(json.dumps(probe_json, sort_keys=True))
     if code != 0 or not report["pass"]:
         return fail(f"upstream {args.input_mode} parity: " +
@@ -667,6 +870,8 @@ def main() -> int:
     shutil.rmtree(out / "candidate")
     for path in (out / "ref").glob("*.bin"):
         path.unlink()
+    if loopmap and (out / "ref_norm").exists():
+        shutil.rmtree(out / "ref_norm")
     return 0
 
 

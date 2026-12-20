@@ -220,6 +220,13 @@ int main(int argc, char** argv) {
     if (out_h > 0 && out_w > 0) {
         aicore_multi_view_recon_options_set_out_size(opts, out_h, out_w);
     }
+    // Parity feed pins the plain schedule so the frame comparison isolates the
+    // F32-accuracy graphs from the auto memory schedule; the shipped production
+    // default resolves memory_efficient="auto" (GPU: accelerate=balanced +
+    // balanced-auto chunk 65536 + W8A16; CPU: off), which the E2E auto schedule
+    // gate covers.
+    aicore_multi_view_recon_options_set_memory_mode(
+            opts, AICORE_MULTI_VIEW_RECON_LOOP_MEMORY_PLAIN);
     aicore_multi_view_recon_ctx* ctx =
             aicore_multi_view_recon_load_opts(gguf, opts);
     aicore_multi_view_recon_options_free(opts);
@@ -321,11 +328,22 @@ int main(int argc, char** argv) {
     int32_t text_dim = 0;
     const float* text =
             aicore_multi_view_recon_result_text_embedding(ctx, &text_dim);
+    int32_t n_signals = 0;
+    const float* loop_signals =
+            aicore_multi_view_recon_result_signals(ctx, &n_signals);
+    const int32_t loop_stop_step =
+            aicore_multi_view_recon_result_stop_step(ctx);
+    const int32_t loop_stopped = aicore_multi_view_recon_result_stopped(ctx);
+    const int32_t loop_executed =
+            aicore_multi_view_recon_result_executed_steps(ctx);
+    const int32_t loop_pass_count =
+            aicore_multi_view_recon_result_loop_pass_count(ctx);
     // MoGe intrinsics are exported in the public C API pixel contract
     // (fx, fy, cx, cy) [S*4]. Upstream vggt-cli writes the normalized 3x3
     // {S, 3, 3}; the parity runner converts the reference to the same pixel
     // layout with the same float32 formula (no lossy pixel->normalized
     // round trip).
+    const bool export_c2w = arch == "loopmap";
     const struct {
         const char* name;
         const float* data;
@@ -333,6 +351,10 @@ int main(int argc, char** argv) {
     } exports[] = {
             {"pose.bin", aicore_multi_view_recon_result_pose(ctx),
              (size_t)views * std::max(0, stride)},
+            {"camera_to_world.bin",
+             export_c2w ? aicore_multi_view_recon_result_camera_to_world(ctx)
+                        : nullptr,
+             export_c2w ? (size_t)views * 16 : 0},
             {"depth.bin", aicore_multi_view_recon_result_depth(ctx), n},
             // vggt family exports depth_conf; pi3/mapanything/dust3r conf
             {stride == 9 ? "depth_conf.bin" : "conf.bin",
@@ -357,6 +379,7 @@ int main(int argc, char** argv) {
              aicore_multi_view_recon_result_dynamic_mask(ctx), n},
             {"tracks_3d.bin", aicore_multi_view_recon_result_tracks_3d(ctx),
              n * 3},
+            {"signals.bin", loop_signals, (size_t)std::max(0, n_signals)},
     };
     for (const auto& e : exports) {
         if (e.data == nullptr || e.count == 0) continue;
@@ -373,9 +396,13 @@ int main(int argc, char** argv) {
                      "{\"architecture\":\"%s\",\"device\":\"%s\",\"S\":%d,"
                      "\"H\":%d,\"W\":%d,\"out_h\":%d,\"out_w\":%d,"
                      "\"pose_stride\":%d,"
-                     "\"tracking_query_frame\":%d}\n",
+                     "\"tracking_query_frame\":%d,"
+                     "\"loop_stop_step\":%d,\"loop_stopped\":%d,"
+                     "\"loop_executed_steps\":%d,"
+                     "\"loop_pass_count\":%d,\"n_signals\":%d}\n",
                      arch.c_str(), resolved.c_str(), views, H, W, result_h,
-                     result_w, stride, tracking_query);
+                     result_w, stride, tracking_query, loop_stop_step,
+                     loop_stopped, loop_executed, loop_pass_count, n_signals);
         std::fclose(meta);
     }
 

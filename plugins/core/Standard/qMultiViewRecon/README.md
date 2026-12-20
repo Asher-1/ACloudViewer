@@ -4,12 +4,12 @@ Universal feed-forward metric 3D reconstruction from multi-view image sets or
 single-image monocular depth, powered by the in-tree ggml port
 (`core/AICore/src/tasks/multi_view_recon/`, aligned with the upstream
 [MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) reference). One
-monolithic libAICore task serves **nine model architectures**, routed by the
+monolithic libAICore task serves **ten model architectures**, routed by the
 GGUF `general.architecture` key:
 
 | Variant (tab order) | Architecture key | Camera outputs | Notes |
 |---|---|---|---|
-| VGGT-Omega 1B 512 *(first tab, accuracy pick)* | `vggt_omega` | pose_enc 9 (absT + quat + FoV) | best pointmap/depth/pose accuracy |
+| VGGT-Omega 1B 512 *(first tab, single-pass baseline)* | `vggt_omega` | pose_enc 9 (absT + quat + FoV) | single-pass VGGT-Omega 512 px checkpoint |
 | VGGT-Omega 1B 416 (reproduce) | `vggt_omega` | pose_enc 9 | paper-reproduction 416 px checkpoint |
 | VGGT-Omega 1B 256 (text) | `vggt_omega` | pose_enc 9 + text embedding | language-aligned head |
 | MapAnything | `mapanything` | c2w 4x4 + mask + metric scale | metric scale & poses pick |
@@ -20,13 +20,17 @@ GGUF `general.architecture` key:
 | DUSt3R | `dust3r` | none (pairwise view1 frame) | throughput / small devices |
 | MoGe-2 | `moge2` | none (monocular metric camera frame) | single input image; metric depth/local points, binary mask, pixel intrinsics, exp(scale) metric factor; patch 14, 518 px (CC-BY-NC-SA 4.0) |
 | MoGe-3 | `moge3` | none (monocular metric camera frame) | single input image; as MoGe-2 plus L2-normalized normal map; patch 14, 518 px (CC-BY-NC-SA 4.0) |
+| LoopMap | `loopmap` | pose_enc 9 + official c2w 4x4 + pixel intrinsics | multi-view 512 px (patch 16); adaptive recurrent refinement loop (K_stop via latent-token RMSE), no confidence map (FAIR Noncommercial Research License); official ETH3D 2-32-view protocol row leads VGGT-Omega on every reported metric (paper Tab. 34) |
 
 Each variant page offers its published quantizations (F16 and Q8_0 for
-every variant, plus Q5_K or Q6_K where the family publishes one — 29 files
+every variant, plus Q5_K or Q6_K where the family publishes one — 31 files
 total; Q8_0 marked *recommended*) plus a custom-GGUF path. MoGe-2/MoGe-3
 are monocular: the shared input list can hold the whole scene/image set
 (up to 64 views) so any frame can be selected, and *Run* feeds only the
-selected image to the model. DUSt3R requires exactly 2 images; the other
+selected image to the model. LoopMap exposes its adaptive refinement-loop
+controls (`Max refinement passes`, `Stopping cutoff (latent RMSE)`,
+`Stopping patience`) and the upstream `strict`/`stretch`/`crop_resize`
+preprocessing modes on its page. DUSt3R requires exactly 2 images; the other
 families accept multi-view sets. The catalog
 mirrors the HF repo file list exactly: no row points at an unpublished file.
 Pi4 and VGGT-1B stop at Q8_0 by upstream decision: their Q6_K / Q5_K tiers
@@ -35,6 +39,16 @@ tracking errors above bound — and the files never got smaller than Q8_0,
 whose non-Linear parameters stay F32 in every tier; upstream
 `benchmarks/charts/fleet/fleet_summary.md`). The pi4 checkpoint combo
 carries this note as a tooltip.
+
+Model-accuracy comparisons must use the protocol boundary of the E2E gates:
+on the official TDX-style ETH3D multi-view headline protocol (2-32 views,
+924-set composition, paper Tab. 34; upstream's 66-set PyTorch reproduction
+and same-harness 2-16-view multi-view table agree) LoopMap reports every
+metric ahead of VGGT-Omega, while the legacy 130-set 2-view slice is
+parity/history only and its raw means are dominated by rare adaptive-loop
+failures (one outlier pair adds 1.38 deg to the 1.73 deg rotation mean).
+Compare models only on the same protocol, shipped path and precision policy;
+see the E2E accuracy gates below.
 
 ## Build
 
@@ -141,6 +155,7 @@ reference there:
 | pi3x | as pi3 | approximate metric (official README) |
 | pi4 | as pi3 (`visualization.py` re-expresses nothing) | metric (`metric_scale`, already folded into the points and pose translation) |
 | moge2, moge3 | metric camera frame (monocular single view; camera at origin) | metric (`exp(scale head)`, already folded into the local points and depth) |
+| loopmap | view 0 reference frame (official c2w relative to view 0) | relative (depth/points scale-free) |
 
 Chunked runs express every chunk in chunk 0's frame. Measured on the
 courtyard (38 views, CUDA, budget 64; mapanything / pi3x / vggt-1b ran as
@@ -186,11 +201,74 @@ the upstream cloud median 1.15 cm / p95 2.29 cm (2 cm voxel; upstream's own
 cpp-vs-torch median is 1.54 cm). Without the anchor: extent 1.9 x 1.9 x
 2.3, median distance 0.25 m.
 
-All 13 *Use test data* zips ship `<scene>/scene_meta.json` beside
-`<scene>/images/` (checked against every release zip's central directory;
-each zip is SHA-256 pinned in `aicore/asset_digests.h`), so the benchmark
-anchor works on any machine that downloads them. Inputs without the file are
-not an error: they keep the official model frame.
+All 13 *Use test data* zips ship full benchmark GT: `<scene>/scene_meta.json`
+beside `<scene>/images/` (GT camera poses/intrinsics and covisibility index),
+`<scene>/depth/*.exr` metric depth maps for the posed frames, and
+`<scene>/covisibility/v0/pairwise_covisibility--NxN.npy` (checked against
+every release zip's central directory; each zip is SHA-256 pinned in
+`aicore/asset_digests.h`). The default *Use test data* scene is courtyard
+(38 views, 38 GT depth maps), so the benchmark anchor and GT depth/pose
+comparisons work on any machine that downloads the test data. The dialog
+also logs whether the loaded test scene carries GT files (`Test scene GT:`
+followed by the `scene_meta.json` and depth-map counts). Inputs without the
+files are not an error: they keep the official model frame.
+
+### Automatic ground-truth evaluation
+
+Whenever the inputs sit under `<scene>/images/` beside `<scene>/scene_meta.json`
+(all 13 *Use test data* scenes), or `GT_META` names a WAI scene/meta, the GUI
+worker and the headless command automatically score the finished result
+against GT (pure CPU, after inference) through the AICore C ABI
+`aicore_multi_view_recon_evaluate_against_gt` / `..._input_against_gt`:
+
+- **Console** (title `MultiViewRecon Evaluation — <scene> (<model>, <memory>,
+  <resize>)`, 4 significant digits, fixed-pitch aligned rows, metric labels
+  carry the direction arrow `↑` higher-is-better / `↓` lower-is-better and
+  Notes repeats the legend and a `Units:` line): Depth AbsRel, RMSE, Log10,
+  delta1/2/3, Inlier@1.03/1.05; Pose ATE-RMSE/Mean/Median, RPE-Trans/Rot,
+  AUC@5/15/30 (c2w, ETH3D avg-dis normalization, Horn/Kabsch rigid
+  alignment); Intrinsics focal_rel_err / principal_point_err; Cloud Accuracy,
+  Completeness, Chamfer, F-Score@tau (0.05 norm), Normal Consistency; Mask
+  IoU (moge2/moge3/mapanything predicted mask >= 0.5 vs GT valid depth);
+  Normal Head (moge3 normal head vs GT depth-derived normals); Track-3D
+  Chamfer (pi4 tracking `tracks_3d` vs GT cloud when tracking is enabled);
+  Ray Directions (mapanything only); Notes (depth convention, scale factors,
+  LoopMap K_stop/memory/chunks/inference ms). Every row's meaning column
+  starts with an explicit `[unit]` tag (`[unitless ratio]`,
+  `[normalized scene units]`, `[log10 ratio, unitless]`, `[fraction 0..1,
+  unitless]`, `[degrees]`, `[percent 0..100]`, `[pixels]`, `[cosine 0..1,
+  unitless]`); numeric value columns stay parseable. Optional Mask /
+  Normal Head / Tracking sections appear only when the architecture produces
+  that output.
+  LoopMap also emits one compact evolution row per decoded pass (`LoopMap
+  pass K/max (signal↓=...): AbsRel↓=... RMSE↓=... δ1↑=... ATE↓=...
+  Cham↓=... FS↑=...`) with `[K_stop ✓] [memory=..., chunks=...]` on the
+  stopping pass. Without GT the console prints exactly `No benchmark GT
+  detected for current scene; accuracy evaluation skipped.` and never raises
+  an error or dialog.
+- **RESULT_JSON**: `accuracy_metrics` carries the same grouped object
+  (`depth` / `pose` / `intrinsics` / `cloud` / `ray` / `mask` / `normal` /
+  `tracking`, plus `loop_passes` for LoopMap and
+  `matched_views`/`gt_frames`/scale factors). JSON-RPC
+  `multiviewrecon.reconstruct` forwards it beside `loop`, and the child
+  stdout (captured in the RPC `stdout` field) contains the console table.
+- **Python**: `MultiViewResult.evaluate(gt_scene_dir, view_paths=[])` returns
+  the same dict (`None` marks unavailable metrics).
+- **Model differences**: mapanything depth is ray-distance converted to
+  z-depth and its unit rays are scored against GT rays; dust3r skips pose
+  (pair-wise, no global poses) and scores its common view-0 frame instead
+  (GT depth mapped with GT poses, radial relative depth, common-frame
+  pointmaps); MoGe-2/MoGe-3 are monocular and skip pose; every posed family
+  is normalized to c2w before ATE/RPE; MoGe-2/MoGe-3 and MapAnything report
+  Mask IoU; MoGe-3 adds the Normal Head consistency row; pi4 tracking adds
+  Track-3D Chamfer when tracking is enabled; LoopMap per-pass rows require
+  decoded passes (`LOOP_DECODE_STEPS` or the K_stop pass the runtime already
+  retains). Confidence is not scored: the WAI benchmark ships no confidence
+  reference and the model families use incompatible confidence scales
+  (1+exp vs sigmoid probabilities), so confidence remains a scene-filter
+  input only. `benchmarks/aicore/tasks/multi_view_recon/gt_table_checks.py`
+  runs all ten architecture families on courtyard and checks the console
+  table and `accuracy_metrics` groups.
 
 ### Your own camera positions
 
@@ -248,7 +326,7 @@ offset keeps the grid aligned with your own frame.
 ## Model cache
 
 Published GGUFs: <https://huggingface.co/Asher-1/multi_view_recon>
-(29 checkpoints, SHA-256 pinned in `aicore/asset_digests.h`, catalog
+(31 checkpoints, SHA-256 pinned in `aicore/asset_digests.h`, catalog
 exposed through `test_catalog_dump_urls --json`). Cached under
 `~/cloudViewer_data/extract/multi_view_recon_models/`; the dialog downloads a
 missing checkpoint through the shared `ecvModelDownloader` on first Run.
@@ -263,7 +341,7 @@ compatibility path survives:
   cache location (`aicore::multi_view_recon_model_cache_dir()`, shared by
   QuerySplat's encoder lookup).
 - **Download URL**: every catalog row publishes only its canonical
-  `Asher-1/multi_view_recon` URL (all 29 rows resolve at the pinned revision);
+  `Asher-1/multi_view_recon` URL (all 31 rows resolve at the pinned revision);
   the pinned SHA-256 still gates the finalized file.
 - **Test-data group directory**: the 13 ETH3D scene bundles and the Pi4 archive
   land in `extract/multi_view_recon_test_data/`, which `ecvTestDataRepository`
@@ -286,15 +364,17 @@ Verified on this tree (2026-12-07):
   the llama root — replay forward from an extracted pristine `707616fe`
   archive with zero conflicts (re-verified 2026-12-15 after the reference
   alignment below retired the pre-v0.27.0 flash-attention twin).
-- Catalog re-counted against the live repository: 29 rows over 11 variants
-  (2-3 published quantizations each, including the MoGe-2/MoGe-3 additions at
-  the pinned revision). The header previously described 8 variants / 36 rows,
-  which matched neither the array nor the upstream publication.
+- Catalog re-counted against the live repository: 31 rows over 12 variants
+  (2-3 published quantizations each, including the MoGe-2/MoGe-3 and LoopMap
+  additions at the pinned revision). The header previously described 8
+  variants / 36 rows, which matched neither the array nor the upstream
+  publication.
 
 The headless keyword is `-MULTI_VIEW_RECONSTRUCT` and the JSON-RPC method is
 `multiviewrecon.reconstruct`. The C ABI symbols are
 `aicore_multi_view_recon_*`, and `aicore_multi_view_recon_abi_version()`
-returns 3.
+returns 6 (the GT evaluation API carries its own
+`AICORE_MULTI_VIEW_RECON_EVAL_ABI_VERSION` = 2).
 
 ## Outputs
 
@@ -305,7 +385,9 @@ returns 3.
   through the pose_enc FoV intrinsics (vggt family), or the metric
   camera-frame local points filtered by the binary mask (moge2/moge3).
   MoGe-2/MoGe-3 also publish pixel intrinsics (and MoGe-3 per-pixel normals)
-  through the typed result. After the
+  through the typed result. LoopMap publishes pose_enc plus the official c2w
+  and pixel intrinsics (world points are composed from the typed points); it
+  has no confidence/mask/normal head. After the
   export the plugin frames the cloud with `zoomOnEntities` so the whole
   reconstruction is visible at once (`addToDB`'s generic auto-zoom is
   suppressed whenever the subtree carries IMAGE children such as the
@@ -317,6 +399,353 @@ returns 3.
   `MultiViewReconCameras_*` (posed families). Pose-less MoGe results have no
   camera folder; their per-view pixel intrinsics are stored on the merged
   cloud as `MultiViewRecon/Intrinsics` JSON metadata (`[[fx,fy,cx,cy],...]`).
+- **LoopMap adaptive refinement loop**: the LoopMap page exposes *Max
+  refinement passes* (`loopmaxsteps`, default 8, GUI range 1..64, matching
+  the upstream `demo_gradio`/`demo_slam` default 8; the C ABI / `loopmap-cli`
+  `AdaptiveStopping` default stays 32), *Stopping cutoff (latent
+  RMSE)* (default 0.2), *Stopping patience* (default 1), *Extra decoded
+  passes* (`decodeSteps`, comma-separated steps in `[1, max_steps]`, default
+  empty), *F32 accuracy profile* (`f32Accuracy`, default on), *Accelerate*
+  (`accelerate`, upstream preset `auto|balanced|sparse|low_vram|off`, default
+  `auto` = balanced on GPU, off on CPU; explicit presets also run natively on
+  CPU), *Accelerate backend* (`accelerateBackend`, `auto|triton|pytorch`,
+  default `auto`: `auto`/`pytorch` resolve to the native ggml path, `triton`
+  is accepted only on CUDA/Vulkan and rejected on CPU/Metal), *Memory preset*
+  (`memoryPreset`, upstream `memory_efficient` preset
+  `auto|on|offload|low_vram|off`, default `auto` = GPU 65536-token chunks,
+  host offload above 1,000,000 patches and W8A16, Metal unified memory
+  disables host offload, CPU resolves to off), *Quantize weights*
+  (`quantizeWeights`, `-1` auto / `0` off / `1` on W8A16 INT8 trunk),
+  *Chunk tokens* (`chunkTokens`, default `0` = follow the resolved preset),
+  *Retained outputs* (`retainedOutputs`, `auto` default = dense only on
+  endpoint/decode passes, or `dense`/`camera`/`none`), *Sequence-parallel
+  GPUs* (`numGpus`, default `1`, GUI range 1..16; upstream `--num-gpus`;
+  > 1 splits the views across that many visible GPUs of the selected family
+  or reuses an explicit indexed device / CPU for single-device protocol
+  validation, requires a memory-efficient schedule), persisted under
+  `loopmap/*`; the loop settings carry `loopmap/settingsVersion = 2` so a
+  legacy stored default `loopmap/maxSteps = 32` (written before the default
+  moved to the upstream demo value 8) migrates once while later explicit
+  values are preserved; the headless command accepts `LOOP_MAX_STEPS`, `LOOP_CUTOFF`,
+  `LOOP_PATIENCE`, `LOOP_DECODE_STEPS`, `LOOP_F32_ACCURACY`, `NUM_GPUS`
+  (`LOOP_NUM_GPUS` alias), `ACCELERATE`
+  (`auto|balanced|sparse|low_vram|off`, default `auto`), `ACCELERATE_BACKEND`
+  (`auto|triton|pytorch`, default `auto`), `MEMORY_MODE` /
+  `MEMORY_PRESET` (`auto|off|on|offload|low_vram`, default `auto`),
+  `QUANTIZE_WEIGHTS`, `ACCELERATE_BUDGET`,
+  `ACCELERATE_DENSE_TOKEN_THRESHOLD`, `ACCELERATE_MIN_SAMPLED_KEYS`,
+  `ACCELERATE_WARM_START_KMEANS`, `ACCELERATE_SEED`, `MEMORY_EFFICIENT` and
+  `HOST_OFFLOAD_ABOVE_PATCHES` (legacy overrides), `CHUNK_TOKENS` and
+  `RETAINED_OUTPUTS` (`auto|dense|camera|none`), JSON-RPC accepts the matching
+  `loop_*` keys (`loop_max_steps`/`loop_cutoff`/`loop_patience`/
+  `loop_decode_steps` / `loop_f32_accuracy`/`loop_accelerate`/
+  `loop_accelerate_backend`/`loop_memory_mode`/`loop_memory_preset`/
+  `loop_quantize_weights`/
+  `loop_accelerate_budget`/`loop_accelerate_dense_token_threshold`/
+  `loop_accelerate_min_sampled_keys`/`loop_accelerate_warm_start_kmeans`/
+  `loop_accelerate_seed`/`loop_memory_efficient`/`loop_chunk_tokens`/
+  `loop_host_offload_above_patches`/`loop_retained_outputs`/`loop_num_gpus`),
+  and the public
+  C ABI exposes `aicore_multi_view_recon_options_set_max_steps`,
+  `..._set_cutoff`, `..._set_patience`, `..._set_decode_steps`,
+  `..._set_f32_accuracy`, `..._set_accelerate`,
+  `..._set_accelerate_backend`, `..._set_memory_preset`,
+  `..._set_quantize_weights`, `..._set_accelerate_budget`,
+  `..._set_accelerate_dense_token_threshold`,
+  `..._set_accelerate_min_sampled_keys`,
+  `..._set_accelerate_warm_start_kmeans`, `..._set_accelerate_seed`,
+  `..._set_memory_mode` (`AICORE_MULTI_VIEW_RECON_LOOP_MEMORY_*`),
+  `..._set_memory_efficient`, `..._set_chunk_tokens`,
+  `..._set_host_offload_above_patches`, `..._set_retained_outputs`,
+  `..._set_num_gpus` plus the
+  `result_stop_step` / `result_stopped` / `result_executed_steps` /
+  `result_signals` / `result_loop_pass_count` / `result_loop_pass_step` /
+  `result_select_loop_pass` accessors and the resolved-schedule / weight
+  accounting accessors (`context_accelerate_preset`,
+  `context_accelerate_backend`, `context_memory_preset`,
+  `context_accelerated`, `context_quantize_weights`,
+  `context_retained_outputs`, `context_chunk_tokens`,
+  `context_host_offload_above_patches`, `context_num_gpus`,
+  `result_weights_buffer_bytes`,
+  `result_w8a16_resident_bytes`, `result_w8a16_f16_bytes`,
+  `result_device_free_bytes`, `result_device_total_bytes`). The `K_stop` pass is the primary
+  result; `RESULT_JSON` and `MultiViewResult` carry the loop metadata,
+  transition signals and per-pass timings, the plugin console logs one live
+  line per executed refinement pass (`LoopMap chunk C pass K/max:
+  latent_rmse↓=<signal> (unitless, cutoff=<cutoff>), pass_ms=<value> ms,
+  elapsed_ms=<value> ms [K_stop]`; `latent_rmse↓=n/a` on pass 1), then each
+  chunk's `K_stop`/executed/decoded/signals with pass/unit labels and the
+  effective stopping options, the
+  transition signals and per-pass wall-clock ms, plus the
+  upstream `timing_ms` breakdown (`build_graphs`, `encode`, `refine_total`,
+  `decode_total`, `inference_total`), and the GUI log ends with a total
+  `Timing:` summary (load/decode/reconstruct/postprocess/total). Live pass
+  lines spell units explicitly (`latent_rmse↓=<value> (unitless,
+  cutoff=<cutoff>), pass_ms=<value> ms, elapsed_ms=<value> ms`; the chunk
+  summary reads `K_stop↓ <k> passes (...), executed=<n> passes,
+  decoded=<n> pass(es)`).
+  `RAW_OUTPUT_DIR` exports the primary `K_stop` files plus every decoded pass
+  as `pass<K>.{pose_enc,c2w,intrinsics,depth,points}.bin` (`pass_steps` in
+  `RESULT_JSON` lists the decoded steps). The upstream sequence-parallel
+  schedule (P > 1) is wired in-process through `NUM_GPUS` /
+  `loop_num_gpus` / `aicore_multi_view_recon_options_set_num_gpus`: each rank
+  owns a contiguous view slice (earlier ranks take the remainder, upstream
+  `split_views`), its own ggml backend lease, weights and graph inventory, and
+  the ranks exchange K/V, register and camera tensors with
+  `ggml_backend_tensor_copy` (ggml's cross-device copy with host fallback).
+  Unindexed `auto`/`cuda`/`vulkan` require that many visible GPUs and allocate
+  `family:0..P-1`; an explicit indexed device (e.g. `cuda:0`) or `cpu` reuses
+  one device for protocol validation; fewer views than ranks fall back to
+  rank 0 like `ParallelLoopMapper`; `MEMORY_MODE off` is rejected by the
+  schedule resolver. LoopMap preprocessing defaults to `strict` (first-image
+  long-side grid, patch-multiple sides, >1% aspect mismatch rejected);
+  `stretch` resizes every view to that grid without the aspect check, and
+  `crop_resize` applies the official MapAnything benchmark
+  `crop_resize_if_necessary` protocol (Lanczos cover-resize when
+  downscaling, bicubic when upscaling, then centered crop to the grid). The
+  memory-efficient schedules chunk internally while retaining one joint
+  attention over all views, so the plugin/headless driver keeps them in one
+  forward by default (no overlapping sliding-window chunks) unless
+  `MAX_FRAMES_PER_PASS` is set explicitly or responsive streaming is enabled.
+  `RAW_OUTPUT_DIR` exports the raw model-frame tensors before the optional
+  reference-frame anchor (which is a display/export alignment to benchmark
+  GT camera centers), and bundle adjustment stays off by default, matching
+  the official benchmark protocol.
+- **LoopMap demo alignment (Gradio parity)**: the LoopMap page mirrors
+  `loopmap-ggml` `demo/demo_gradio.py` and the upstream viewer:
+  - *Mode* `Reconstruction` / `SLAM (keyframes)` (persisted with *Decode all
+    passes*, the video path (`loopmap/video`, restored on the next session like
+    a regular preference) and the video/SLAM settings under `loopmap/*`).
+    *Decode all passes* disables the extra decoded passes list and
+    decodes/retains every pass `1..Max refinement passes` through
+    `aicore_multi_view_recon_ctx_set_decode_steps` after load.
+  - Optional *Video* input (video file ignores the shared image list):
+    Reconstruction samples every `max(1, round(fps / video_fps))`-th source
+    frame (`Video frames/s` 0.5-10, default 1; source fps falls back to 30),
+    labeled `video_%06d.png`, without resizing (the model preprocessing still
+    applies the LoopMap `strict` grid). SLAM scans the source timeline and
+    decodes only the chosen keyframes.
+  - *SLAM keyframes* group: *Sequence rate (Hz)* (default 20; video uses its
+    original frame rate), *Max keyframes* (default 200, 0 = no limit), *Token
+    budget* (default 1,147,968 keyframes x patches, 0 = no limit), *Max
+    keyframe rate (Hz)* and *Min keyframe rate (Hz)* (0 = off; the minimum
+    overrides the caps and may not exceed the sequence rate). The helper
+    `MultiViewReconLoopSlam` ports upstream `loopmap.slam`:
+    `inference_size_hw` (long side 512, patch 16, half-up rounding),
+    `keyframe_stride` (`capped_stride` = `1 + (N-2)//(cap-1)`, token cap
+    `budget // patches_per_frame`, max-rate `ceil(stream_hz/hz - 1e-9)`,
+    min-rate `floor(stream_hz/hz + 1e-9)`), `keyframe_positions` (stride plus
+    the last frame), and `interpolate_camera_to_world` /
+    `interpolate_intrinsics` (slerp rotation, linear translation and
+    intrinsics on the presentation time axis or frame indices; keyframe poses
+    kept exactly, outside span held at the nearest pose). Timestamps follow
+    the upstream sources: explicit `LOOP_SLAM_FPS` override, else video
+    presentation times when the backend reports a monotonic timeline (stream
+    rate from the video fps; without one, headless derives
+    `(N-1)/(t_last-t_first)` like `demo_slam`, while the GUI worker uses the
+    Gradio `stream_fps` fallback 20 Hz), else video fps, else frame index in
+    headless / constant-rate `fps_override` in the GUI, else frame index;
+    images use the sequence rate when positive, else frame indices
+    (`demo_slam --fps` default in headless; the GUI sequence rate defaults
+    to Gradio's 20 Hz).
+  - Headless / JSON-RPC demo parity: the command adds `VIDEO` (video file
+    exclusive with `IMAGE`), `VIDEO_FPS` (default 1.0) / `VIDEO_EVERY`
+    (reconstruction sampling, upstream `loopmap-infer`), `LOOP_DECODE_ALL`
+    (decode every pass `1..LOOP_MAX_STEPS`), `LOOP_MODE`
+    (`reconstruction|slam`), `LOOP_SLAM_FPS` (default 0 = unset, matching
+    `demo_slam --fps`: image sequences use frame indices and a video keeps
+    PTS / video fps / frame indices with a PTS-derived `stream_hz`; a
+    positive value gives image sequences a constant rate and overrides a
+    video timeline like `demo_slam --fps`),
+    `LOOP_SLAM_MAX_KEYFRAMES` (default 0 = no limit, matching
+    `demo_slam --max-keyframes`; the Gradio/GUI panel defaults 200),
+    `LOOP_SLAM_TOKEN_BUDGET` (default 1,147,968, 0 = no limit),
+    `LOOP_SLAM_KEYFRAME_HZ`, `LOOP_SLAM_MIN_KEYFRAME_HZ` (0 = off),
+    `LOOP_SLAM_STRIDE` (explicit stride override), `MAX_POINTS` (default
+    2,000,000; max points written to `keyframes.ply`/`scene.glb`, upstream
+    `demo_slam --max-points`) and `NO_SCENE` (0/1; skip `keyframes.ply` and
+    `scene.glb`, upstream `demo_slam --no-scene`). JSON-RPC accepts the
+    matching `video`, `video_fps`, `video_every`, `loop_decode_all`,
+    `loop_mode`, `loop_slam_fps`, `loop_slam_max_keyframes`,
+    `loop_slam_token_budget`, `loop_slam_keyframe_hz`,
+    `loop_slam_min_keyframe_hz`, `loop_slam_stride`, `max_points`,
+    `no_scene` keys. SLAM runs one forward over all keyframes, interpolates
+    every decoded pass's cameras and intrinsics onto the full sequence
+    timeline (anchored with the same Sim3 as the cloud), and writes into
+    `OUT_DIR`: `trajectory.npz` (including `timestamp_source`; float64
+    camera/intrinsics arrays like upstream), `trajectory_tum.txt`, one
+    `keyframes_K_stop.npz` / `keyframes_K<step>.npz` per decoded pass
+    (`images` f32 `(V,3,H,W)` = the exact preprocessed model input, `frames`,
+    `keyframes`, `camera_to_world`, `intrinsics`, `depth`, `points`,
+    `refinement_steps`),
+    `keyframes.ply` (float xyz + u8 rgb, display selection capped at
+    `MAX_POINTS`), `scene.glb` (keyframe points + hexagonal tube `camera_%03d`
+    frusta and charcoal `trajectory` tube like upstream `wireframe_mesh`,
+    omitted with `NO_SCENE`) and `summary.json` (upstream `demo_slam` schema:
+    `source`, `timestamp_source`, `trajectory_step`, `num_frames`,
+    `stream_hz`, `resolution_hw`, `patches_per_frame`, `stride`,
+    `num_keyframes`, `keyframe_selection`, `max_steps`, `stopping_rule`,
+    `stop_step`, `stopped`, `executed_steps`, `decoded_steps`, `signals`,
+    `accelerate`, `memory_efficient`, `num_gpus`, `load_seconds`,
+    `loop_seconds`; `keyframe_selection` keeps the raw option values
+    (`token_budget` 0 when disabled, null `max_keyframes`/rate/stride when
+    unset); `load_seconds` covers keyframe decode + preprocessing and
+    `loop_seconds` the model loop + interpolation, with model load in the
+    manifest's `model_load_ms`). The manifest adds a `loop_slam` object (with
+    `max_points`, `no_scene`, `keyframes_npz`, `keyframes_ply`, `scene_glb`,
+    `summary_json`), `trajectory_npz`/`trajectory_tum` and a `video` object.
+    The shared `MultiViewReconLoopSlam` helpers own keyframe selection and
+    timeline rules for the GUI worker and headless command alike.
+  - DB export: every LoopMap run with decoded passes (including a single
+    `K_stop` pass) adds `MultiViewReconPasses_<modelTag>`
+    with one `MultiViewReconPass_K<step>_*` group per pass (display cloud +
+    `ccCameraSensor` frusta); the merged cloud is unchecked while the
+    **LoopMap Studio** dock shows the pass clouds. Keyframe SLAM also adds
+    `MultiViewReconTrajectory_<modelTag>` (thin `ccPolyline` of the K_stop
+    interpolated trajectory, resampled to <= 2000 segments).
+  - **LoopMap Studio** dock: *Play* loops through the decoded passes (wrapping
+    like the upstream viewer, 700 ms base interval with 0.5x/1x/2x speed); a
+    single decoded K_stop pass (the upstream default `Decode all passes` off)
+    keeps the display/camera/filter/export controls enabled and logs a hint to
+    tick *Decode all passes* for iteration playback (Play/slider stay disabled
+    just like the upstream viewer's `<2 passes` step group),
+    pass slider, *Show cameras*, point size 0.5-10 (default 2), opacity,
+    viewer display filters matching the Gradio viewer toggles: *Mask sky*
+    (`mask_sky`), *Filter black* (`filter_black`), *Filter white*
+    (`filter_white`), *Filter edges* (`filter_edges`) and *Frames* (All or one
+    input frame, upstream Frames dropdown; *Mask sky* and *Filter edges*
+    start checked like the Gradio panel, brightness filters unchecked),
+    *More passes* (1..64, default 4) and *Continue the loop* (upstream
+    continue_loop: appends the new pass(es) to the shown pass count plus
+    More passes, keeping every already decoded pass and the page's *Decode
+    all passes* setting). Incremental continuations of <= 8 passes reuse the
+    cached GPU-resident `aicore_multi_view_recon_loop_state`
+    (`run_images_state` -> `loop_state_save` / `loop_state_load` ->
+    `resume_state`) and the cached context, skipping the encode and already
+    executed refinement passes; the Worker also retains the original input
+    path list, `loopImages` (processed RGB8 grid) and loop timeline so a
+    missing state cache rebuilds the state from retained images
+    (`run_images_state` to the old pass then `resume_state`) or falls back to
+    a full rerun from those retained images without re-decoding video/images
+    from disk. State metadata (model SHA-256, input digest, resolution,
+    schedule/stopping config) is validated before loading; any mismatch
+    rejects the cache. The merged pass list keeps old pass records and
+    appends only new `MultiViewReconPass_K<k>` DB nodes, relabels `K_stop`
+    to the highest merged pass step, and preserves the Studio's playback
+    position/toggles/filters; LoopStudio `appendResult` performs the
+    incremental merge,
+    per-pass stats
+    with explicit units (`K_stop`/`K<k>`, latent RMSE (unitless), pass time
+    (ms), `K_stop: k / max passes`, displayed `pts` and camera count) and
+    per-pass export of the selected pass: NumPy `.npz` (`images` f32
+    `(V,3,H,W)`, `camera_to_world`, `intrinsics` pixel-center, `depth`,
+    `points`, `refinement_steps`, `frames`, plus `keyframes` in SLAM),
+    3D scene `.glb` (OpenCV to glTF centered points, upstream hexagonal-tube
+    `camera_%03d` frusta (#d62839) and charcoal SLAM trajectory tube only
+    while *Show cameras* is ticked; every pass shares the K_stop pass's scene
+    center and camera scale), COLMAP `.zip` (`sparse/0/*.bin` with PINHOLE
+    cameras, one rig/frame per view, max 100,000 fair-budgeted points each
+    with one observation + reprojection error, and `images/frame_%06d.png`),
+    TUM trajectory `.txt` (`timestamp tx ty tz qx qy qz qw`, 9 decimals; SLAM
+    uses the interpolated timeline) and SLAM trajectory `.npz`
+    (`camera_to_world`, `intrinsics`, `is_keyframe`, `keyframes`, `frames`,
+    `timestamps`, `timestamp_source`, `stop_step`, `trajectory_step`,
+    per-pass `camera_to_world_K<k>`). The filters follow the shared
+    `MultiViewReconLoopFilter` helper: brightness thresholds
+    `rgb_sum > 48` / `rgb_sum < 720` (u8 equivalent of upstream
+    `3*16/255`/`3*240/255`), non-edge masks ported from upstream
+    `loopmap/utils/edges.py` (3x3 depth range 3% + normal angle 5 deg), the
+    SkySeg non-sky mask from the shared AICore SkySeg C API
+    (`aicore/skyseg_capi.h`, `aicore_skyseg_*`, CPU, over the shared native
+    `aicore::skyseg` engine also consumed by Lingbot-Map streaming;
+    `lingbot-map-skyseg-f16.gguf` located through the shared catalog and
+    fetched through `ecvModelDownloader` with the catalog URL/SHA when absent)
+    and the viewer point cap `min(4,000,000, max(4,000,000 // passes,
+    200000))` (upstream Gradio `--max-points` default 4,000,000); when a cap
+    or COLMAP budget applies the subset is drawn with the same
+    `np.random.default_rng(0)` PCG64 `choice(n, size, replace=False)` stream
+    as upstream (GLB points grouped by 65,536-pixel chunks). The filters apply
+    to the viewer display cloud, the `.glb` export and the COLMAP archive
+    (sky/edge masks and brightness thresholds, upstream `render()` and
+    `_export_colmap`); `.npz`, TUM and SLAM trajectory exports keep the full
+    raw pass, and *Frames* only affects the viewer display cloud and `.glb`
+    points (COLMAP always exports every frame). The
+    helpers are covered by `test_qmultiviewrecon_helpers`, the AICore SkySeg
+    C API by `test_skyseg_capi_contract`, and the DB export contract by
+    `test_qmultiviewrecon_db_export`.
+  - **Trajectory iteration overlay (official project-page parity)**: every
+    LoopMap pass group carries a reconstructed trajectory polyline
+    (`MultiViewReconPassTrajectory_K<step>_*`, red `#d62839`, width 3): the
+    camera-center path in input order for Reconstruction or the interpolated
+    full-sequence path for SLAM. The LoopMap Studio shows only the current
+    pass trajectory, so Play/Slider animates the red path converging while
+    the point cloud and camera frusta switch. When GT/reference cameras are
+    available (`scene_meta.json`, or the model_aligner reference file), a
+    charcoal (`40,40,40`) ground-truth trajectory
+    (`MultiViewReconGtTrajectory_*`) is drawn statically above the red paths;
+    the Worker exposes `MultiViewReconResult::gtTrajectoryPoints` in the
+    result display frame (anchored results use the reference centers
+    directly; with the anchor off, one display-only robust Horn Sim3 from
+    the K_stop cameras to the GT centers pulls the GT path into the model
+    frame, leaving metrics/exports untouched). The Studio legend reads
+    `ground truth (charcoal) | reconstructed (red #d62839)`. RPC state adds
+    `hasGtTrajectory`, `gtTrajectoryVisible`, `passTrajectoryCount` and
+    `visiblePassTrajectory`; the DB export contract and the GUI E2E assert
+    both path types, colors, vertex counts and pass switching (the E2E also
+    exercises `filterBlack`, `filterWhite`, `filterEdges` and `maskSky`
+    individually).
+  - **LoopMap run-folder auto-save and overwrite guard (desktop parity)**:
+    the LoopMap page adds an *Auto-save run folder* checkbox (default OFF;
+    enabling opens `QFileDialog::getExistingDirectory` and shows the folder
+    row). While OFF nothing is written automatically. While ON every
+    completed run (first run and Continue) writes the memory-validated
+    artifact set the headless `-MULTI_VIEW_RECONSTRUCT` SLAM path emits:
+    `trajectory.npz`, `trajectory_tum.txt`, `keyframes_K_stop.npz`,
+    `keyframes_K<k>.npz`, `keyframes.ply`, `scene.glb` and `summary.json`
+    (reconstruction results synthesize the one-view-per-frame SLAM timeline
+    so the same set exists) through `MultiViewReconLoopExport::exportRunFolder`
+    using atomic `.tmp` -> rename replacement; failures are logged as Console
+    warnings, never modal dialogs. Before *Continue the loop* or a new Run
+    replaces a result that was neither exported nor covered by an enabled
+    auto-save with a valid folder, the Studio shows a non-blocking inline
+    banner with *Export* (all available formats for the current pass into a
+    chosen folder), *Continue overwrite* and *Cancel*; the first run with no
+    in-memory result never prompts.
+  - GUI automation drivers (RPC/test): `MultiViewReconDialog` exposes
+    `Q_INVOKABLE rpcRunLoopMap(config)` (configures the LoopMap page through
+    its real widgets and clicks Run; config is a QVariantMap/JSON object with
+    keys `model`, `images`, `video`, `mode`, `decodeAll`, `decodeSteps`,
+    `maxSteps`, `cutoff`, `patience`, `numGpus`, `videoFps`, `slamFps`,
+    `maxKeyframes`,
+    `tokenBudget`, `keyframeHz`, `minKeyframeHz`, `device`, `threads`,
+    `anchorToReferenceFrame`, `addPointCloud`, `addDepth`, `addPerView`,
+    `responsive`, `autoSave`, `autoSaveDir`) and `rpcReportState()` (logs
+    `[MultiViewRecon][RPC] state: {...}` including `numGpus`, `autoSave`,
+    `autoSaveDir`). `MultiViewReconLoopStudio` exposes
+    `rpcSetPlaying`, `rpcSetPass`, `rpcSetShowCameras`, `rpcSetFrame`,
+    `rpcContinueLoop` (cached-state continuation/append),
+    `rpcSetAutoSave({enabled, dir})`, `rpcSetDisplay`,
+    `rpcSetFilters` (`maskSky`/`filterBlack`/`filterWhite`/`filterEdges`),
+    `rpcExportPass(format, path)`, `rpcExportCurrentAll(dir)`,
+    `rpcConfirmOverwrite`, `rpcCancelOverwrite` and `rpcReportState()` (logs
+    `[MultiViewRecon][LoopStudio] state: {...}` including `maskSky`,
+    `filterBlack`, `filterWhite`, `filterEdges`, `frame`, `frameCount`,
+    `frameControlEnabled`, `morePasses`, `continueEnabled`, `maskSkyApplied`,
+    `skyBusy`,
+    `skyStatus`, `filterEpoch`, `displayedPoints`, `playEnabled`,
+    `filtersEnabled`, `exported`, `autoSaveEnabled`, `autoSaveDir`,
+    `autoSaved`, `overwritePromptVisible`, `overwritePromptReason`,
+    `loopStateSaved`, `loopStateReused`, `continueMode`, `loopMaxSteps`,
+    `loopExecutedSteps`), driving the same controls
+    and export path as the dock buttons. They are called through
+    `cli-anything-acloudviewer --mode gui qt invoke ...` like the qLingbotMap
+    hooks. `tests/check_loopmap_gui_e2e.py` drives a running GUI (image
+    Reconstruction with viewer filters, Frames selection, show-cameras GLB,
+    filtered COLMAP, auto-save run folder on first run and Continue,
+    state-resume Continue with incremental pass/DB-node checks, video SLAM,
+    video Reconstruction and a single-pass K_stop run) and verifies the DB
+    tree, Studio playback, filtered GLB/COLMAP exports and every export
+    format.
 - **MoGe output size**: the MoGe-2/MoGe-3 page exposes *Resize output to original
   image size*; the headless command accepts `OUT_SIZE H W` (also
   `OUT_HEIGHT H` + `OUT_WIDTH W`), JSON-RPC accepts `out_size: [H, W]` (or
@@ -564,13 +993,15 @@ guards below reject, rebuilds the problem from the model's own solution and
 retries on Ceres.
 
 1. **Intrinsics.** Views whose model publishes a pinhole K (the vggt-family
-   `pose_enc` FoV pair) keep it. Every other family gets a robust
-   least-squares `fx` / `fy` fitted on its own camera-frame points with the
-   principal point at the dense-grid centre; a view whose camera frame is not
-   pinhole-consistent (median reprojection residual > 2 px) refuses the whole
-   stage rather than pull every pose with a wrong focal.
+   `pose_enc` FoV pair or LoopMap's pixel intrinsics) keep it. Every other
+   family gets a robust least-squares `fx` / `fy` fitted on its own
+   camera-frame points with the principal point at the dense-grid centre; a
+   view whose camera frame is not pinhole-consistent (median reprojection
+   residual > 2 px) refuses the whole stage rather than pull every pose with
+   a wrong focal.
 2. **Tracks.** A grid of pixels is sampled per view (top confidences only,
-   architecture-agnostic percentile) and projected into every other view; a
+   architecture-agnostic percentile; confidence-less families such as
+   LoopMap keep all finite samples) and projected into every other view; a
    pair is linked when the target's own depth agrees with the projected depth
    within `depthRtol`. Union-find turns the links into tracks. pi4 reuses its
    tracking head when the run produced one. **DUSt3R publishes no pose, so
@@ -723,6 +1154,69 @@ the existing pristine routing with the encoder projection kept on the F32
 `conv1x1` path and the resampler conv_transpose node (`parity_moge_convT`, a
 `parity_`-prefixed MoGe-only name) on the generic shader.
 
+LoopMap's frames parity gate is pinned to its upstream reference, the
+[loopmap-ggml](https://github.com/Asher-1/loopmap-ggml) `loopmap-cli`
+(revision `07309b37`, `cpp_ggml` at ggml v1.2.0 `4b326040` plus the
+`loopmap-ggml-{cpu,cuda,vulkan,alloc}` patches, ggml working-tree diff
+sha256 `4b9c2fdd...`). The E2E accuracy gates
+(`benchmarks/aicore/tasks/multi_view_recon/loopmap_e2e_accuracy.py`,
+manifest rows `multi_view_recon-loopmap-e2e-recon-alignment` and
+`multi_view_recon-loopmap-e2e-eth3d-multiview`) resolve the `loopmap_ggml`
+checkout supplied through the reference root and record its resolved
+revision in the report instead of pinning the older frames-parity
+revision. They score the shipped headless command against the official
+recon_alignment 13-scene x 6-view depth/cloud metrics with
+`RESIZE_MODE crop_resize`, and against the official TDX-style ETH3D
+multi-view protocol (2-32 views over 66 scene x view-count pairs; the
+script's `eth3d-multiview` default composes the paper's 924-set protocol
+with 14 sets per pair and the manifest row runs the 66-set local
+reproduction with 1 set per pair) using the dataset's already-cropped
+512x336 frames (the identity-preprocessing fast path; the `crop_resize`
+path feeds the original scene images through AICore's official protocol).
+Sets are averaged inside each view count and then averaged with equal
+weight across view counts; the legacy 2-view `eth3d-130` protocol stays
+available for parity/history only, is no longer the default gate, and must
+not support a cross-model ranking or superlative claim. The same
+`eth3d-multiview` protocol row evaluates VGGT-Omega through
+`multi_view_recon-vggt-omega-e2e-eth3d-multiview` (K_stop checks omitted for
+this single-pass architecture), and
+`multi_view_recon-loopmap-vs-vggt-omega-eth3d-multiview`
+(`benchmarks/aicore/tasks/multi_view_recon/eth3d_multiview_compare.py`) runs
+both q8_0 arms serially through the same shipped headless path, prepared
+frames, memory mode and CLI option set on the identical 66-set sampler,
+requires identical scene/frame/set identities and writes one same-protocol
+A/B report. The report records the per-arm effective precision policy
+(LoopMap official F32-accuracy profile vs VGGT-Omega production graph
+default) and keeps upstream PyTorch rows as context only.
+ETH3D WAI scenes resolve from the `loopmap_ggml` checkout when present
+and are otherwise auto-filled from the shared ACloudViewer
+`multi_view_recon_test_data` cache (extracted as full WAI scenes when
+only the pinned zip is cached). The historical manifest rows pin
+`MEMORY_MODE offload` for bit-reproducible evidence; the shipped default is
+`auto`, which resolves to the balanced chunked schedule with W8A16 on GPU and
+to `off` on CPU. `multi_view_recon-loopmap-e2e-eth3d-multiview-auto` covers
+that shipped default path and `multi_view_recon-loopmap-e2e-eth3d-multiview-fast`
+covers the fast-profile kernels (resident Q8_0 W8A16, owner-marked fusions,
+warp-chunked softmax, F32-VKQ ME flash attention, Vulkan NORM+MUL+ADD fusion
+and row-width norm launch variants) on the same 66-set protocol. The manifest row
+`multi_view_recon-upstream-frames-loopmap` runs the same candidate probe and
+feeds `loopmap-cli --bin` the same f32 frames with its default F32-accuracy
+profile; the probe mirrors that profile
+(`GGML_CUDA_CUBLAS_COMPUTE_TYPE=f32` + `GGML_CUDA_DISABLE_TF32=1` on CUDA,
+the five `GGML_VK_DISABLE_*` shader-family knobs on Vulkan) only for LoopMap
+rows. The runner requires the adaptive stopping metadata (`stop_step`,
+`stopped`, `executed_steps`, decoded pass set, signal count) to match and
+normalizes the reference K_stop outputs to the candidate contract (pixel
+`[S,4]` intrinsics, float32 `signals.bin`) before the comparator. Measured
+on the sacre_coeur 3-view fixture (512x368, f16 and q8_0): **CPU rows are
+bit-exact** (`frames`, atol 0, `max_diff 0.0` on pose/depth/points/
+intrinsics/signals/c2w); Vulkan rows are near bit-exact (pose/intrinsics/
+signals equal, depth mean <= 3e-7); CUDA rows carry the ggml v0.27.0 vs
+v1.2.0 operator-path difference and take the calibrated `frames-loopmap`
+profile (worst measured: pose max 2.5e-3, depth mean 3.5e-3, points mean
+2.1e-3, intrinsics max 1.34 px, signals max 8.9e-3; ceilings keep ~4-6x
+headroom, `bound_ratio 0.27` on the worst row).
+
 Release matrix: the `frames` gate (or `frames-pi4` for the pi4 rows: its refiner
 is numerically chaotic, so the upstream backends disagree with each other by more
 than AICore disagrees with its own-backend reference; the gate is a mean-|diff| /
@@ -751,6 +1245,332 @@ bit-exact except for the documented `GGML_DRIFT_ROWS` (every K-quant row on
 CPU, pi3x and vggt-1b on CPU, pi3x on CUDA, the mapanything and pi3x
 ULP-level residues), whose largest max |diff| / bound ratio is 6.73 / 0.64
 (mapanything-q5_K, CPU).
+
+### LoopMap unified schedule update (loopmap-ggml b466e4a)
+
+Upstream behavior inventory ported in this tree:
+
+- Unified presets: `accelerate=auto|balanced|sparse|low_vram|off` (GPU
+  auto -> `balanced`: dense threshold 53248, sparse budget 0.01, minimum
+  sampled keys 2560, warm-start k-means on, seed 31; `sparse` -> threshold 0 /
+  min keys 2; `low_vram` -> threshold 32768 / min keys 1536) and
+  `memory_efficient=auto|on|offload|low_vram|off` (GPU auto -> chunk 65536,
+  host offload above 1,000,000 patches, W8A16; `low_vram` -> chunk 16384,
+  offload above 250,000; CPU single-process auto -> `off`).
+- W8A16 trunk weight quantization (`quantize_weights=-1` auto / 0 / 1) for
+  `bb.blocks.*`, `agg.frame.*`, `agg.inter.*` linears; retained outputs auto
+  (`-1`: dense only on endpoint/decode passes, none otherwise); single-tile
+  plain three-graph inventory when the geometry fits one frame/query chunk
+  without offload, sparse or sequence-parallel (under the exact-F32 CUDA
+  profile it additionally requires the global score tensor to stay within a
+  10 GiB budget, otherwise the chunked inventory is used); two-stage stopping signal
+  (per-frame patch mean, then frame mean); accelerated sparse global attention
+  (host ASAP3R-style engine); loop-state file v2 (`LMAPST02`) with schedule
+  fields and per-rank sparse sessions (v1 remains readable); weight/device
+  accounting (`weights_buffer_bytes`, `w8a16_resident_bytes`,
+  `w8a16_f16_bytes`, `device_free_bytes`, `device_total_bytes`).
+- The `auto` resolution matches `loopmap-ggml` `b466e4a`: on a discrete GPU
+  `accelerate=auto` resolves to `balanced` (dense threshold 53248, sparse
+  budget 0.01, min sampled keys 2560, warm-start k-means on, seed 31) and
+  `memory_efficient=auto` resolves to `balanced-auto` (chunk 65536, host
+  offload above 1,000,000 patches, W8A16 on); on single-process CPU
+  `accelerate=auto`, `memory_efficient=auto` and `quantize_weights=auto`
+  resolve to off. The GUI exposes the complete preset sets
+  (`accelerate=auto|balanced|sparse|low_vram|off`,
+  `memory_efficient=auto|on|offload|low_vram|off`, quantize Auto/Off/On)
+  with all three defaulting to Auto; the headless tokens, JSON-RPC keys, C
+  ABI and Python example use the same defaults (asserted by the dialog and
+  C-API load contract tests).
+
+| Behavior | C ABI | Headless / JSON-RPC | Python | GUI | Docs / tests |
+|---|---|---|---|---|---|
+| Preset defaults | `set_accelerate` / `set_memory_preset` default `auto`; resolved snapshot accessors | `ACCELERATE` / `MEMORY_MODE` (`MEMORY_PRESET`) default `auto`; matching `loop_*` RPC keys | `MultiViewReconSession(loop_accelerate, loop_memory_preset)` default `auto`; example flags | Accelerate / Memory preset combos default Auto | plugin guide, CLI quick reference, JSON-RPC doc, dialog test |
+| Accelerate backend | `set_accelerate_backend`; `context_accelerate_backend`; `info_json` field | `ACCELERATE_BACKEND`; report `loop_accelerate_backend` / `loop_accelerate_backend_resolved` | `MultiViewReconSession(..., loop_accelerate_backend)`; `MultiViewResult.loop_accelerate_backend`; example `--loop-accelerate-backend` | Accelerate backend combo (Auto/Triton/PyTorch) | README / guide / CLI docs / contract + load + dialog + example tests |
+| CPU explicit accelerate / Metal unified-memory auto | resolver `loopmap_backend_profile` | same shared resolver | same | same | unit resolver test + C-API load contract |
+| W8A16 | `set_quantize_weights`; `context_quantize_weights`, `result_w8a16_*` | `QUANTIZE_WEIGHTS`, report + result stats | `loop_quantize_weights`; example `--loop-quantize-weights`; `MultiViewResult.loop_*` | Quantize weights combo (Auto/Off/On) | README / guide / tests |
+| Explicit overrides | `set_accelerate_*`, `set_chunk_tokens`, `set_host_offload_above_patches`, `set_retained_outputs` | matching tokens + RPC keys | facade params + example flags | chunk spin (0 = Auto), retained combo (`auto` default) | docs + dialog test |
+| Sequence-parallel `NUM_GPUS` | `set_num_gpus`; `context_num_gpus`; `info_json` fields `num_gpus`/`sequence_devices` | `NUM_GPUS` (`LOOP_NUM_GPUS` alias); report/summary `num_gpus` + `loop_num_gpus` | `loop_num_gpus`; `MultiViewResult.loop_num_gpus`; example `--loop-num-gpus` | Sequence-parallel GPUs spin (`mapLoopNumGpus*`) + worker | resolver SP + C-API contract tests; multi-GPU validation pending real multi-GPU host |
+| Single-tile, sparse, two-stage, retained auto, state v2 | internal to `multi_view_recon_loopmap.cpp`; state saved by loop-state API | automatic on the shipped headless path | automatic through the facade | automatic | 66-set ETH3D gate, frames parity smoke, state save/load/resume test |
+
+Measured same-host A/B (RTX 4090, LoopMap q8_0, 2 courtyard views,
+512x336 strict, fast profile `LOOP_F32_ACCURACY=0`, adaptive 5 passes, same
+binary, 3 runs): default `auto` schedule (single-tile plain + balanced)
+median `inference_ms` 272.5 vs legacy `MEMORY_MODE offload ACCELERATE off
+QUANTIZE_WEIGHTS 0` 328.0 (**1.20x faster**); forcing the chunked inventory
+with `LOOPMAP_NO_SINGLE_TILE=1` on the default schedule gives 305.1 ms
+(single-tile plain saves 1.12x). The 66-set `eth3d-multiview` E2E gate passes
+on CUDA with the W8A16 default and auto-retained schedule (pose AUC@1
+84.87, AUC@5 92.48, ATE 0.00528, ray 0.184, depth AbsRel 0.01225, depth
+inlier 0.913, pointmap AbsRel 0.01688, pointmap inlier 0.929, K_stop mean
+6.77). The production `auto` default also passes the same 66-set gate on
+CUDA (pose AUC@1 84.87, AUC@5 92.42, AUC@30 97.93, ATE 0.00523, ray 0.184,
+depth AbsRel 0.01222, depth inlier 0.914, pointmap AbsRel 0.01681, pointmap
+inlier 0.930, K_stop mean 6.74).
+
+Upstream fast-path follow-up (`loopmap-ggml` b466e4a, ggml patches
+0028/0029/0032/0033):
+
+- Patch ownership: `ggml_mul_mat_ext` (0028) is the API-only extension; CUDA
+  W8A16 dequant / raw-F16 / prefer_f32 additions are 0029; CUDA LoopMap fusion
+  plus the warp-chunked softmax and the F32-VKQ flash-attention variant are
+  0032; Vulkan W8A16 plus the non-strict NORM+MUL+ADD fusion and the
+  row-width matched norm launch variants are 0033. Follow-up changes were
+  folded into the existing 0032/0033 patch files instead of adding more
+  files; the ordered patch list is replayed by `apply_ggml_patches.py` (new
+  work is a new ordered patch entry, never an in-place edit of the extracted
+  build tree).
+- Owner isolation: the LoopMap graph builder marks every `lin()` MUL_MAT
+  output `loopmap.mm`, every `ln()` NORM `loopmap.norm`, and every
+  flash-attention node `loopmap.attn`. Every CUDA fusion matcher, the cuBLAS
+  compute-type override and the QKV alloc dependency require `loopmap.mm`
+  plus a `bb.`/`agg.`/`cam.`/`fusion.` weight name; the Vulkan
+  NORM+MUL+ADD fusion requires `loopmap.norm`; the F32-VKQ flash selector
+  requires `loopmap.attn`. Weight prefixes alone are not unique: VLX-Seek
+  (`bb.*`), DA3 (`cam.*`) and the shared VGGT/Pi4/MoGe graph
+  (`bb.*`/`agg.*`/`cam.*`) use the same weight names.
+- CUDA (0029/0032): exact W8A16 resident dequant to F16
+  (`fp16(q * scale_f32)`) through the cuBLAS GEMM; the LoopMap post-GEMM
+  chain fusions (bias + LayerScale + residual + NORM), QKV bias + per-head
+  norm + rope writing F16 K/V, and bias + GELU with F16 output; a
+  bit-identical warp-chunked softmax for 256 < ncols <= 1024
+  (`LOOPMAP_NO_FAST_SOFTMAX` A/B control); and the long-sequence F32-VKQ
+  flash-attention variant (`use_f32acc` template, F32 VKQ accumulator and
+  combine shared memory, selected by `GGML_PREC_F32` on `loopmap.attn` for
+  64x64, GQA=1, Q->ne[1] > 1, mask-less shapes on Ampere+;
+  `LOOPMAP_NO_CUDA_ME_FA_F32ACC` control). The fused kernels match the pinned
+  ggml 0.27 NORM/MUL/ADD rounding and launch shape, so the fast-profile fused
+  graph is bit-identical to the unfused graph (same PLY SHA-256 and same
+  feature-off frames parity hash; measured arms below). Raw-F16 GEMM
+  output stays opt-in via
+  `LOOPMAP_CUDA_F16_RAW=1` because ggml 0.27 already writes F32 directly on
+  Ampere+. `ggml_backend_cuda_f16_prefers_f32_output` is an exported query
+  with no caller in this tree (no existing cuBLAS path reads it).
+- Vulkan (0033): `dequant_q8_0_scale.comp`/pipeline consume the F32 per-row
+  scale and route src[2]-scaled Q8_0 matmuls through the F16 dequant GEMM
+  with the staged-F16 B-kernel selection (bit-identical to the staged
+  reference); the owner-marked non-strict NORM+MUL+ADD fusion
+  (`norm_f32_mul_add`, four bindings, precise three-step rounding,
+  `LOOPMAP_NO_VK_NORM_FUSION` control); and row-width matched F32 norm
+  launch-size variants (BLOCK_SIZE 64/128/256 for both plain and fused norm;
+  with BLOCK_SIZE >= ne00 each active thread reduces one element so the
+  shared-memory tree pairs the same values with trailing zero threads -
+  bit-identical, fewer barriers and no reduction-order change).
+- W8A16 resident accounting is real on both CUDA and Vulkan:
+  `w8a16_resident_bytes=965,246,976` vs `w8a16_f16_bytes=1,811,939,328`
+  (weights buffer 1.857 GB vs 2.915 GB on loopmap-q8_0).
+
+| Upstream optimization | Status | Evidence / notes |
+|---|---|---|
+| CUDA conv2d-transpose k==s / GEMM | Already covered (no new patch) | Local ggml 0.27 + 0010 (`conv2d_transpose_ks_kernel` direct gather) and 0011/0026 (`conv2d_transpose_gemm_path` phase GEMM / `ggml_cuda_conv_2d_transpose_p0_fast` 2x2 stride-2) implement the equivalent paths (upstream A/B records them bit-exact and the frames parity hash is unchanged); upstream patch 0004's F16-kernel gate only serves its opt-in F16 staging probe (shipped LoopMap stages conv weights F32). |
+| CUDA warp-chunked softmax | Ported, bit-identical, default on | 0032 `soft_max_f32_warp32`; same 32-chunk `warp_reduce_sum` butterfly order as the generic kernel; `LOOPMAP_NO_FAST_SOFTMAX=1` A/B arm yields identical hashes/PLY. |
+| CUDA long-sequence F32-VKQ flash attention | Ported, default on for `loopmap.attn` + `GGML_PREC_F32` | 0032 `use_f32acc`, F32 VKQ accumulator and combine buffer; `LOOPMAP_NO_CUDA_ME_FA_F32ACC=1` off arm changes the forced-ME PLY hash, proving selection; the 66-set gate passes. |
+| Vulkan non-strict NORM+MUL+ADD fusion | Ported, owner-marked, bit-identical, default on | 0033 `norm_f32_mul_add`, `loopmap.norm` marker; `LOOPMAP_NO_VK_NORM_FUSION=1` same PLY hash (`f94e34580c07...`) and Vulkan frames hash `d3d468e90dc0c1bc`. |
+| Vulkan norm launch-size variants | Adopted (64/128/256 plain + fused) | Reduction pairing unchanged (`BLOCK_SIZE >= ne00`; extra threads are zero identity); `LOOPMAP_NO_VK_NORM_LAUNCH=1` is the same-binary A/B control and yields identical hashes; Vulkan frames parity hash `d3d468e90dc0c1bc` unchanged. |
+| Sequence-parallel P>1 | Wired in-process (out of scope for upstream multi-process fan-out) | Per-rank view split + independent ggml backends/weights; exchanges via `ggml_backend_tensor_copy`; device mapping mirrors upstream `rank_devices_for` (auto -> family:0..P-1, explicit indexed/CPU reuse); S<P falls back to rank 0; requires `memory_efficient != off`. Real multi-GPU platform performance/numerics still need on-device validation. |
+
+66-set `eth3d-multiview` accuracy gates (`loopmap-q8_0.gguf`, CUDA, prepared
+512x336 official frames, seed 777, view counts 2/4/8/16/24/32, 1 set per
+pair = 66 sets, equal weight per view count; shipped ACloudViewer headless
+`-MULTI_VIEW_RECONSTRUCT` path):
+
+| metric | upstream 66-set ref | shipped default auto (`f32=1`) | delta (rel) | fast auto (`f32=0`) | delta (rel) | gate |
+|---|---:|---:|---:|---:|---:|---:|
+| pose_auc_1 | 82.617 | 84.9834 | +2.3664 (+2.86%) | 84.7323 | +2.1153 (+2.56%) | >= 78.0 |
+| pose_auc_5 | 92.141 | 92.4554 | +0.3144 (+0.34%) | 92.4190 | +0.2780 (+0.30%) | >= 90.0 |
+| pose_auc_30 | 98.246 | 97.9335 | -0.3125 (-0.32%) | 97.9314 | -0.3146 (-0.32%) | >= 97.0 |
+| pose_ate_rmse | 0.003510 | 0.005206 | +0.001696 (+48.31%) | 0.005262 | +0.001752 (+49.92%) | <= 0.006 |
+| ray_dirs_err_deg | 0.182200 | 0.183209 | +0.001009 (+0.55%) | 0.184474 | +0.002274 (+1.25%) | <= 0.30 |
+| depth_abs_rel | 0.011780 | 0.012227 | +0.000447 (+3.79%) | 0.012229 | +0.000449 (+3.81%) | <= 0.016 |
+| depth_inlier_thres_103 | 0.923000 | 0.913651 | -0.009349 (-1.01%) | 0.913400 | -0.009600 (-1.04%) | >= 0.90 |
+| pointmaps_abs_rel | 0.014400 | 0.016792 | +0.002392 (+16.61%) | 0.016858 | +0.002458 (+17.07%) | <= 0.020 |
+| pointmaps_inlier_thres_103 | 0.938700 | 0.929866 | -0.008834 (-0.94%) | 0.929938 | -0.008762 (-0.93%) | >= 0.92 |
+| k_stop_min / mean | - | 4 / 6.712 | - | 4 / 6.788 | - | >=1 / <=32 |
+
+Both rows pass every accuracy check (`multi_view_recon-loopmap-e2e-eth3d-multiview-auto`
+and `-fast`). The remaining delta against the upstream 66-set PyTorch row is
+inside the calibrated gates and follows the documented ggml v0.27.0 vs
+upstream reference operator/schedule difference; the upstream 924-set merged
+cpp context row (different set composition) is pose_auc_1 82.2168, pose_auc_5
+94.1409, pose_auc_30 98.7915, pose_ate_rmse 0.0043, ray_dirs_err_deg 0.2377,
+depth_abs_rel 0.0123, depth_inlier_thres_103 0.9300, pointmaps_abs_rel
+0.0158, pointmaps_inlier_thres_103 0.9390. No upstream default combination
+produces a gate failure; fast vs shipped-default deltas are <= 0.26 points
+on the AUC metrics and <= 0.0013 absolute on ray/ATE/AbsRel/inlier metrics.
+
+Controlled same-host latency A/B (RTX 4090, same final binaries, LoopMap
+q8_0, two prepared courtyard 512x336 frames, `RESIZE_MODE strict`, fixed 5
+refinement passes (`LOOP_MAX_STEPS=5`, `LOOP_CUTOFF=0`), 1 warmup + 7 repeats
+per arm; `e2e_ms` is the fresh-process result E2E (preprocess + graph build +
+inference + decode/postprocess), `inference_total` and `refine_total` are the
+loop timing breakdown, p50/p95 in ms; PLY SHA-256 identifies bit-identical
+arms):
+
+| arm | device | profile / env | e2e p50/p95 | inference p50/p95 | refine-only p50/p95 | PLY sha256 |
+|---|---|---|---:|---:|---:|---|
+| cuda_fast_auto | cuda | auto, f32=0, resident W8A16 | 2398.6 / 2413.0 | 251.1 / 258.4 | 131.5 / 132.9 | `dc71a090c32e...` |
+| cuda_fast_no_fusion | cuda | + `LOOPMAP_NO_CUDA_LOOPMAP_FUSION=1` | 2433.7 / 2489.8 | 309.8 / 313.5 | 183.1 / 189.5 | `dc71a090c32e...` |
+| cuda_fast_no_softmax | cuda | + `LOOPMAP_NO_FAST_SOFTMAX=1` | 2417.1 / 2435.0 | 259.5 / 263.9 | 133.4 / 136.1 | `dc71a090c32e...` |
+| cuda_fast_no_fusion_no_softmax | cuda | both off arms | 2446.2 / 2496.8 | 318.6 / 328.3 | 185.7 / 193.6 | `dc71a090c32e...` |
+| cuda_fast_legacy_offload | cuda | offload, accelerate off, quantize off, both off arms | 2276.0 / 2284.8 | 341.2 / 356.8 | 208.0 / 210.3 | `1c8889985e23...` |
+| cuda_default_f32_auto | cuda | shipped default auto, f32=1 | 2560.1 / 2599.1 | 439.2 / 452.7 | 343.1 / 354.1 | `37476bc51731...` |
+| cuda_default_f32_offload_legacy | cuda | offload, accelerate off, quantize off, f32=1 | 724.9 / 737.1 | 496.4 / 507.1 | 385.5 / 389.9 | `f4a70e8952e9...` |
+| vk_fast_auto | vulkan | auto, f32=0, resident W8A16 | 2567.7 / 2586.7 | 339.3 / 344.1 | 239.1 / 242.6 | `f94e34580c07...` |
+| vk_fast_no_norm_fusion | vulkan | + `LOOPMAP_NO_VK_NORM_FUSION=1` | 2580.5 / 2703.8 | 354.3 / 360.4 | 253.7 / 260.2 | `f94e34580c07...` |
+| vk_fast_legacy_offload | vulkan | offload, accelerate off, quantize off | 4020.8 / 4068.2 | 406.3 / 409.5 | 302.1 / 304.8 | `b4f779792bf5...` |
+| vk_default_f32_auto | vulkan | shipped default auto, f32=1 | 2992.6 / 3051.7 | 350.8 / 356.6 | 253.7 / 259.7 | `3ea0755ff8d5...` |
+
+Steady-state kernels win everywhere: CUDA fast auto is 1.23x
+`inference_total` / 1.39x `refine_total` faster than its no-fusion arm (same
+PLY hash; softmax off arm is +1.4% refine, also bit-identical), 1.36x / 1.58x
+faster than legacy offload; Vulkan fast auto is 1.04x / 1.06x faster than
+`LOOPMAP_NO_VK_NORM_FUSION=1` (same PLY) and 1.20x / 1.26x faster than legacy
+offload; shipped-default CUDA f32 `auto` is 1.13x `inference_total` / 1.12x
+`refine_total` faster than legacy offload.
+
+**Known limitation (graph scheduling, not a ggml patch regression):** one-shot
+fresh-process E2E is dominated by one-time graph construction
+(`build_graphs_ms` is inside `e2e_ms`). On CUDA the shipped `auto`
+single-tile plain inventory builds 2124.8 ms of graphs vs 1906.5 ms for fast
+legacy offload (and 2107.9 ms vs 206.5 ms in the f32 profile), so CUDA `auto`
+one-shot E2E is slightly higher than legacy offload in the fast profile
+(2399 vs 2276 ms) and much higher in the f32 profile (2560 vs 725 ms) even
+though its per-pass refine latency is lower. On Vulkan `auto` is faster in
+both steady state and E2E (2568 vs 4021 ms fast). Long-lived/streaming callers
+amortize graph construction and see the steady-state wins above; one-shot
+headless processes pay the single-tile graph build cost. No upstream default
+combination causes an accuracy or steady-state speed gate failure.
+
+### LoopMap multi-hardware schedule alignment (loopmap-ggml 2523b8a)
+
+Upstream `2523b8a` (merge `upstream/main` `7b8a2a7`, commit `440e846 Sync
+upstream 7b8a2a7 and align C++ multi-hardware schedules`) changes the C++
+schedule resolver and leaves the ggml submodule commit (`4b32640`) unchanged,
+so no new ggml patch or kernel is required. Aligned behavior:
+
+- **CPU explicit accelerate presets**: `accelerate=balanced|sparse|low_vram`
+  is accepted on CPU (upstream 7b8a2a7 runs explicit presets through its
+  portable PyTorch path; the native ggml accelerated path is the C++
+  equivalent). `accelerate=auto` still resolves to `off` on CPU, CPU
+  single-process `memory_efficient=auto` still resolves to `off`, and
+  explicit accelerate with memory off emits the unchunked sentinel
+  (`chunk_tokens=0`, expanded to `max(8192, N)` at runtime; dense geometry
+  uses the single-tile plain three-graph inventory, sampled geometry uses the
+  host sparse engine). `quantize_weights` stays gated on the accelerator
+  class, so explicit CPU acceleration does not enable W8A16.
+- **`accelerate_backend` selector**: `auto|triton|pytorch` (upstream
+  `AcceleratedInference.backend`). The native ggml runtime has one
+  accelerated implementation, so `auto` and `pytorch` resolve to `native` on
+  every backend; `triton` is accepted only on the CUDA/Vulkan GPU class and
+  rejected at resolve/load time on CPU and Metal. A rejected schedule fails
+  the load (the C ABI context owns `last_error` and is not ready; the
+  headless command reports `Model load failed: invalid LoopMap schedule
+  options: ...`). When acceleration is inactive the resolved selector is
+  `off` (an active `triton` request on an inactive CPU schedule does not
+  fail).
+- **Metal unified memory**: Metal (Apple Silicon, the native counterpart of
+  upstream MPS) keeps the balanced-auto/low_vram auto chunk sizes (65,536 /
+  16,384) and W8A16, but disables host offload
+  (`host_offload_above_patches=-1`) for both automatic pairings; explicit
+  memory presets keep their explicit thresholds.
+- **Backend profile helpers**: CUDA/Vulkan (accelerator, triton-capable),
+  Metal (accelerator, unified memory), CPU. The shared AICore runtime
+  (`auto_backend_ids()`) already owns the upstream auto order CUDA -> Metal ->
+  Vulkan -> CPU within the platform (Apple: Metal; Linux: CUDA -> Vulkan when
+  built; otherwise Vulkan), so common device selection is unchanged.
+- **Not ported (Python/PyTorch/Triton-only)**: MLX backend, `pytorch_ops.py`,
+  `_device.py` ROCm/XPU Triton gating, W8A16 FP16 bias cache, MPS inverse
+  fix, validation refactors and the SM100 Triton k-means fix are Python
+  implementation details; the C++ ggml path owns native kernels for every
+  supported backend.
+
+Cross-surface disposition:
+
+| Upstream item | C ABI | facade / pybind | example CLI | plugin GUI + worker | headless command | JSON-RPC | docs + tests |
+|---|---|---|---|---|---|---|---|
+| CPU explicit `accelerate` presets | shared resolver (`loopmap_backend_profile`) | `MultiViewReconSession(loop_accelerate=...)` | `--loop-accelerate` | Accelerate combo + worker setter | `ACCELERATE` | `loop_accelerate` | resolver unit test + load contract |
+| `accelerate_backend=auto\|triton\|pytorch` | `set_accelerate_backend`; `context_accelerate_backend`; `info_json` field | `loop_accelerate_backend` parameter; `MultiViewResult.loop_accelerate_backend` | `--loop-accelerate-backend` | Accelerate backend combo (`mapLoopAccelerateBackend*`) + worker | `ACCELERATE_BACKEND`; report `loop_accelerate_backend` / `loop_accelerate_backend_resolved` | `loop_accelerate_backend` | resolver + contract + load + dialog + example tests |
+| Metal unified-memory memory auto | shared resolver | same | same | same | same | same | resolver unit test (offload -1, chunk 65536 / 16384) |
+| `NUM_GPUS` sequence-parallel | `set_num_gpus`; `context_num_gpus`; `info_json` `num_gpus`/`sequence_devices` | `loop_num_gpus` | `--loop-num-gpus` | Sequence-parallel GPUs spin (`mapLoopNumGpus*`) + worker | `NUM_GPUS` (`LOOP_NUM_GPUS` alias); report/summary `num_gpus` + `loop_num_gpus` | `loop_num_gpus` | resolver SP + contract tests; local `DEVICE cuda:0 NUM_GPUS 2` protocol run; multi-GPU host validation pending |
+
+### Cross-task impact audit (patches 0028/0029/0032/0033)
+
+Static audit covered every other AICore task that shares ggml, including
+VGGT-Omega, Pi4, MoGe, DA3, FreeSplatter, SAM3/SAM3D, Trellis, YOLO, RMBG, GKD,
+OCR, RAM, RelateAnything, LingbotMap, LightGlue, AnyLabeling, InstantMesh,
+VLX-Seek, WeVisOne and QuerySplat: none sets the LoopMap owner markers
+(`loopmap.mm`/`loopmap.norm`/`loopmap.attn`), so none enters a fusion, F32-VKQ
+or W8A16 branch; the generic softmax/norm paths are covered by the hash
+checks below.
+
+- **0028 (`ggml_mul_mat_ext`)**: standard `ggml_mul_mat`/`ggml_mul_mat_cast`
+  leave `src[2]` NULL and are untouched; CPU `mul_mat` (including the tiled
+  path) never reads `src[2]`, Metal `mul_mat` never reads `src[2]`, and
+  Vulkan reads it only when it is a non-null contiguous F32 tensor with
+  `nelements == src0->ne[1]`. The sole caller in this tree is
+  `multi_view_recon_loopmap.cpp` (`lin()`), and resident W8A16 is gated on
+  `f16_gemm()` (CUDA/Vulkan), so CPU/Metal never consume a non-null scale.
+- **0029 (`ggml-cuda` W8A16/raw-F16/prefer_f32)**: the W8A16 dequant branch
+  requires `src0->type == Q8_0 && dst->src[2] != NULL`; the `dst->type ==
+  F16` compute-type override only affects F16-dst MUL_MATs (SAM3 and the
+  shared multi-view graph's `ggml_mul_mat_cast(..., F16)` already use F16
+  src0, so compute type is already F16); `GGML_PREC_F32` is not downgraded by
+  `GGML_CUDA_CUBLAS_COMPUTE_TYPE` (only LoopMap and the parity runner set
+  that knob; nodes already requesting PREC_F32 were F32).
+  `ggml_backend_cuda_f16_prefers_f32_output` is exported by
+  `libggml-cuda.so` and referenced by no AICore/plugin/ggml binary
+  (`nm -D` audit), so no existing cuBLAS path triggers it.
+- **0032 (`ggml-cuda` LoopMap fusion/softmax/F32-VKQ)**: every fusion matcher,
+  the cuBLAS compute-type override and the QKV alloc dependency require the
+  graph-builder `loopmap.mm` marker plus a `bb.`/`agg.`/`cam.`/`fusion.`
+  weight name; the F32-VKQ flash selector requires `loopmap.attn`; the
+  warp-chunked softmax is generic but reproduces the generic 32-chunk
+  reduction order bit-for-bit (proved by the feature-off hash equality
+  below).
+- **0033 (`ggml-vulkan` W8A16/norm fusion/launch-size)**: W8A16 requires a
+  non-null `src[2]` F32 scale; NORM+MUL+ADD fusion requires the `loopmap.norm`
+  marker; the row-width matched norm launch-size variants keep the same
+  reduction tree pairing (`BLOCK_SIZE >= ne00`, trailing threads are zero
+  identity) and default/no-launch hashes are identical.
+
+`test_multi_view_recon_upstream_frames` output hashes (3 views, sacre_coeur
+fixture, 512-long-side grid, default graph defaults; CUDA default ==
+`LOOPMAP_NO_CUDA_LOOPMAP_FUSION=1` + `LOOPMAP_NO_FAST_SOFTMAX=1`; Vulkan
+default == `LOOPMAP_NO_VK_NORM_FUSION=1` + `LOOPMAP_NO_VK_NORM_LAUNCH=1`):
+
+| model | CPU | CUDA (default = off) | Vulkan (default = no_launch/no_fusion) |
+|---|---|---|---|
+| loopmap-q8_0 | `7f8b55eab3d621e4` | `636eb162e9028786` | `d3d468e90dc0c1bc` |
+| vggt-1b-f16 | `44727938e656571d` | `81231843ce4eec38` | `e60d580eefb99e06` |
+| pi4-f16 | `dffe941cfd00dfea` | `3e5212d5bd07bde1` | `c48b41201397e259` |
+| moge2-f16 | `59d59ca541783d75` | `f45cb67695eacb1a` | `f31368ec58f95d0a` |
+| vggt-omega-1b-512-q8_0 | `3b5f16a57e5709eb` | `2f152db96a527a64` | `20d5807ef155da27` |
+
+Forced memory-efficient F32-VKQ A/B (cuda, `MEMORY_MODE on CHUNK_TOKENS
+1024 LOOP_MAX_STEPS 1 LOOP_CUTOFF 0 LOOP_F32_ACCURACY 0`, two prepared
+frames): default PLY `cf8eef731398...` vs `LOOPMAP_NO_CUDA_ME_FA_F32ACC=1`
+`e37185f760c5...` (selection proven); the bit-identical fusion/softmax arms
+share the PLY hashes in the latency table above.
+
+Focused cross-task probes (CUDA and Vulkan):
+
+| task / model | probe | CUDA | Vulkan |
+|---|---|---|---|
+| DA3 `depth-anything-base-q8_0` | `test_depth_capi_backend_parity 224` | PASS: depth rel MAE 0.002172, conf 0.003120, pose 0.000728, intrinsics 0.002557 (`01ac02341af2626e`) | PASS: 0.002091 / 0.001952 / 0.000633 / 0.002384 (`323d6c8bcbc6c9ad`) |
+| VGGT-Omega `vggt-omega-1b-512-q8_0` | `test_multi_view_recon_capi_load` + frames probe | PASS (`710360fdde1afebd` capi_load, frames hash `2f152db96a527a64`) | PASS (`565f943dd303f0fb`, frames hash `20d5807ef155da27`) |
+| FreeSplatter `freesplatter-scene-q8_0` | `test_gaussian_capi_load` (2 images) | PASS finite outputs, hash `875d280eba7bd06f` = feature-off | PASS finite outputs, hash `4f0c88b6a109f342` = feature-off |
+| SAM3 `sam2.1_hiera_tiny_q8_0` | `bench_sam3_backend_acceptance` | PASS parity gates: mask IoU 0.999127, box err 0, score err 5.9e-5 | PASS: IoU 0.999564, box err 0, score err 1.05e-4 |
+| YOLO `yolo26n-q8_0` | `test_yolo_capi_parity` | PASS (cuda vs cpu) | PASS (vulkan vs cpu) |
+
+`test_multi_view_recon_capi_load` passes its new default-resolution assertions
+on CUDA (`balanced`, `balanced-auto`, chunk 65536, offload 1,000,000, W8A16
+on) and CPU (`off`, `plain`, quantize off); the LoopMap dialog test, C-API
+contract (12), metrics (8) and helper (55) suites pass;
+`check_plugin_aicore_boundaries.py --root . --strict` and
+`check_benchmark_boundaries.py --root .` pass. FreeSplatter's upstream
+checkpoint reference files (`freesplatter_reference/`) are absent from the
+local cache, so the reference-comparison row stays skipped (exit 77) rather
+than claimed; the numeric probe above verifies finite outputs and
+feature-off bit-identity.
 
 ### Running the task through `validate_all` (2026-12-07)
 
@@ -788,7 +1608,10 @@ python3 benchmarks/aicore/gates/validate_all.py --build build_app --backend cuda
 `--model-budget-mib` gives the task headroom for its largest families (the
 pinned light checkpoint is 1255 MiB; the smallest published checkpoint is
 `moge2-q8_0` at 412 MB). Without `--reference` the upstream row exits 77 and is
-reported as skipped — a gate failure, never a silent pass.
+reported as skipped — a gate failure, never a silent pass. LoopMap rows use
+the second reference token, e.g.
+`--reference loopmap_ggml=<loopmap-ggml checkout>`; without it those rows also
+exit 77.
 
 **Earlier measured verdict (2026-12-07; superseded by the v0.27.0 verdict
 above).** Against a freshly built pristine reference of that time (all seven

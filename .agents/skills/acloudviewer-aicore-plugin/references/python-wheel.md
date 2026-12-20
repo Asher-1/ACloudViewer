@@ -36,6 +36,13 @@ reason)** or **missing**.
 
 - Debug dumps and profiling need not become product flags; backend/numerical
   settings that change inference semantics must not disappear silently.
+- Every upstream default, preset/mode matrix and official preprocessing choice
+  gets a disposition via [upstream-behavior-parity.md](upstream-behavior-parity.md).
+  The Python constructor defaults must equal the native C ABI, GUI/worker and
+  headless defaults; when an upstream named preset is encoded as booleans or
+  thresholds, test every preset mapping, record it in `wheel-audit.md`, and
+  expose the upstream preset name/default in the example CLI. Never leave a
+  new default reachable only through a non-default Python call.
 - Audit session defaults separately from per-call overrides: tracker options
   reach tracker creation, detection caps affect decoded results, render
   background/size and export opacity reach their native owners. Preserve native
@@ -77,9 +84,14 @@ example still needs a no-argument route. Test both paths.
    helpers, plus only uncovered ownership/shape/state regressions.
 5. Existing recipe execution/export dispatch and a full catalog-consumer check.
 6. Directly executable `<task>_inference.py`, installed module entry, default
-   sample/model, family selectors, correct interactive result adapter.
+   sample/model, family selectors, upstream presets/defaults and official
+   preprocessing choices, correct interactive result adapter.
 7. Incremental example/test docs and an evidence-linked acceptance ledger
    separating implemented, exercised and numerically qualified scope.
+8. When the upstream default changes (memory schedule, precision profile,
+   preprocessing or stopping rule), update the Python defaults and example CLI
+   in the same delivery and test the production default path, not only
+   non-default options.
 
 ## Python input, result and lifetime contract
 

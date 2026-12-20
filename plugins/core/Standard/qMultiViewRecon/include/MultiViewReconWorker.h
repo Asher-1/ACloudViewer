@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "MultiViewReconLoopState.h"
+
 struct aicore_cancel_token;
 
 /** One colorized depth view of a MultiViewRecon run (typed float map kept for
@@ -32,6 +34,27 @@ struct MultiViewReconViewResult {
     int width = 0;
     int height = 0;
     QString sourcePath;
+};
+
+/** One decoded LoopMap refinement pass: dense geometry and per-view cameras
+ *  in the result frame plus a display-cloud sample (finite, edge-gated,
+ *  source colors) for the LoopMap iteration studio and the exports. */
+struct MultiViewReconLoopPass {
+    int step = 0;
+    bool isStop = false;
+    QVector<float> camPoses16;      // viewCount * 16 row-major c2w
+    QVector<float> intrinsics;      // viewCount * 4 (fx, fy, cx, cy) pixels
+    QVector<float> depth;           // viewCount * H * W
+    QVector<float> points;          // viewCount * H * W * 3
+    QVector<float> previewPoints;   // xyz, capped display sample
+    QVector<quint8> previewColors;  // rgb, 3 per point
+    int previewCount = 0;
+    double passMs = 0.0;
+    double signalRmse = 0.0;  // NaN when no transition signal was evaluated
+    // Keyframe SLAM: interpolated full-sequence cameras for this pass
+    // (empty without SLAM); loopTimestamps holds the matching times.
+    QVector<float> trajectoryPoses16;     // N * 16 c2w
+    QVector<float> trajectoryIntrinsics;  // N * 4
 };
 
 /** Result envelope of one MultiViewRecon multi-view inference. */
@@ -82,6 +105,12 @@ struct MultiViewReconResult {
     float referenceScale = 1.0f;
     double referenceOffset[3] = {0.0, 0.0, 0.0};
 
+    // Ground-truth/reference camera-center trajectory for the LoopMap Studio
+    // overlay (project page: charcoal GT vs red reconstructed paths), in the
+    // result's display frame (xyz per matched view, NaN for unmatched views).
+    // Empty when no reference/GT camera centers exist.
+    QVector<float> gtTrajectoryPoints;
+
     // vggt-omega-256-text variant only: L2-normalized language-aligned
     // embedding (textEmbeddingDim floats). No geometric meaning - exported
     // as a sidecar artifact, never as a DBTree entity.
@@ -114,6 +143,56 @@ struct MultiViewReconResult {
     QVector<QVector<float>> framePoints;
     QVector<QVector<float>> frameConf;
     QStringList frameLabels;
+
+    // LoopMap adaptive refinement loop (empty / zero for other archs):
+    // decoded passes in ascending pass order, their resolved stop/executed
+    // metadata, processed RGB grids at the inference resolution (NPZ/COLMAP
+    // images export), and the keyframe-SLAM trajectory timeline when active.
+    int loopStopStep = 0;
+    bool loopStopped = false;
+    int loopExecutedSteps = 0;
+    int loopMaxSteps = 0;
+    QVector<float> loopSignals;
+    QVector<MultiViewReconLoopPass> loopPasses;
+    QVector<QImage> loopImages;  // viewCount RGB888 at (denseHeight,denseWidth)
+    bool loopSlam = false;
+    int loopSourceFrameCount = 0;
+    QVector<int> loopKeyframePositions;
+    QVector<double> loopTimestamps;
+    QString loopTimestampSource;
+    QStringList loopSequenceLabels;  // full sequence frame labels (SLAM)
+
+    // LoopMap continuation state cache + run-folder export metadata.
+    bool loopStateSaved = false;
+    bool loopStateReused = false;
+    QString loopContinueMode;  // fresh | resume_state | ...
+    QString loopStatePath;
+    QString loopStateMetaPath;
+    QString loopModelDigest;
+    QString loopInputDigest;
+    QString loopAccelerateResolved;
+    QString loopMemoryResolved;
+    int loopNumGpus = 1;
+    double loopCutoff = 0.2;
+    int loopPatience = 1;
+    int loopPatchesPerFrame = 0;
+    int loopKeyframeStride = 0;
+    int loopKeyframeTokenBudget = 1147968;
+    int loopKeyframeMaxKeyframes = 0;
+    double loopKeyframeHz = 0.0;
+    double loopKeyframeMinKeyframeHz = 0.0;
+    double loopStreamHz = 0.0;
+    double loopLoadSeconds = 0.0;
+    double loopLoopSeconds = 0.0;
+    bool loopDecodeAll = false;
+    QString sourcePath;
+    // Reference-frame Sim3 applied to the first run; a continuation applies
+    // the same transform to its new passes so the merged result stays in one
+    // frame.
+    bool loopAnchored = false;
+    QVector<float> loopAnchorR;  // 9 row-major
+    QVector<float> loopAnchorT;  // 3
+    float loopAnchorS = 1.0f;
 
     // Scene studio / scene export inputs (filled with framePoints): the
     // sampled frames exactly as fed to the model (RGB888), their index in
@@ -174,9 +253,8 @@ public:
                                            // for progress + cancel points;
                                            // slightly below single-pass
                                            // quality (official chain mode)
-        int maxFramesPerPass = 64;  // > this: automatic chunked streaming
-                                    // (~118 MiB/frame f16@512, VRAM-measured
-                                    //  upstream: 38 frames peak at 8.75 GiB)
+        int maxFramesPerPass = 64;  // > this: automatic chunked streaming;
+                                    // an oversized pass halves automatically
         // Benchmark reference cameras (WAI scene_meta.json, same contract as
         // the headless GT_META): non-empty -> the result is anchored into
         // that metric frame
@@ -205,6 +283,44 @@ public:
         int queryFrame = 0;
         // Keep per-frame dense points + confidence for the scene studio.
         bool keepFramePoints = false;
+        // LoopMap refinement loop (ignored by the other architectures):
+        // max_steps / cutoff / patience of the adaptive stopping rule.
+        int loopMaxSteps = 8;
+        double loopCutoff = 0.2;
+        int loopPatience = 1;
+        std::vector<int> loopDecodeSteps;
+        bool loopDecodeAll = false;
+        bool loopF32Accuracy = true;
+        int loopNumGpus = 1;  // sequence-parallel rank/device count
+        // Keyframe SLAM (offline): uniformly strided keyframes from the
+        // sequence; every other frame's camera is interpolated.
+        bool loopSlam = false;
+        QString loopVideoPath;
+        double loopVideoFps = 1.0;  // reconstruction video sampling (frames/s)
+        double loopSlamFps = 20.0;  // image sequence rate (Hz)
+        int loopSlamMaxKeyframes = 200;           // 0 = no limit
+        long long loopSlamTokenBudget = 1147968;  // 0 = no limit
+        double loopSlamKeyframeHz = 0.0;          // 0 = off
+        double loopSlamMinKeyframeHz = 0.0;       // 0 = off
+        // Unified LoopMap inference schedule presets (upstream 08f4522):
+        // accelerate auto|balanced|sparse|low_vram|off; memory preset
+        // auto|on|offload|low_vram|off; quantize_weights -1 auto, 0 off, 1 on.
+        // Chunk tokens 0 follows the resolved memory preset.
+        QString loopAccelerate = QStringLiteral("auto");
+        QString loopAccelerateBackend = QStringLiteral("auto");
+        QString loopMemoryPreset = QStringLiteral("auto");
+        int loopQuantizeWeights = -1;
+        int loopChunkTokens = 0;
+        int loopRetainedOutputs = -1;  // -1 auto, 0 dense, 1 camera, 2 none
+        // LoopMap state-file cache (empty = disabled): the Worker writes the
+        // captured/updated LoopMapState and its metadata sidecar here.
+        QString loopStatePath;
+        QString loopStateMetaPath;
+        // LoopMap Continue the loop: retained inputs/timeline and mode.
+        MultiViewReconLoopState::MultiViewReconLoopResume loopResume;
+        // Optional cached context handed over on the main thread; the Worker
+        // owns it for this run and returns it via takeContextOnMainThread().
+        struct aicore_multi_view_recon_ctx* loopReuseContext = nullptr;
         // Optional bundle-adjustment post-processing of the assembled scene
         // (MultiViewReconBundleAdjust; Caspar-first, Ceres fallback). Default
         // off; the driver's Result::ba carries the verdict.
@@ -218,6 +334,9 @@ public:
     /** Move the pending model context back to the main thread and free it.
      *  Safe to call from the main thread while the worker is idle. */
     void releaseContextOnMainThread();
+    /** Transfers the active context to the caller without freeing it (used to
+     *  keep the GPU-resident weights for a LoopMap continuation). */
+    struct aicore_multi_view_recon_ctx* takeContextOnMainThread();
     void requestTaskCancel();
 
 signals:

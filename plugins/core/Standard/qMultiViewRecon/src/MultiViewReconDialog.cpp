@@ -14,11 +14,17 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QScrollArea>
 #include <QSettings>
 #include <QShowEvent>
 #include <QSplitter>
@@ -29,6 +35,7 @@
 #endif
 
 #include "MultiViewReconBundleAdjust.h"
+#include "QtCompat.h"
 #include "aicore/inference_log.h"
 #include "ecvAICoreDeviceUiHelper.h"
 #include "ecvAICoreUiHelper.h"
@@ -40,10 +47,13 @@ namespace {
 // alias it instead.
 using Dataset = ecvTestDataRepository::Dataset;
 
-// Single-pass budget: the upstream VRAM post-mortem measures ~118 MiB per
-// frame (f16 @512, global attention), 38 frames peaking at 8.75 GiB on a
-// 24 GB card - 64 frames fit comfortably; beyond it the worker streams
-// with overlapping chunks (slight quality downgrade, official chain mode).
+// Multi-view page view cap. 64 views is the upstream single-pass budget for
+// the lightweight feed-forward families. LoopMap's unified schedule
+// (default auto: GPU chunked balanced schedule without offload at short
+// sequence lengths) chunks internally while keeping
+// one joint attention over all views, so the cap stays a UI/working-set bound
+// rather than an OOM limit; beyond MAX_FRAMES_PER_PASS or on a device refusal
+// the driver halves the pass and streams overlapping chunks.
 constexpr int kMaxViews = 64;
 
 // Scene combo index <-> Dataset kind (order matches kMultiViewReconScenes;
@@ -452,11 +462,25 @@ void MultiViewReconDialog::populatePanels() {
         MultiViewReconPanel panel;
         panel.variant = variant;
         panel.page = new QWidget(m_modelStack);
+        // The LoopMap page carries the refinement loop, SLAM and video
+        // controls; scroll its configuration so the shared input block, Run
+        // row and progress stay visible at the dialog's minimum size.
+        QWidget* formHost = panel.page;
+        if (variant == QStringLiteral("loopmap")) {
+            auto* scroll = new QScrollArea(panel.page);
+            scroll->setWidgetResizable(true);
+            scroll->setFrameShape(QFrame::NoFrame);
+            auto* pageLayout = new QVBoxLayout(panel.page);
+            pageLayout->setContentsMargins(0, 0, 0, 0);
+            pageLayout->addWidget(scroll);
+            formHost = new QWidget(scroll);
+            scroll->setWidget(formHost);
+        }
         // RPC-automation handles: unique per-panel objectNames (qt.invokeMethod
         // resolves targets by class+objectName; duplicate names across the
         // per-variant pages would be ambiguous).
         const QString panelTag = QString::number(panelIndex++);
-        auto* form = new QFormLayout(panel.page);
+        auto* form = new QFormLayout(formHost);
 
         panel.modelCombo = new QComboBox(panel.page);
         form->addRow(tr("Checkpoint:"), panel.modelCombo);
@@ -483,10 +507,454 @@ void MultiViewReconDialog::populatePanels() {
             panel.imageSizeSpin->setSpecialValueText(tr("checkpoint default"));
             form->addRow(tr("Image size:"), panel.imageSizeSpin);
             panel.resizeModeCombo = new QComboBox(panel.page);
-            panel.resizeModeCombo->addItem(QStringLiteral("balanced"));
-            panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
-            panel.resizeModeCombo->addItem(QStringLiteral("square"));
+            if (variant == QStringLiteral("loopmap")) {
+                // LoopMap upstream load_images semantics: long-side grid from
+                // the first image, patch-multiple sides (strict also rejects
+                // >1% aspect mismatches); the legacy modes stay available.
+                panel.resizeModeCombo->addItem(QStringLiteral("strict"));
+                panel.resizeModeCombo->addItem(QStringLiteral("crop_resize"));
+                panel.resizeModeCombo->addItem(QStringLiteral("stretch"));
+                panel.resizeModeCombo->addItem(QStringLiteral("balanced"));
+                panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
+            } else {
+                panel.resizeModeCombo->addItem(QStringLiteral("balanced"));
+                panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
+                panel.resizeModeCombo->addItem(QStringLiteral("square"));
+            }
             form->addRow(tr("Resize mode:"), panel.resizeModeCombo);
+            if (variant == QStringLiteral("loopmap")) {
+                // Official adaptive stopping rule
+                // (loopmap.models.adaptive_stopping): stop once the
+                // latent-token RMSE stays below cutoff for patience consecutive
+                // transitions, at most max_steps passes.
+                panel.loopModeCombo = new QComboBox(panel.page);
+                panel.loopModeCombo->setObjectName(
+                        QStringLiteral("mapLoopMode%1").arg(panelTag));
+                panel.loopModeCombo->addItem(tr("Reconstruction"));
+                panel.loopModeCombo->addItem(tr("SLAM (keyframes)"));
+                panel.loopModeCombo->setToolTip(tr(
+                        "Upstream demo Mode. Reconstruction runs LoopMap on "
+                        "every input frame (or the video frames sampled at "
+                        "Video frames/s). SLAM (keyframes) picks uniformly "
+                        "strided keyframes from the token budget and rate "
+                        "limits, runs LoopMap on them and interpolates every "
+                        "other frame's camera."));
+                form->addRow(tr("Mode:"), panel.loopModeCombo);
+                panel.loopMaxStepsSpin = new QSpinBox(panel.page);
+                panel.loopMaxStepsSpin->setObjectName(
+                        QStringLiteral("mapLoopMaxSteps%1").arg(panelTag));
+                panel.loopMaxStepsSpin->setRange(1, 64);
+                panel.loopMaxStepsSpin->setValue(8);
+                panel.loopMaxStepsSpin->setToolTip(
+                        tr("Upper bound on the recurrent refinement passes "
+                           "(upstream demo default 8, range 1-64; K_stop "
+                           "when the adaptive rule fires earlier)."));
+                form->addRow(tr("Max refinement passes:"),
+                             panel.loopMaxStepsSpin);
+                panel.loopCutoffSpin = new QDoubleSpinBox(panel.page);
+                panel.loopCutoffSpin->setObjectName(
+                        QStringLiteral("mapLoopCutoff%1").arg(panelTag));
+                panel.loopCutoffSpin->setRange(0.0, 10.0);
+                panel.loopCutoffSpin->setDecimals(3);
+                panel.loopCutoffSpin->setSingleStep(0.01);
+                panel.loopCutoffSpin->setValue(0.2);
+                panel.loopCutoffSpin->setToolTip(
+                        tr("Latent-token RMSE cutoff (official default 0.2); "
+                           "0 disables adaptive stopping and runs exactly "
+                           "the maximum number of passes."));
+                form->addRow(tr("Stopping cutoff (latent RMSE):"),
+                             panel.loopCutoffSpin);
+                panel.loopPatienceSpin = new QSpinBox(panel.page);
+                panel.loopPatienceSpin->setObjectName(
+                        QStringLiteral("mapLoopPatience%1").arg(panelTag));
+                panel.loopPatienceSpin->setRange(1, 16);
+                panel.loopPatienceSpin->setValue(1);
+                panel.loopPatienceSpin->setToolTip(
+                        tr("Consecutive transitions below the cutoff required "
+                           "to stop (official default 1)."));
+                form->addRow(tr("Stopping patience:"), panel.loopPatienceSpin);
+                panel.loopDecodeStepsEdit = new QLineEdit(panel.page);
+                panel.loopDecodeStepsEdit->setObjectName(
+                        QStringLiteral("mapLoopDecodeSteps%1").arg(panelTag));
+                panel.loopDecodeStepsEdit->setPlaceholderText(
+                        tr("e.g. 4,8 (optional)"));
+                panel.loopDecodeStepsEdit->setToolTip(
+                        tr("Extra refinement passes to decode besides K_stop "
+                           "(comma-separated, each in [1, Max refinement "
+                           "passes]); empty decodes K_stop only."));
+                form->addRow(tr("Extra decoded passes:"),
+                             panel.loopDecodeStepsEdit);
+                panel.loopDecodeAllCheck = new QCheckBox(
+                        tr("Decode all passes (retain every pass 1..Max)"),
+                        panel.page);
+                panel.loopDecodeAllCheck->setObjectName(
+                        QStringLiteral("mapLoopDecodeAll%1").arg(panelTag));
+                panel.loopDecodeAllCheck->setToolTip(
+                        tr("Upstream demo 'Decode all passes': decode and "
+                           "keep every refinement pass from 1 to Max "
+                           "refinement passes (ignores the extra decoded "
+                           "passes list). LoopMap Studio playback steps "
+                           "through all of them."));
+                form->addRow(QString(), panel.loopDecodeAllCheck);
+                QObject::connect(
+                        panel.loopDecodeAllCheck, &QCheckBox::toggled,
+                        panel.page, [panel](bool on) {
+                            if (panel.loopDecodeStepsEdit != nullptr)
+                                panel.loopDecodeStepsEdit->setEnabled(!on);
+                        });
+                panel.loopVideoPathEdit = new QLineEdit(panel.page);
+                panel.loopVideoPathEdit->setObjectName(
+                        QStringLiteral("mapLoopVideo%1").arg(panelTag));
+                panel.loopVideoPathEdit->setPlaceholderText(
+                        tr("optional video file (ignores the image list)"));
+                panel.loopVideoPathEdit->setClearButtonEnabled(true);
+                auto* loopVideoBrowse = new QPushButton(tr("..."), panel.page);
+                loopVideoBrowse->setMaximumWidth(32);
+                auto* loopVideoRow = new QWidget(panel.page);
+                auto* loopVideoLayout = new QHBoxLayout(loopVideoRow);
+                loopVideoLayout->setContentsMargins(0, 0, 0, 0);
+                loopVideoLayout->addWidget(panel.loopVideoPathEdit, 1);
+                loopVideoLayout->addWidget(loopVideoBrowse);
+                form->addRow(tr("Video:"), loopVideoRow);
+                panel.loopVideoFpsSpin = new QDoubleSpinBox(panel.page);
+                panel.loopVideoFpsSpin->setObjectName(
+                        QStringLiteral("mapLoopVideoFps%1").arg(panelTag));
+                panel.loopVideoFpsSpin->setRange(0.5, 10.0);
+                panel.loopVideoFpsSpin->setSingleStep(0.5);
+                panel.loopVideoFpsSpin->setDecimals(1);
+                panel.loopVideoFpsSpin->setValue(1.0);
+                panel.loopVideoFpsSpin->setToolTip(
+                        tr("Video frames per second to keep in Reconstruction "
+                           "mode (upstream demo slider 0.5-10). SLAM mode "
+                           "uses every source frame."));
+                form->addRow(tr("Video frames/s:"), panel.loopVideoFpsSpin);
+                auto* slamGroup =
+                        new QGroupBox(tr("SLAM keyframes"), panel.page);
+                slamGroup->setObjectName(
+                        QStringLiteral("mapLoopSlamGroup%1").arg(panelTag));
+                auto* slamForm = new QFormLayout(slamGroup);
+                panel.loopSlamFpsSpin = new QDoubleSpinBox(slamGroup);
+                panel.loopSlamFpsSpin->setObjectName(
+                        QStringLiteral("mapLoopSlamFps%1").arg(panelTag));
+                panel.loopSlamFpsSpin->setRange(0.0, 1000.0);
+                panel.loopSlamFpsSpin->setDecimals(1);
+                panel.loopSlamFpsSpin->setValue(20.0);
+                panel.loopSlamFpsSpin->setSpecialValueText(tr("No rate"));
+                panel.loopSlamFpsSpin->setToolTip(
+                        tr("Image sequence rate in Hz (upstream default 20): "
+                           "timestamps for image sequences; video uses its "
+                           "original frame rate (0: frame index)."));
+                slamForm->addRow(tr("Sequence rate (Hz):"),
+                                 panel.loopSlamFpsSpin);
+                panel.loopSlamMaxKeyframesSpin = new QSpinBox(slamGroup);
+                panel.loopSlamMaxKeyframesSpin->setObjectName(
+                        QStringLiteral("mapLoopSlamMaxKeyframes%1")
+                                .arg(panelTag));
+                panel.loopSlamMaxKeyframesSpin->setRange(0, 100000);
+                panel.loopSlamMaxKeyframesSpin->setSingleStep(10);
+                panel.loopSlamMaxKeyframesSpin->setValue(200);
+                panel.loopSlamMaxKeyframesSpin->setSpecialValueText(
+                        tr("No limit"));
+                panel.loopSlamMaxKeyframesSpin->setToolTip(
+                        tr("Upper bound on keyframes (upstream default 200; "
+                           "0: no limit). The first and last frame always "
+                           "count."));
+                slamForm->addRow(tr("Max keyframes:"),
+                                 panel.loopSlamMaxKeyframesSpin);
+                panel.loopSlamTokenBudgetSpin = new QSpinBox(slamGroup);
+                panel.loopSlamTokenBudgetSpin->setObjectName(
+                        QStringLiteral("mapLoopSlamTokenBudget%1")
+                                .arg(panelTag));
+                panel.loopSlamTokenBudgetSpin->setRange(0, 2000000000);
+                panel.loopSlamTokenBudgetSpin->setSingleStep(65536);
+                panel.loopSlamTokenBudgetSpin->setValue(1147968);
+                panel.loopSlamTokenBudgetSpin->setSpecialValueText(
+                        tr("No limit"));
+                panel.loopSlamTokenBudgetSpin->setToolTip(
+                        tr("Keyframes x patches budget (upstream default "
+                           "1,147,968, the SLAM benchmark's H100 budget; "
+                           "0: no limit)."));
+                slamForm->addRow(tr("Token budget:"),
+                                 panel.loopSlamTokenBudgetSpin);
+                panel.loopSlamKeyframeHzSpin = new QDoubleSpinBox(slamGroup);
+                panel.loopSlamKeyframeHzSpin->setObjectName(
+                        QStringLiteral("mapLoopSlamKeyframeHz%1")
+                                .arg(panelTag));
+                panel.loopSlamKeyframeHzSpin->setRange(0.0, 1000.0);
+                panel.loopSlamKeyframeHzSpin->setDecimals(2);
+                panel.loopSlamKeyframeHzSpin->setSingleStep(0.5);
+                panel.loopSlamKeyframeHzSpin->setSpecialValueText(tr("Off"));
+                panel.loopSlamKeyframeHzSpin->setToolTip(
+                        tr("Maximum keyframe rate in Hz (upstream keyframe_hz; "
+                           "0: off)."));
+                slamForm->addRow(tr("Max keyframe rate (Hz):"),
+                                 panel.loopSlamKeyframeHzSpin);
+                panel.loopSlamMinKeyframeHzSpin = new QDoubleSpinBox(slamGroup);
+                panel.loopSlamMinKeyframeHzSpin->setObjectName(
+                        QStringLiteral("mapLoopSlamMinKeyframeHz%1")
+                                .arg(panelTag));
+                panel.loopSlamMinKeyframeHzSpin->setRange(0.0, 1000.0);
+                panel.loopSlamMinKeyframeHzSpin->setDecimals(2);
+                panel.loopSlamMinKeyframeHzSpin->setSingleStep(0.5);
+                panel.loopSlamMinKeyframeHzSpin->setSpecialValueText(tr("Off"));
+                panel.loopSlamMinKeyframeHzSpin->setToolTip(
+                        tr("Minimum keyframe rate in Hz (upstream "
+                           "min_keyframe_hz; 0: off). Overrides the token "
+                           "budget and maximum rate; cannot exceed the "
+                           "sequence rate."));
+                slamForm->addRow(tr("Min keyframe rate (Hz):"),
+                                 panel.loopSlamMinKeyframeHzSpin);
+                panel.loopSlamGroup = slamGroup;
+                slamGroup->setVisible(false);
+                form->addRow(slamGroup);
+                QObject::connect(
+                        panel.loopModeCombo,
+                        QOverload<int>::of(&QComboBox::currentIndexChanged),
+                        panel.page, [panel](int index) {
+                            if (panel.loopSlamGroup != nullptr)
+                                panel.loopSlamGroup->setVisible(index == 1);
+                            if (panel.loopVideoFpsSpin != nullptr)
+                                panel.loopVideoFpsSpin->setEnabled(index == 0);
+                        });
+                connect(loopVideoBrowse, &QPushButton::clicked, this,
+                        &MultiViewReconDialog::onBrowseLoopVideo);
+                panel.loopF32AccuracyCheck = new QCheckBox(
+                        tr("F32 accuracy profile (upstream default)"),
+                        panel.page);
+                panel.loopF32AccuracyCheck->setObjectName(
+                        QStringLiteral("mapLoopF32Accuracy%1").arg(panelTag));
+                panel.loopF32AccuracyCheck->setChecked(true);
+                panel.loopF32AccuracyCheck->setToolTip(
+                        tr("LoopMap only: exact F32 attention/weights on "
+                           "CUDA (uncheck for the faster F16 kernels)."));
+                form->addRow(QString(), panel.loopF32AccuracyCheck);
+                panel.loopAccelerateCombo = new QComboBox(panel.page);
+                panel.loopAccelerateCombo->setObjectName(
+                        QStringLiteral("mapLoopAccelerate%1").arg(panelTag));
+                panel.loopAccelerateCombo->addItem(
+                        tr("Auto (GPU: balanced fast path)"),
+                        QStringLiteral("auto"));
+                panel.loopAccelerateCombo->addItem(tr("Balanced"),
+                                                   QStringLiteral("balanced"));
+                panel.loopAccelerateCombo->addItem(
+                        tr("Sparse global attention (ASAP3R)"),
+                        QStringLiteral("sparse"));
+                panel.loopAccelerateCombo->addItem(tr("Low VRAM"),
+                                                   QStringLiteral("low_vram"));
+                panel.loopAccelerateCombo->addItem(tr("Off"),
+                                                   QStringLiteral("off"));
+                panel.loopAccelerateCombo->setToolTip(
+                        tr("LoopMap only: unified accelerate preset "
+                           "(upstream auto = balanced on GPU, off on CPU; "
+                           "sparse uses sampled global attention)."));
+                form->addRow(tr("Accelerate:"), panel.loopAccelerateCombo);
+                panel.loopAccelerateBackendCombo = new QComboBox(panel.page);
+                panel.loopAccelerateBackendCombo->setObjectName(
+                        QStringLiteral("mapLoopAccelerateBackend%1")
+                                .arg(panelTag));
+                panel.loopAccelerateBackendCombo->addItem(
+                        tr("Auto (native ggml)"), QStringLiteral("auto"));
+                panel.loopAccelerateBackendCombo->addItem(
+                        tr("Triton class (CUDA/Vulkan)"),
+                        QStringLiteral("triton"));
+                panel.loopAccelerateBackendCombo->addItem(
+                        tr("PyTorch portable (native path)"),
+                        QStringLiteral("pytorch"));
+                panel.loopAccelerateBackendCombo->setToolTip(
+                        tr("LoopMap only: upstream "
+                           "AcceleratedInference.backend selector. Auto and "
+                           "pytorch resolve to the native ggml accelerated "
+                           "path on every backend; triton is accepted only "
+                           "on CUDA/Vulkan and rejected on CPU/Metal."));
+                form->addRow(tr("Accelerate backend:"),
+                             panel.loopAccelerateBackendCombo);
+                panel.loopMemoryModeCombo = new QComboBox(panel.page);
+                panel.loopMemoryModeCombo->setObjectName(
+                        QStringLiteral("mapLoopMemoryMode%1").arg(panelTag));
+                panel.loopMemoryModeCombo->addItem(
+                        tr("Auto (upstream default)"), QStringLiteral("auto"));
+                panel.loopMemoryModeCombo->addItem(
+                        tr("Memory-efficient + offload"),
+                        QStringLiteral("offload"));
+                panel.loopMemoryModeCombo->addItem(tr("Memory-efficient"),
+                                                   QStringLiteral("on"));
+                panel.loopMemoryModeCombo->addItem(
+                        tr("Low VRAM (chunk 16384, offload > 250k patches)"),
+                        QStringLiteral("low_vram"));
+                panel.loopMemoryModeCombo->addItem(tr("Plain (no chunking)"),
+                                                   QStringLiteral("off"));
+                panel.loopMemoryModeCombo->setToolTip(tr(
+                        "LoopMap only: unified memory_efficient preset "
+                        "(upstream default auto: GPU uses 65536-token chunks, "
+                        "host offload above 1,000,000 patches and W8A16; "
+                        "CPU resolves to off)."));
+                form->addRow(tr("Memory preset:"), panel.loopMemoryModeCombo);
+                panel.loopQuantizeCombo = new QComboBox(panel.page);
+                panel.loopQuantizeCombo->setObjectName(
+                        QStringLiteral("mapLoopQuantizeWeights%1")
+                                .arg(panelTag));
+                panel.loopQuantizeCombo->addItem(
+                        tr("Auto (follow memory preset)"), -1);
+                panel.loopQuantizeCombo->addItem(tr("Off"), 0);
+                panel.loopQuantizeCombo->addItem(tr("On (W8A16 INT8 trunk)"),
+                                                 1);
+                panel.loopQuantizeCombo->setToolTip(
+                        tr("LoopMap only: per-channel INT8 trunk weight "
+                           "quantization (W8A16). Auto enables it on GPU "
+                           "memory-efficient schedules."));
+                form->addRow(tr("Quantize weights:"), panel.loopQuantizeCombo);
+                panel.loopChunkTokensSpin = new QSpinBox(panel.page);
+                panel.loopChunkTokensSpin->setObjectName(
+                        QStringLiteral("mapLoopChunkTokens%1").arg(panelTag));
+                panel.loopChunkTokensSpin->setRange(0, 4194304);
+                panel.loopChunkTokensSpin->setSingleStep(8192);
+                panel.loopChunkTokensSpin->setSpecialValueText(tr("Auto"));
+                panel.loopChunkTokensSpin->setValue(0);
+                panel.loopChunkTokensSpin->setToolTip(
+                        tr("Memory-efficient schedule: token rows per chunk "
+                           "override. Auto follows the resolved preset "
+                           "(65536; 16384 for low_vram)."));
+                form->addRow(tr("Chunk tokens:"), panel.loopChunkTokensSpin);
+                panel.loopRetainedOutputsCombo = new QComboBox(panel.page);
+                panel.loopRetainedOutputsCombo->setObjectName(
+                        QStringLiteral("mapLoopRetainedOutputs%1")
+                                .arg(panelTag));
+                panel.loopRetainedOutputsCombo->addItem(QStringLiteral("auto"),
+                                                        -1);
+                panel.loopRetainedOutputsCombo->addItem(QStringLiteral("dense"),
+                                                        0);
+                panel.loopRetainedOutputsCombo->addItem(
+                        QStringLiteral("camera"), 1);
+                panel.loopRetainedOutputsCombo->addItem(QStringLiteral("none"),
+                                                        2);
+                panel.loopRetainedOutputsCombo->setToolTip(
+                        tr("Memory-efficient schedule: retained outputs "
+                           "(auto = dense only on endpoint/decode passes; "
+                           "dense = all cached taps, camera = final "
+                           "camera/register rows, none = refine only)."));
+                form->addRow(tr("Retained outputs:"),
+                             panel.loopRetainedOutputsCombo);
+                panel.loopNumGpusSpin = new QSpinBox(panel.page);
+                panel.loopNumGpusSpin->setObjectName(
+                        QStringLiteral("mapLoopNumGpus%1").arg(panelTag));
+                panel.loopNumGpusSpin->setRange(1, 16);
+                panel.loopNumGpusSpin->setValue(1);
+                panel.loopNumGpusSpin->setToolTip(
+                        tr("LoopMap only: sequence-parallel rank/device count "
+                           "(upstream --num-gpus). > 1 splits the views across "
+                           "that many visible GPUs of the selected family, or "
+                           "reuses an explicit indexed device / CPU for "
+                           "single-device protocol validation; requires a "
+                           "memory-efficient schedule."));
+                form->addRow(tr("Sequence-parallel GPUs:"),
+                             panel.loopNumGpusSpin);
+                panel.loopAutoSaveCheck =
+                        new QCheckBox(tr("Auto-save run folder"), panel.page);
+                panel.loopAutoSaveCheck->setObjectName(
+                        QStringLiteral("mapLoopAutoSave%1").arg(panelTag));
+                panel.loopAutoSaveCheck->setChecked(false);
+                panel.loopAutoSaveCheck->setToolTip(tr(
+                        "Default off. When enabled, every completed run "
+                        "(including Continue the loop) writes the "
+                        "headless run-folder artifact set "
+                        "(trajectory.npz, trajectory_tum.txt, "
+                        "keyframes_K_stop.npz / keyframes_K<k>.npz, "
+                        "keyframes.ply, scene.glb, summary.json) into the "
+                        "chosen folder using atomic .tmp -> rename writes."));
+                form->addRow(QString(), panel.loopAutoSaveCheck);
+                panel.loopAutoSaveRow = new QWidget(panel.page);
+                auto* autoSaveLayout = new QHBoxLayout(panel.loopAutoSaveRow);
+                autoSaveLayout->setContentsMargins(0, 0, 0, 0);
+                panel.loopAutoSaveDirEdit =
+                        new QLineEdit(panel.loopAutoSaveRow);
+                panel.loopAutoSaveDirEdit->setObjectName(
+                        QStringLiteral("mapLoopAutoSaveDir%1").arg(panelTag));
+                panel.loopAutoSaveDirEdit->setPlaceholderText(
+                        tr("folder for the run artifacts"));
+                panel.loopAutoSaveDirEdit->setClearButtonEnabled(true);
+                panel.loopAutoSaveBrowseButton =
+                        new QPushButton(tr("..."), panel.loopAutoSaveRow);
+                panel.loopAutoSaveBrowseButton->setObjectName(
+                        QStringLiteral("mapLoopAutoSaveBrowse%1")
+                                .arg(panelTag));
+                panel.loopAutoSaveBrowseButton->setMaximumWidth(32);
+                autoSaveLayout->addWidget(panel.loopAutoSaveDirEdit, 1);
+                autoSaveLayout->addWidget(panel.loopAutoSaveBrowseButton);
+                form->addRow(tr("Auto-save folder:"), panel.loopAutoSaveRow);
+                panel.loopAutoSaveRow->setVisible(false);
+                QObject::connect(
+                        panel.loopAutoSaveCheck, &QCheckBox::toggled,
+                        panel.page, [this, panel](bool checked) {
+                            if (panel.loopAutoSaveRow != nullptr) {
+                                panel.loopAutoSaveRow->setVisible(checked);
+                            }
+                            if (checked &&
+                                panel.loopAutoSaveDirEdit != nullptr &&
+                                panel.loopAutoSaveDirEdit->text()
+                                        .trimmed()
+                                        .isEmpty()) {
+                                onBrowseLoopAutoSaveDir();
+                                if (panel.loopAutoSaveDirEdit->text()
+                                            .trimmed()
+                                            .isEmpty()) {
+                                    panel.loopAutoSaveCheck->blockSignals(true);
+                                    panel.loopAutoSaveCheck->setChecked(false);
+                                    panel.loopAutoSaveCheck->blockSignals(
+                                            false);
+                                    if (panel.loopAutoSaveRow != nullptr) {
+                                        panel.loopAutoSaveRow->setVisible(
+                                                false);
+                                    }
+                                }
+                            }
+                            emit loopAutoSaveChanged(
+                                    panel.loopAutoSaveCheck->isChecked(),
+                                    panel.loopAutoSaveDirEdit != nullptr
+                                            ? panel.loopAutoSaveDirEdit->text()
+                                                      .trimmed()
+                                            : QString());
+                        });
+                QObject::connect(
+                        panel.loopAutoSaveBrowseButton, &QPushButton::clicked,
+                        this, &MultiViewReconDialog::onBrowseLoopAutoSaveDir);
+                QObject::connect(
+                        panel.loopAutoSaveDirEdit, &QLineEdit::textEdited,
+                        panel.page, [this, panel](const QString& text) {
+                            emit loopAutoSaveChanged(
+                                    panel.loopAutoSaveCheck != nullptr &&
+                                            panel.loopAutoSaveCheck
+                                                    ->isChecked(),
+                                    text.trimmed());
+                        });
+                QObject::connect(
+                        panel.loopMemoryModeCombo,
+                        QOverload<int>::of(&QComboBox::currentIndexChanged),
+                        panel.page, [panel](int) {
+                            const bool chunked =
+                                    panel.loopMemoryModeCombo != nullptr &&
+                                    panel.loopMemoryModeCombo->currentData()
+                                                    .toString() !=
+                                            QStringLiteral("off");
+                            if (panel.loopChunkTokensSpin != nullptr)
+                                panel.loopChunkTokensSpin->setEnabled(chunked);
+                            if (panel.loopRetainedOutputsCombo != nullptr)
+                                panel.loopRetainedOutputsCombo->setEnabled(
+                                        chunked);
+                        });
+                auto* loopHint = new QLabel(
+                        tr("LoopMap encodes once and repeats the refinement "
+                           "loop until the latent tokens settle (adaptive "
+                           "stopping); the K_stop pass is the result. Decoded "
+                           "passes feed the LoopMap Studio dock (Play steps "
+                           "through them; NPZ/GLB/COLMAP/TUM/SLAM trajectory "
+                           "exports)."),
+                        panel.page);
+                loopHint->setObjectName(
+                        QStringLiteral("mapLoopHint%1").arg(panelTag));
+                loopHint->setWordWrap(true);
+                form->addRow(loopHint);
+                loopHint->installEventFilter(this);
+            }
             if (MultiViewReconHelpers::isMonocularVariant(variant)) {
                 panel.outSizeOriginalCheck = new QCheckBox(
                         tr("Resize output to original image size"), panel.page);
@@ -753,6 +1221,7 @@ void MultiViewReconDialog::syncArchitectureControls() {
     if (panel == nullptr) return;
     const bool monocular =
             MultiViewReconHelpers::isMonocularVariant(panel->variant);
+    const bool loopmap = panel->variant == QStringLiteral("loopmap");
     const bool posed =
             MultiViewReconHelpers::publishesCameraPoses(panel->variant);
     auto syncControl = [](QWidget* widget, bool enabled,
@@ -800,7 +1269,13 @@ void MultiViewReconDialog::syncArchitectureControls() {
                                 .arg(panel->variant));
     }
     if (panel->minConfSpin != nullptr) {
-        if (monocular) {
+        if (loopmap) {
+            panel->minConfSpin->setEnabled(false);
+            panel->minConfSpin->setToolTip(
+                    tr("LoopMap publishes no confidence map; the scene "
+                       "filter keeps every valid point, so the confidence "
+                       "floor does not apply."));
+        } else if (monocular) {
             panel->minConfSpin->setEnabled(false);
             panel->minConfSpin->setToolTip(
                     tr("MoGe-2/MoGe-3 publish no confidence map; validity is "
@@ -870,6 +1345,57 @@ void MultiViewReconDialog::onBrowseVideo() {
             QFileInfo(panel->videoPath->text()).absolutePath(),
             tr("Videos (*.mp4 *.mov *.avi *.mkv *.webm *.m4v);;All files (*)"));
     if (!path.isEmpty()) panel->videoPath->setText(path);
+}
+
+void MultiViewReconDialog::onBrowseLoopVideo() {
+    auto* panel = currentPanel();
+    if (panel == nullptr || panel->loopVideoPathEdit == nullptr) return;
+    const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a video"),
+            QFileInfo(panel->loopVideoPathEdit->text()).absolutePath(),
+            tr("Videos (*.mp4 *.mov *.avi *.mkv *.webm *.m4v);;All files (*)"));
+    if (!path.isEmpty()) panel->loopVideoPathEdit->setText(path);
+}
+
+void MultiViewReconDialog::onBrowseLoopAutoSaveDir() {
+    MultiViewReconPanel* panel = panelForVariant(QStringLiteral("loopmap"));
+    if (panel == nullptr || panel->loopAutoSaveDirEdit == nullptr) return;
+    const QString current = panel->loopAutoSaveDirEdit->text().trimmed();
+    const QString start = current.isEmpty() ? QDir::homePath() : current;
+    const QString dir = QFileDialog::getExistingDirectory(
+            this, tr("Select LoopMap auto-save folder"), start);
+    if (dir.isEmpty()) return;
+    panel->loopAutoSaveDirEdit->setText(dir.trimmed());
+    if (panel->loopAutoSaveRow != nullptr) {
+        panel->loopAutoSaveRow->setVisible(true);
+    }
+    bool enabled = true;
+    if (panel->loopAutoSaveCheck != nullptr) {
+        panel->loopAutoSaveCheck->blockSignals(true);
+        panel->loopAutoSaveCheck->setChecked(true);
+        panel->loopAutoSaveCheck->blockSignals(false);
+        enabled = panel->loopAutoSaveCheck->isChecked();
+    }
+    emit loopAutoSaveChanged(enabled, dir.trimmed());
+}
+
+void MultiViewReconDialog::setLoopAutoSaveConfig(bool enabled,
+                                                 const QString& dir) {
+    MultiViewReconPanel* panel = panelForVariant(QStringLiteral("loopmap"));
+    if (panel == nullptr) return;
+    if (panel->loopAutoSaveCheck != nullptr) {
+        panel->loopAutoSaveCheck->blockSignals(true);
+        panel->loopAutoSaveCheck->setChecked(enabled);
+        panel->loopAutoSaveCheck->blockSignals(false);
+    }
+    if (panel->loopAutoSaveDirEdit != nullptr) {
+        panel->loopAutoSaveDirEdit->blockSignals(true);
+        panel->loopAutoSaveDirEdit->setText(dir.trimmed());
+        panel->loopAutoSaveDirEdit->blockSignals(false);
+    }
+    if (panel->loopAutoSaveRow != nullptr) {
+        panel->loopAutoSaveRow->setVisible(enabled);
+    }
 }
 
 void MultiViewReconDialog::onPi4InputTypeChanged(int index) {
@@ -1081,6 +1607,7 @@ QStringList MultiViewReconDialog::resolveInputPaths() const {
 
 void MultiViewReconDialog::onRun() {
     if (m_taskRunning || m_testDataBusy || m_downloadInProgress) return;
+    m_lastTaskError.clear();
     if (!ensureModelAvailable()) return;
     auto* panel = currentPanel();
     const bool pi4 = panel != nullptr && panel->inputTypeCombo != nullptr;
@@ -1088,6 +1615,17 @@ void MultiViewReconDialog::onRun() {
     const bool monocular = isMonocularPage();
     if (pi4Video && panel->videoPath->text().trimmed().isEmpty()) {
         appendLog(tr("[Error] Upload a video or select an example first."));
+        return;
+    }
+    const bool loopmapPage =
+            panel != nullptr && panel->loopVideoPathEdit != nullptr;
+    const bool loopVideo =
+            loopmapPage &&
+            !panel->loopVideoPathEdit->text().trimmed().isEmpty();
+    if (loopVideo &&
+        !QFileInfo::exists(panel->loopVideoPathEdit->text().trimmed())) {
+        appendLog(tr("[Error] Video not found: %1")
+                          .arg(panel->loopVideoPathEdit->text().trimmed()));
         return;
     }
     // MoGe-2/MoGe-3 are single-image models: the list keeps the whole scene
@@ -1101,7 +1639,7 @@ void MultiViewReconDialog::onRun() {
         return item != nullptr ? QStringList{item->text()} : QStringList();
     };
     QStringList paths = collectInputPaths();
-    if (paths.isEmpty() && !pi4Video) {
+    if (paths.isEmpty() && !pi4Video && !loopVideo) {
         // Chain completion: a selected test scene that is already on disk
         // (downloaded + extracted) fills the view list automatically
         // instead of demanding another manual click.
@@ -1114,13 +1652,13 @@ void MultiViewReconDialog::onRun() {
             paths = collectInputPaths();
         }
     }
-    if (!pi4Video && paths.isEmpty()) {
+    if (!pi4Video && !loopVideo && paths.isEmpty()) {
         appendLog(
                 tr("[Error] No input images — add files, import from the "
                    "DB, or click Use test data."));
         return;
     }
-    if (paths.size() > viewCap()) {
+    if (!loopVideo && paths.size() > viewCap()) {
         appendLog(tr("[Error] Too many views (%1 > %2) — the inter-frame "
                      "attention cost grows quadratically with the view "
                      "count.")
@@ -1155,6 +1693,92 @@ void MultiViewReconDialog::onRun() {
     s.addPerViewClouds = panel->addPerViewCheck->isChecked();
     s.responsiveStreaming = panel->responsiveCheck->isChecked();
     s.minConf = (float)panel->minConfSpin->value();
+    if (panel->loopMaxStepsSpin != nullptr) {
+        s.loopMaxSteps = panel->loopMaxStepsSpin->value();
+    }
+    if (panel->loopCutoffSpin != nullptr) {
+        s.loopCutoff = panel->loopCutoffSpin->value();
+    }
+    if (panel->loopPatienceSpin != nullptr) {
+        s.loopPatience = panel->loopPatienceSpin->value();
+    }
+    if (panel->loopDecodeAllCheck != nullptr) {
+        s.loopDecodeAll = panel->loopDecodeAllCheck->isChecked();
+    }
+    if (panel->loopDecodeStepsEdit != nullptr && !s.loopDecodeAll) {
+        s.loopDecodeSteps.clear();
+        const QStringList parts =
+                panel->loopDecodeStepsEdit->text().split(QLatin1Char(','));
+        for (const QString& part : parts) {
+            if (part.trimmed().isEmpty()) continue;
+            bool ok = false;
+            const int step = part.trimmed().toInt(&ok);
+            if (!ok || step < 1 || step > s.loopMaxSteps) {
+                appendLog(tr("[Error] Extra decoded passes must be "
+                             "comma-separated integers in [1, %1].")
+                                  .arg(s.loopMaxSteps));
+                return;
+            }
+            s.loopDecodeSteps.push_back(step);
+        }
+    }
+    if (panel->loopF32AccuracyCheck != nullptr) {
+        s.loopF32Accuracy = panel->loopF32AccuracyCheck->isChecked();
+    }
+    if (panel->loopAccelerateCombo != nullptr) {
+        s.loopAccelerate = panel->loopAccelerateCombo->currentData().toString();
+    }
+    if (panel->loopAccelerateBackendCombo != nullptr) {
+        s.loopAccelerateBackend =
+                panel->loopAccelerateBackendCombo->currentData().toString();
+    }
+    if (panel->loopMemoryModeCombo != nullptr) {
+        s.loopMemoryPreset =
+                panel->loopMemoryModeCombo->currentData().toString();
+    }
+    if (panel->loopQuantizeCombo != nullptr) {
+        s.loopQuantizeWeights = panel->loopQuantizeCombo->currentData().toInt();
+    }
+    if (panel->loopChunkTokensSpin != nullptr) {
+        s.loopChunkTokens = panel->loopChunkTokensSpin->value();
+    }
+    if (panel->loopRetainedOutputsCombo != nullptr) {
+        s.loopRetainedOutputs =
+                panel->loopRetainedOutputsCombo->currentData().toInt();
+    }
+    if (panel->loopNumGpusSpin != nullptr) {
+        s.loopNumGpus = panel->loopNumGpusSpin->value();
+    }
+    if (panel->loopAutoSaveCheck != nullptr) {
+        s.loopAutoSave = panel->loopAutoSaveCheck->isChecked();
+    }
+    if (panel->loopAutoSaveDirEdit != nullptr) {
+        s.loopAutoSaveDir = panel->loopAutoSaveDirEdit->text().trimmed();
+    }
+    if (panel->loopModeCombo != nullptr) {
+        s.loopSlam = panel->loopModeCombo->currentIndex() == 1;
+    }
+    if (panel->loopVideoPathEdit != nullptr) {
+        s.loopVideoPath = panel->loopVideoPathEdit->text().trimmed();
+    }
+    if (panel->loopVideoFpsSpin != nullptr) {
+        s.loopVideoFps = panel->loopVideoFpsSpin->value();
+    }
+    if (panel->loopSlamFpsSpin != nullptr) {
+        s.loopSlamFps = panel->loopSlamFpsSpin->value();
+    }
+    if (panel->loopSlamMaxKeyframesSpin != nullptr) {
+        s.loopSlamMaxKeyframes = panel->loopSlamMaxKeyframesSpin->value();
+    }
+    if (panel->loopSlamTokenBudgetSpin != nullptr) {
+        s.loopSlamTokenBudget = panel->loopSlamTokenBudgetSpin->value();
+    }
+    if (panel->loopSlamKeyframeHzSpin != nullptr) {
+        s.loopSlamKeyframeHz = panel->loopSlamKeyframeHzSpin->value();
+    }
+    if (panel->loopSlamMinKeyframeHzSpin != nullptr) {
+        s.loopSlamMinKeyframeHz = panel->loopSlamMinKeyframeHzSpin->value();
+    }
     s.anchorToReferenceFrame = m_referenceFrameCheck != nullptr &&
                                m_referenceFrameCheck->isEnabled() &&
                                m_referenceFrameCheck->isChecked();
@@ -1573,6 +2197,28 @@ bool MultiViewReconDialog::loadTestDataScene(Dataset kind) {
                       .arg(added)
                       .arg(ecvTestDataRepository::getDatasetInfo(kind)
                                    .displayName));
+    const QDir sceneRoot(root);
+    const int gtDepthCount =
+            QDir(sceneRoot.filePath(QStringLiteral("depth")))
+                    .entryList(QStringList() << QStringLiteral("*.exr"),
+                               QDir::Files)
+                    .size();
+    if (QFileInfo(sceneRoot.filePath(QStringLiteral("scene_meta.json")))
+                .isFile() &&
+        gtDepthCount > 0) {
+        appendLog(tr("[MultiViewRecon] Test scene GT: scene_meta.json + %1 "
+                     "depth map(s)%2 (benchmark GT frame available).")
+                          .arg(gtDepthCount)
+                          .arg(QDir(sceneRoot.filePath(
+                                            QStringLiteral("covisibility/v0")))
+                                               .exists()
+                                       ? tr(" + covisibility")
+                                       : QString()));
+    } else {
+        appendLog(
+                tr("[MultiViewRecon] Test scene has no benchmark GT files; "
+                   "results stay in the model's camera frame."));
+    }
     // The filled views ARE the input: on the pi4 page switch Input type to
     // Images so Run consumes the shared list instead of demanding a video
     // file (Video mode ignores the list entirely).
@@ -1709,6 +2355,296 @@ void MultiViewReconDialog::applyDbTreeSelection(const QStringList& imageNames) {
     updatePreview();
 }
 
+void MultiViewReconDialog::rpcRunLoopMap(const QVariant& config) {
+    QVariantMap map;
+    if (qtCompatVariantIsMap(config)) {
+        map = config.toMap();
+    } else if (qtCompatVariantIsString(config)) {
+        const QJsonDocument doc =
+                QJsonDocument::fromJson(config.toString().toUtf8());
+        if (!doc.isObject()) {
+            CVLog::Warning(QStringLiteral(
+                    "[MultiViewRecon][RPC] rpcRunLoopMap: config string is not "
+                    "a JSON object"));
+            return;
+        }
+        map = doc.object().toVariantMap();
+    }
+    if (m_taskRunning || m_downloadInProgress || m_testDataBusy) {
+        CVLog::Warning(QStringLiteral(
+                "[MultiViewRecon][RPC] rpcRunLoopMap: dialog is busy"));
+        return;
+    }
+    const QString variant =
+            map.value(QStringLiteral("variant"), QStringLiteral("loopmap"))
+                    .toString();
+    MultiViewReconPanel* panel = panelForVariant(variant);
+    if (panel == nullptr) {
+        CVLog::Warning(
+                QStringLiteral("[MultiViewRecon][RPC] rpcRunLoopMap: no page "
+                               "for variant '%1'")
+                        .arg(variant));
+        return;
+    }
+    int row = -1;
+    for (int i = 0; i < m_modelList->count(); ++i) {
+        if (m_modelList->item(i)->text() == panel->variant) {
+            row = i;
+            break;
+        }
+    }
+    if (row < 0) {
+        CVLog::Warning(QStringLiteral(
+                "[MultiViewRecon][RPC] rpcRunLoopMap: variant page not "
+                "listed"));
+        return;
+    }
+    m_modelList->setCurrentRow(row);
+
+    const QString model =
+            map.value(QStringLiteral("model")).toString().trimmed();
+    if (!model.isEmpty()) {
+        const int catalogIndex = panel->modelCombo->findData(model);
+        if (catalogIndex >= 0) {
+            panel->modelCombo->setCurrentIndex(catalogIndex);
+        } else {
+            panel->customModelPath->setText(model);
+            panel->modelCombo->setCurrentIndex(panel->modelCombo->count() - 1);
+        }
+    }
+    if (map.contains(QStringLiteral("device"))) {
+        ecvAICoreUi::restoreDeviceCombo(
+                m_deviceCombo, map.value(QStringLiteral("device")).toString());
+    }
+    if (map.contains(QStringLiteral("threads"))) {
+        m_threads->setValue(map.value(QStringLiteral("threads")).toInt());
+    }
+    if (map.contains(QStringLiteral("anchorToReferenceFrame"))) {
+        m_referenceFrameCheck->setChecked(
+                map.value(QStringLiteral("anchorToReferenceFrame")).toBool());
+    }
+    if (map.contains(QStringLiteral("images"))) {
+        m_imageList->clear();
+        const QVariant imagesValue = map.value(QStringLiteral("images"));
+        if (qtCompatVariantIsList(imagesValue)) {
+            for (const QVariant& item : imagesValue.toList()) {
+                const QString image = item.toString().trimmed();
+                if (!image.isEmpty()) m_imageList->addItem(image);
+            }
+        } else {
+            const QString image = imagesValue.toString().trimmed();
+            if (!image.isEmpty()) m_imageList->addItem(image);
+        }
+        updatePreview();
+    }
+    if (map.contains(QStringLiteral("addPointCloud"))) {
+        panel->addPointCloudCheck->setChecked(
+                map.value(QStringLiteral("addPointCloud")).toBool());
+    }
+    if (map.contains(QStringLiteral("addDepth"))) {
+        panel->addDepthCheck->setChecked(
+                map.value(QStringLiteral("addDepth")).toBool());
+    }
+    if (map.contains(QStringLiteral("addPerView"))) {
+        panel->addPerViewCheck->setChecked(
+                map.value(QStringLiteral("addPerView")).toBool());
+    }
+    if (map.contains(QStringLiteral("responsive"))) {
+        panel->responsiveCheck->setChecked(
+                map.value(QStringLiteral("responsive")).toBool());
+    }
+    if (panel->loopModeCombo != nullptr) {
+        const QString mode = map.value(QStringLiteral("mode"))
+                                     .toString()
+                                     .trimmed()
+                                     .toLower();
+        const bool slam = map.contains(QStringLiteral("slam"))
+                                  ? map.value(QStringLiteral("slam")).toBool()
+                                  : (mode == QStringLiteral("slam") ||
+                                     mode.contains(QStringLiteral("keyframe")));
+        panel->loopModeCombo->setCurrentIndex(slam ? 1 : 0);
+    }
+    auto setSpin = [&map](QSpinBox* spin, const char* key) {
+        if (spin != nullptr && map.contains(QLatin1String(key))) {
+            spin->setValue(map.value(QLatin1String(key)).toInt());
+        }
+    };
+    auto setDouble = [&map](QDoubleSpinBox* spin, const char* key) {
+        if (spin != nullptr && map.contains(QLatin1String(key))) {
+            spin->setValue(map.value(QLatin1String(key)).toDouble());
+        }
+    };
+    auto setCombo = [&map](QComboBox* combo, const char* key) {
+        if (combo != nullptr && map.contains(QLatin1String(key))) {
+            const int index =
+                    combo->findData(map.value(QLatin1String(key)).toString());
+            if (index >= 0) combo->setCurrentIndex(index);
+        }
+    };
+    setSpin(panel->loopMaxStepsSpin, "maxSteps");
+    setDouble(panel->loopCutoffSpin, "cutoff");
+    setSpin(panel->loopPatienceSpin, "patience");
+    if (panel->loopDecodeAllCheck != nullptr) {
+        const bool decodeAll =
+                map.value(QStringLiteral("decodeAll"), false).toBool();
+        panel->loopDecodeAllCheck->setChecked(decodeAll);
+        if (!decodeAll && panel->loopDecodeStepsEdit != nullptr &&
+            map.contains(QStringLiteral("decodeSteps"))) {
+            const QVariant steps = map.value(QStringLiteral("decodeSteps"));
+            QString text;
+            if (qtCompatVariantIsList(steps)) {
+                QStringList parts;
+                for (const QVariant& value : steps.toList()) {
+                    parts << QString::number(value.toInt());
+                }
+                text = parts.join(QLatin1Char(','));
+            } else {
+                text = steps.toString();
+            }
+            panel->loopDecodeStepsEdit->setText(text);
+        }
+    }
+    if (panel->loopF32AccuracyCheck != nullptr &&
+        map.contains(QStringLiteral("f32Accuracy"))) {
+        panel->loopF32AccuracyCheck->setChecked(
+                map.value(QStringLiteral("f32Accuracy")).toBool());
+    }
+    setCombo(panel->loopAccelerateCombo, "accelerate");
+    setCombo(panel->loopAccelerateBackendCombo, "accelerateBackend");
+    setCombo(panel->loopMemoryModeCombo, "memoryPreset");
+    if (panel->loopQuantizeCombo != nullptr &&
+        map.contains(QStringLiteral("quantizeWeights"))) {
+        const int index = panel->loopQuantizeCombo->findData(
+                map.value(QStringLiteral("quantizeWeights")).toInt());
+        if (index >= 0) panel->loopQuantizeCombo->setCurrentIndex(index);
+    }
+    setSpin(panel->loopChunkTokensSpin, "chunkTokens");
+    setSpin(panel->loopNumGpusSpin, "numGpus");
+    if (panel->loopAutoSaveCheck != nullptr &&
+        (map.contains(QStringLiteral("autoSave")) ||
+         map.contains(QStringLiteral("autoSaveDir")))) {
+        const bool enabled =
+                map.contains(QStringLiteral("autoSave"))
+                        ? map.value(QStringLiteral("autoSave")).toBool()
+                        : panel->loopAutoSaveCheck->isChecked();
+        const QString dir =
+                map.contains(QStringLiteral("autoSaveDir"))
+                        ? map.value(QStringLiteral("autoSaveDir"))
+                                  .toString()
+                                  .trimmed()
+                        : (panel->loopAutoSaveDirEdit != nullptr
+                                   ? panel->loopAutoSaveDirEdit->text()
+                                             .trimmed()
+                                   : QString());
+        setLoopAutoSaveConfig(enabled, dir);
+    }
+    if (panel->loopRetainedOutputsCombo != nullptr &&
+        map.contains(QStringLiteral("retainedOutputs"))) {
+        const int index = panel->loopRetainedOutputsCombo->findData(
+                map.value(QStringLiteral("retainedOutputs")).toInt());
+        if (index >= 0) panel->loopRetainedOutputsCombo->setCurrentIndex(index);
+    }
+    if (panel->loopVideoPathEdit != nullptr &&
+        (map.contains(QStringLiteral("video")) ||
+         map.contains(QStringLiteral("images")))) {
+        panel->loopVideoPathEdit->setText(
+                map.value(QStringLiteral("video")).toString().trimmed());
+    }
+    setDouble(panel->loopVideoFpsSpin, "videoFps");
+    setDouble(panel->loopSlamFpsSpin, "slamFps");
+    setSpin(panel->loopSlamMaxKeyframesSpin, "maxKeyframes");
+    setSpin(panel->loopSlamTokenBudgetSpin, "tokenBudget");
+    setDouble(panel->loopSlamKeyframeHzSpin, "keyframeHz");
+    setDouble(panel->loopSlamMinKeyframeHzSpin, "minKeyframeHz");
+
+    CVLog::Print(
+            QStringLiteral("[MultiViewRecon][RPC] rpcRunLoopMap: variant=%1 "
+                           "images=%2 video=%3 mode=%4 decodeAll=%5 "
+                           "maxSteps=%6")
+                    .arg(panel->variant)
+                    .arg(m_imageList->count())
+                    .arg(panel->loopVideoPathEdit
+                                 ? panel->loopVideoPathEdit->text()
+                                 : QString())
+                    .arg(panel->loopModeCombo
+                                 ? panel->loopModeCombo->currentText()
+                                 : QString())
+                    .arg(panel->loopDecodeAllCheck &&
+                         panel->loopDecodeAllCheck->isChecked())
+                    .arg(panel->loopMaxStepsSpin
+                                 ? panel->loopMaxStepsSpin->value()
+                                 : 0));
+    if (m_runBtn == nullptr || !m_runBtn->isEnabled()) {
+        CVLog::Warning(QStringLiteral(
+                "[MultiViewRecon][RPC] rpcRunLoopMap: Run button is "
+                "disabled"));
+        return;
+    }
+    m_runBtn->click();
+}
+
+void MultiViewReconDialog::rpcReportState() {
+    QJsonObject state;
+    state.insert(QStringLiteral("running"), m_taskRunning);
+    state.insert(QStringLiteral("downloadInProgress"), m_downloadInProgress);
+    state.insert(QStringLiteral("testDataBusy"), m_testDataBusy);
+    state.insert(QStringLiteral("lastError"), m_lastTaskError);
+    state.insert(QStringLiteral("progress"), m_progress->value());
+    state.insert(QStringLiteral("progressMin"), m_progress->minimum());
+    state.insert(QStringLiteral("progressMax"), m_progress->maximum());
+    state.insert(QStringLiteral("imageCount"), m_imageList->count());
+    state.insert(QStringLiteral("status"), m_taskStatusLabel->text());
+    MultiViewReconPanel* panel = currentPanel();
+    if (panel != nullptr) {
+        state.insert(QStringLiteral("variant"), panel->variant);
+        if (panel->modelCombo != nullptr) {
+            state.insert(QStringLiteral("model"),
+                         panel->modelCombo->currentData().toString());
+            state.insert(QStringLiteral("customModel"),
+                         panel->customModelPath->text());
+        }
+        if (panel->loopModeCombo != nullptr) {
+            state.insert(QStringLiteral("mode"),
+                         panel->loopModeCombo->currentText());
+        }
+        if (panel->loopDecodeAllCheck != nullptr) {
+            state.insert(QStringLiteral("decodeAll"),
+                         panel->loopDecodeAllCheck->isChecked());
+        }
+        if (panel->loopVideoPathEdit != nullptr) {
+            state.insert(QStringLiteral("video"),
+                         panel->loopVideoPathEdit->text());
+        }
+        if (panel->loopMaxStepsSpin != nullptr) {
+            state.insert(QStringLiteral("maxSteps"),
+                         panel->loopMaxStepsSpin->value());
+        }
+        if (panel->loopCutoffSpin != nullptr) {
+            state.insert(QStringLiteral("cutoff"),
+                         panel->loopCutoffSpin->value());
+        }
+        if (panel->loopSlamFpsSpin != nullptr) {
+            state.insert(QStringLiteral("slamFps"),
+                         panel->loopSlamFpsSpin->value());
+        }
+        if (panel->loopNumGpusSpin != nullptr) {
+            state.insert(QStringLiteral("numGpus"),
+                         panel->loopNumGpusSpin->value());
+        }
+        if (panel->loopAutoSaveCheck != nullptr) {
+            state.insert(QStringLiteral("autoSave"),
+                         panel->loopAutoSaveCheck->isChecked());
+        }
+        if (panel->loopAutoSaveDirEdit != nullptr) {
+            state.insert(QStringLiteral("autoSaveDir"),
+                         panel->loopAutoSaveDirEdit->text().trimmed());
+        }
+    }
+    CVLog::Print(QStringLiteral("[MultiViewRecon][RPC] state: %1")
+                         .arg(QString::fromUtf8(QJsonDocument(state).toJson(
+                                 QJsonDocument::Compact))));
+}
+
 void MultiViewReconDialog::loadSettings() {
     QSettings settings;
     settings.beginGroup(QStringLiteral("qMultiViewRecon"));
@@ -1744,8 +2680,129 @@ void MultiViewReconDialog::loadSettings() {
             break;
         }
     }
-    // pi4 page habits (the video itself belongs to one input, like the
-    // reference-camera file, and is deliberately not restored).
+    // pi4 page habits (the pi4 video itself belongs to one input, like the
+    // reference-camera file, and is deliberately not restored; the LoopMap
+    // video path is persisted with the other LoopMap settings).
+    if (auto* loop = panelForVariant(QStringLiteral("loopmap"))) {
+        // Version 2 moved the LoopMap max-steps default from 32 to the
+        // upstream demo default 8. A saved legacy default (32, written before
+        // this version marker existed) migrates once; explicitly saved
+        // values in version >= 2 are preserved.
+        const int loopSettingsVersion =
+                settings.value(QStringLiteral("loopmap/settingsVersion"), 1)
+                        .toInt();
+        int maxSteps =
+                settings.value(QStringLiteral("loopmap/maxSteps"), 8).toInt();
+        if (loopSettingsVersion < 2 && maxSteps == 32) maxSteps = 8;
+        loop->loopMaxStepsSpin->setValue(maxSteps);
+        loop->loopCutoffSpin->setValue(
+                settings.value(QStringLiteral("loopmap/cutoff"), 0.2)
+                        .toDouble());
+        loop->loopPatienceSpin->setValue(
+                settings.value(QStringLiteral("loopmap/patience"), 1).toInt());
+        loop->loopDecodeStepsEdit->setText(
+                settings.value(QStringLiteral("loopmap/decodeSteps"), QString())
+                        .toString());
+        loop->loopF32AccuracyCheck->setChecked(
+                settings.value(QStringLiteral("loopmap/f32Accuracy"), true)
+                        .toBool());
+        const QString accel =
+                settings.value(QStringLiteral("loopmap/accelerate"),
+                               QStringLiteral("auto"))
+                        .toString();
+        const int accelIdx = loop->loopAccelerateCombo->findData(accel);
+        loop->loopAccelerateCombo->setCurrentIndex(accelIdx >= 0 ? accelIdx
+                                                                 : 0);
+        const QString accelBackend =
+                settings.value(QStringLiteral("loopmap/accelerateBackend"),
+                               QStringLiteral("auto"))
+                        .toString();
+        const int accelBackendIdx =
+                loop->loopAccelerateBackendCombo->findData(accelBackend);
+        loop->loopAccelerateBackendCombo->setCurrentIndex(
+                accelBackendIdx >= 0 ? accelBackendIdx : 0);
+        QString memoryPreset;
+        if (settings.contains(QStringLiteral("loopmap/memoryPreset"))) {
+            memoryPreset =
+                    settings.value(QStringLiteral("loopmap/memoryPreset"))
+                            .toString();
+        } else if (settings.contains(QStringLiteral("loopmap/memoryMode"))) {
+            // Migrate the pre-unified-schedule int key (0/1/2).
+            const int legacy =
+                    settings.value(QStringLiteral("loopmap/memoryMode"))
+                            .toInt();
+            memoryPreset = legacy == 2   ? QStringLiteral("offload")
+                           : legacy == 1 ? QStringLiteral("on")
+                                         : QStringLiteral("off");
+        } else {
+            memoryPreset = QStringLiteral("auto");
+        }
+        const int modeIdx = loop->loopMemoryModeCombo->findData(memoryPreset);
+        loop->loopMemoryModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
+        const int quantIdx = loop->loopQuantizeCombo->findData(
+                settings.value(QStringLiteral("loopmap/quantizeWeights"), -1)
+                        .toInt());
+        loop->loopQuantizeCombo->setCurrentIndex(quantIdx >= 0 ? quantIdx : 0);
+        loop->loopChunkTokensSpin->setValue(
+                settings.value(QStringLiteral("loopmap/chunkTokens"), 0)
+                        .toInt());
+        loop->loopNumGpusSpin->setValue(
+                settings.value(QStringLiteral("loopmap/numGpus"), 1).toInt());
+        setLoopAutoSaveConfig(
+                settings.value(QStringLiteral("loopmap/autoSave"), false)
+                        .toBool(),
+                settings.value(QStringLiteral("loopmap/autoSaveDir"), QString())
+                        .toString());
+        const int retained = loop->loopRetainedOutputsCombo->findData(
+                settings.value(QStringLiteral("loopmap/retainedOutputs"), -1)
+                        .toInt());
+        loop->loopRetainedOutputsCombo->setCurrentIndex(retained >= 0 ? retained
+                                                                      : 0);
+        const bool chunked =
+                loop->loopMemoryModeCombo->currentData().toString() !=
+                QStringLiteral("off");
+        loop->loopChunkTokensSpin->setEnabled(chunked);
+        loop->loopRetainedOutputsCombo->setEnabled(chunked);
+        loop->loopDecodeAllCheck->setChecked(
+                settings.value(QStringLiteral("loopmap/decodeAll"), false)
+                        .toBool());
+        loop->loopDecodeStepsEdit->setEnabled(
+                !loop->loopDecodeAllCheck->isChecked());
+        loop->loopModeCombo->setCurrentIndex(
+                settings.value(QStringLiteral("loopmap/mode"), 0).toInt() == 1
+                        ? 1
+                        : 0);
+        loop->loopVideoPathEdit->setText(
+                settings.value(QStringLiteral("loopmap/video"), QString())
+                        .toString());
+        loop->loopVideoFpsSpin->setValue(
+                settings.value(QStringLiteral("loopmap/videoFps"), 1.0)
+                        .toDouble());
+        loop->loopSlamFpsSpin->setValue(
+                settings.value(QStringLiteral("loopmap/slamFps"), 20.0)
+                        .toDouble());
+        loop->loopSlamMaxKeyframesSpin->setValue(
+                settings.value(QStringLiteral("loopmap/slamMaxKeyframes"), 200)
+                        .toInt());
+        loop->loopSlamTokenBudgetSpin->setValue(
+                settings.value(QStringLiteral("loopmap/slamTokenBudget"),
+                               1147968)
+                        .toInt());
+        loop->loopSlamKeyframeHzSpin->setValue(
+                settings.value(QStringLiteral("loopmap/slamKeyframeHz"), 0.0)
+                        .toDouble());
+        loop->loopSlamMinKeyframeHzSpin->setValue(
+                settings.value(QStringLiteral("loopmap/slamMinKeyframeHz"), 0.0)
+                        .toDouble());
+        if (loop->loopSlamGroup != nullptr) {
+            loop->loopSlamGroup->setVisible(
+                    loop->loopModeCombo->currentIndex() == 1);
+        }
+        if (loop->loopVideoFpsSpin != nullptr) {
+            loop->loopVideoFpsSpin->setEnabled(
+                    loop->loopModeCombo->currentIndex() == 0);
+        }
+    }
     if (auto* pi4 = pi4Panel()) {
         pi4->inputTypeCombo->setCurrentIndex(
                 settings.value(QStringLiteral("pi4/inputType"), 0).toInt());
@@ -1780,6 +2837,61 @@ void MultiViewReconDialog::saveSettings() const {
     if (m_modelList->currentItem() != nullptr) {
         settings.setValue(QStringLiteral("variant"),
                           m_modelList->currentItem()->text());
+    }
+    if (auto* loop = panelForVariant(QStringLiteral("loopmap"))) {
+        settings.setValue(QStringLiteral("loopmap/settingsVersion"), 2);
+        settings.setValue(QStringLiteral("loopmap/maxSteps"),
+                          loop->loopMaxStepsSpin->value());
+        settings.setValue(QStringLiteral("loopmap/cutoff"),
+                          loop->loopCutoffSpin->value());
+        settings.setValue(QStringLiteral("loopmap/patience"),
+                          loop->loopPatienceSpin->value());
+        settings.setValue(QStringLiteral("loopmap/decodeSteps"),
+                          loop->loopDecodeStepsEdit->text());
+        settings.setValue(QStringLiteral("loopmap/f32Accuracy"),
+                          loop->loopF32AccuracyCheck->isChecked());
+        settings.setValue(QStringLiteral("loopmap/accelerate"),
+                          loop->loopAccelerateCombo->currentData().toString());
+        settings.setValue(
+                QStringLiteral("loopmap/accelerateBackend"),
+                loop->loopAccelerateBackendCombo->currentData().toString());
+        settings.setValue(QStringLiteral("loopmap/memoryPreset"),
+                          loop->loopMemoryModeCombo->currentData().toString());
+        settings.setValue(QStringLiteral("loopmap/quantizeWeights"),
+                          loop->loopQuantizeCombo->currentData().toInt());
+        settings.setValue(QStringLiteral("loopmap/chunkTokens"),
+                          loop->loopChunkTokensSpin->value());
+        settings.setValue(QStringLiteral("loopmap/numGpus"),
+                          loop->loopNumGpusSpin->value());
+        if (loop->loopAutoSaveCheck != nullptr) {
+            settings.setValue(QStringLiteral("loopmap/autoSave"),
+                              loop->loopAutoSaveCheck->isChecked());
+        }
+        if (loop->loopAutoSaveDirEdit != nullptr) {
+            settings.setValue(QStringLiteral("loopmap/autoSaveDir"),
+                              loop->loopAutoSaveDirEdit->text().trimmed());
+        }
+        settings.setValue(
+                QStringLiteral("loopmap/retainedOutputs"),
+                loop->loopRetainedOutputsCombo->currentData().toInt());
+        settings.setValue(QStringLiteral("loopmap/decodeAll"),
+                          loop->loopDecodeAllCheck->isChecked());
+        settings.setValue(QStringLiteral("loopmap/mode"),
+                          loop->loopModeCombo->currentIndex());
+        settings.setValue(QStringLiteral("loopmap/video"),
+                          loop->loopVideoPathEdit->text().trimmed());
+        settings.setValue(QStringLiteral("loopmap/videoFps"),
+                          loop->loopVideoFpsSpin->value());
+        settings.setValue(QStringLiteral("loopmap/slamFps"),
+                          loop->loopSlamFpsSpin->value());
+        settings.setValue(QStringLiteral("loopmap/slamMaxKeyframes"),
+                          loop->loopSlamMaxKeyframesSpin->value());
+        settings.setValue(QStringLiteral("loopmap/slamTokenBudget"),
+                          loop->loopSlamTokenBudgetSpin->value());
+        settings.setValue(QStringLiteral("loopmap/slamKeyframeHz"),
+                          loop->loopSlamKeyframeHzSpin->value());
+        settings.setValue(QStringLiteral("loopmap/slamMinKeyframeHz"),
+                          loop->loopSlamMinKeyframeHzSpin->value());
     }
     if (auto* pi4 = pi4Panel()) {
         settings.setValue(QStringLiteral("pi4/inputType"),
