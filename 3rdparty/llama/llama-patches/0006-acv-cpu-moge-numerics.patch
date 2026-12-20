@@ -249,13 +249,17 @@ diff --git a/src/ggml-cpu/vec.h b/src/ggml-cpu/vec.h
 index db9a38c..e94ec2b 100644
 --- a/src/ggml-cpu/vec.h
 +++ b/src/ggml-cpu/vec.h
-@@ -1280,6 +1280,44 @@ inline static __m256 ggml_v_silu(__m256 x) {
-     return _mm256_div_ps(x, one_plus_exp_neg_x);
- }
+@@ -1428,6 +1428,71 @@ inline static vfloat32m2_t ggml_v_silu_m2(vfloat32m2_t x, int vl) {
+ 
+ #endif // __ARM_NEON / __AVX2__ / __SSE2__ / __VXE__ / __riscv_v_intrinsic
  
 +// erf(x) in single precision vector (upstream MultiViewRecon AVX2 GELU_ERF):
 +// erf(x)/x fitted on [0,4] by a degree-18 Chebyshev series in z = x^2,
-+// evaluated in DOUBLE (__m256d, 4-wide x2).
++// evaluated in DOUBLE (__m256d, 4-wide x2). Defined outside the vec.h
++// AVX512/AVX2/SSE2 architecture chain because AVX512 builds also define
++// __AVX2__/__FMA__ while taking the earlier AVX512 branch, which would
++// otherwise leave ggml_v_erff undeclared for the MoGe GELU_ERF call.
++#if defined(__AVX2__) && defined(__FMA__)
 +inline static __m256d ggml_v_erf_poly_d(__m256d z) {
 +    static const double c[19] = {
 +         1.12837916696481733e+00, -3.76126382833230688e-01,  1.12837867804107816e-01,
@@ -290,14 +294,8 @@ index db9a38c..e94ec2b 100644
 +    const __m256 r = _mm256_insertf128_ps(_mm256_castps128_ps256(flo), fhi, 1);
 +    return _mm256_or_ps(r, sign);
 +}
++#endif
 +
- #elif defined(__SSE2__) // __AVX2__ / __ARM_NEON
- 
- #if defined(__FMA__)
-@@ -1428,6 +1466,28 @@ inline static vfloat32m2_t ggml_v_silu_m2(vfloat32m2_t x, int vl) {
- 
- #endif // __ARM_NEON / __AVX2__ / __SSE2__ / __VXE__ / __riscv_v_intrinsic
- 
 +// MoGe owner-scoped AVX2 GELU_ERF (upstream MultiViewRecon MAPGGML_AVX2_GELU_ERF):
 +// same polynomial and lane order as the upstream reference; selected by the
 +// MoGe graph's node name so every other CPU model keeps the scalar loop.
