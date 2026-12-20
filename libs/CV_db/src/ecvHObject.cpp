@@ -112,7 +112,23 @@ ENTITY_TYPE convertClassToEntityType(CV_CLASS_ENUM type) {
 #include <QElapsedTimer>
 #include <QIcon>
 
+#include <atomic>
+
+//! Cached relative recursive display bounding-box (see
+//! ccHObject::getDisplayBB_recursive).
+struct ccHObject::DisplayBBRecursiveCache {
+    const ccHObject* owner = nullptr;
+    unsigned long long revision = 0;
+    const ecvGenericGLDisplay* display = nullptr;
+    ccBBox box;
+};
+
 namespace {
+
+//! Revision of everything that can change a recursive display bounding-box.
+//! The cache itself is not synchronized: the DB tree is accessed from the
+//! GUI/main thread (worker deserialization only touches detached trees).
+std::atomic<unsigned long long> s_displayBBoxRevision{1};
 
 /// Prefer the draw context display, otherwise the object's view, otherwise
 /// ecvViewManager::getEffectiveView().
@@ -217,6 +233,8 @@ ccHObject::~ccHObject() {
 }
 
 void ccHObject::notifyGeometryUpdate() {
+    notifyDisplayBBoxChanged();
+
     // During application shutdown (ViewManager shutting down) views and the DB
     // are being or have been destroyed. Late destructors (undo-stack teardown
     // of Remove/undone-Add commands holding DB entities) still reach this
@@ -653,6 +671,8 @@ void ccHObject::onDeletionOf(const ccHObject* obj) {
     if (pos >= 0) {
         // we can't swap children as we want to keep the order!
         m_children.erase(m_children.begin() + pos);
+        // A folder's recursive display bounding-box may include this child.
+        notifyDisplayBBoxChanged();
     }
 }
 
@@ -714,6 +734,7 @@ bool ccHObject::addChild(ccHObject* child,
         }
     }
 
+    notifyDisplayBBoxChanged();
     return true;
 }
 
@@ -799,6 +820,7 @@ void ccHObject::transferChild(ccHObject* child, ccHObject& newParent) {
 
 void ccHObject::transferChildren(ccHObject& newParent,
                                  bool forceFatherDependent /*=false*/) {
+    if (m_children.empty()) return;
     for (auto child : m_children) {
         // remove link from old parent
         int childDependencyFlags = child->getDependencyFlagsWith(this);
@@ -818,6 +840,7 @@ void ccHObject::transferChildren(ccHObject& newParent,
                child->getParent() == nullptr);
     }
     m_children.clear();
+    notifyDisplayBBoxChanged();
 }
 
 void ccHObject::swapChildren(unsigned firstChildIndex,
@@ -957,8 +980,8 @@ void ccHObject::setLineWidthRecursive(PointCoordinateType with) {
     }
 }
 
-ccBBox ccHObject::getDisplayBB_recursive(bool relative,
-                                         const ecvGenericGLDisplay* display) {
+ccBBox ccHObject::computeDisplayBB_recursive(
+        const ecvGenericGLDisplay* display) {
     ccBBox box;
     // Only include this node's own BB if it belongs to the requested display
     // (or no display filter is set, or entity is unbound to any display).
@@ -973,6 +996,44 @@ ccBBox ccHObject::getDisplayBB_recursive(bool relative,
                 childBox = childBox * child->getGLTransformation();
             }
             box += childBox;
+        }
+    }
+    return box;
+}
+
+unsigned long long ccHObject::displayBBoxRevision() {
+    return s_displayBBoxRevision.load(std::memory_order_relaxed);
+}
+
+void ccHObject::notifyDisplayBBoxChanged() {
+    s_displayBBoxRevision.fetch_add(1, std::memory_order_relaxed);
+}
+
+ccBBox ccHObject::getDisplayBB_recursive(bool relative,
+                                         const ecvGenericGLDisplay* display) {
+    // The relative recursive bound is cached per (display, revision): a
+    // selected folder pays O(1) per redraw and is only recomputed when
+    // something that can move its children's boxes changed.
+    ccBBox box;
+    if (m_displayBBRecursiveCache &&
+        m_displayBBRecursiveCache->owner == this &&
+        m_displayBBRecursiveCache->revision == displayBBoxRevision() &&
+        m_displayBBRecursiveCache->display == display) {
+        box = m_displayBBRecursiveCache->box;
+    } else {
+        box = computeDisplayBB_recursive(display);
+        // Lazy bounding-box computations inside getOwnBB() (e.g.
+        // ccMesh::refreshBB) may bump the revision while we walk: the box we
+        // just computed already reflects that state, so store the latest.
+        const unsigned long long revision = displayBBoxRevision();
+        if (!m_children.empty()) {
+            if (!m_displayBBRecursiveCache) {
+                m_displayBBRecursiveCache.reset(new DisplayBBRecursiveCache);
+            }
+            m_displayBBRecursiveCache->owner = this;
+            m_displayBBRecursiveCache->revision = revision;
+            m_displayBBRecursiveCache->display = display;
+            m_displayBBRecursiveCache->box = box;
         }
     }
 
@@ -1151,6 +1212,7 @@ void ccHObject::detachChild(ccHObject* child) {
     if (pos >= 0) {
         // we can't swap children as we want to keep the order!
         m_children.erase(m_children.begin() + pos);
+        notifyDisplayBBoxChanged();
     }
 }
 
@@ -1189,6 +1251,7 @@ void ccHObject::drawBB(CC_DRAW_CONTEXT& context, const ecvColor::Rgb& col) {
 }
 
 void ccHObject::detachAllChildren() {
+    if (m_children.empty()) return;
     for (auto child : m_children) {
         // remove any dependency (bilateral)
         removeDependencyWith(child);
@@ -1199,6 +1262,7 @@ void ccHObject::detachAllChildren() {
         }
     }
     m_children.clear();
+    notifyDisplayBBoxChanged();
 }
 
 void ccHObject::removeChild(ccHObject* child) {
@@ -1220,6 +1284,7 @@ void ccHObject::removeChild(int pos) {
     //(DGM: do this BEFORE deleting the object (otherwise
     // the dependency mechanism can 'backfire' ;)
     m_children.erase(m_children.begin() + pos);
+    notifyDisplayBBoxChanged();
 
     // backup dependency flags
     int flags = getDependencyFlagsWith(child);
@@ -1242,6 +1307,7 @@ void ccHObject::removeChild(int pos) {
 }
 
 void ccHObject::removeAllChildren() {
+    if (m_children.empty()) return;
     while (!m_children.empty()) {
         ccHObject* child = m_children.back();
         m_children.pop_back();
@@ -1255,6 +1321,7 @@ void ccHObject::removeAllChildren() {
             }
         }
     }
+    notifyDisplayBBoxChanged();
 }
 
 bool ccHObject::isSerializable() const {
@@ -1992,13 +2059,11 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     SelfProbeScope tailProbe(g_pTail);
 
     // if the entity is currently selected, we draw its bounding-box
-    // HIERARCHY_OBJECT excluded: a folder has no own geometry, and its BB
-    // is a RECURSIVE bound over the whole subtree — recomputed on every
-    // redraw pass while selected (~284ms for a 286-camera folder), which
-    // made folder selection in the DBTree visibly stutter.
+    // (folders included: their recursive display bounding-box is cached and
+    // invalidated on bbox-relevant changes, so a selected folder costs O(1)
+    // per redraw instead of walking its whole subtree)
     if (m_selected && draw3D && drawInThisContext &&
-        !isA(CV_TYPES::HIERARCHY_OBJECT) && !MACRO_EntityPicking(context) &&
-        context.currentLODLevel == 0) {
+        !MACRO_EntityPicking(context) && context.currentLODLevel == 0) {
         // Check if BoundingBox should be shown
         const ecvGui::ParamStruct& params = ecvGui::Parameters();
         bool shouldShowBB = params.showBBOnSelected;

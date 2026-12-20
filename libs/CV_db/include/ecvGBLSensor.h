@@ -56,6 +56,7 @@ public:
     virtual void hideShowDrawings(CC_DRAW_CONTEXT& context) override;
 
     void setGraphicScale(PointCoordinateType scale) override {
+        if (getGraphicScale() == scale) return;
         ccSensor::setGraphicScale(scale);
         m_geometryDirty = true;
     }

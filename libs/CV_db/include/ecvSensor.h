@@ -65,6 +65,7 @@ public:
     //! Sets associated positions
     void setPositions(ccIndexedTransformationBuffer* positions) {
         m_posBuffer = positions;
+        ccHObject::notifyDisplayBBoxChanged();
     }
 
     //! Adds a new position (shortcut)
@@ -98,6 +99,7 @@ public:
      **/
     virtual void setRigidTransformation(const ccGLMatrix& mat) {
         m_rigidTransformation = mat;
+        ccHObject::notifyDisplayBBoxChanged();
     }
 
     //! Returns the rigid transformation between this sensor and its associated
@@ -119,10 +121,18 @@ public:
     double getActiveIndex() const { return m_activeIndex; }
 
     //! Sets currently active index (displayed position, etc.)
-    virtual void setActiveIndex(double index) { m_activeIndex = index; }
+    virtual void setActiveIndex(double index) {
+        if (m_activeIndex == index) return;
+        m_activeIndex = index;
+        ccHObject::notifyDisplayBBoxChanged();
+    }
 
     //! Sets the sensor graphic representation scale
-    virtual void setGraphicScale(PointCoordinateType scale) { m_scale = scale; }
+    virtual void setGraphicScale(PointCoordinateType scale) {
+        if (m_scale == scale) return;
+        m_scale = scale;
+        ccHObject::notifyDisplayBBoxChanged();
+    }
 
     //! Returns the sensor graphic representation scale
     PointCoordinateType getGraphicScale() const { return m_scale; }
