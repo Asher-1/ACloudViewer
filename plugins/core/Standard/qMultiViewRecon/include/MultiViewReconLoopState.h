@@ -515,4 +515,16 @@ inline bool needsOverwritePrompt(bool hasResult,
     return hasResult && !exported && !autoSavedToValidDirectory;
 }
 
+/** Same-model Run detection: only a re-run of the displayed model/checkpoint
+ *  uses the inline export prompt. Switching to another model or checkpoint
+ *  logs a reminder and starts immediately without forcing an export. */
+inline bool isSameModelRun(const QString& shownModelPath,
+                           const QString& shownArchitecture,
+                           const QString& settingsModelPath,
+                           const QString& settingsVariant) {
+    if (shownModelPath != settingsModelPath) return false;
+    return settingsVariant.isEmpty() || shownArchitecture.isEmpty() ||
+           settingsVariant == shownArchitecture;
+}
+
 }  // namespace MultiViewReconLoopState

@@ -205,7 +205,8 @@ MultiViewReconLoopStudio::MultiViewReconLoopStudio(ecvMainAppInterface* app,
     overwriteLayout->setContentsMargins(0, 0, 0, 0);
     m_overwriteLabel = new QLabel(
             tr("The current in-memory result has not been exported. "
-               "Continuing will replace it. Consider exporting first."),
+               "Continuing will replace it. Export first to keep it, or "
+               "continue without exporting."),
             m_overwriteBanner);
     m_overwriteLabel->setObjectName(QStringLiteral("loopStudioOverwriteText"));
     m_overwriteLabel->setWordWrap(true);
@@ -214,8 +215,8 @@ MultiViewReconLoopStudio::MultiViewReconLoopStudio(ecvMainAppInterface* app,
     m_overwriteExportButton = new QPushButton(tr("Export"), m_overwriteBanner);
     m_overwriteExportButton->setObjectName(
             QStringLiteral("loopStudioOverwriteExport"));
-    m_overwriteConfirmButton =
-            new QPushButton(tr("Continue overwrite"), m_overwriteBanner);
+    m_overwriteConfirmButton = new QPushButton(tr("Continue without exporting"),
+                                               m_overwriteBanner);
     m_overwriteConfirmButton->setObjectName(
             QStringLiteral("loopStudioOverwriteConfirm"));
     m_overwriteCancelButton = new QPushButton(tr("Cancel"), m_overwriteBanner);
@@ -1568,26 +1569,28 @@ void MultiViewReconLoopStudio::showOverwriteBanner(int reason, int morePasses) {
         m_overwriteLabel->setText(
                 reason == OverwriteContinue
                         ? tr("The current in-memory result has not been "
-                             "exported. Continuing will replace it. Consider "
-                             "exporting first.")
+                             "exported. Continuing will replace it. Export "
+                             "first to keep it, or continue without "
+                             "exporting.")
                         : tr("The current in-memory result has not been "
                              "exported. Running again will replace it. "
-                             "Consider exporting first."));
+                             "Export first to keep it, or run without "
+                             "exporting."));
     }
     if (m_overwriteConfirmButton != nullptr) {
-        m_overwriteConfirmButton->setText(reason == OverwriteContinue
-                                                  ? tr("Continue overwrite")
-                                                  : tr("Run overwrite"));
+        m_overwriteConfirmButton->setText(
+                reason == OverwriteContinue ? tr("Continue without exporting")
+                                            : tr("Run without exporting"));
     }
     if (m_overwriteBanner != nullptr) m_overwriteBanner->setVisible(true);
     emit logMessage(
             reason == OverwriteContinue
                     ? tr("[MultiViewRecon] Current LoopMap result is not "
-                         "exported; confirm Continue the loop, export "
-                         "first, or cancel.")
+                         "exported; confirm Continue the loop without "
+                         "exporting, export first, or cancel.")
                     : tr("[MultiViewRecon] Current LoopMap result is not "
-                         "exported; confirm the new run, export first, or "
-                         "cancel."));
+                         "exported; confirm the new run without exporting, "
+                         "export first, or cancel."));
 }
 
 void MultiViewReconLoopStudio::hideOverwriteBanner() {
@@ -1699,6 +1702,10 @@ void MultiViewReconLoopStudio::requestOverwritePromptForRun() {
         emit overwriteRunConfirmed();
         return;
     }
+    // The prompt lives in this dock: surface it so a Run started from the
+    // main dialog cannot leave the user staring at a hidden banner.
+    if (isHidden()) show();
+    raise();
     showOverwriteBanner(OverwriteRun, 0);
 }
 

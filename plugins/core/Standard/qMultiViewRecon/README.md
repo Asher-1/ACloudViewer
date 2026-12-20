@@ -348,9 +348,9 @@ compatibility path survives:
   resolves directly. The release tag was renamed server-side and GitHub does
   not redirect a renamed tag, so only the canonical download URLs serve the
   scenes.
-- **Stale DB entities**: results staged by the pre-rename plugin are no longer
-  recognized by stale-result cleanup; only `MultiViewRecon_*` /
-  `MultiViewReconDepth_*` names are.
+- **Stale DB entities**: previous runs are recognized by their
+  `MultiViewRecon_*` / `MultiViewReconDepth_*` names and kept in the DB tree
+  disabled (unchecked) when a new run starts; remove them manually to clear.
 
 An installation that still holds the old directories must move them (or
 re-download) once.
@@ -705,12 +705,18 @@ returns 6 (the GT evaluation API carries its own
     (reconstruction results synthesize the one-view-per-frame SLAM timeline
     so the same set exists) through `MultiViewReconLoopExport::exportRunFolder`
     using atomic `.tmp` -> rename replacement; failures are logged as Console
-    warnings, never modal dialogs. Before *Continue the loop* or a new Run
-    replaces a result that was neither exported nor covered by an enabled
+    warnings, never modal dialogs. Before *Continue the loop* or a same-model
+    Run replaces a result that was neither exported nor covered by an enabled
     auto-save with a valid folder, the Studio shows a non-blocking inline
     banner with *Export* (all available formats for the current pass into a
-    chosen folder), *Continue overwrite* and *Cancel*; the first run with no
-    in-memory result never prompts.
+    chosen folder), *Continue without exporting* / *Run without exporting*
+    and *Cancel*; the first run with no in-memory result never prompts.
+    Switching to a different model or checkpoint is never blocked: the new
+    run logs a Console reminder and starts immediately (the user can still
+    export first from the Studio if needed). Each run's result root folder is
+    named uniquely (`MultiViewRecon_<model>_<device>[_NN]`); starting a new
+    run keeps previous result groups in the DB tree but unchecks (disables)
+    them instead of deleting them, so the user removes old exports manually.
   - GUI automation drivers (RPC/test): `MultiViewReconDialog` exposes
     `Q_INVOKABLE rpcRunLoopMap(config)` (configures the LoopMap page through
     its real widgets and clicks Run; config is a QVariantMap/JSON object with
@@ -811,12 +817,12 @@ trail / confidence filters, camera stream) and exports the official bundle:
 
 ### Official Space playback (studio + render-window overlay)
 
-Staging keeps the merged static cloud as the visible reconstruction; the
-*Frames* / *Tracks* folders ship **unchecked** (same birth contract as the
-raster folders: the folder alone carries the disabled state, children stay
-enabled, ticking it reveals the subtree). Playback keeps painting the dock
-preview via visibility, so the 3D subtree renders only on the user's
-explicit tick. The studio mirrors the official viewer controls:
+Staging plays the official incremental per-frame build: the *Frames* /
+*Tracks* folders ship **checked** (birth contract: the folder alone owns the
+enabled state, children stay enabled), while the merged static cloud ships
+**unchecked** so it cannot occlude the per-frame accumulation. Playback keeps
+painting the dock preview via visibility, so the 3D subtree renders live. The
+studio mirrors the official viewer controls:
 
 - **Render budget slider** (raw point units, range adapts to the scene
   capacity and seeds min(2M, capacity), official seeded
@@ -875,10 +881,18 @@ explicit tick. The studio mirrors the official viewer controls:
   (`Cc2Vtk::PolylineToPolyData` emits 4-component unsigned char scalars;
   `ccPolyline` keeps its uniform color as the color-less fallback). The
   base palette color is no longer dimmed; **Full trajectories** renders
-  every vertex at the full 0.8 opacity.
+  every vertex at the full 0.8 opacity. Official defaults match
+  `viewer/index.html`: track count 256, trail duration 1.50 s, track
+  confidence 0.50, *Full trajectories* off.
 
 The head is a stage-chunked port of upstream `build_graph_t1` (one shared
-gallocr scratch, 8-frame chunks). Gate: `tests/check_pi4_tracking_upstream.py`
+gallocr scratch, 8-frame chunks). Current backend split: Metal uses 32-frame /
+384-patch chunks and keeps its dedicated stage arenas (its host-mapped main
+outputs stay live while tracking runs); CUDA/Vulkan/CPU use 8-frame / 64-patch
+chunks and reuse the main graph galloc arena for graph A, motion mask and the
+tracker stages whenever each plan fits the resident main buffer (otherwise
+they fall back to a separate `trk_alloc` with the same admission check). Gate:
+`tests/check_pi4_tracking_upstream.py`
 runs the real `MultiViewReconWorker` and the pinned `vggt-cli --tracking` on the
 same sampled frames and requires every common raw output inside the
 `frames-pi4-tracking` profile (kart.mp4, stride 2 → 8 frames 512², q8_0;
@@ -1715,7 +1729,10 @@ The island scope is correct in any case: `a_ph16` is set only while graph A is
 built, so the t0/t1/mmask tracking graphs keep their F32 streams, and every other
 tracking output of the sacre_coeur row is well inside its bound (`conf` within
 0.9995, `tracks` within 0.9993, `visibility` within 0.99996, `dynamic_mask`
-within 1.0, `scale` \|d\| 0.003).
+within 1.0, `scale` \|d\| 0.003). Current Metal-only exception: the tracker T0
+and DEC graph scopes also set `a_ph16` while `be.is_metal()` is true (RAII-scoped
+in `build_trk_stages`); CUDA/Vulkan/CPU leave `a_ph16` false for every tracking
+graph, so their F32 tracking streams are unchanged.
 
 One deliberate alignment came out of chasing this row: `is_island_weight` no
 longer stages `enc.projection.*`. The pinned reference stages **371** island

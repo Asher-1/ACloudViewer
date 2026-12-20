@@ -15,6 +15,7 @@
 #include <ecvPluginDbNaming.h>
 #include <ecvPointCloud.h>
 #include <ecvPolyline.h>
+#include <ecvRedrawScope.h>
 #include <ecvViewManager.h>
 
 #include <QDir>
@@ -134,6 +135,11 @@ ccPolyline* makeTrajectoryPolyline(const QString& name,
     polyline->setClosed(false);
     polyline->setWidth(kTrajectoryLineWidth);
     polyline->setColor(color);
+    // setColor alone keeps the default colorsShown()==false (the pointer
+    // constructor does not enable it), so the display pipeline would fall
+    // back to context.defaultPolylineColor (green) instead of the legend
+    // colors.
+    polyline->showColors(true);
     polyline->setMetaData(QStringLiteral("MultiViewRecon"), true);
     polyline->setMetaData(QStringLiteral("MultiViewRecon/TrajectoryKind"),
                           kind);
@@ -400,6 +406,27 @@ void qMultiViewRecon::onRunRequested(
     if (m_worker && m_worker->isRunning()) return;
     if (m_loopStudio != nullptr && m_loopStudio->hasPasses() &&
         m_loopStudio->needsOverwritePrompt()) {
+        const MultiViewReconResult* shown = m_loopStudio->result();
+        // A model switch must never be blocked on the export prompt: the
+        // user asked for another reconstruction model, so remind in the
+        // console and run it immediately instead of demanding an export.
+        const bool sameModel =
+                shown != nullptr &&
+                MultiViewReconLoopState::isSameModelRun(
+                        shown->modelPath, shown->architecture,
+                        settings.modelPath, settings.modelVariant);
+        if (!sameModel) {
+            m_hasPendingRunSettings = false;
+            m_dialog->appendLog(
+                    tr("[Warning] Current LoopMap result is not exported and "
+                       "will be replaced by the new run (%1). Export it from "
+                       "the LoopMap Studio first if you need it.")
+                            .arg(settings.modelVariant.isEmpty()
+                                         ? tr("new model")
+                                         : settings.modelVariant));
+            executeTask(settings);
+            return;
+        }
         m_pendingRunSettings = settings;
         m_hasPendingRunSettings = true;
         m_loopStudio->requestOverwritePromptForRun();
@@ -621,43 +648,35 @@ void qMultiViewRecon::executeTask(
     clearLoopCache();
     m_hasPendingRunSettings = false;
 
-    // Materialized-result cleanup (qLingbotMap lesson): remove the previous
-    // run's outputs before starting a new one, otherwise the old cloud /
-    // depth rasters alias the new run in the DB tree and read as
-    // "reconstruction out of sync". The scene studio holds pointers into
-    // that subtree: detach it first.
+    // Materialized-result lifecycle: keep every previous run in the DB tree
+    // but uncheck (disable) its top-level group instead of deleting it. Each
+    // export owns a unique root folder name, so users can compare runs and
+    // remove old ones manually from the DB tree. The scene / loop studios
+    // hold pointers into the previous subtree: detach them first.
     if (m_sceneStudio) m_sceneStudio->reset();
     if (m_loopStudio) m_loopStudio->reset();
     if (m_app != nullptr) {
         ccHObject* root = m_app->dbRootObject();
         if (root != nullptr) {
-            std::vector<ccHObject*> stale;
-            ccHObject::Container children;
-            root->filterChildren(children, true, CV_TYPES::POINT_CLOUD, false);
-            root->filterChildren(children, true, CV_TYPES::IMAGE, false);
-            root->filterChildren(children, true, CV_TYPES::HIERARCHY_OBJECT,
-                                 false);
-            for (ccHObject* child : children) {
+            int disabled = 0;
+            for (unsigned i = 0; i < root->getChildrenNumber(); ++i) {
+                ccHObject* child = root->getChild(i);
                 if (child == nullptr || !isStagedReconName(child->getName())) {
                     continue;
                 }
-                // Keep only TOP-LEVEL stale items: removeFromDB deletes the
-                // whole subtree (autoDelete=true), so a nested descendant
-                // collected here would be a dangling pointer by the time
-                // its turn came (SIGSEGV on the second run of a session
-                // that already holds MultiViewRecon results).
-                bool ancestorStale = false;
-                for (ccHObject* p = child->getParent();
-                     p != nullptr && p != root; p = p->getParent()) {
-                    if (isStagedReconName(p->getName())) {
-                        ancestorStale = true;
-                        break;
-                    }
+                if (child->isEnabled()) {
+                    child->setEnabled(false);
+                    ++disabled;
                 }
-                if (!ancestorStale) stale.push_back(child);
             }
-            for (ccHObject* child : stale) {
-                m_app->removeFromDB(child);  // DB tree ownership
+            if (disabled > 0) {
+                ecvRedrawScope scope(false, false);
+                if (m_dialog != nullptr) {
+                    m_dialog->appendLog(
+                            tr("[MultiViewRecon] Kept %1 previous result "
+                               "group(s) disabled in the DB tree.")
+                                    .arg(disabled));
+                }
             }
         }
     }
@@ -1202,11 +1221,14 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
         const QString modelTag = ecvPluginDbNaming::modelTagFromFilename(
                 result.modelPath.isEmpty() ? m_currentSettings.modelPath
                                            : result.modelPath);
-        // Grouped layout: one root folder per run holding the cloud, the
-        // depth folder, the confidence folder and the camera folder — flat
-        // 16-raster dumps made the DB tree unmanageable.
-        auto* rootGroup = new ccHObject(QStringLiteral("MultiViewRecon_%1_%2")
-                                                .arg(modelTag, deviceTag));
+        // Grouped layout: one uniquely named root folder per run holding the
+        // cloud, the depth folder, the confidence folder and the camera
+        // folder — flat 16-raster dumps made the DB tree unmanageable and a
+        // fixed name could not tell repeated exports apart.
+        const QString rootName = ecvPluginDbNaming::makeUnique(
+                QStringLiteral("MultiViewRecon_%1_%2").arg(modelTag, deviceTag),
+                m_app);
+        auto* rootGroup = new ccHObject(rootName);
         rootGroup->setMetaData(QStringLiteral("MultiViewRecon"), true);
         dbStage = QStringLiteral("depth/conf/cam folders");
         ccHObject* mergedCloud = nullptr;     // the DB selection target
@@ -1720,6 +1742,7 @@ void qMultiViewRecon::addResultToDb(const MultiViewReconResult& result) {
                         polyline->setClosed(false);
                         polyline->setWidth(kTrajectoryLineWidth);
                         polyline->setColor(kLoopTrajectoryColor);
+                        polyline->showColors(true);
                         polyline->setMetaData(QStringLiteral("MultiViewRecon"),
                                               true);
                         polyline->setMetaData(

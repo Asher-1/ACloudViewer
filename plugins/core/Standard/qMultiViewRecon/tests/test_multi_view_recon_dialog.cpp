@@ -663,6 +663,24 @@ TEST_F(MultiViewReconDialogPi4Test,
     EXPECT_EQ(modelList(dialog)->currentItem()->text(), QStringLiteral("pi4"));
 }
 
+// The pi4 page must inherit the checkpoint's official confidence floor
+// (0.05 from the shared model catalog), not the generic 0.67 placeholder.
+TEST_F(MultiViewReconDialogPi4Test, Pi4PageAppliesOfficialConfidenceFloor) {
+    Dialog dialog;
+    ASSERT_TRUE(prepare(dialog, modelFile));
+    QWidget* page = pi4Page(dialog);
+    ASSERT_NE(page, nullptr);
+    QDoubleSpinBox* minConf = nullptr;
+    for (auto* spin : page->findChildren<QDoubleSpinBox*>()) {
+        if (spin->objectName().startsWith(QStringLiteral("mapMinConf"))) {
+            minConf = spin;
+            break;
+        }
+    }
+    ASSERT_NE(minConf, nullptr);
+    EXPECT_DOUBLE_EQ(minConf->value(), 0.05);
+}
+
 // The one-click chrome toggle lives on the pi4 page (never in the render
 // window): live from construction (a pre-run click records the wanted
 // state), forwards user clicks as pi4ChromeVisibilityRequested, and syncs

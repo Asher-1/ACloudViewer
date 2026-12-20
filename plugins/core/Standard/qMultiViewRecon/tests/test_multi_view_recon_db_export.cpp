@@ -483,6 +483,13 @@ TEST(MultiViewReconDbExport, LoopMapExportsPassFolderAndSlamTrajectory) {
     EXPECT_EQ(passPolylineK1->getColor().r, 214);
     EXPECT_EQ(passPolylineK1->getColor().g, 40);
     EXPECT_EQ(passPolylineK1->getColor().b, 57);
+    // setColor without showColors(true) collapses to the context default
+    // (green) in the display pipeline.
+    EXPECT_TRUE(passPolylineK1->colorsShown());
+    // K1's trajectory comes from its own camPoses16 (2 views); K3 carries
+    // the interpolated SLAM trajectoryPoses16 (4 frames): per-pass playback
+    // paths are independent entities that switch with the Studio pass.
+    EXPECT_EQ(passPolylineK1->size(), 2u);
     // Visibility is toggled by the LoopStudio (the mock DB tree has no
     // root attachment, so the dock detaches here; the GUI E2E covers it).
     EXPECT_TRUE(passTrajectoryK1
@@ -493,6 +500,10 @@ TEST(MultiViewReconDbExport, LoopMapExportsPassFolderAndSlamTrajectory) {
                   &passTrajectoryK3);
     ASSERT_NE(passTrajectoryK3, nullptr);
     EXPECT_FALSE(passTrajectoryK3->isVisible());
+    auto* passPolylineK3 = dynamic_cast<ccPolyline*>(passTrajectoryK3);
+    ASSERT_NE(passPolylineK3, nullptr);
+    EXPECT_TRUE(passPolylineK3->colorsShown());
+    EXPECT_EQ(passPolylineK3->size(), 4u);
     ccHObject* gtTrajectory = nullptr;
     findChildName(captured, QStringLiteral("MultiViewReconGtTrajectory_"),
                   &gtTrajectory);
@@ -507,6 +518,7 @@ TEST(MultiViewReconDbExport, LoopMapExportsPassFolderAndSlamTrajectory) {
     EXPECT_EQ(gtPolyline->getColor().r, 40);
     EXPECT_EQ(gtPolyline->getColor().g, 40);
     EXPECT_EQ(gtPolyline->getColor().b, 40);
+    EXPECT_TRUE(gtPolyline->colorsShown());
     EXPECT_TRUE(gtPolyline->isVisible());
     ccHObject* merged = nullptr;
     findChildName(captured, QStringLiteral("MultiViewRecon_"), &merged);
@@ -521,6 +533,7 @@ TEST(MultiViewReconDbExport, LoopMapExportsPassFolderAndSlamTrajectory) {
     ASSERT_NE(trajectory, nullptr);
     auto* polyline = dynamic_cast<ccPolyline*>(trajectory);
     ASSERT_NE(polyline, nullptr);
+    EXPECT_TRUE(polyline->colorsShown());
     EXPECT_EQ(polyline->size(), 4u);
     EXPECT_EQ(polyline->getMetaData(QStringLiteral("MultiViewRecon/Keyframes"))
                       .toLongLong(),

@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -33,7 +32,7 @@ namespace {
 // an empty submission is a no-op there and has never been exercised on the
 // other backends. The lease device id is canonical ("metal", "metal:1", ...).
 bool defers_failure_report(const std::string& name) {
-    return name.rfind("metal", 0) == 0;
+    return classify_backend_name(name) == BackendKind::Metal;
 }
 
 }  // namespace
@@ -203,11 +202,12 @@ bool Backend::host_mapped_buffers() const {
             ggml_backend_get_default_buffer_type(handle);
     const char* buft_name =
             buft != nullptr ? ggml_backend_buft_name(buft) : nullptr;
-    // ggml-metal's shared (unified-memory) compute buffer type carries the
-    // bare device name; the private type selected by
+    // Metal-only: ggml-metal's shared (unified-memory) compute buffer type
+    // carries the bare device name; the private type selected by
     // GGML_METAL_SHARED_BUFFERS_DISABLE carries the "_Private" suffix.
-    return buft_name != nullptr &&
-           std::strstr(buft_name, "_Private") == nullptr;
+    // CUDA/Vulkan default buffer names also omit "_Private" but are
+    // device-only, so backend_buffers_host_mapped gates on BackendKind first.
+    return backend_buffers_host_mapped(kind(), buft_name);
 }
 
 }  // namespace multi_view_recon

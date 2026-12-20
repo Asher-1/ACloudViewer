@@ -216,9 +216,22 @@ def root_group(scene):
         if item.get("type") == "GROUP" and
         item.get("name", "").startswith("MultiViewRecon_")
     ]
-    check(len(roots) == 1, f"expected one MultiViewRecon root group, got "
+    check(len(roots) >= 1,
+          f"expected at least one MultiViewRecon root group, got "
           f"{[r.get('name') for r in roots]}")
-    return roots[0]
+    names = [r.get("name") for r in roots]
+    check(len(set(names)) == len(names),
+          f"repeated runs must use distinct root folder names: {names}")
+    active = [r for r in roots if r.get("visible") is not False]
+    check(len(active) == 1,
+          f"expected exactly one enabled MultiViewRecon root group, got "
+          f"{[r.get('name') for r in active]} of {names}")
+    check(roots[-1] is active[0],
+          f"the newest run must be the active root folder: {names}")
+    check(all(r.get("visible") is False for r in roots[:-1]),
+          f"previous runs must stay disabled in the DB tree, not removed: "
+          f"{[(r.get('name'), r.get('visible')) for r in roots]}")
+    return roots[-1]
 
 
 def find_child(parent, prefix):

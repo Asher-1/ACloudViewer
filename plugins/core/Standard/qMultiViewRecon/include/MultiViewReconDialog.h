@@ -131,6 +131,9 @@ class MultiViewReconDialog : public QDialog {
 public:
     struct Settings {
         QString modelPath;
+        // Catalog variant of the active page (e.g. "loopmap"); lets the
+        // plugin tell a same-model re-run from a model switch.
+        QString modelVariant;
         QStringList imagePaths;
         int threads = 0;
         QString device = QStringLiteral("auto");
@@ -292,6 +295,9 @@ private:
      *  adjustment, reference cameras) and confidence for the active
      *  page. */
     void syncArchitectureControls();
+    /** Applies the selected checkpoint's official-parity defaults (resize
+     *  mode and confidence filter semantics) to \p panel. */
+    void applyModelDefaults(MultiViewReconPanel& panel);
     void updatePreview();
     /** Show the shared video playback widget (scrubbable seek slider +
      *  playback) when the active page is pi4 in Video mode with an existing

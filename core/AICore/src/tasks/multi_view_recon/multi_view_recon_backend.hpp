@@ -20,6 +20,7 @@
 #include <string>
 
 #include "common/ggml_backend_registry.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_backend_kind.hpp"
 
 struct ggml_backend;
 typedef struct ggml_backend* ggml_backend_t;
@@ -29,9 +30,10 @@ namespace multi_view_recon {
 
 /* Compute backend for one session. `handle` points into process-shared
  * BackendLease state and stays valid while the lease is held. `name` is
- * exactly "CPU" for the CPU backend (the graph builders test
- * `be.name == "CPU"` for F16-weight staging decisions) and the resolved
- * device display name otherwise. */
+ * exactly "CPU" for the CPU backend and the resolved device display name
+ * otherwise. Backend-specific graph/op decisions go through the capability
+ * predicates below (never ad-hoc name parsing), so Metal-only branches stay
+ * false on CUDA/Vulkan/CPU by construction. */
 struct Backend {
     aicore::runtime::BackendLease lease;
     ggml_backend_t handle = nullptr;
@@ -39,6 +41,12 @@ struct Backend {
     int n_threads = 1;
 
     bool valid() const { return handle != nullptr; }
+
+    BackendKind kind() const { return classify_backend_name(name); }
+    bool is_cpu() const { return kind() == BackendKind::Cpu; }
+    bool is_cuda() const { return kind() == BackendKind::Cuda; }
+    bool is_vulkan() const { return kind() == BackendKind::Vulkan; }
+    bool is_metal() const { return kind() == BackendKind::Metal; }
 
     /* Submit one graph and report the device status. ggml returns the status
      * of the submission only: ggml-metal synchronizes inside
@@ -57,8 +65,9 @@ struct Backend {
     /* Whether the backend's default compute buffer type is host-addressable.
      * Metal allocates shared (unified-memory) buffers by default; when
      * GGML_METAL_SHARED_BUFFERS_DISABLE selects the private buffer type the
-     * buffers are device-only. Queried from the live buffer type, never the
-     * process environment. */
+     * buffers are device-only. Other backends always return false (their
+     * default buffer names also omit "_Private" but are device-only).
+     * Queried from the live buffer type, never the process environment. */
     bool host_mapped_buffers() const;
 };
 

@@ -905,9 +905,9 @@ TEST(MultiViewReconSceneStudioTest, TrailVerticesCarryPerVertexAlpha) {
     ASSERT_EQ(verts->size(), 2u);
     // Newest vertex: age 0 -> alpha = 255 * .8 = 204.
     EXPECT_EQ(verts->getPointColorAlpha(1), 204);
-    // Older vertex: age .1 over the .8 s tail -> .15 + .85 * .875 = .89375
-    // -> 255 * .8 * .89375 = 182.3 -> 182.
-    EXPECT_EQ(verts->getPointColorAlpha(0), 182);
+    // Older vertex: age .1 over the official 1.5 s tail -> .15 + .85 *
+    // .933333 = .943333 -> 255 * .8 * .943333 = 192.4 -> 192.
+    EXPECT_EQ(verts->getPointColorAlpha(0), 192);
     // Base color stays the palette color (no brightness dimming): the
     // vertex RGB equals the polyline's uniform fallback color exactly.
     const ecvColor::Rgb base = poly->getColor();
@@ -1281,12 +1281,28 @@ TEST(MultiViewReconLoopStudioLogic, AutoSaveDirectoryValidityAndAtomicWrite) {
 }
 
 TEST(MultiViewReconLoopStudioLogic, OverwritePromptTriggerConditions) {
+    using MultiViewReconLoopState::isSameModelRun;
     using MultiViewReconLoopState::needsOverwritePrompt;
     EXPECT_FALSE(needsOverwritePrompt(false, false, false));
     EXPECT_FALSE(needsOverwritePrompt(false, true, true));
     EXPECT_TRUE(needsOverwritePrompt(true, false, false));
     EXPECT_FALSE(needsOverwritePrompt(true, true, false));
     EXPECT_FALSE(needsOverwritePrompt(true, false, true));
+    // Same model re-run uses the inline prompt; switching model/checkpoint
+    // bypasses it so a new inference is never blocked on exporting.
+    EXPECT_TRUE(isSameModelRun(
+            QStringLiteral("loopmap-q8_0.gguf"), QStringLiteral("loopmap"),
+            QStringLiteral("loopmap-q8_0.gguf"), QStringLiteral("loopmap")));
+    EXPECT_FALSE(isSameModelRun(QStringLiteral("loopmap-q8_0.gguf"),
+                                QStringLiteral("loopmap"),
+                                QStringLiteral("vggt-omega-1b-512-q8_0.gguf"),
+                                QStringLiteral("vggt-omega-1b-512")));
+    EXPECT_FALSE(
+            isSameModelRun(QStringLiteral("m.gguf"), QStringLiteral("loopmap"),
+                           QStringLiteral("m.gguf"), QStringLiteral("moge2")));
+    EXPECT_TRUE(isSameModelRun(QStringLiteral("m.gguf"), QString(),
+                               QStringLiteral("m.gguf"),
+                               QStringLiteral("loopmap")));
 }
 
 }  // namespace

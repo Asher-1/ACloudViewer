@@ -69,6 +69,17 @@ namespace {
 constexpr float kEpsLN = 1e-5f;   // torch nn.LayerNorm default (all LNs here)
 constexpr float kFovMin = 0.01f;  // camera activation fov = relu(x) + 0.01
 
+// Restores a boolean flag at scope exit: island scopes must never leave
+// a_ph16 enabled after an early return.
+struct ScopedBool {
+    bool& slot;
+    const bool saved;
+    ScopedBool(bool& s, bool value) : slot(s), saved(s) { slot = value; }
+    ~ScopedBool() { slot = saved; }
+    ScopedBool(const ScopedBool&) = delete;
+    ScopedBool& operator=(const ScopedBool&) = delete;
+};
+
 // RopePositionEmbedding (base=100): periods_j = base^(2j/(D/2)), j < D/4.
 // Row layout for one head: angles = [Ah(D/4) | Aw(D/4)] tiled twice, so the
 // rotate pairs (i, i+D/2) reuse the same angle entries.
@@ -442,9 +453,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // Strict CUDA/Vulkan sessions select F32 attention locally. This does not
     // change the shared device settings or default MultiViewRecon policy.
     bool f32_attn() const {
-        return opts.f32_accuracy &&
-               (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        return opts.f32_accuracy && (be.is_cuda() || be.is_vulkan());
     }
 
     // Metal flash-attention steel kernel (dk == dv == 64/96, maskless) reads
@@ -454,8 +463,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // attention4/attention4_16; not for f32_accuracy, whose exact-attention
     // path keeps contiguous operands).
     bool fa_strided(int dh_l) const {
-        return (dh_l == 64 || dh_l == 96) &&
-               ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
+        return (dh_l == 64 || dh_l == 96) && be.is_metal() &&
                !opts.f32_accuracy;
     }
 
@@ -464,8 +472,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     bool kv_metal_f16() const {
         return (m->meta.architecture == "vggt_omega" ||
                 m->meta.architecture == "vggt") &&
-               ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-               !opts.f32_accuracy;
+               be.is_metal() && !opts.f32_accuracy;
     }
 
     // Metal fused F32 RoPE for the two VGGT rope layouts: mode 0 is the
@@ -479,11 +486,9 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                                   ggml_tensor* cos_rows,
                                   ggml_tensor* sin_rows,
                                   int mode) const {
-        if (dh_l != 64 ||
-            ggml_common::to_lower(be.name).rfind("metal", 0) != 0 ||
-            opts.f32_accuracy || x == nullptr || cos_rows == nullptr ||
-            sin_rows == nullptr || x->type != GGML_TYPE_F32 ||
-            cos_rows->type != GGML_TYPE_F32 ||
+        if (dh_l != 64 || !be.is_metal() || opts.f32_accuracy || x == nullptr ||
+            cos_rows == nullptr || sin_rows == nullptr ||
+            x->type != GGML_TYPE_F32 || cos_rows->type != GGML_TYPE_F32 ||
             sin_rows->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) ||
             !ggml_is_contiguous(cos_rows) || !ggml_is_contiguous(sin_rows)) {
             return nullptr;
@@ -565,11 +570,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // querysplat q8_0 tier, vs none on Vulkan (integer-dot off) where
         // only the weight is rounded. The cast is a gallocr-reused temp.
         ggml_tensor* w32 = w_;
-        if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
+        if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (opts.f32_accuracy && legacy_quant(w_->type) &&
-                   (be.name == "CPU" ||
-                    ggml_common::to_lower(be.name).rfind("cuda", 0) == 0)) {
+                   (be.is_cpu() || be.is_cuda())) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         // flatten B to 2D before mul_mat (the f16-weight x 3D-f32 path
@@ -582,11 +586,9 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // F32 activations; only the weights stay F16 on GPU backends.
         ggml_tensor* r = ggml_common::mul_mat(
                 ctx, w32, x2,
-                opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
-                                             "vulkan", 0) == 0);  // {Cout, kn}
-        const std::string be_lower = ggml_common::to_lower(be.name);
-        const bool is_vulkan = be_lower.rfind("vulkan", 0) == 0;
-        const bool is_cuda = be_lower.rfind("cuda", 0) == 0;
+                opts.f32_accuracy && be.is_vulkan());  // {Cout, kn}
+        const bool is_vulkan = be.is_vulkan();
+        const bool is_cuda = be.is_cuda();
         if (parity_op_names()) {
             ggml_set_name(r, kMatmulName);
         } else if (vk_f16_acc32() && w32->type == GGML_TYPE_F16 && is_vulkan) {
@@ -874,9 +876,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         const int ps = m->meta.patch_size;
         ggml_tensor* x = parity_conv_2d(
                 ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
-                                0);  // {Wp, Hp, C, S}
+                opts.f32_accuracy && be.is_vulkan());  // {Wp, Hp, C, S}
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));  // {C, Wp, Hp, S}
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -1134,10 +1134,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         a = ggml_add(
                 ctx,
                 parity_conv_2d(ctx, w((p + ".conv1.weight").c_str()), a, 1, 1,
-                               1, 1, 1, 1,
-                               opts.f32_accuracy &&
-                                       ggml_common::to_lower(be.name).rfind(
-                                               "vulkan", 0) == 0),
+                               1, 1, 1, 1, opts.f32_accuracy && be.is_vulkan()),
                 bias4(ctx, w((p + ".conv1.bias").c_str()), a->ne[2]));
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (dump_tag && MAP_DUMP_ACTIVE()) {
@@ -1151,10 +1148,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         a = ggml_add(
                 ctx,
                 parity_conv_2d(ctx, w((p + ".conv2.weight").c_str()), a, 1, 1,
-                               1, 1, 1, 1,
-                               opts.f32_accuracy &&
-                                       ggml_common::to_lower(be.name).rfind(
-                                               "vulkan", 0) == 0),
+                               1, 1, 1, 1, opts.f32_accuracy && be.is_vulkan()),
                 bias4(ctx, w((p + ".conv2.bias").c_str()), a->ne[2]));
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (dump_tag && MAP_DUMP_ACTIVE()) {
@@ -1199,9 +1193,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                 ctx,
                 parity_conv_2d(ctx, w((p + ".out_conv.weight").c_str()), x, 1,
                                1, 0, 0, 1, 1,
-                               opts.f32_accuracy &&
-                                       ggml_common::to_lower(be.name).rfind(
-                                               "vulkan", 0) == 0),
+                               opts.f32_accuracy && be.is_vulkan()),
                 bias4(ctx, w((p + ".out_conv.bias").c_str()), x->ne[2]));
     }
 
@@ -1209,10 +1201,8 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                          const std::string& p,
                          ggml_tensor* x) const {
         ggml_tensor* kw = w((p + ".weight").c_str());
-        ggml_tensor* r = parity_conv_2d(
-                ctx, kw, x, 1, 1, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* r = parity_conv_2d(ctx, kw, x, 1, 1, 0, 0, 1, 1,
+                                        opts.f32_accuracy && be.is_vulkan());
         return ggml_add(ctx, r, bias4(ctx, w((p + ".bias").c_str()), r->ne[2]));
     }
 
@@ -1220,10 +1210,9 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                          const std::string& p,
                          ggml_tensor* x,
                          bool has_bias) const {
-        ggml_tensor* r = parity_conv_2d(
-                ctx, w((p + ".weight").c_str()), x, 1, 1, 1, 1, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* r =
+                parity_conv_2d(ctx, w((p + ".weight").c_str()), x, 1, 1, 1, 1,
+                               1, 1, opts.f32_accuracy && be.is_vulkan());
         return has_bias ? ggml_add(ctx, r,
                                    bias4(ctx, w((p + ".bias").c_str()),
                                          r->ne[2]))
@@ -1289,8 +1278,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
             x = ggml_common::mul_mat(
                     ctx, w2, x,
                     opts.f32_accuracy &&
-                            ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
-                                    0);  // {oc, P, S} (oc on ne[0])
+                            be.is_vulkan());  // {oc, P, S} (oc on ne[0])
             ggml_set_name(x, kMatmulName);
             x = ggml_add(ctx, x,
                          ggml_reshape_4d(ctx,
@@ -1329,9 +1317,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
             } else if (i == 3) {
                 x = parity_conv_2d(ctx, w((rl + ".weight").c_str()), x, 2, 2, 1,
                                    1, 1, 1,
-                                   opts.f32_accuracy &&
-                                           ggml_common::to_lower(be.name).rfind(
-                                                   "vulkan", 0) == 0);
+                                   opts.f32_accuracy && be.is_vulkan());
                 x = ggml_add(ctx, x,
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             }  // i == 2: Identity
@@ -1470,11 +1456,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // otherwise quantize activations internally; the CPU lin() cast per
         // call already existed). K-quants keep their native type — the quant
         // IS the tier — except for the dequant staging hooks above.
-        const std::string be_lower = ggml_common::to_lower(be.name);
-        const bool is_cuda = be_lower.rfind("cuda", 0) == 0;
-        const bool is_vulkan = be_lower.rfind("vulkan", 0) == 0;
+        const bool is_cuda = be.is_cuda();
+        const bool is_vulkan = be.is_vulkan();
         const bool dq_cuda = dequant_quant_on_cuda() && is_cuda;
-        const bool dq_cpu = be.name == "CPU";
+        const bool dq_cpu = be.is_cpu();
         const std::vector<const char*> dq_cpu_prefixes =
                 dq_cpu ? cpu_dequant_prefixes() : std::vector<const char*>();
         auto dq_cpu_hit = [&dq_cpu_prefixes](const std::string& name) {
@@ -1955,7 +1940,7 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     bool alloc_graph(const char* tag) {
         // Keep strict CPU attention rounding local to this session. The
         // shared encoder's default MapAnything graph retains its policy.
-        if (opts.f32_accuracy && be.name == "CPU") {
+        if (opts.f32_accuracy && be.is_cpu()) {
             for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
                 ggml_tensor* node = ggml_graph_node(graph, i);
                 if (node->op == GGML_OP_FLASH_ATTN_EXT) {
@@ -2420,10 +2405,9 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
     // slice patch tokens {C, P, S}.
     ggml_tensor* backbone_vggt(ggml_context* ctx, ggml_tensor* img) {
         const int ps = m->meta.patch_size;
-        ggml_tensor* x = parity_conv_2d(
-                ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* x = parity_conv_2d(ctx, w("bb.patch_embed.proj.weight"),
+                                        img, ps, ps, 0, 0, 1, 1,
+                                        opts.f32_accuracy && be.is_vulkan());
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -2645,9 +2629,7 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
             } else if (i == 3) {
                 x = parity_conv_2d(ctx, w((rl + ".weight").c_str()), x, 2, 2, 1,
                                    1, 1, 1,
-                                   opts.f32_accuracy &&
-                                           ggml_common::to_lower(be.name).rfind(
-                                                   "vulkan", 0) == 0);
+                                   opts.f32_accuracy && be.is_vulkan());
                 x = ggml_add(ctx, x,
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             }  // i == 2: Identity
@@ -3658,10 +3640,9 @@ struct VGGTRuntime::MultiViewReconImpl final : VGGTRuntime::VGGTImpl {
     // (no final norm). Returns the full {C, 1+P, S} sequence.
     ggml_tensor* backbone_ma(ggml_context* ctx, ggml_tensor* img) {
         const int ps = m->meta.patch_size;
-        ggml_tensor* x = parity_conv_2d(
-                ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* x = parity_conv_2d(ctx, w("bb.patch_embed.proj.weight"),
+                                        img, ps, ps, 0, 0, 1, 1,
+                                        opts.f32_accuracy && be.is_vulkan());
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -3699,10 +3680,8 @@ struct VGGTRuntime::MultiViewReconImpl final : VGGTRuntime::VGGTImpl {
         } else {
             // act_4 = Sequential(Conv2d, Conv2d) -> keys 3.0.0 / 3.0.1
             x = conv1x1(ctx, p + "0.0", x);
-            x = parity_conv_2d(
-                    ctx, w((p + "0.1.weight").c_str()), x, 2, 2, 1, 1, 1, 1,
-                    opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
-                                                 "vulkan", 0) == 0);
+            x = parity_conv_2d(ctx, w((p + "0.1.weight").c_str()), x, 2, 2, 1,
+                               1, 1, 1, opts.f32_accuracy && be.is_vulkan());
             x = ggml_add(ctx, x,
                          bias4(ctx, w((p + "0.1.bias").c_str()), x->ne[2]));
         }
@@ -4387,12 +4366,9 @@ struct VGGTRuntime::Dust3rImpl final : VGGTRuntime::VGGTImpl {
             } else if (i == 3) {
                 x = ggml_add(
                         ctx,
-                        parity_conv_2d(
-                                ctx, w((p + ".1.weight").c_str()), x, 2, 2, 1,
-                                1, 1, 1,
-                                opts.f32_accuracy &&
-                                        ggml_common::to_lower(be.name).rfind(
-                                                "vulkan", 0) == 0),
+                        parity_conv_2d(ctx, w((p + ".1.weight").c_str()), x, 2,
+                                       2, 1, 1, 1, 1,
+                                       opts.f32_accuracy && be.is_vulkan()),
                         bias4(ctx, w((p + ".1.bias").c_str()), x->ne[2]));
             }
             x = conv3x3(ctx,
@@ -4481,11 +4457,10 @@ struct VGGTRuntime::Dust3rImpl final : VGGTRuntime::VGGTImpl {
         // ---- siamese encoder (pair batched, B = S) ----
         // F16-im2col site: upstream keeps ggml_conv_2d here (see
         // parity_conv_2d_f16).
-        ggml_tensor* x = parity_conv_2d_f16(
-                gctx, w("bb_patch.proj.weight"), img, m->meta.patch_size,
-                m->meta.patch_size, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* x =
+                parity_conv_2d_f16(gctx, w("bb_patch.proj.weight"), img,
+                                   m->meta.patch_size, m->meta.patch_size, 0, 0,
+                                   1, 1, opts.f32_accuracy && be.is_vulkan());
         x = ggml_add(gctx, x, bias4(gctx, w("bb_patch.proj.bias"), C));
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (MAP_DUMP_ACTIVE()) dump_node(x, "vg_d3_conv");
@@ -4796,10 +4771,9 @@ struct VGGTRuntime::Pi3XImpl final : VGGTRuntime::Pi3Impl {
                              ggml_tensor* x,
                              const std::string& p) {
         ggml_tensor* xp = ggml_cont(ctx, rep_pad2(ctx, x));
-        ggml_tensor* o = parity_conv_2d(
-                ctx, w((p + ".weight").c_str()), xp, 1, 1, 0, 0, 1, 1,
-                opts.f32_accuracy &&
-                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+        ggml_tensor* o =
+                parity_conv_2d(ctx, w((p + ".weight").c_str()), xp, 1, 1, 0, 0,
+                               1, 1, opts.f32_accuracy && be.is_vulkan());
         return ggml_add(ctx, o, bias4(ctx, w((p + ".bias").c_str()), o->ne[2]));
     }
 
@@ -4914,9 +4888,7 @@ struct VGGTRuntime::Pi3XImpl final : VGGTRuntime::Pi3Impl {
                     ctx,
                     w((p + ".output_block." + std::to_string(j) + ".2.weight")
                               .c_str()),
-                    o, 1, 1, 0, 0, 1, 1,
-                    opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
-                                                 "vulkan", 0) == 0);
+                    o, 1, 1, 0, 0, 1, 1, opts.f32_accuracy && be.is_vulkan());
             o = ggml_add(ctx, o,
                          bias4(ctx,
                                w((p + ".output_block." + std::to_string(j) +
@@ -5691,14 +5663,13 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // (pi4's patch size — every production input satisfies this). Odd grids
     // keep the host index path.
     //
-    // Every backend gate in this file compares the lease device name through
-    // ggml_common::to_lower: aicore::runtime::canonical_device_id normalizes
-    // the lease identity to a lowercase family id ("cuda", "vulkan", "cpu"),
-    // so a raw `be.name.rfind("CUDA", 0)` silently matches nothing and turns
-    // the whole CUDA/Vulkan tier off.
+    // Every backend gate in this file goes through Backend::is_cuda() /
+    // is_vulkan() / is_metal() (single classifier in
+    // multi_view_recon_backend_kind.hpp). The classifier lowercases the lease
+    // family id ("cuda", "vulkan", "metal", "CPU"), so no call site can
+    // accidentally miss a lowercase/or case-variant device name.
     bool cuda_refiner() const {
-        return ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 &&
-               H % 16 == 0 && W % 16 == 0;
+        return be.is_cuda() && H % 16 == 0 && W % 16 == 0;
     }
 
     // ---- Vulkan refiner fast path (ACV 0043-0049) ----
@@ -5795,9 +5766,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     } vidx;
     // The chain carries the reachable dims Rh/Rw (ceil-compounded), so odd
     // grids are native here — no CUDA-style 16-alignment constraint.
-    bool vk_refiner() const {
-        return ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0;
-    }
+    bool vk_refiner() const { return be.is_vulkan(); }
 
     // host refiner state (rebuilt per frame per iteration)
     struct DACell {
@@ -5854,9 +5823,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // decomposed rope graph issues 7-15 small elementwise nodes with
     // 16/32-wide rows per head-token and costs ~15% of the backbone graph;
     // the custom kernel keeps the exact per-op half rounding.
-    bool rope_metal_f16() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0;
-    }
+    bool rope_metal_f16() const { return be.is_metal(); }
     // Non-Metal sequential graphs (main backbone, point head, motion mask and
     // tracker stages) can reuse the main graph's resident galloc buffer when
     // their plan fits inside it; this avoids several extra resident arenas on
@@ -5880,6 +5847,27 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         const size_t need = graph_plan_bytes(g);
         if (need > main_bytes) return false;
         if (plan_bytes != nullptr) *plan_bytes = need;
+        return true;
+    }
+    // Reserve on the shared main arena while preserving the no-realloc
+    // invariant: every graph shared on `galloc` was pre-measured to fit the
+    // resident main buffer, and ggml_gallocr_reserve frees/recreates the
+    // buffer when a plan outgrows it (which would dangle the static main /
+    // point-head tensor pointers). Fail closed if the allocator ever grows.
+    bool reserve_on_main_arena(ggml_cgraph* g, const char* what) {
+        const size_t before = ggml_gallocr_get_buffer_size(galloc, 0);
+        if (!ggml_gallocr_reserve(galloc, g)) {
+            log_error("pi4: %s graph allocation failed", what);
+            return false;
+        }
+        const size_t after = ggml_gallocr_get_buffer_size(galloc, 0);
+        if (after != before) {
+            log_error(
+                    "pi4: %s graph grew the shared main arena (%zu -> %zu "
+                    "MiB)",
+                    what, before >> 20, after >> 20);
+            return false;
+        }
         return true;
     }
     ggml_tensor* rope_periodic_f16(ggml_context* ctx,
@@ -5964,9 +5952,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                        int d0 = 1,
                        int d1 = 1,
                        bool strict_f32 = false) const {
-        const bool im2col_f16 =
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-                !opts.f32_accuracy;
+        const bool im2col_f16 = be.is_metal() && !opts.f32_accuracy;
         return parity_conv_2d(ctx, a, b, s0, s1, p0, p1, d0, d1, strict_f32,
                               im2col_f16);
     }
@@ -6265,10 +6251,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // F16 K/V nearly halves the flash-attention time (24 x 11.0 s ->
         // 24 x 6.1 s) because the Metal FA kernel reads K/V at half the bytes,
         // and it also puts Metal on the same arithmetic CUDA already uses.
-        return (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0) &&
-               !opts.f32_accuracy && m->meta.dtype != "f32" &&
-               !island_disabled(0);
+        return (be.is_cuda() || be.is_metal()) && !opts.f32_accuracy &&
+               m->meta.dtype != "f32" && !island_disabled(0);
     }
     // Motion-decoder global attention: F16 K/V only, NOT a whole island. The
     // motion stream stays F32 end-to-end (SpatialCondition modulations, the
@@ -6281,17 +6265,14 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // Metal FA cost. Gated off for f32_accuracy / the f32 weight tier and
     // for CPU, where there is no half-rate K/V win.
     bool mdec_kv16() const {
-        return (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0) &&
-               !opts.f32_accuracy && m->meta.dtype != "f32" &&
-               !island_disabled(2);
+        return (be.is_cuda() || be.is_metal()) && !opts.f32_accuracy &&
+               m->meta.dtype != "f32" && !island_disabled(2);
     }
     // Whole MotionDecoder F16 island (Metal, non-f32 tiers): the 8 global
     // steps are 16 more F16 GEMM blocks and half-width elementwise traffic;
     // the F32 SpatialCondition modulations are cast to F16 per step.
     bool mdec16() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-               !opts.f32_accuracy && m->meta.dtype != "f32" &&
+        return be.is_metal() && !opts.f32_accuracy && m->meta.dtype != "f32" &&
                !island_disabled(2);
     }
     // Point-head F16 island (upstream lev9 ph16, CUDA non-f32 tiers): the
@@ -6322,10 +6303,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
 #endif
     }
     bool ph16() const {
-        return a_ph16 &&
-               (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0) &&
+        return a_ph16 && (be.is_cuda() || be.is_vulkan() || be.is_metal()) &&
                !opts.f32_accuracy && m->meta.dtype != "f32" &&
                !island_disabled(1);
     }
@@ -6366,10 +6344,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // guard as dec16).
     static constexpr float kF16ActScale = 4.0f;
     bool enc16() const {
-        return (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0) &&
-               !opts.f32_accuracy && m->meta.dtype != "f32" &&
-               !island_disabled(2);
+        return (be.is_cuda() || be.is_metal()) && !opts.f32_accuracy &&
+               m->meta.dtype != "f32" && !island_disabled(2);
     }
     // ACV 0052 (upstream lev22): island-only weights are staged F16 at LOAD
     // time instead of being re-cast by in-graph nodes on every inference.
@@ -6392,10 +6368,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     bool weights_final = false;
     mutable std::set<const ggml_tensor*> f16_staged;
     mutable std::set<const ggml_tensor*> f16_hw;
-    bool stage16_ok() const {
-        return !weights_final &&
-               ggml_common::to_lower(be.name).rfind("cuda", 0) == 0;
-    }
+    bool stage16_ok() const { return !weights_final && be.is_cuda(); }
     // retype t to F16 in place. buffer/data MUST stay set (pointing at the
     // old F32 bytes): the graphs' ggml_gallocr_alloc_graph at build time
     // only allocates leaves with data==NULL into its pool, and the weight
@@ -6497,11 +6470,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // CUDA writes the F16 dst in the epilogue; Metal does the same on the
         // non-tensor mul_mm store path (ggml_mul_mat_cast), removing the
         // output-sized F32 temp and its cast pass for every island GEMM.
-        const std::string bname = ggml_common::to_lower(be.name);
-        if (bname.rfind("cuda", 0) == 0) {
+        if (be.is_cuda()) {
             return ggml_mul_mat_cast(ctx, a, b, GGML_TYPE_F16);
         }
-        if (bname.rfind("metal", 0) == 0) {
+        if (be.is_metal()) {
             // direct F16 store exists only on the mul_mm tile path (same
             // predicate as ggml_metal_op_mul_mat_use_mm for F16 operands)
             const bool mm = a->ne[0] >= 64 ||
@@ -6787,8 +6759,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // views stay at the graph boundaries only; the weight casts land in the
     // cached w16 nodes.
     bool trk16() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-               !opts.f32_accuracy && m->meta.dtype != "f32" &&
+        return be.is_metal() && !opts.f32_accuracy && m->meta.dtype != "f32" &&
                !island_disabled(3);
     }
     ggml_tensor* block4_trk16(ggml_context* ctx,
@@ -7241,7 +7212,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // {W, H, C, N} -> {W+2, H+2, C, N}, edges and corners replicated.
     ggml_tensor* pad_replicate(ggml_context* ctx, ggml_tensor* x) const {
         const int64_t W4 = x->ne[0], H4 = x->ne[1];
-        if (ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
+        if (be.is_metal() &&
             (x->type == GGML_TYPE_F16 || x->type == GGML_TYPE_F32) &&
             ggml_is_contiguous(x)) {
             ggml_tensor* args[1] = {x};
@@ -7456,8 +7427,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // mm_batch frames), so the whole stream runs F16 between one entry cast
     // on the input image and one exit cast on the logits.
     bool mmask16() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-               !opts.f32_accuracy && m->meta.dtype != "f32";
+        return be.is_metal() && !opts.f32_accuracy && m->meta.dtype != "f32";
     }
     // F16-activity conv for the motion-mask island: F16 weights/activation
     // and an F16 result through mul_mat_f16 (Metal F16 GEMM store).
@@ -7511,8 +7481,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                        float eps) const {
         const int64_t n = ggml_nelements(x);
         const int64_t npf = n / (x->ne[3] > 0 ? x->ne[3] : 1);
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) != 0 ||
-            n_groups != 1 || n < 8192 || eps != 1e-5f ||
+        if (!be.is_vulkan() || n_groups != 1 || n < 8192 || eps != 1e-5f ||
             (npf & (npf - 1)) != 0 ||
             (x->type != GGML_TYPE_F32 && x->type != GGML_TYPE_F16))
             return ggml_group_norm(ctx, x, n_groups, eps);
@@ -8136,7 +8105,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         a_tok = ggml_new_tensor_3d(actx, GGML_TYPE_F32, C, P, a_batch);
         ggml_set_input(a_tok);
         // gn_vk constant (Vulkan only; other backends never reference it)
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0) {
+        if (be.is_vulkan()) {
             in_eps4 = ggml_new_tensor_4d(actx, GGML_TYPE_F32, 1, 1, 1, 1);
             ggml_set_input(in_eps4);
         }
@@ -8158,7 +8127,9 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                             nullptr, true};
         ggml_context* gc = ggml_init(gp);
         if (!gc) return false;
-        a_ph16 = true;  // ph16 island scope: graph A construction only
+        // ph16 island scope: graph A construction only; RAII restores the
+        // flag on every exit path.
+        const ScopedBool ph16_scope(a_ph16, true);
 
         // base token grid: {C, P, B} -> {Wp, Hp, C, B} (p = y*Wp + x)
         // ph16: the whole graph A stream runs F16 — cast the tokens at
@@ -8222,7 +8193,6 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_build_forward_expand(graph_a, a_conf);
         ggml_build_forward_expand(graph_a, a_cond);
         tag_f32_no_tf32(graph_a);
-        a_ph16 = false;
         abuf = ggml_backend_alloc_ctx_tensors(actx, be.handle);
         if (!abuf) {
             out_of_memory = true;
@@ -8232,7 +8202,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         }
         size_t plan_a = 0;
         if (graph_fits_main_arena(graph_a, &plan_a)) {
-            if (!ggml_gallocr_reserve(galloc, graph_a) ||
+            if (!reserve_on_main_arena(graph_a, "point-head") ||
                 !ggml_gallocr_alloc_graph(galloc, graph_a)) {
                 out_of_memory = true;
                 init_error =
@@ -8271,7 +8241,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                         uvb.size() * sizeof(float));
             }
         }
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0) {
+        if (be.is_vulkan()) {
             const float epsv = 1e-5f;
             ggml_backend_tensor_set(in_eps4, &epsv, 0, sizeof(float));
         }
@@ -8372,11 +8342,8 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // because aug_cpy appends its cpy nodes to it directly — the gather
         // reads `full`, an input leaf, so nothing on the b_residual chain
         // would otherwise keep the cpy on the main chain.
-        const bool name_metal =
-                ggml_common::to_lower(be.name).rfind("metal", 0) == 0;
-        augcpy = (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                  name_metal) &&
-                 !opts.f32_accuracy;
+        const bool name_metal = be.is_metal();
+        augcpy = (be.is_cuda() || name_metal) && !opts.f32_accuracy;
         // pool/up gather source: x padded with the zero row, in x's own type.
         // `full` is the level's persistent buffer, created on first use.
         auto pad = [&](ggml_tensor* x, int l,
@@ -8410,7 +8377,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             // CUDA: one fused kernel over (aug, the 8 index inputs) — the
             // same strictly left-to-right f32 sum, bit-identical, without
             // materializing 8 x {C, cap} F32 temporaries per pool.
-            if (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0) {
+            if (be.is_cuda()) {
                 ggml_tensor* args[9] = {aug,
                                         b_pool_idx[l][0],
                                         b_pool_idx[l][1],
@@ -8536,8 +8503,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // no materialized im2col and no sentinel zero row (any idx >= N
         // decodes to zero in-shader). Co <= 64 routes; deeper levels keep
         // the im2col GEMM below. f32_accuracy keeps F32 like the CUDA tier.
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0 &&
-            !opts.f32_accuracy && Cc <= 64) {
+        if (be.is_vulkan() && !opts.f32_accuracy && Cc <= 64) {
             ensure_vk_refiner_api();
             if (vapi.submconv_tc) {
                 ggml_tensor* x16 = ggml_cast(ctx, x, GGML_TYPE_F16);
@@ -8563,8 +8529,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // gate floors decide whether it stays. CPU/Vulkan and f32_accuracy
         // keep the F32 im2col below. augcpy is true throughout this branch
         // (CUDA && !f32_accuracy), so the padded source is always aug_cpy.
-        if (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 &&
-            !opts.f32_accuracy && ensure_refiner_api()) {
+        if (be.is_cuda() && !opts.f32_accuracy && ensure_refiner_api()) {
             if (Cc <= 128) {
                 ggml_tensor* aug = aug_cpy(ctx, x, aug16(level));
                 ggml_tensor* w16 = ggml_cast(ctx, wgt, GGML_TYPE_F16);
@@ -8621,8 +8586,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // level. The 27*C*cap gather buffer is the refiner's dominant traffic;
         // F16 halves it and feeds the f16 mul_mm kernel (same rounding tier
         // the CUDA rows already run).
-        if (ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-            !opts.f32_accuracy) {
+        if (be.is_metal() && !opts.f32_accuracy) {
             ggml_tensor* aug = aug_cpy(ctx, x, aug16(level));
             ggml_tensor* w16 = refiner_w16(ctx, wgt);
             // Fused gather + F16 GEMM (Metal custom op): same tiling and
@@ -9601,14 +9565,10 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     // (frame - q + S) % S); variant 0 is the full 8-frame chunk, variant 1 the
     // remainder (absent when S % 8 == 0).
     int trk_frame_chunk() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0
-                       ? kMetalTrkFrameChunk
-                       : kTrkFrameChunk;
+        return be.is_metal() ? kMetalTrkFrameChunk : kTrkFrameChunk;
     }
     int trk_patch_chunk() const {
-        return ggml_common::to_lower(be.name).rfind("metal", 0) == 0
-                       ? kMetalTrkPatchChunk
-                       : kTrkPatchChunk;
+        return be.is_metal() ? kMetalTrkPatchChunk : kTrkPatchChunk;
     }
     int trk_chunk_frames(int v) const {
         const int chunk = trk_frame_chunk();
@@ -9627,6 +9587,17 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
     ggml_tensor* trk_view(TrkStage& st, ggml_tensor* v, size_t per_slot) {
         st.views.push_back({v, per_slot});
         return v;
+    }
+    // Copy into a rebound destination view. CUDA's GGML_OP_CPY writes through
+    // node->src[1]->data while CPU/Vulkan use the node tensor itself, so both
+    // the destination view and the cpy result must follow the chunk offset.
+    void trk_cpy_out(TrkStage& st,
+                     ggml_context* gc,
+                     ggml_tensor* src,
+                     ggml_tensor* dst,
+                     size_t per_slot) {
+        trk_view(st, dst, per_slot);
+        st.out.push_back(trk_view(st, ggml_cpy(gc, src, dst), per_slot));
     }
     static void trk_bind_views(TrkStage& st, int s0) {
         for (auto& vw : st.views) {
@@ -9841,8 +9812,13 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             st.owned.push_back(node);
             for (int j = 0; j < GGML_MAX_SRC; j++) take(node->src[j]);
         }
-        if (!ggml_gallocr_reserve(arena, st.graph) ||
-            !ggml_gallocr_alloc_graph(arena, st.graph)) {
+        if (arena == galloc) {
+            if (!reserve_on_main_arena(st.graph, name)) return false;
+        } else if (!ggml_gallocr_reserve(arena, st.graph)) {
+            log_error("pi4: tracking stage %s allocation failed", name);
+            return false;
+        }
+        if (!ggml_gallocr_alloc_graph(arena, st.graph)) {
             log_error("pi4: tracking stage %s allocation failed", name);
             return false;
         }
@@ -9880,7 +9856,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_tensor* t0_mtok = trk_in(st, GGML_TYPE_F32, C, P, Sc);
         // gn_vk constant (Vulkan only; the motion branch's groups=1 norms
         // decompose on pow2 grids just like graph A's)
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0) {
+        if (be.is_vulkan()) {
             in_eps4 = ggml_new_tensor_4d(st.ictx, GGML_TYPE_F32, 1, 1, 1, 1);
             ggml_set_input(in_eps4);
         }
@@ -9983,10 +9959,9 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_tensor* fr2 = ggml_reshape_2d(gc, fr, 64, (int64_t)Sc * Npix);
         ggml_tensor* dst = ggml_view_2d(gc, t1_feat, 64, (int64_t)Sc * Npix,
                                         t1_feat->nb[1], 0);
-        st.out.push_back(trk_view(st, ggml_cpy(gc, fr2, dst),
-                                  (size_t)Npix * t1_feat->nb[1]));
+        trk_cpy_out(st, gc, fr2, dst, (size_t)Npix * t1_feat->nb[1]);
         if (!trk_stage_end(st, kN, v == 0 ? "T0" : "T0r")) return false;
-        if (ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0) {
+        if (be.is_vulkan()) {
             const float epsv = 1e-5f;
             ggml_backend_tensor_set(in_eps4, &epsv, 0, sizeof(float));
         }
@@ -10024,8 +9999,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                 ggml_reshape_3d(gc, w("trk.head.hidden_conv.bias"), 64, 1, 1));
         ggml_tensor* dst =
                 ggml_view_2d(gc, t1_hidden, 64, Nc, t1_hidden->nb[1], 0);
-        st.out.push_back(trk_view(st, ggml_cpy(gc, hout, dst),
-                                  (size_t)Npix * t1_hidden->nb[1]));
+        trk_cpy_out(st, gc, hout, dst, (size_t)Npix * t1_hidden->nb[1]);
         return trk_stage_end(st, kN, v == 0 ? "H0" : "H0r");
     }
 
@@ -10069,8 +10043,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                  (size_t)Npix * sizeof(float));
             }
             ggml_tensor* proj = nullptr;
-            if (ggml_common::to_lower(be.name).rfind("metal", 0) == 0 &&
-                !opts.f32_accuracy && (Nc % 32) == 0 &&
+            if (be.is_metal() && !opts.f32_accuracy && (Nc % 32) == 0 &&
                 t1_feat->type == GGML_TYPE_F32 &&
                 t1_hidden->type == GGML_TYPE_F32 &&
                 t1_flow->type == GGML_TYPE_F32 &&
@@ -10170,15 +10143,13 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // FW always lands in t1_tok[0]; TB consumes it and fills t1_tok[1]
         ggml_tensor* dst = ggml_view_3d(gc, t1_tok[0], 384, Pt, Sc,
                                         t1_tok[0]->nb[1], t1_tok[0]->nb[2], 0);
-        st.out.push_back(trk_view(st, ggml_cpy(gc, x, dst),
-                                  (size_t)Pt * t1_tok[0]->nb[1]));
+        trk_cpy_out(st, gc, x, dst, (size_t)Pt * t1_tok[0]->nb[1]);
         if (k == 1 || k == 4) {
             // official tap after block 2 (FW1 mid) / block 8 (FW4 mid)
             ggml_tensor* tap = t1_taps[k / 2];
             ggml_tensor* tdst = ggml_view_3d(gc, tap, 384, Pt, Sc, tap->nb[1],
                                              tap->nb[2], 0);
-            st.out.push_back(trk_view(st, ggml_cpy(gc, mid, tdst),
-                                      (size_t)Pt * tap->nb[1]));
+            trk_cpy_out(st, gc, mid, tdst, (size_t)Pt * tap->nb[1]);
         }
         return trk_stage_end(st, kN, "FW" + std::to_string(k) + (v ? "r" : ""));
     }
@@ -10459,8 +10430,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // [2]/[3] stay graph outputs (read by the host on the last iteration)
         ggml_tensor* hdst =
                 ggml_view_2d(gc, t1_hidden, 64, Nc, t1_hidden->nb[1], 0);
-        st.out.push_back(trk_view(st, ggml_cpy(gc, upd, hdst),
-                                  (size_t)Npix * t1_hidden->nb[1]));
+        trk_cpy_out(st, gc, upd, hdst, (size_t)Npix * t1_hidden->nb[1]);
         // flow_head / upsample_weight: conv3 64->128 + relu + conv1x1
         ggml_tensor* u = ggml_cont(
                 gc, ggml_permute(gc, ggml_reshape_4d(gc, upd, 64, w2, h2, Sc),
@@ -10513,8 +10483,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         ggml_tensor* fnew = ggml_add(
                 gc, flow, ggml_view_2d(gc, update, 2, Nc, update->nb[1], 0));
         ggml_tensor* fdst = ggml_view_2d(gc, t1_flow, 2, Nc, t1_flow->nb[1], 0);
-        st.out.push_back(trk_view(st, ggml_cpy(gc, fnew, fdst),
-                                  (size_t)Npix * t1_flow->nb[1]));
+        trk_cpy_out(st, gc, fnew, fdst, (size_t)Npix * t1_flow->nb[1]);
         if (final_up) {
             ggml_tensor* wgt = ggml_scale(
                     gc, head_conv(u, "trk.head.upsample_weight"), 0.25f);
@@ -10661,11 +10630,15 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // T0 runs the F16 island on Metal only (CUDA/Vulkan/CPU keep their
         // F32 tracking streams): its RGB encoder / motion pyramid convs are
         // memory-bound there.
-        const bool metal_island = rope_metal_f16();
-        a_ph16 = metal_island;
-        for (int v = 0; v < 2; v++)
-            if (!build_trk_t0(v)) return false;
-        a_ph16 = false;
+        // Metal-only tracker T0/DEC island: capability-gated and RAII-scoped
+        // so early builder failures restore a_ph16 and CUDA/Vulkan/CPU keep
+        // their F32 tracking streams.
+        const bool metal_island = be.is_metal();
+        {
+            const ScopedBool ph16_scope(a_ph16, metal_island);
+            for (int v = 0; v < 2; v++)
+                if (!build_trk_t0(v)) return false;
+        }
         for (int v = 0; v < 2; v++)
             if (!build_trk_h0(v)) return false;
         for (int k = 0; k < 6; k++) {
@@ -10673,11 +10646,12 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                 if (!build_trk_fw(k, v)) return false;
             if (!build_trk_tb(k)) return false;
         }
-        a_ph16 = metal_island;
-        for (int v = 0; v < 2; v++)
-            if (!build_trk_dec(v, false) || !build_trk_dec(v, true))
-                return false;
-        a_ph16 = false;
+        {
+            const ScopedBool ph16_scope(a_ph16, metal_island);
+            for (int v = 0; v < 2; v++)
+                if (!build_trk_dec(v, false) || !build_trk_dec(v, true))
+                    return false;
+        }
         return trk_reserve_all();
     }
 
@@ -11378,7 +11352,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         }
         size_t plan_mm = 0;
         if (graph_fits_main_arena(graph_mm, &plan_mm)) {
-            if (!ggml_gallocr_reserve(galloc, graph_mm) ||
+            if (!reserve_on_main_arena(graph_mm, "motion-mask") ||
                 !ggml_gallocr_alloc_graph(galloc, graph_mm)) {
                 log_error("pi4: motion-mask graph allocation failed");
                 return false;
@@ -12035,9 +12009,7 @@ struct VGGTRuntime::MoGe2Impl : VGGTRuntime::VGGTImpl {
     }
 
     bool has_pad_replicate() const {
-        const std::string lower = ggml_common::to_lower(be.name);
-        return be.name == "CPU" || lower.rfind("cuda", 0) == 0 ||
-               lower.rfind("vulkan", 0) == 0;
+        return be.is_cpu() || be.is_cuda() || be.is_vulkan();
     }
 
     std::vector<const char*> f16_weight_prefixes() const override {
@@ -12090,11 +12062,10 @@ struct VGGTRuntime::MoGe2Impl : VGGTRuntime::VGGTImpl {
                               int p1,
                               int d0 = 1,
                               int d1 = 1) const {
-        const std::string lower = ggml_common::to_lower(be.name);
-        const bool vk_f16 = lower.rfind("vulkan", 0) == 0;
+        const bool vk_f16 = be.is_vulkan();
         if (k_->type != GGML_TYPE_F16 && !vk_f16) {
             return conv_2d_f32_moge(ctx, k_, in, s0, s1, p0, p1, d0, d1,
-                                    be.name == "CPU");
+                                    be.is_cpu());
         }
         ggml_tensor* im2col = ggml_im2col(ctx, k_, in, s0, s1, p0, p1, d0, d1,
                                           true, GGML_TYPE_F16);
@@ -12104,8 +12075,7 @@ struct VGGTRuntime::MoGe2Impl : VGGTRuntime::VGGTImpl {
                                 im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
                 ggml_reshape_2d(ctx, k_, k_->ne[0] * k_->ne[1] * k_->ne[2],
                                 k_->ne[3]));
-        if (f16_gemm_acc32() && k_->type == GGML_TYPE_F16 &&
-            lower.rfind("cuda", 0) == 0) {
+        if (f16_gemm_acc32() && k_->type == GGML_TYPE_F16 && be.is_cuda()) {
             ggml_set_name(r, kMogeF16AccName);
         }
         r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
@@ -12179,7 +12149,7 @@ struct VGGTRuntime::MoGe2Impl : VGGTRuntime::VGGTImpl {
     ggml_tensor* conv3x3_rep_moge(ggml_context* ctx,
                                   const std::string& p,
                                   ggml_tensor* x) const {
-        if (be.name == "CPU") {
+        if (be.is_cpu()) {
             ggml_tensor* r = ggml_conv_2d_direct(
                     ctx, w((p + ".weight").c_str()), x, 1, 1, 1, 1, 1, 1);
             r->op_params[6] = 1;  // fused replicate padding

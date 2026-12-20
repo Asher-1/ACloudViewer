@@ -551,16 +551,11 @@ struct LoopMapImpl final : IGraphBuilder {
     // Exact-F32 attention is only needed where the flash kernels are not
     // F32-exact: CUDA converts F32 K/V to F16 inside the flash kernels.
     // CPU flash is F32 math; Vulkan flash under the f32-accuracy env knobs
-    // is F32-exact too.
-    // AICore lease device names are lowercase ("cuda", "vulkan"); compare
-    // case-insensitively so every backend-specific staging/op decision
-    // matches the upstream "CUDA0"/"Vulkan0" checks.
-    bool backend_is_cuda() const {
-        return ggml_common::to_lower(be.name).rfind("cuda", 0) == 0;
-    }
-    bool backend_is_vulkan() const {
-        return ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0;
-    }
+    // is F32-exact too. Backend identity comes from the shared capability
+    // predicates so every staging/op decision matches the canonical lease
+    // device names ("cuda", "vulkan", "metal", "CPU").
+    bool backend_is_cuda() const { return be.is_cuda(); }
+    bool backend_is_vulkan() const { return be.is_vulkan(); }
     bool f32_attn() const { return opts.f32_accuracy && backend_is_cuda(); }
 
     // The chunked memory-efficient graph inventory is used by both the
@@ -728,6 +723,9 @@ struct LoopMapImpl final : IGraphBuilder {
     // LOOPMAP_NO_F16_GEMM (set, even empty) is the same-binary A/B control arm.
     bool f16_gemm() const {
         if (opts.f32_accuracy) return false;
+        // Metal is intentionally excluded: the metal patch manifest carries
+        // no LoopMap W8A16 / F16-GEMM kernels (0029/0032/0033 are CUDA and
+        // Vulkan only), so Metal keeps the generic F32 staging path.
         return backend_is_cuda() || backend_is_vulkan();
     }
 
@@ -998,10 +996,10 @@ struct LoopMapImpl final : IGraphBuilder {
         const bool w8a16_q8 = opts.quantize_weights &&
                               w_->type == GGML_TYPE_Q8_0 &&
                               is_w8a16_weight_name(w_->name);
-        if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
+        if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (opts.f32_accuracy && legacy_quant(w_->type) &&
-                   (be.name == "CPU" || backend_is_cuda())) {
+                   (be.is_cpu() || backend_is_cuda())) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         // flatten B to 2D before mul_mat (the f16-weight x 3D-f32 path
@@ -1529,7 +1527,7 @@ struct LoopMapImpl final : IGraphBuilder {
                              int d1 = 1,
                              bool tail_reshape = false) const {
         ggml_tensor* w32 = w_;
-        if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
+        if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         ggml_tensor* im2col = ggml_im2col(ctx, w32, in, s0, s1, p0, p1, d0, d1,
@@ -2362,7 +2360,7 @@ struct LoopMapImpl final : IGraphBuilder {
                          p.empty() ? "<ALL>" : p.c_str());
         }
         std::vector<std::string> dq_cpu;
-        if (be.name == "CPU")
+        if (be.is_cpu())
             for (const char* p : cpu_dequant_prefixes()) dq_cpu.emplace_back(p);
         auto dq_cpu_hit = [&dq_cpu](const std::string& name) {
             for (const auto& p : dq_cpu)
@@ -5517,7 +5515,7 @@ struct LoopMapImpl final : IGraphBuilder {
                 sp_peers[0] = this;
                 sp_owned.resize((size_t)P);
                 const std::string root_dev = ggml_common::to_lower(
-                        be.name == "CPU" ? std::string("cpu") : be.name);
+                        be.is_cpu() ? std::string("cpu") : be.name);
                 const int peer_threads = opts.sequence_threads > 0
                                                  ? opts.sequence_threads
                                                  : be.n_threads;

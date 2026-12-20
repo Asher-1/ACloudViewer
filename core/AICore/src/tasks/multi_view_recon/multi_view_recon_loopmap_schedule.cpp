@@ -11,6 +11,8 @@
 
 #include <cmath>
 
+#include "tasks/multi_view_recon/multi_view_recon_backend_kind.hpp"
+
 namespace multi_view_recon {
 
 namespace {
@@ -41,34 +43,34 @@ std::string memory_preset_error(const std::string& preset) {
            "'; expected one of [auto, on, offload, low_vram, off].";
 }
 
-std::string ascii_lower(std::string s) {
-    for (char& c : s) {
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-    }
-    return s;
-}
-
 }  // namespace
 
 LoopMapBackendProfile loopmap_backend_profile(const std::string& backend_name) {
     LoopMapBackendProfile p;
     p.name = backend_name;
-    const std::string lower = ascii_lower(backend_name);
-    if (lower.rfind("cuda", 0) == 0) {
-        p.kind = "cuda";
-        p.accelerator = true;
-        p.triton_capable = true;
-    } else if (lower.rfind("vulkan", 0) == 0) {
-        p.kind = "vulkan";
-        p.accelerator = true;
-        p.triton_capable = true;
-    } else if (lower.rfind("metal", 0) == 0) {
-        p.kind = "metal";
-        p.accelerator = true;
-        p.unified_memory = true;
-        // Upstream maps Apple Silicon to MPS, which has no Triton backend.
-    } else {
-        p.kind = "cpu";
+    switch (classify_backend_name(backend_name)) {
+        case BackendKind::Cuda:
+            p.kind = "cuda";
+            p.accelerator = true;
+            p.triton_capable = true;
+            break;
+        case BackendKind::Vulkan:
+            p.kind = "vulkan";
+            p.accelerator = true;
+            p.triton_capable = true;
+            break;
+        case BackendKind::Metal:
+            p.kind = "metal";
+            p.accelerator = true;
+            p.unified_memory = true;
+            // Upstream maps Apple Silicon to MPS, which has no Triton
+            // backend.
+            break;
+        case BackendKind::Cpu:
+        case BackendKind::Other:
+        default:
+            p.kind = "cpu";
+            break;
     }
     return p;
 }

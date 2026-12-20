@@ -513,6 +513,10 @@ target_sources(test_multi_view_recon_loopmap_schedule PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/multi_view_recon/multi_view_recon_loopmap_schedule.cpp)
 target_include_directories(test_multi_view_recon_loopmap_schedule PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+aicore_add_capi_test(test_multi_view_recon_backend_caps multi_view_recon
+    LIBS gtest_main)
+target_include_directories(test_multi_view_recon_backend_caps PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 aicore_add_capi_test(test_multi_view_recon_capi_load multi_view_recon LABELS capi;model)
 aicore_add_capi_test(test_querysplat_capi querysplat
     LIBS Qt::Core LABELS capi;model)

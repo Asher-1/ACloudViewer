@@ -1521,50 +1521,57 @@ MultiViewReconPanel* MultiViewReconDialog::panelForFilename(
     return nullptr;
 }
 
+void MultiViewReconDialog::applyModelDefaults(MultiViewReconPanel& panel) {
+    applyModelRowVisibility(panel);
+    if (panel.modelCombo == nullptr) return;
+    MultiViewReconModelEntry entry;
+    if (!MultiViewReconHelpers::findModelByFilename(
+                panel.modelCombo->currentData().toString(), &entry)) {
+        return;
+    }
+    // Official-parity inference defaults for the selected checkpoint
+    // (sources documented on aicore_multi_view_recon_model_entry): the resize
+    // mode and the confidence-filter semantics follow the upstream repo's
+    // own reconstruction recipe.
+    if (panel.resizeModeCombo != nullptr &&
+        !entry.defaultResizeMode.isEmpty()) {
+        const int modeIdx =
+                panel.resizeModeCombo->findText(entry.defaultResizeMode);
+        if (modeIdx >= 0) panel.resizeModeCombo->setCurrentIndex(modeIdx);
+    }
+    if (panel.minConfSpin == nullptr) return;
+    if (entry.confFilter == QStringLiteral("percentile")) {
+        // Official MapAnything gradio semantics: drop the lowest N
+        // percent of confidences.
+        panel.minConfSpin->setRange(1.0, 99.0);
+        panel.minConfSpin->setSingleStep(1.0);
+        panel.minConfSpin->setDecimals(0);
+        panel.minConfSpin->setValue(entry.defaultMinConf);
+        panel.minConfSpin->setSuffix(QStringLiteral("%"));
+        panel.minConfSpin->setToolTip(
+                tr("Confidence percentile (official MapAnything "
+                   "semantics): drops the lowest N percent of "
+                   "confidences before fusion."));
+    } else {
+        panel.minConfSpin->setRange(0.0, 0.99);
+        panel.minConfSpin->setSingleStep(0.05);
+        panel.minConfSpin->setDecimals(2);
+        panel.minConfSpin->setValue(entry.defaultMinConf);
+        panel.minConfSpin->setSuffix(QString());
+        panel.minConfSpin->setToolTip(
+                tr("Normalized confidence floor in [0,1), "
+                   "family-unified: sigmoid(logit) for the pi3 family, "
+                   "the published probability for pi4, "
+                   "(conf-1)/conf for the 1+exp families."));
+    }
+}
+
 void MultiViewReconDialog::onModelComboChanged(int index) {
     Q_UNUSED(index);
     auto* panel = currentPanel();
     if (panel == nullptr) return;
     panel->explicitModelChoice = true;
-    applyModelRowVisibility(*panel);
-
-    // Official-parity inference defaults for the selected checkpoint
-    // (sources documented on aicore_multi_view_recon_model_entry): the resize
-    // mode and the confidence-filter semantics follow the upstream repo's
-    // own reconstruction recipe.
-    MultiViewReconModelEntry entry;
-    if (panel->resizeModeCombo != nullptr &&
-        MultiViewReconHelpers::findModelByFilename(
-                panel->modelCombo->currentData().toString(), &entry) &&
-        !entry.defaultResizeMode.isEmpty()) {
-        const int modeIdx =
-                panel->resizeModeCombo->findText(entry.defaultResizeMode);
-        if (modeIdx >= 0) panel->resizeModeCombo->setCurrentIndex(modeIdx);
-        if (entry.confFilter == QStringLiteral("percentile")) {
-            // Official MapAnything gradio semantics: drop the lowest N
-            // percent of confidences.
-            panel->minConfSpin->setRange(1.0, 99.0);
-            panel->minConfSpin->setSingleStep(1.0);
-            panel->minConfSpin->setDecimals(0);
-            panel->minConfSpin->setValue(entry.defaultMinConf);
-            panel->minConfSpin->setSuffix(QStringLiteral("%"));
-            panel->minConfSpin->setToolTip(
-                    tr("Confidence percentile (official MapAnything "
-                       "semantics): drops the lowest N percent of "
-                       "confidences before fusion."));
-        } else {
-            panel->minConfSpin->setRange(0.0, 0.99);
-            panel->minConfSpin->setSingleStep(0.05);
-            panel->minConfSpin->setDecimals(2);
-            panel->minConfSpin->setValue(entry.defaultMinConf);
-            panel->minConfSpin->setSuffix(QString());
-            panel->minConfSpin->setToolTip(
-                    tr("Normalized confidence floor in [0,1), "
-                       "family-unified: sigmoid(logit) for the pi3 family, "
-                       "the published probability for pi4, "
-                       "(conf-1)/conf for the 1+exp families."));
-        }
-    }
+    applyModelDefaults(*panel);
     syncArchitectureControls();
 }
 
@@ -1591,6 +1598,11 @@ void MultiViewReconDialog::onBrowseReferenceCameras() {
 void MultiViewReconDialog::refreshModelList() {
     for (auto& panel : m_panels) {
         populateModelCombo(panel, panel.modelCombo->currentData().toString());
+    }
+    if (MultiViewReconPanel* panel = currentPanel()) {
+        if (panel->modelCombo != nullptr && panel->modelCombo->count() > 0) {
+            applyModelDefaults(*panel);
+        }
     }
 }
 
@@ -1667,6 +1679,7 @@ void MultiViewReconDialog::onRun() {
         return;
     }
     Settings s;
+    s.modelVariant = panel->variant;
     s.modelPath = panel->modelCombo->currentData().toString().isEmpty()
                           ? panel->customModelPath->text()
                           : modelCacheDir() + QStringLiteral("/") +
@@ -2115,6 +2128,11 @@ void MultiViewReconDialog::onModelPageChanged(int row) {
         }
     } else if (m_testSceneCombo->currentIndex() == pi4SceneRow) {
         m_testSceneCombo->setCurrentIndex(m_lastImageSceneIndex);
+    }
+    if (row >= 0 && row < m_panels.size() &&
+        m_panels[row].modelCombo != nullptr &&
+        m_panels[row].modelCombo->count() > 0) {
+        applyModelDefaults(m_panels[row]);
     }
     syncArchitectureControls();
     syncVideoPreview();

@@ -46,7 +46,7 @@ constexpr int kEdgeKernelSize = 3;
 // min(2M, capacity) and its range adapts to the scene point count).
 constexpr int kDefaultPointBudget = 2000000;
 constexpr int kDefaultTrackCount = 256;
-constexpr double kDefaultTrailSeconds = 0.8;
+constexpr double kDefaultTrailSeconds = 1.5;
 constexpr double kDefaultPointSize = 2.0;
 constexpr double kImageListFps = 10.0;  // viewer fallback without timestamps
 // io.py POINT_SAMPLING_SEED == viewer point-sampling.js default seed: the

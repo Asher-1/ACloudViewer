@@ -1076,9 +1076,11 @@ The running GUI's LoopMap controls are driven through
   result when enabled with a valid folder. `rpcExportCurrentAll(dir)` writes
   every available format for the selected pass into `dir`.
 - `rpcConfirmOverwrite()` / `rpcCancelOverwrite()` resolve the non-blocking
-  overwrite banner shown before Continue or a new Run when an in-memory
-  result has neither been exported nor covered by an enabled auto-save with a
-  valid folder (first run never prompts). `rpcReportState()` adds `exported`,
+  overwrite banner shown before Continue or a same-model Run when an
+  in-memory result has neither been exported nor covered by an enabled
+  auto-save with a valid folder (first run never prompts; switching to a
+  different model logs a reminder and runs immediately without blocking).
+  `rpcReportState()` adds `exported`,
   `autoSaveEnabled`, `autoSaveDir`, `autoSaved`, `overwritePromptVisible`,
   `overwritePromptReason`, `loopStateSaved`, `loopStateReused`,
   `continueMode`, `loopMaxSteps` and `loopExecutedSteps`.
