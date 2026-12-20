@@ -8883,10 +8883,12 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
             c2.resize((size_t)512 * Hp * Wp);
             dst = c2.data();
         }
+        // OpenMP loop indices must be signed integral types (MSVC C3016).
         CV_OMP_PARALLEL_FOR(schedule(static))
-        for (size_t t = 0; t < (size_t)Hp * Wp; t++)
+        for (int t = 0; t < Hp * Wp; t++)
             for (int ch = 0; ch < 512; ch++)
-                dst[t * 512 + ch] = src[(size_t)ch * Hp * Wp + t];
+                dst[(size_t)t * 512 + ch] =
+                        src[(size_t)ch * Hp * Wp + (size_t)t];
         if (!direct)
             ggml_backend_tensor_set(b_cond, c2.data(), 0,
                                     c2.size() * sizeof(float));
@@ -11291,11 +11293,12 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
                                .count();
             ggml_backend_tensor_get(mm_out, logits.data(), 0,
                                     (size_t)W * H * nb * 4);
+            // OpenMP loop indices must be signed integral types (MSVC C3016).
             CV_OMP_PARALLEL_FOR(schedule(static))
-            for (size_t i = 0; i < (size_t)nb * W * H; i++) {
-                const int j = (int)(i / ((size_t)W * H));
-                const size_t p = i - (size_t)j * W * H;
-                out.dynamic_mask[(size_t)(s0 + j) * H * W + p] =
+            for (int i = 0; i < nb * W * H; i++) {
+                const int j = i / (W * H);
+                const int p = i - j * W * H;
+                out.dynamic_mask[(size_t)(s0 + j) * H * W + (size_t)p] =
                         1.0f / (1.0f + std::exp(-logits[i]));
             }
             mm_read +=
@@ -11428,9 +11431,7 @@ struct VGGTRuntime::Pi4Impl final : VGGTRuntime::Impl {
         // graph's token outputs in place instead of a host download/upload
         // round trip (the public motion_tokens vector stays for other
         // backends; no caller reads it on Metal).
-        const bool metal_devmem =
-                rope_metal_f16() &&
-                std::getenv("GGML_METAL_SHARED_BUFFERS_DISABLE") == nullptr;
+        const bool metal_devmem = rope_metal_f16() && be.host_mapped_buffers();
         direct_refiner_fill = metal_devmem;
         const float* geom_dev = nullptr;
         const float* motion_dev = nullptr;

@@ -53,6 +53,13 @@ struct Backend {
      * report it. An empty graph is the cheapest probe ggml exposes and is
      * Metal-only, the one backend that defers that report. */
     bool healthy();
+
+    /* Whether the backend's default compute buffer type is host-addressable.
+     * Metal allocates shared (unified-memory) buffers by default; when
+     * GGML_METAL_SHARED_BUFFERS_DISABLE selects the private buffer type the
+     * buffers are device-only. Queried from the live buffer type, never the
+     * process environment. */
+    bool host_mapped_buffers() const;
 };
 
 /* Initialize the compute backend for device_request ("auto" | "cpu" |

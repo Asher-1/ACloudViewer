@@ -11,6 +11,7 @@
 #include "tasks/multi_view_recon/multi_view_recon_backend.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <thread>
 
@@ -96,6 +97,19 @@ bool Backend::healthy() {
         return false;
     }
     return true;
+}
+
+bool Backend::host_mapped_buffers() const {
+    if (handle == nullptr) return false;
+    ggml_backend_buffer_type_t buft =
+            ggml_backend_get_default_buffer_type(handle);
+    const char* buft_name =
+            buft != nullptr ? ggml_backend_buft_name(buft) : nullptr;
+    // ggml-metal's shared (unified-memory) compute buffer type carries the
+    // bare device name; the private type selected by
+    // GGML_METAL_SHARED_BUFFERS_DISABLE carries the "_Private" suffix.
+    return buft_name != nullptr &&
+           std::strstr(buft_name, "_Private") == nullptr;
 }
 
 }  // namespace multi_view_recon
