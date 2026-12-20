@@ -460,6 +460,14 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
                 "inference failed (see the [MultiViewRecon] log lines)";
         return -2;
     }
+    // A command buffer the driver killed on the LAST graph of the run has no
+    // next submission to report it, so this probe is the last place where that
+    // failure can still surface before its all-zero tensors become a result.
+    if (!ctx->backend.healthy()) {
+        ctx->last_error =
+                "device submission failed (see the [MultiViewRecon] log lines)";
+        return -2;
+    }
     const int rc = commit_result(ctx, std::move(out), s, h, w, preprocess_ms,
                                  t_inf0, t_entry);
     if (rc == 0) store_processed_rgb(ctx, frames, s, h, w);
@@ -1081,6 +1089,11 @@ AICORE_CAPI int aicore_multi_view_recon_resume_state(
         ctx->last_error = "resume failed (see the [MultiViewRecon] log lines)";
         return -2;
     }
+    if (!ctx->backend.healthy()) {
+        ctx->last_error =
+                "device submission failed (see the [MultiViewRecon] log lines)";
+        return -2;
+    }
     ctx->r_processed_rgb.clear();
     ctx->r_processed_h = 0;
     ctx->r_processed_w = 0;
@@ -1532,6 +1545,33 @@ AICORE_CAPI int aicore_multi_view_recon_last_pipeline_timings(
         return -1;
     }
     *out_timings = ctx->pipeline;
+    return 0;
+}
+
+AICORE_CAPI int aicore_multi_view_recon_last_memory_info(
+        const aicore_multi_view_recon_ctx* ctx,
+        aicore_multi_view_recon_memory_info* out_info) {
+    if (ctx == nullptr || out_info == nullptr || !ctx->runtime ||
+        !ctx->runtime->valid() || !ctx->has_result) {
+        return -1;
+    }
+    const multi_view_recon::MemoryInfo m = ctx->runtime->memory_info();
+    *out_info = aicore_multi_view_recon_memory_info{};
+    out_info->abi_version = AICORE_MULTI_VIEW_RECON_MEMORY_ABI_VERSION;
+    out_info->views = m.n_views;
+    out_info->weights_bytes = m.weights_bytes;
+    out_info->graph_bytes = m.graph_bytes;
+    out_info->tracker_bytes = m.tracker_bytes;
+    out_info->scratch_bound_bytes = m.scratch_bound_bytes;
+    out_info->device_free_bytes = m.device_free_bytes;
+    out_info->device_total_bytes = m.device_total_bytes;
+    uint32_t fields = 0;
+    if (m.weights_bytes > 0) fields |= AICORE_MVR_MEM_WEIGHTS;
+    if (m.graph_bytes > 0) fields |= AICORE_MVR_MEM_GRAPH;
+    if (m.tracker_bytes > 0) fields |= AICORE_MVR_MEM_TRACKER;
+    if (m.scratch_bound_bytes > 0) fields |= AICORE_MVR_MEM_SCRATCH;
+    if (m.device_total_bytes > 0) fields |= AICORE_MVR_MEM_DEVICE;
+    out_info->valid_fields = fields;
     return 0;
 }
 

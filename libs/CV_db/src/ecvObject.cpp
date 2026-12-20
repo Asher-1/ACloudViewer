@@ -7,6 +7,8 @@
 
 #include "ecvObject.h"
 
+#include "ecvHObject.h"
+
 // Qt
 #include <QtCompat.h>
 
@@ -126,10 +128,16 @@ void ccObject::setUniqueID(unsigned ID) {
 }
 
 void ccObject::setFlagState(CV_OBJECT_FLAG flag, bool state) {
+    const unsigned mask = unsigned(flag);
+    const bool wasSet = (m_flags & mask) != 0;
     if (state)
-        m_flags |= unsigned(flag);
+        m_flags |= mask;
     else
-        m_flags &= (~unsigned(flag));
+        m_flags &= (~mask);
+    // 'Enabled' filters children out of a folder's recursive display bbox.
+    if (flag == CC_ENABLED && wasSet != state) {
+        ccHObject::notifyDisplayBBoxChanged();
+    }
 }
 
 bool ccObject::toFile(QFile& out, short dataVersion) const {

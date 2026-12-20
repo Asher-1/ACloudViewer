@@ -65,6 +65,8 @@ TEST(MultiViewReconCApiContract, InvalidBackendFailsWarmup) {
     EXPECT_EQ(aicore_multi_view_recon_result_processed_rgb(nullptr, -1, nullptr,
                                                            nullptr),
               nullptr);
+    aicore_multi_view_recon_memory_info memory{};
+    EXPECT_EQ(aicore_multi_view_recon_last_memory_info(ctx, &memory), -1);
     aicore_multi_view_recon_free(ctx);
 }
 
@@ -304,4 +306,10 @@ TEST(MultiViewReconCApiContract, NullContextResultsAndRelease) {
 TEST(MultiViewReconCApiContract, ShutdownIsIdempotent) {
     aicore_multi_view_recon_shutdown();
     aicore_multi_view_recon_shutdown();
+}
+
+TEST(MultiViewReconCApiContract, MemoryInfoRejectsInvalidContext) {
+    aicore_multi_view_recon_memory_info memory{};
+    EXPECT_EQ(aicore_multi_view_recon_last_memory_info(nullptr, &memory), -1);
+    EXPECT_EQ(aicore_multi_view_recon_last_memory_info(nullptr, nullptr), -1);
 }

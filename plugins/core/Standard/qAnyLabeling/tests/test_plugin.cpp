@@ -5658,8 +5658,16 @@ int main(int argc, char** argv) {
     // Region pass: open an image whose sidecar pre-registers one shape,
     // select its object row, and the per-shape pass must store a fresh crop
     // caption in that shape's sidecar description (the OCR sink), replacing
-    // the fixture value.
-    if (!visionModel.isEmpty()) {
+    // the fixture value. Like the image-level e2e above this is asset-gated:
+    // with the model files absent the client would download the vision model
+    // inside this UI regression test, turning a caption assertion into a
+    // network/model-accuracy gate (those live in the AICore llm validation
+    // matrix).
+    if (!localVisionAssetsAvailable) {
+        std::fprintf(stderr,
+                     "AI Describe region pass skipped: recommended vision "
+                     "assets are not present locally\n");
+    } else {
         const QString regionImage =
                 directory.path() + QStringLiteral("/region.png");
         const QString regionSidecar =

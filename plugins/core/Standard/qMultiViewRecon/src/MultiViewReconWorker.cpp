@@ -895,10 +895,11 @@ bool MultiViewReconWorker::runInference() {
     emit progressUpdate(++step, totalSteps);
 
     // ---- one shared driver for GUI and headless ---------------------------
-    // Single pass is the default and the best-quality path. Larger sets, or
-    // the responsive toggle, stream sliding windows (overlap 2) aligned by a
-    // dense per-pixel Sim3 on the shared frames; a pass the device cannot hold
-    // is halved automatically (see Result::framesPerPass).
+    // Single pass is the default and the best-quality path; the worker logs
+    // the runtime-measured graph memory after the forward. Larger sets, or
+    // the responsive toggle, stream sliding windows (overlap 2) aligned by
+    // a dense per-pixel Sim3 on the shared frames; a pass the device cannot
+    // hold is halved automatically (see Result::framesPerPass).
     MultiViewReconReconstruction::Options ro;
     // Tracking is one joint forward over every sampled frame (the driver
     // enforces it); the log below must agree with the pass it announces.
@@ -1269,6 +1270,49 @@ bool MultiViewReconWorker::runInference() {
         emit logMessage(tr("[Error] Inference failed: %1")
                                 .arg(QString::fromStdString(error)));
         return false;
+    }
+    for (const std::string& note : rec.memoryNotes) {
+        emit logMessage(tr("[MultiViewRecon] Device memory: %1 -> halving the "
+                           "pass size.")
+                                .arg(QString::fromStdString(note)));
+    }
+    emit logMessage(
+            tr("[MultiViewRecon] Done in %1 ms (prep %2 ms, infer %3 ms, "
+               "post %4 ms)")
+                    .arg(rec.e2eMs, 0, 'f', 0)
+                    .arg(rec.preprocessMs, 0, 'f', 0)
+                    .arg(rec.inferenceMs, 0, 'f', 0)
+                    .arg(rec.postprocessMs, 0, 'f', 0));
+    if (rec.memory.abi_version != 0 &&
+        (rec.memory.valid_fields & AICORE_MVR_MEM_GRAPH) &&
+        rec.memory.views > 0) {
+        const double mib = 1024.0 * 1024.0;
+        const double graphMiB = double(rec.memory.graph_bytes) / mib;
+        QString line =
+                tr("[MultiViewRecon] Device memory: weights %1 MiB, graph "
+                   "%2 MiB (avg %3 MiB/frame over %4 views)")
+                        .arg(double(rec.memory.weights_bytes) / mib, 0, 'f', 0)
+                        .arg(graphMiB, 0, 'f', 0)
+                        .arg(graphMiB / double(rec.memory.views), 0, 'f', 0)
+                        .arg(rec.memory.views);
+        if (rec.memory.valid_fields & AICORE_MVR_MEM_TRACKER) {
+            line += tr(", tracker %1 MiB")
+                            .arg(double(rec.memory.tracker_bytes) / mib, 0, 'f',
+                                 0);
+        }
+        if (rec.memory.valid_fields & AICORE_MVR_MEM_SCRATCH) {
+            line += tr(", op scratch <= %1 MiB")
+                            .arg(double(rec.memory.scratch_bound_bytes) / mib,
+                                 0, 'f', 0);
+        }
+        if (rec.memory.valid_fields & AICORE_MVR_MEM_DEVICE) {
+            line += tr(", free %1 / %2 MiB")
+                            .arg(double(rec.memory.device_free_bytes) / mib, 0,
+                                 'f', 0)
+                            .arg(double(rec.memory.device_total_bytes) / mib, 0,
+                                 'f', 0);
+        }
+        emit logMessage(line + QLatin1Char('.'));
     }
     if (m_settings.bundleAdjust) {
         const MultiViewReconBundleAdjust::Report& ba = rec.ba;

@@ -69,6 +69,8 @@ public:
         (void)callback;
         (void)user_data;
     }
+    // Live memory facts of this built geometry (zeroed when unsupported).
+    virtual MemoryInfo memory_info() const { return MemoryInfo{}; }
     // Failure reporting for the runtime facade (out-of-memory is a capacity
     // fact the caller may resolve by shrinking the view batch).
     virtual bool failed_out_of_memory() const { return false; }

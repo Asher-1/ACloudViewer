@@ -735,6 +735,41 @@ AICORE_CAPI int aicore_multi_view_recon_evaluate_input_against_gt(
 AICORE_CAPI void aicore_multi_view_recon_eval_result_free(
         aicore_multi_view_recon_eval_result* result);
 
+#define AICORE_MULTI_VIEW_RECON_MEMORY_ABI_VERSION 1u
+
+enum aicore_multi_view_recon_memory_field {
+    AICORE_MVR_MEM_WEIGHTS = 1u << 0,
+    AICORE_MVR_MEM_GRAPH = 1u << 1,
+    AICORE_MVR_MEM_TRACKER = 1u << 2,
+    AICORE_MVR_MEM_SCRATCH = 1u << 3,
+    AICORE_MVR_MEM_DEVICE = 1u << 4,
+};
+
+/** Runtime-measured memory facts of the most recent successful run: the
+ *  backend buffers actually allocated for its graph geometry (staged
+ *  weights, the gallocr compute buffer for `views` views, the optional pi4
+ *  tracker buffer, the per-op scratch upper bound) and the device's current
+ *  free/total memory. These are measurements, not a static per-frame
+ *  estimate; inspect valid_fields because backends without memory reporting
+ *  (CPU) leave AICORE_MVR_MEM_DEVICE clear. Returns 0 on success, -1 when no
+ *  run has built a runtime yet or on invalid arguments. */
+typedef struct aicore_multi_view_recon_memory_info {
+    uint32_t abi_version;
+    uint32_t valid_fields; /* enum aicore_multi_view_recon_memory_field */
+    int32_t views;         /* views the graph buffer was built for */
+    uint32_t reserved;
+    uint64_t weights_bytes;
+    uint64_t graph_bytes;
+    uint64_t tracker_bytes;
+    uint64_t scratch_bound_bytes;
+    uint64_t device_free_bytes;
+    uint64_t device_total_bytes;
+} aicore_multi_view_recon_memory_info;
+
+AICORE_CAPI int aicore_multi_view_recon_last_memory_info(
+        const aicore_multi_view_recon_ctx* ctx,
+        aicore_multi_view_recon_memory_info* out_info);
+
 /** Model introspection. */
 /** GGUF patch size (14 for the vggt/pi3/moge families, 16 for
  *  pi4/dust3r/loopmap). */

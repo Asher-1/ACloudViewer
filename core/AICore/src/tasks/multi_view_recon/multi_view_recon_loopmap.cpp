@@ -4774,6 +4774,43 @@ struct LoopMapImpl final : IGraphBuilder {
         out.device_total_bytes = total_b;
     }
 
+    // Live memory facts of this built LoopMap geometry for the shared C API
+    // result query: staged weights, the gallocr compute buffer(s) and the
+    // device's current free/total memory when the backend reports it.
+    MemoryInfo memory_info() const override {
+        MemoryInfo info;
+        info.n_views = global_views();
+        if (weights_from != nullptr) {
+            info.weights_bytes = weights_from->weights_buffer_bytes_;
+        } else {
+            info.weights_bytes =
+                    wbuf ? ggml_backend_buffer_get_size(wbuf) : size_t{0};
+        }
+        if (galloc_me) {
+            info.graph_bytes = ggml_gallocr_get_buffer_size(galloc_me, 0);
+        } else {
+            if (galloc_enc)
+                info.graph_bytes += ggml_gallocr_get_buffer_size(galloc_enc, 0);
+            if (galloc_ref)
+                info.graph_bytes += ggml_gallocr_get_buffer_size(galloc_ref, 0);
+            if (galloc_dec)
+                info.graph_bytes += ggml_gallocr_get_buffer_size(galloc_dec, 0);
+        }
+        size_t free_b = 0, total_b = 0;
+        ggml_backend_dev_t dev =
+                be.handle ? ggml_backend_get_device(be.handle) : nullptr;
+        if (dev != nullptr) {
+            const auto type = ggml_backend_dev_type(dev);
+            if (type == GGML_BACKEND_DEVICE_TYPE_GPU ||
+                type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+                ggml_backend_dev_memory(dev, &free_b, &total_b);
+            }
+        }
+        info.device_free_bytes = free_b;
+        info.device_total_bytes = total_b;
+        return info;
+    }
+
     bool finish_state(LoopMapState* state,
                       int executed,
                       int stop_step,

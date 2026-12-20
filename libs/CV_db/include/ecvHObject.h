@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <memory>
+
 // CV_CORE_LIB
 #include "BoundingBox.h"
 
@@ -28,6 +30,13 @@ public:  // construction
     //! attributes the unexplained draw-tree time to the recursion body.
     static void resetDrawSelfProbe();
     static void logDrawSelfProbe();
+
+    //! Revision of everything that can change a recursive display
+    //! bounding-box (children, enabled state, geometry, GL transform, display
+    //! binding, sensor pose). Used to validate the cached recursive bbox.
+    static unsigned long long displayBBoxRevision();
+    //! Bumps displayBBoxRevision() (see the list above).
+    static void notifyDisplayBBoxChanged();
 
     //! Default constructor
     /** \param name object name (optional)
@@ -477,6 +486,10 @@ public:  // bounding-box
     transformation will be taken into account) \param display if not null, this
     method will return the bounding-box of this entity (and its children) in the
     specified 3D view (i.e. potentially not visible) \return bounding-box
+
+            The relative recursive box is cached per (display, revision) so a
+            selected folder costs O(1) per redraw instead of walking its
+            whole subtree on every pass.
     **/
     virtual ccBBox getDisplayBB_recursive(
             bool relative, const ecvGenericGLDisplay* display = nullptr);
@@ -773,6 +786,15 @@ protected:
 
     //! Flag to safely handle dependencies when the object is being deleted
     bool m_isDeleting;
+
+    //! Cached relative recursive display bounding-box for the last
+    //! (revision, display) pair (defined in ecvHObject.cpp). Lazily
+    //! allocated on first query so leaf-heavy scenes pay nothing.
+    struct DisplayBBRecursiveCache;
+    mutable std::shared_ptr<DisplayBBRecursiveCache> m_displayBBRecursiveCache;
+
+    //! Uncached recursive walk used by getDisplayBB_recursive().
+    ccBBox computeDisplayBB_recursive(const ecvGenericGLDisplay* display);
 };
 
 /*** Helpers ***/

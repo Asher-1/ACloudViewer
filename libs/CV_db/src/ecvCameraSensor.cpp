@@ -345,6 +345,7 @@ void ccCameraSensor::setPoseFrame(PoseFrame frame) {
     m_poseFrame = frame;
     m_frustumInfos.isComputed = false;
     m_geometryDirty = true;
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
@@ -419,12 +420,16 @@ void ccCameraSensor::setVertFocal_pix(float vertFocal_pix) {
     m_frustumInfos.isComputed = false;
     m_projectionMatrixIsValid = false;
     m_geometryDirty = true;
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccCameraSensor::setVerticalFov_rad(float fov_rad) {
     assert(fov_rad > 0);
     m_intrinsicParams.vFOV_rad = fov_rad;
+    m_frustumInfos.isComputed = false;
+    m_projectionMatrixIsValid = false;
     m_geometryDirty = true;
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccCameraSensor::setIntrinsicParameters(const IntrinsicParameters& params) {
@@ -432,6 +437,7 @@ void ccCameraSensor::setIntrinsicParameters(const IntrinsicParameters& params) {
     m_frustumInfos.isComputed = false;
     m_projectionMatrixIsValid = false;
     m_geometryDirty = true;
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 bool ccCameraSensor::applyViewport() {
@@ -1424,8 +1430,12 @@ bool ccCameraSensor::computeFrustumCorners() {
 
     m_frustumInfos.center = CCVector3(0, 0, z);
 
-    // frustum corners are now computed
+    // frustum corners are now computed (getOwnBB includes them when drawn)
+    const bool wasComputed = m_frustumInfos.isComputed;
     m_frustumInfos.isComputed = true;
+    if (!wasComputed) {
+        ccHObject::notifyDisplayBBoxChanged();
+    }
 
     return true;
 }
@@ -1667,8 +1677,12 @@ void ccCameraSensor::drawMeOnly(CC_DRAW_CONTEXT& context) {
         updateData();
 
         if (m_frustumInfos.drawFrustum || m_frustumInfos.drawSidePlanes) {
-            m_frustumInfos.isComputed = false;
-            computeFrustumCorners();
+            // CloudCompare pattern: only compute when invalidated (intrinsics
+            // / pose frame / scale changes). A color-only dirty flag must not
+            // recompute corners or bump the bbox revision every frame.
+            if (!m_frustumInfos.isComputed) {
+                computeFrustumCorners();
+            }
 
             if (m_frustumInfos.frustumCorners &&
                 m_frustumInfos.frustumCorners->size() >= 8) {

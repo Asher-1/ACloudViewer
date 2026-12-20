@@ -23,6 +23,7 @@
 
 struct ggml_backend;
 typedef struct ggml_backend* ggml_backend_t;
+struct ggml_cgraph;
 
 namespace multi_view_recon {
 
@@ -38,6 +39,27 @@ struct Backend {
     int n_threads = 1;
 
     bool valid() const { return handle != nullptr; }
+
+    /* Submit one graph and report the device status. ggml returns the status
+     * of the submission only: ggml-metal synchronizes inside
+     * ggml_backend_graph_compute and records a command buffer the driver
+     * killed (macOS "Impacting Interactivity") in its context, so the failure
+     * surfaces on the NEXT submission. An unchecked compute therefore
+     * publishes the killed graph's all-zero tensors as a result. */
+    bool compute(struct ggml_cgraph* graph, const char* stage);
+
+    /* Probe the recorded device failure state after the final readback of a
+     * run: a command buffer killed on the LAST graph has no next submission to
+     * report it. An empty graph is the cheapest probe ggml exposes and is
+     * Metal-only, the one backend that defers that report. */
+    bool healthy();
+
+    /* Whether the backend's default compute buffer type is host-addressable.
+     * Metal allocates shared (unified-memory) buffers by default; when
+     * GGML_METAL_SHARED_BUFFERS_DISABLE selects the private buffer type the
+     * buffers are device-only. Queried from the live buffer type, never the
+     * process environment. */
+    bool host_mapped_buffers() const;
 };
 
 /* Initialize the compute backend for device_request ("auto" | "cpu" |

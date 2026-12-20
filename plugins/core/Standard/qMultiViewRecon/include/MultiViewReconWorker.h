@@ -253,8 +253,11 @@ public:
                                            // for progress + cancel points;
                                            // slightly below single-pass
                                            // quality (official chain mode)
-        int maxFramesPerPass = 64;  // > this: automatic chunked streaming;
-                                    // an oversized pass halves automatically
+        int maxFramesPerPass = 64;  // > this: automatic chunked streaming
+                                    // (upstream 38-frame peak 8.75 GiB on a
+                                    // 24 GB card; the worker logs the
+                                    // runtime-measured graph MiB/frame); an
+                                    // oversized pass halves automatically
         // Benchmark reference cameras (WAI scene_meta.json, same contract as
         // the headless GT_META): non-empty -> the result is anchored into
         // that metric frame
