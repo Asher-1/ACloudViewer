@@ -136,8 +136,7 @@ TEST(DisplayBBoxCache, FolderTracksChildrenAndEnabledState) {
     EXPECT_FLOAT_EQ(11.0f, box.maxCorner().x);
 
     // Steady-state reads must hit the cache (no revision bump, no walk).
-    const unsigned long long revisionBefore =
-            ccHObject::displayBBoxRevision();
+    const unsigned long long revisionBefore = ccHObject::displayBBoxRevision();
     box = folder->getDisplayBB_recursive(true);
     EXPECT_EQ(revisionBefore, ccHObject::displayBBoxRevision());
 
@@ -361,9 +360,8 @@ TEST(DisplayBBoxCache, CameraSensorIntrinsicsAndFrustumToggle) {
 
 TEST(DisplayBBoxCache, DeletingAttachedChildInvalidatesFolder) {
     auto* folder = new ccHObject("folder");
-    auto* leaf = new StaticBoxLeaf(
-            ccBBox(CCVector3(10.0f, -1.0f, -1.0f),
-                   CCVector3(12.0f, 1.0f, 1.0f)));
+    auto* leaf = new StaticBoxLeaf(ccBBox(CCVector3(10.0f, -1.0f, -1.0f),
+                                          CCVector3(12.0f, 1.0f, 1.0f)));
     folder->addChild(leaf);
 
     ccBBox box = folder->getDisplayBB_recursive(true);

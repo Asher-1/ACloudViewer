@@ -111,7 +111,6 @@ ENTITY_TYPE convertClassToEntityType(CV_CLASS_ENUM type) {
 // Qt
 #include <QElapsedTimer>
 #include <QIcon>
-
 #include <atomic>
 
 //! Cached relative recursive display bounding-box (see
@@ -1015,8 +1014,7 @@ ccBBox ccHObject::getDisplayBB_recursive(bool relative,
     // selected folder pays O(1) per redraw and is only recomputed when
     // something that can move its children's boxes changed.
     ccBBox box;
-    if (m_displayBBRecursiveCache &&
-        m_displayBBRecursiveCache->owner == this &&
+    if (m_displayBBRecursiveCache && m_displayBBRecursiveCache->owner == this &&
         m_displayBBRecursiveCache->revision == displayBBoxRevision() &&
         m_displayBBRecursiveCache->display == display) {
         box = m_displayBBRecursiveCache->box;
