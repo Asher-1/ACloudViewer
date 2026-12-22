@@ -208,10 +208,7 @@ private:
     QString m_lastExportDir;
 
     // Export / auto-save / overwrite-prompt state.
-    enum OverwriteReason {
-        OverwriteNone = 0,
-        OverwriteContinue = 1
-    };
+    enum OverwriteReason { OverwriteNone = 0, OverwriteContinue = 1 };
     int m_overwriteReason = OverwriteNone;
     int m_pendingMorePasses = 1;
     bool m_exported = false;

@@ -44,22 +44,18 @@ const std::vector<SettingsFactory>& rpcSettingsDomains() {
     static const std::vector<SettingsFactory> domains = {
             [] { return std::make_unique<QSettings>(); },
             [] {
-                return std::make_unique<QSettings>(
-                        QStringLiteral("OSERen"), QStringLiteral("qG3Point"));
+                return std::make_unique<QSettings>(QStringLiteral("OSERen"),
+                                                   QStringLiteral("qG3Point"));
             },
             [] {
-                return std::make_unique<QSettings>(
-                        QStringLiteral("OSUR"), QStringLiteral("q3DMASC"));
+                return std::make_unique<QSettings>(QStringLiteral("OSUR"),
+                                                   QStringLiteral("q3DMASC"));
             },
             [] {
                 return std::make_unique<QSettings>(QStringLiteral("qCanupo"));
             },
-            [] {
-                return std::make_unique<QSettings>(QStringLiteral("qM3C2"));
-            },
-            [] {
-                return std::make_unique<QSettings>(QStringLiteral("qSAM3"));
-            },
+            [] { return std::make_unique<QSettings>(QStringLiteral("qM3C2")); },
+            [] { return std::make_unique<QSettings>(QStringLiteral("qSAM3")); },
             [] {
                 return std::make_unique<QSettings>(QStringLiteral("qVoxFall"));
             },
@@ -130,8 +126,7 @@ struct ecvRpcSettingsGuard::Impl {
     bool owner = false;
 };
 
-ecvRpcSettingsGuard::ecvRpcSettingsGuard()
-    : m_impl(std::make_unique<Impl>()) {
+ecvRpcSettingsGuard::ecvRpcSettingsGuard() : m_impl(std::make_unique<Impl>()) {
     // Nested guards (an RPC handler that re-enters the dispatcher) only bump
     // the suppression depth: the outermost guard restores the pre-RPC state.
     const bool outermost = rpcSuppressDepth().fetch_add(1) == 0;

@@ -41,7 +41,6 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
-
 #include <algorithm>
 
 #include "ecvDownloadProgressFormat.h"
@@ -567,12 +566,12 @@ inline void setDownloadProgress(QProgressBar* bar,
         bar->setRange(0, 100);
         bar->setValue(static_cast<int>(
                 std::min<qint64>(100, received * 100 / total)));
-        bar->setFormat(ecvDownloadFormat::formatDownloadProgress(received,
-                                                                 total));
+        bar->setFormat(
+                ecvDownloadFormat::formatDownloadProgress(received, total));
     } else {
         bar->setRange(0, 0);
-        bar->setFormat(ecvDownloadFormat::formatDownloadProgress(received,
-                                                                 total));
+        bar->setFormat(
+                ecvDownloadFormat::formatDownloadProgress(received, total));
     }
 }
 

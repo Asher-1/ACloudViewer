@@ -179,9 +179,9 @@ DA3Dialog::DA3Dialog(QWidget* parent) : QDialog(parent) {
             &DA3Dialog::appendLog);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                ecvAICoreUi::setDownloadProgress(
-                        m_progressBar, m_downloadLabel, received, total,
-                        m_downloadTargetFilename);
+                ecvAICoreUi::setDownloadProgress(m_progressBar, m_downloadLabel,
+                                                 received, total,
+                                                 m_downloadTargetFilename);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {

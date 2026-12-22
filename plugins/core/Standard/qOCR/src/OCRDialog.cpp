@@ -411,9 +411,9 @@ OCRDialog::OCRDialog(QWidget* parent) : QDialog(parent) {
             &ecvModelDownloader::cancel);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                ecvAICoreUi::setDownloadProgress(
-                        m_progress, m_downloadLabel, received, total,
-                        m_activeDownloadKey);
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total,
+                                                 m_activeDownloadKey);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             &OCRDialog::appendLog);

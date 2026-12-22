@@ -7,8 +7,6 @@
 
 #include "tasks/multi_view_recon/multi_view_recon_metrics.hpp"
 
-#include "aicore/runtime_capi.h"
-
 #include <json/json.h>
 #include <zlib.h>
 
@@ -30,6 +28,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "aicore/runtime_capi.h"
 
 namespace multi_view_recon {
 namespace {

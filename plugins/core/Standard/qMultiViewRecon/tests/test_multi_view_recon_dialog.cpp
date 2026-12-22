@@ -612,8 +612,8 @@ TEST_F(MultiViewReconDialogPi4Test, ModelDownloadShowsImmediateProgressUi) {
     EXPECT_TRUE(progress->format().contains(
             QStringLiteral("1.0 MB / 4.0 MB (25%)")))
             << progress->format().toStdString();
-    EXPECT_TRUE(downloadLabel->text().contains(
-            QStringLiteral("moge3-q8_0.gguf")))
+    EXPECT_TRUE(
+            downloadLabel->text().contains(QStringLiteral("moge3-q8_0.gguf")))
             << downloadLabel->text().toStdString();
     EXPECT_FALSE(downloadLabel->text().contains(QStringLiteral("25%")))
             << "Size and percentage belong in the progress bar, not the "
@@ -1644,10 +1644,8 @@ TEST_F(MultiViewReconDialogPi4Test,
         EXPECT_EQ(spin->value(), 32)
                 << "The version-2 demo default 8 must migrate to the "
                    "official AdaptiveStopping default 32";
-        auto* decodeAll =
-                pi4Widget<QCheckBox>(legacy, "mapLoopDecodeAll");
-        auto* decodeSteps =
-                pi4Widget<QLineEdit>(legacy, "mapLoopDecodeSteps");
+        auto* decodeAll = pi4Widget<QCheckBox>(legacy, "mapLoopDecodeAll");
+        auto* decodeSteps = pi4Widget<QLineEdit>(legacy, "mapLoopDecodeSteps");
         ASSERT_NE(decodeAll, nullptr);
         ASSERT_NE(decodeSteps, nullptr);
         EXPECT_TRUE(decodeAll->isChecked())

@@ -1410,8 +1410,8 @@ void MultiViewReconDialog::setLoopAutoSaveConfig(bool enabled,
     }
 }
 
-void MultiViewReconDialog::setLoopAutoSaveConfigTransient(
-        bool enabled, const QString& dir) {
+void MultiViewReconDialog::setLoopAutoSaveConfigTransient(bool enabled,
+                                                          const QString& dir) {
     setLoopAutoSaveConfig(enabled, dir);
     // Suppress only the injected auto-save keys; a full RPC run sets
     // m_rpcTransientConfig separately and restores the panel on finish.
@@ -2321,8 +2321,7 @@ void MultiViewReconDialog::appendLog(const QString& msg) {
 
 void MultiViewReconDialog::setProgress(int current, int total) {
     const int percent = total > 0 ? current * 100 / total : 0;
-    if (total > 0 && m_progress->minimum() == 0 &&
-        m_progress->maximum() == 0) {
+    if (total > 0 && m_progress->minimum() == 0 && m_progress->maximum() == 0) {
         // Leave the start-up busy indicator once the worker reports real
         // stage progress, so the bar tracks the run instead of pulsing.
         m_progress->setRange(0, 100);
@@ -2773,8 +2772,7 @@ void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
                 settings.value(QStringLiteral("loopmap/settingsVersion"), 1)
                         .toInt();
         int maxSteps =
-                settings.value(QStringLiteral("loopmap/maxSteps"), 32)
-                        .toInt();
+                settings.value(QStringLiteral("loopmap/maxSteps"), 32).toInt();
         if (loopSettingsVersion < 3 && maxSteps == 8) maxSteps = 32;
         loop->loopMaxStepsSpin->setValue(maxSteps);
         loop->loopCutoffSpin->setValue(

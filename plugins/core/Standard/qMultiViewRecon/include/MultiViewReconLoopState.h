@@ -145,7 +145,8 @@ inline void appendU32(QByteArray& out, quint32 value) {
  *  including the start and the end). Hashing every byte of a multi-GB GGUF
  *  with Qt's software SHA-256 costs ~40 s; this fingerprint only guards the
  *  ephemeral LoopMap state cache. */
-inline QString modelDigest(const QString& path, QString* error = nullptr,
+inline QString modelDigest(const QString& path,
+                           QString* error = nullptr,
                            const std::function<void(int)>& progress = {}) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {

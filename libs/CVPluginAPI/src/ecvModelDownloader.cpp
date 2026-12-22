@@ -7,8 +7,6 @@
 
 #include "ecvModelDownloader.h"
 
-#include "ecvDownloadProgressFormat.h"
-
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -26,6 +24,8 @@
 #include <QThread>
 #include <QVariant>
 #include <filesystem>
+
+#include "ecvDownloadProgressFormat.h"
 #ifdef CVPLUGIN_HAS_AICORE_ASSETS
 #include "aicore/assets_capi.h"
 #endif

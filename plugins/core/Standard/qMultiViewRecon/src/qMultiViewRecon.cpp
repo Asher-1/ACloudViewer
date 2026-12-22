@@ -426,18 +426,17 @@ void qMultiViewRecon::onRunRequested(
         // models, and executeTask keeps prior results in the DB tree
         // (disabled) anyway. Remind in the console and run immediately.
         m_dialog->appendLog(
-                sameModel
-                        ? tr("[MultiViewRecon] Replacing the in-memory "
-                             "LoopMap result with the new run; the previous "
-                             "result stays in the DB tree (disabled). Export "
-                             "it from LoopMap Studio first if you need it.")
-                        : tr("[MultiViewRecon] Current LoopMap result is "
-                             "not exported and will be replaced by the new "
-                             "run (%1). Export it from the LoopMap Studio "
-                             "first if you need it.")
-                                  .arg(settings.modelVariant.isEmpty()
-                                               ? tr("new model")
-                                               : settings.modelVariant));
+                sameModel ? tr("[MultiViewRecon] Replacing the in-memory "
+                               "LoopMap result with the new run; the previous "
+                               "result stays in the DB tree (disabled). Export "
+                               "it from LoopMap Studio first if you need it.")
+                          : tr("[MultiViewRecon] Current LoopMap result is "
+                               "not exported and will be replaced by the new "
+                               "run (%1). Export it from the LoopMap Studio "
+                               "first if you need it.")
+                                    .arg(settings.modelVariant.isEmpty()
+                                                 ? tr("new model")
+                                                 : settings.modelVariant));
     }
     executeTask(settings);
 }
@@ -1020,7 +1019,8 @@ void qMultiViewRecon::autoSaveCurrentLoopResult() {
     }
 }
 
-void qMultiViewRecon::onWorkerProgress(int current, int total,
+void qMultiViewRecon::onWorkerProgress(int current,
+                                       int total,
                                        const QString& stage) {
     if (!m_dialog) return;
     m_dialog->setProgress(current, total);

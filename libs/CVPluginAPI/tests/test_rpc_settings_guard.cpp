@@ -5,11 +5,12 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <gtest/gtest.h>
+
 #include <QCoreApplication>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
-#include <gtest/gtest.h>
 
 #include "ecvPersistentSettings.h"
 
