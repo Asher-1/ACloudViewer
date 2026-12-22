@@ -7,12 +7,15 @@
 
 #include "tasks/multi_view_recon/multi_view_recon_metrics.hpp"
 
+#include "aicore/runtime_capi.h"
+
 #include <json/json.h>
 #include <zlib.h>
 
 #include <Eigen/Dense>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +27,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -761,7 +765,9 @@ public:
                 by_name[fileBaseName(f.image_rel)] = (int)i;
             }
         }
-        for (int i = 0; i < n_; ++i) {
+        std::vector<std::string> viewErrors((size_t)n_);
+        std::vector<char> viewMatched((size_t)n_, 0);
+        const auto loadView = [&](int i, std::string* err) -> bool {
             int frame_idx = -1;
             if ((int)view_paths.size() == n_) {
                 const std::string& path = view_paths[(size_t)i];
@@ -773,11 +779,11 @@ public:
             } else if (i < (int)scene_.frames.size()) {
                 frame_idx = i;
             }
-            if (frame_idx < 0) continue;
+            if (frame_idx < 0) return true;
             const GtFrameInfo& f = scene_.frames[(size_t)frame_idx];
             GtView& v = views_[(size_t)i];
             v.matched = true;
-            ++matched_views_;
+            viewMatched[(size_t)i] = 1;
             int vw = snap.valid_sizes != nullptr
                              ? snap.valid_sizes[(size_t)i * 2 + 0]
                              : w_;
@@ -812,14 +818,14 @@ public:
                 ExrImage exr;
                 std::string exr_error;
                 if (!loadExrDepth(depth_path.string(), &exr, &exr_error)) {
-                    *error = "GT frame '" + f.frame_name + "': " + exr_error;
+                    *err = "GT frame '" + f.frame_name + "': " + exr_error;
                     return false;
                 }
                 AlignedGt aligned;
                 std::string align_error;
                 if (!alignGt(f, exr, w_, h_, vw, vh, snap.resize_mode, &aligned,
                              &align_error)) {
-                    *error = "GT frame '" + f.frame_name + "': " + align_error;
+                    *err = "GT frame '" + f.frame_name + "': " + align_error;
                     return false;
                 }
                 v.depth = std::move(aligned.depth);
@@ -830,7 +836,7 @@ public:
                     std::memcpy(v.K, aligned.K, sizeof(v.K));
                 }
             } else if (depth_required) {
-                *error = "missing GT depth file: " + depth_path.string();
+                *err = "missing GT depth file: " + depth_path.string();
                 return false;
             }
             // Pose-only GT scenes still yield intrinsics when the frame size
@@ -852,6 +858,37 @@ public:
                     std::memcpy(v.K, aligned.K, sizeof(v.K));
                 }
             }
+            return true;
+        };
+        // Loading + aligning the 38 full-resolution GT EXR depth maps is
+        // ~40 s single-threaded; the per-view work is independent.
+        std::atomic<int> nextView{0};
+        const auto loadWorker = [&]() {
+            for (;;) {
+                if (aicore_cancel_requested()) return;
+                const int i = nextView.fetch_add(1);
+                if (i >= n_) return;
+                if (!loadView(i, &viewErrors[(size_t)i])) return;
+            }
+        };
+        int loadThreads = (int)std::thread::hardware_concurrency();
+        if (loadThreads < 1) loadThreads = 1;
+        loadThreads = std::min(loadThreads, n_);
+        if (loadThreads > 8) loadThreads = 8;
+        std::vector<std::thread> loadPool;
+        for (int t = 1; t < loadThreads; ++t) loadPool.emplace_back(loadWorker);
+        loadWorker();
+        for (std::thread& th : loadPool) th.join();
+        if (aicore_cancel_requested()) {
+            *error = "cancelled";
+            return false;
+        }
+        for (int i = 0; i < n_; ++i) {
+            if (!viewErrors[(size_t)i].empty()) {
+                *error = viewErrors[(size_t)i];
+                return false;
+            }
+            if (viewMatched[(size_t)i]) ++matched_views_;
         }
         if (matched_views_ == 0) {
             *error = "no result view matches a GT frame in scene_meta.json";
@@ -2010,6 +2047,7 @@ void evaluateSnapshot(const GtEvaluator& gt,
     }
     if (have_depth_metrics && !dust3r_common) {
         for (int i = 0; i < n; ++i) {
+            if (aicore_cancel_requested()) return;
             const GtView& gv = gt.view(i);
             if (!gv.matched || !gv.has_depth || !gv.has_K) continue;
             const float* pd = pred_z.data() + (size_t)i * plane;
@@ -2326,11 +2364,7 @@ bool evaluate_against_gt_scene(const std::string& gt_path,
             primary.architecture != nullptr ? primary.architecture : "";
     MetricValues values;
     double primary_gt_factor = 1.0, primary_pred_factor = 1.0;
-    evaluateSnapshot(evaluator, primary, &values, &primary_gt_factor,
-                     &primary_pred_factor);
-    out->gt_scale_factor = primary_gt_factor;
-    out->pred_scale_factor = primary_pred_factor;
-    values.fill(&out->metrics);
+    const int nPasses = (int)passes.size();
     for (const PassInput& pass : passes) {
         if (pass.snapshot.n_views != primary.n_views ||
             pass.snapshot.height != primary.height ||
@@ -2340,13 +2374,49 @@ bool evaluate_against_gt_scene(const std::string& gt_path,
             }
             return false;
         }
+    }
+    // Every snapshot only reads the immutable GT evaluator, so the primary and
+    // each decoded pass can be scored concurrently: a 38-view 5-pass looped
+    // run drops from six serial dense evaluations to one snapshot's wall
+    // time. The cancel token is honoured between views.
+    std::vector<MetricValues> passValues((size_t)nPasses);
+    std::atomic<int> nextTask{0};
+    const int totalTasks = 1 + nPasses;
+    int nThreads = (int)std::thread::hardware_concurrency();
+    if (nThreads < 1) nThreads = 1;
+    nThreads = std::min(nThreads, totalTasks);
+    const auto worker = [&]() {
+        for (;;) {
+            if (aicore_cancel_requested()) return;
+            const int t = nextTask.fetch_add(1);
+            if (t >= totalTasks) return;
+            if (t == 0) {
+                evaluateSnapshot(evaluator, primary, &values,
+                                 &primary_gt_factor, &primary_pred_factor);
+            } else {
+                evaluateSnapshot(evaluator, passes[(size_t)(t - 1)].snapshot,
+                                 &passValues[(size_t)(t - 1)]);
+            }
+        }
+    };
+    std::vector<std::thread> threads;
+    for (int i = 1; i < nThreads; ++i) threads.emplace_back(worker);
+    worker();
+    for (std::thread& th : threads) th.join();
+    if (aicore_cancel_requested()) {
+        if (error != nullptr) *error = "cancelled";
+        return false;
+    }
+    out->gt_scale_factor = primary_gt_factor;
+    out->pred_scale_factor = primary_pred_factor;
+    values.fill(&out->metrics);
+    for (int pi = 0; pi < nPasses; ++pi) {
+        const PassInput& pass = passes[(size_t)pi];
         PassOutcome po;
         po.step = pass.step;
         po.is_kstop = pass.is_kstop;
         po.signal_rmse = pass.signal_rmse;
-        MetricValues pv;
-        evaluateSnapshot(evaluator, pass.snapshot, &pv);
-        pv.fill(&po.metrics);
+        passValues[(size_t)pi].fill(&po.metrics);
         out->passes.push_back(std::move(po));
     }
     return true;

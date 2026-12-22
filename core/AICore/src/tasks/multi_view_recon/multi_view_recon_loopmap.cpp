@@ -33,6 +33,8 @@
 
 #include "tasks/multi_view_recon/multi_view_recon_loopmap.hpp"
 
+#include "aicore/runtime_capi.h"
+
 #include <string.h>
 
 #include <algorithm>
@@ -80,6 +82,56 @@ namespace multi_view_recon {
 #endif
 
 namespace {
+
+// The full 1..max_steps decode list is the UI's "Decode all passes" mode:
+// it decodes every pass the adaptive loop actually executes (1..K_stop) and
+// must stop when the stopping rule fires instead of refining to max_steps.
+bool loopmap_decode_all_passes(const std::vector<int>& decode, int max_steps) {
+    return max_steps >= 1 && (int)decode.size() == max_steps &&
+           !decode.empty() && decode.front() == 1 &&
+           decode.back() == max_steps;
+}
+
+// Metal only: lets Cancel abort an in-flight long-attention graph at the next
+// command-buffer boundary (ACV metal patch 0059's acv_wave_run) instead of
+// waiting for the whole monolithic refine pass to finish. The abort callback
+// is only armed around graphs that take that scheduler: the standard Metal
+// encode path assumes n_cb <= 2 when an abort callback is installed, and the
+// long-graph scheduler leaves the backend with n_cb > 2. The callback reads
+// the thread-bound AICore cancel token, so it is inert outside a cancelable
+// run.
+void set_metal_abort_callback(ggml_backend_t backend, bool enable) {
+    if (backend == nullptr) return;
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    ggml_backend_reg_t reg =
+            dev != nullptr ? ggml_backend_dev_backend_reg(dev) : nullptr;
+    if (reg == nullptr) return;
+    using Setter = void (*)(ggml_backend_t, ggml_abort_callback, void*);
+    auto setter = reinterpret_cast<Setter>(
+            ggml_backend_reg_get_proc_address(
+                    reg, "ggml_backend_metal_set_abort_callback"));
+    if (setter == nullptr) return;
+    static const auto kAbortCallback = [](void*) -> bool {
+        return aicore_cancel_requested() != 0;
+    };
+    setter(backend, enable ? kAbortCallback : nullptr, nullptr);
+}
+
+// Mirror of the Metal backend's acv_node_fa_work gate (src[1] KV length >
+// 8192, src[0] query length > 8): only such graphs take the abortable
+// acv_run_gui_long_graph scheduler.
+bool graph_has_long_fa(ggml_cgraph* gf) {
+    if (gf == nullptr) return false;
+    const int n = ggml_graph_n_nodes(gf);
+    for (int i = 0; i < n; ++i) {
+        ggml_tensor* node = ggml_graph_node(gf, i);
+        if (node == nullptr || node->op != GGML_OP_FLASH_ATTN_EXT) continue;
+        if (node->src[0] != nullptr && node->src[1] != nullptr &&
+            node->src[1]->ne[1] > 8192 && node->src[0]->ne[1] > 8)
+            return true;
+    }
+    return false;
+}
 
 constexpr float kEpsLN = 1e-5f;   // torch nn.LayerNorm default (all LNs here)
 constexpr float kFovMin = 0.01f;  // camera activation fov = relu(x) + 0.01
@@ -545,6 +597,10 @@ struct LoopMapImpl final : IGraphBuilder {
     RuntimeOptions opts;
     bool oom = false;
     std::string io_error;
+    // Set when a chunked-schedule graph compute failed or was aborted; the
+    // run loops bail out before reading tensors left by a failed submission.
+    bool me_failed = false;
+    bool me_aborted = false;
     LoopProgressCallback loop_progress_cb = nullptr;
     void* loop_progress_user = nullptr;
 
@@ -557,6 +613,36 @@ struct LoopMapImpl final : IGraphBuilder {
     bool backend_is_cuda() const { return be.is_cuda(); }
     bool backend_is_vulkan() const { return be.is_vulkan(); }
     bool f32_attn() const { return opts.f32_accuracy && backend_is_cuda(); }
+
+    // Metal staging/attention alignment. The Metal patch manifest carries
+    // acv_linear_f16 / acv_linear_f32, the F16 norm kernels and the F16/F32
+    // fa_steel paths, so the F32-accuracy profile (official default) keeps
+    // F32 activations with F32-staged legacy-quant weights, while the W8A16
+    // trunk weights are staged F16 in BOTH profiles (the non-tensor mul_mm
+    // f32_f32 kernel rounds its operands to half for simdgroup MMA anyway,
+    // so F16 weight storage only halves the weight reads; measured
+    // bit-identical: same PLY sha256, weights buffer 4.58 -> 2.77 GB). The
+    // fast profile (f32_accuracy=0) also casts flash-attention K/V to F16
+    // and runs the aggregator blocks as a native F16 island.
+    bool metal_fast() const { return be.is_metal() && !opts.f32_accuracy; }
+    // Metal fast-profile F16 activation island (plain single-tile refine
+    // graph only). Every op has a native F16 Metal kernel in the patch chain
+    // (acv_linear_f16, F16 norm + fused norm*mul*add, F16 rope_vision,
+    // fa_steel F16/F16/F16, F16 gelu_erf), so unlike the CUDA F16 island
+    // there is no per-block cast: the CUDA lesson (mul_mat dst always F32 +
+    // F32-only norm) does not apply on Metal. LOOPMAP_NO_METAL_F16_ACT is the
+    // same-binary A/B control arm.
+    bool metal_f16_act() const {
+        if (!metal_fast() || uses_chunked_schedule() ||
+            opts.sequence_parallel > 1)
+            return false;
+        return !aicore::loopmap_ab_control_enabled(
+                "LOOPMAP_NO_METAL_F16_ACT");
+    }
+    // F16 storage target for fast-profile staging (CUDA/Vulkan F16 GEMM or
+    // Metal fast path). W8A16 resident Q8_0 stays gated on f16_gemm() because
+    // the consumer is the CUDA/Vulkan ggml_mul_mat_ext kernel.
+    bool f16_fast_storage() const { return f16_gemm() || metal_fast(); }
 
     // The chunked memory-efficient graph inventory is used by both the
     // memory-efficient schedule and the accelerated path (upstream's
@@ -824,7 +910,8 @@ struct LoopMapImpl final : IGraphBuilder {
         // The chunked / sequence-parallel schedules build their own graphs and
         // their own state, so the island is restricted to the plain refine
         // graph (their frame/global/register layers index views in F32 bytes).
-        if (!f16_act() || uses_chunked_schedule() || opts.sequence_parallel > 1)
+        if (!(f16_act() || metal_f16_act()) || uses_chunked_schedule() ||
+            opts.sequence_parallel > 1)
             return GGML_TYPE_F32;
         return GGML_TYPE_F16;
     }
@@ -945,6 +1032,16 @@ struct LoopMapImpl final : IGraphBuilder {
                     ggml_tensor* nb,
                     float eps = kEpsLN,
                     ggml_type dt = GGML_TYPE_F32) const {
+        // Metal F16 island: native F16 norm + F16 affine (the Metal fusion
+        // pass collapses this norm*mul*add chain with the same half rounding
+        // as the unfused ops). The F32 path below is unchanged.
+        if (metal_f16_act() && dt == GGML_TYPE_F16 &&
+            x->type == GGML_TYPE_F16 && nw->type == GGML_TYPE_F16 &&
+            nb->type == GGML_TYPE_F16) {
+            ggml_tensor* norm = ggml_norm(ctx, x, eps);
+            ggml_set_name(norm, "loopmap.norm");
+            return ggml_add(ctx, ggml_mul(ctx, norm, nw), nb);
+        }
         ggml_tensor* norm = ggml_norm(ctx, to_dt(ctx, x, GGML_TYPE_F32), eps);
         // Owner marker read by the Vulkan NORM+MUL+ADD fusion matcher.
         ggml_set_name(norm, "loopmap.norm");
@@ -972,6 +1069,48 @@ struct LoopMapImpl final : IGraphBuilder {
                t == GGML_TYPE_Q5_1;
     }
 
+    // Aggregator parameters consumed by the Metal F16 island blocks (norm and
+    // qk-norm affine weights/biases and the LayerScale gammas). Linear weights
+    // are staged by the W8A16 / legacy-quant rules instead.
+    static bool metal_island_param_hit(const std::string& name) {
+        if (name.rfind("agg.frame.", 0) != 0 &&
+            name.rfind("agg.inter.", 0) != 0)
+            return false;
+        if (name.find(".gamma") != std::string::npos) return true;
+        if (name.find(".bias") != std::string::npos) return true;
+        return name.find("norm") != std::string::npos &&
+               name.size() >= 7 &&
+               name.compare(name.size() - 7, 7, ".weight") == 0;
+    }
+
+    // Metal F32 bias-fused linear on a 2D activation {K, N}: returns the
+    // acv_linear_f32 node {M, N} when the Metal custom-op contract holds,
+    // otherwise nullptr and the caller keeps its generic mul_mat + bias path.
+    ggml_tensor* metal_linear_f32(ggml_context* ctx,
+                                  ggml_tensor* w2,
+                                  ggml_tensor* x2,
+                                  ggml_tensor* b) const {
+        if (!be.is_metal() || uses_chunked_schedule() ||
+            opts.sequence_parallel > 1 || w2 == nullptr || x2 == nullptr ||
+            b == nullptr)
+            return nullptr;
+        if (x2->type != GGML_TYPE_F32 ||
+            (w2->type != GGML_TYPE_F16 && w2->type != GGML_TYPE_F32) ||
+            b->type != GGML_TYPE_F32)
+            return nullptr;
+        const int64_t K = w2->ne[0], M = w2->ne[1], N = x2->ne[1];
+        if (x2->ne[0] != K || b->ne[0] != M || b->ne[1] != 1 ||
+            b->ne[2] != 1 || b->ne[3] != 1 || K < 64 || (K % 32) != 0 ||
+            N <= 8 || (M % 4) != 0)
+            return nullptr;
+        ggml_tensor* args[3] = {w2, x2, b};
+        ggml_tensor* r = ggml_custom_4d(ctx, GGML_TYPE_F32, M, N, 1, 1, args,
+                                        3, nullptr, GGML_N_TASKS_MAX, nullptr);
+        ggml_set_name(r, "acv_linear_f32");
+        if (!ggml_backend_supports_op(be.handle, r)) return nullptr;
+        return r;
+    }
+
     ggml_tensor* lin(ggml_context* ctx,
                      ggml_tensor* x,
                      ggml_tensor* w_,
@@ -996,6 +1135,43 @@ struct LoopMapImpl final : IGraphBuilder {
         const bool w8a16_q8 = opts.quantize_weights &&
                               w_->type == GGML_TYPE_Q8_0 &&
                               is_w8a16_weight_name(w_->name);
+        // ---- Metal bias-fused linears ----
+        // acv_linear_f32 writes the same non-tensor mul_mm accumulator bits
+        // as ggml_mul_mat and adds the F32 bias in the epilogue (one F32
+        // addition, bit-identical to MUL_MAT + ADD). acv_linear_f16 (F16
+        // island) also fuses the double-rounded F16 bias epilogue. Both
+        // reuse the stock 64x32 mul_mm tile.
+        if (be.is_metal() && !uses_chunked_schedule() &&
+            opts.sequence_parallel <= 1 && !w8a16_q8) {
+            const int64_t kn = x->ne[1] * x->ne[2] * x->ne[3];
+            const int64_t M = w_->ne[1];
+            const int64_t K = w_->ne[0];
+            if (metal_f16_act() && dt == GGML_TYPE_F16 && b != nullptr &&
+                w_->type == GGML_TYPE_F16 && b->type == GGML_TYPE_F16 &&
+                x->ne[0] == K && b->ne[0] == M && K >= 64 &&
+                (K % 32) == 0 && kn > 8) {
+                // F32 inputs (flash-attention output) take the one island
+                // cast; every other island linear input is already F16.
+                ggml_tensor* xa = to_dt(ctx, x, GGML_TYPE_F16);
+                ggml_tensor* x2 = ggml_reshape_2d(ctx, xa, K, kn);
+                ggml_tensor* args[3] = {w_, x2, b};
+                ggml_tensor* r = ggml_custom_4d(
+                        ctx, GGML_TYPE_F16, M, kn, 1, 1, args, 3, nullptr,
+                        GGML_N_TASKS_MAX, nullptr);
+                ggml_set_name(r, "acv_linear_f16");
+                if (ggml_backend_supports_op(be.handle, r))
+                    return ggml_reshape_4d(ctx, r, M, x->ne[1], x->ne[2],
+                                           x->ne[3]);
+            } else if (dt == GGML_TYPE_F32 && b != nullptr &&
+                       x->type == GGML_TYPE_F32 && x->ne[0] == K &&
+                       b->ne[0] == M) {
+                ggml_tensor* x2 = ggml_reshape_2d(ctx, x, K, kn);
+                ggml_tensor* r = metal_linear_f32(ctx, w_, x2, b);
+                if (r != nullptr)
+                    return ggml_reshape_4d(ctx, r, M, x->ne[1], x->ne[2],
+                                           x->ne[3]);
+            }
+        }
         if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (opts.f32_accuracy && legacy_quant(w_->type) &&
@@ -1243,7 +1419,18 @@ struct LoopMapImpl final : IGraphBuilder {
         // exact F32 attention path does need contiguity, and so does the F16
         // island's cast, so both keep the copy.
         const bool exact_here = f32_attn() || exact_attn_here(wqkv ? wqkv : wq);
-        const bool fa_strided = !exact_here && !kv16 && dt == GGML_TYPE_F32;
+        // The F16 island enters fa_steel with F16 Q/K/V through the same
+        // strided permuted views (head stride 16-byte aligned for dh=64).
+        const bool fa_strided =
+                !exact_here && !kv16 &&
+                (dt == GGML_TYPE_F32 ||
+                 (metal_f16_act() && dt == GGML_TYPE_F16));
+        // Metal fast profile: cast K/V to F16 before the permute (coalesced
+        // cast, 16-byte aligned F16 views) so the Metal flash-attention
+        // F16-KV steel kernel reads half the KV bytes; Q stays F32.
+        const bool metal_kv16 =
+                metal_fast() && !exact_here && dt == GGML_TYPE_F32 &&
+                (dh_l * (int)ggml_type_size(GGML_TYPE_F16)) % 16 == 0;
         // Aggregator flash-attention blocks on CUDA fast: write K/V directly as
         // F16 via the same fused normalize+rope kernel (the flash kernel only
         // consumes F16 K/V and converts F32 K/V internally every call). The
@@ -1255,7 +1442,7 @@ struct LoopMapImpl final : IGraphBuilder {
         // copies collapse to none: one strided view of the GEMM output already
         // has the FA layout. LOOPMAP_NO_V_STRIDED is the control arm.
         const bool v_strided =
-                fa_strided && wqkv && !f16_kv &&
+                fa_strided && wqkv && !f16_kv && !metal_kv16 &&
                 !aicore::loopmap_ab_control_enabled("LOOPMAP_NO_V_STRIDED");
         ggml_tensor *q_raw = nullptr, *k_raw = nullptr, *v_raw = nullptr;
         ggml_tensor* v_fa = nullptr;  // V already in the FA layout, no copy
@@ -1310,6 +1497,10 @@ struct LoopMapImpl final : IGraphBuilder {
                 k = rope_apply(ctx, k, dh_l, cos_rows, sin_rows);
             }
         }
+        if (metal_kv16 && v != nullptr) {
+            k = ggml_cast(ctx, k, GGML_TYPE_F16);
+            v = ggml_cast(ctx, v, GGML_TYPE_F16);
+        }
         q = ggml_permute(ctx, q, 0, 2, 1, 3);  // {dh, T, nh, B}
         if (f16_kv) {
             const size_t off = (size_t)dim * ggml_type_size(qkv_out->type);
@@ -1362,8 +1553,14 @@ struct LoopMapImpl final : IGraphBuilder {
         // kernels do internally anyway; it only pays off if the backend's
         // in-shader conversion is the expensive half. (kv16 is decided at the
         // top of the function: the strided path has to exclude it.)
+        // Metal F16 island: flash attention consumes the F16 query directly
+        // (fa_steel supports F16/F16/F16 dk=64), so no F16->F32 query cast.
+        ggml_tensor* q_fa =
+                (be.is_metal() && !exact_here && q->type == GGML_TYPE_F16)
+                        ? q
+                        : to_dt(ctx, q, GGML_TYPE_F32);
         ggml_tensor* o =
-                attention_out(ctx, to_dt(ctx, q, GGML_TYPE_F32),
+                attention_out(ctx, q_fa,
                               kv16 ? to_dt(ctx, k, GGML_TYPE_F16) : k,
                               kv16 ? to_dt(ctx, v, GGML_TYPE_F16) : v,
                               1.0f / std::sqrt((float)dh_l), exact_here);
@@ -1509,6 +1706,20 @@ struct LoopMapImpl final : IGraphBuilder {
         return ggml_add(ctx, h, f);
     }
 
+    // Metal F32->F16 im2col: the non-tensor mul_mm kernel converts F32
+    // operands to half for simdgroup MMA, so an F16 im2col buffer feeds the
+    // same half operand magnitude while halving the im2col write and GEMM
+    // read traffic. Measured NOT bit-identical against the F32 im2col (the
+    // F32->F16 conversion point differs from mul_mm's vector cast; rel drift
+    // ~1e-5, same class as the vggt_omega im2col-F16 prototype), so it is
+    // restricted to the fast profile and gated by the fast accuracy gate.
+    // LOOPMAP_NO_METAL_IM2COL_F16 is the same-binary A/B control arm.
+    bool metal_im2col_f16() const {
+        return metal_fast() &&
+               !aicore::loopmap_ab_control_enabled(
+                       "LOOPMAP_NO_METAL_IM2COL_F16");
+    }
+
     // ggml_conv_2d hardwires its im2col activations to F16, which injects
     // f16-quantization noise into every conv output (the patch_embed input
     // IS the image). This variant keeps im2col in F32 — identical math,
@@ -1530,8 +1741,10 @@ struct LoopMapImpl final : IGraphBuilder {
         if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
+        const ggml_type im2col_type =
+                metal_im2col_f16() ? GGML_TYPE_F16 : GGML_TYPE_F32;
         ggml_tensor* im2col = ggml_im2col(ctx, w32, in, s0, s1, p0, p1, d0, d1,
-                                          true, GGML_TYPE_F32);
+                                          true, im2col_type);
         ggml_tensor* r = ggml_mul_mat(
                 ctx,
                 ggml_reshape_2d(ctx, im2col, im2col->ne[0],
@@ -2032,13 +2245,18 @@ struct LoopMapImpl final : IGraphBuilder {
                     w((prefix + ".projects." + std::to_string(i) + ".weight")
                               .c_str()),
                     D2, oc_tap);           // gguf ne {1,1,ic,oc} -> (ic, oc)
-            x = ggml_mul_mat(ctx, w2, x);  // {oc, P, S} (oc on ne[0])
-            x = ggml_add(ctx, x,
-                         ggml_reshape_4d(ctx,
-                                         w((prefix + ".projects." +
-                                            std::to_string(i) + ".bias")
-                                                   .c_str()),
-                                         oc_tap, 1, 1, 1));
+            ggml_tensor* proj_b =
+                    w((prefix + ".projects." + std::to_string(i) + ".bias")
+                              .c_str());
+            ggml_tensor* x_proj = metal_linear_f32(
+                    ctx, w2, ggml_reshape_2d(ctx, x, D2, P * S), proj_b);
+            if (x_proj != nullptr) {
+                x = ggml_reshape_4d(ctx, x_proj, oc_tap, P, S, 1);
+            } else {
+                x = ggml_mul_mat(ctx, w2, x);  // {oc, P, S} (oc on ne[0])
+                x = ggml_add(ctx, x,
+                             ggml_reshape_4d(ctx, proj_b, oc_tap, 1, 1, 1));
+            }
             dmpn(x, ("cpp_dpt" + std::to_string(i) + "_proj").c_str());
             // y ne {oc, P, S} has p = h*Wp + w (w fastest). Reshaping it
             // directly to {oc,Hp,Wp,S} would swap h/w (C-order); route via
@@ -2493,11 +2711,14 @@ struct LoopMapImpl final : IGraphBuilder {
                                             "LOOPMAP_W8A16_DEQUANT_STAGE");
         size_t n_w8a16 = 0;
         size_t w8a16_staged_bytes = 0, w8a16_f16_bytes = 0;
+        // Metal staging counters (F32-accuracy dequant / fast F16 staging).
+        size_t n_dq_metal32 = 0, n_dq_metal16 = 0, n_f16_island = 0;
         auto staged_type =
                 [&dq_cuda_prefixes, dq_cuda_prefix_mode, dq_cuda, &dq_cpu_hit,
                  &n_dq_cuda, &f16w_hit, &f16n_hit, &n_f16w, &n_f16n, &dq_vk_hit,
                  &n_dq_vk, &dq_cu16_hit, &n_dq_cu16, w8a16, w8a16_resident,
-                 this](const std::string& name, ggml_type t, int64_t ne0) {
+                 &n_dq_metal32, &n_dq_metal16, &n_f16_island, this](
+                        const std::string& name, ggml_type t, int64_t ne0) {
                     // W8A16 takes precedence over the generic F16/F32 staging
                     // rules: its source weights are ordinary F16/F32 tensors in
                     // the f16 GGUF.
@@ -2505,13 +2726,32 @@ struct LoopMapImpl final : IGraphBuilder {
                         if (w8a16_resident &&
                             ne0 % (int64_t)ggml_blck_size(GGML_TYPE_Q8_0) == 0)
                             return GGML_TYPE_Q8_0;
-                        // Dequantized at staging. The fast profile keeps the
-                        // F16 storage, f32_accuracy / CPU F32.
+                        // Dequantized at staging. Metal stages the W8A16
+                        // trunk weights F16 in BOTH profiles: the non-tensor
+                        // mul_mm f32_f32 kernel rounds its operands to half
+                        // for simdgroup MMA anyway, so F16 storage is
+                        // bit-identical (same PLY sha256) and halves the
+                        // weight reads (buffer 4.58 -> 2.77 GB). CUDA/Vulkan
+                        // keep F16 on the fast profile, F32 on f32_accuracy;
+                        // CPU stays F32.
                         if (ggml_is_quantized(t))
-                            return f16_gemm() ? GGML_TYPE_F16 : GGML_TYPE_F32;
+                            return (f16_fast_storage() || be.is_metal())
+                                           ? GGML_TYPE_F16
+                                           : GGML_TYPE_F32;
                         if (t == GGML_TYPE_F16)
-                            return f16_gemm() ? GGML_TYPE_F16 : GGML_TYPE_F32;
+                            return (f16_fast_storage() || be.is_metal())
+                                           ? GGML_TYPE_F16
+                                           : GGML_TYPE_F32;
                         if (t == GGML_TYPE_F32) return GGML_TYPE_F32;
+                    }
+                    // Metal fast-profile F16 activation island: the aggregator
+                    // norm / bias / LayerScale parameters are staged F16 so the
+                    // island blocks keep their dtype end to end (F16 norm
+                    // affine, F16 linear bias, F16 LayerScale).
+                    if (metal_f16_act() && metal_island_param_hit(name) &&
+                        (t == GGML_TYPE_F32 || t == GGML_TYPE_F16)) {
+                        if (t == GGML_TYPE_F32) n_f16_island++;
+                        return GGML_TYPE_F16;
                     }
                     if (t == GGML_TYPE_F16) {
                         // keep the GGUF's F16 where the model asks for it (CUDA
@@ -2528,6 +2768,22 @@ struct LoopMapImpl final : IGraphBuilder {
                         return GGML_TYPE_F16;
                     }
                     if (!ggml_is_quantized(t)) return t;
+                    // Metal: the F32-accuracy profile dequantizes the
+                    // remaining quantized tensors at staging (F32 matmul,
+                    // matching the CPU/CUDA reference); the fast profile
+                    // stages quantized linear weights as F16 for the
+                    // simdgroup F16 matrix path.
+                    if (be.is_metal() && legacy_quant(t)) {
+                        if (opts.f32_accuracy) {
+                            n_dq_metal32++;
+                            return GGML_TYPE_F32;
+                        }
+                        if (ne0 >= 64 && name.size() >= 7 &&
+                            name.compare(name.size() - 7, 7, ".weight") == 0) {
+                            n_dq_metal16++;
+                            return GGML_TYPE_F16;
+                        }
+                    }
                     if (dq_vk_hit(name) && ne0 >= 64) {
                         n_dq_vk++;
                         return GGML_TYPE_F16;
@@ -2807,7 +3063,7 @@ struct LoopMapImpl final : IGraphBuilder {
                                         nels * sizeof(float));
             } else if (ggml_is_quantized(ht.type) &&
                        wt[name]->type == GGML_TYPE_F32) {
-                if (!dq_cuda) n_dq_cpu++;
+                if (be.is_cpu()) n_dq_cpu++;
                 // row-wise dequantization via the type traits (same code
                 // path the CPU backend uses before its f32 dot products)
                 const int64_t nrows = ht.ne[1] * ht.ne[2] * ht.ne[3];
@@ -2972,6 +3228,20 @@ struct LoopMapImpl final : IGraphBuilder {
             log_info(
                     "cuda dequant staging: %zu of %zu quantized tensors -> F16",
                     n_dq_cu16, n_quant);
+        if (n_dq_metal32 > 0)
+            log_info(
+                    "metal dequant staging: %zu of %zu quantized tensors -> "
+                    "F32",
+                    n_dq_metal32, n_quant);
+        if (n_dq_metal16 > 0)
+            log_info(
+                    "metal fast staging: %zu of %zu quantized tensors -> F16",
+                    n_dq_metal16, n_quant);
+        if (n_f16_island > 0)
+            log_info(
+                    "metal f16 island staging: %zu aggregator parameters -> "
+                    "F16",
+                    n_f16_island);
         if (n_f16w > 0)
             log_info("f16 weight staging: %zu F32 weights -> F16", n_f16w);
         if (!f16n.empty() && n_f16_gguf > 0 && n_f16n == 0) {
@@ -3234,8 +3504,10 @@ struct LoopMapImpl final : IGraphBuilder {
         // The stopping rule is a difference of two nearly-equal latents, so it
         // is evaluated in F32 even inside the island (ggml_sqr / sum_rows are
         // F32-only anyway).
-        out_signal = stopping_signal(
-                gctx_ref, to_dt(gctx_ref, z_new, GGML_TYPE_F32), st_latent);
+        // One F16->F32 cast serves both the stopping signal and the state
+        // write-back (the plain F32 graph has no cast here).
+        ggml_tensor* z32 = to_dt(gctx_ref, z_new, GGML_TYPE_F32);
+        out_signal = stopping_signal(gctx_ref, z32, st_latent);
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         if (LOOPMAP_DUMP_ACTIVE()) {
             ggml_set_output(z_new);
@@ -3247,7 +3519,7 @@ struct LoopMapImpl final : IGraphBuilder {
                                 "/cpp_signal.bin");
         }
 #endif
-        ggml_tensor* w_lat = ggml_cpy(gctx_ref, z_new, st_latent);
+        ggml_tensor* w_lat = ggml_cpy(gctx_ref, z32, st_latent);
         ggml_tensor* w_tap[4];
         for (int i = 0; i < 4; i++)
             w_tap[i] = ggml_cpy(gctx_ref, inter[i], st_tap[i]);
@@ -4170,8 +4442,11 @@ struct LoopMapImpl final : IGraphBuilder {
     }
 
     void me_compute(int idx) {
-        if (idx < 0) return;
-        ggml_backend_graph_compute(be.handle, me[idx].graph);
+        if (idx < 0 || me_failed) return;
+        if (!be.compute(me[idx].graph, "loopmap me graph")) {
+            me_failed = true;
+            me_aborted = aicore_cancel_requested() != 0;
+        }
     }
 
     void me_upload(ggml_tensor* stage, const float* src, size_t n) {
@@ -4403,13 +4678,16 @@ struct LoopMapImpl final : IGraphBuilder {
     }
 
     // One refinement pass of the P = 1 chunked schedule.
-    void me_refine_pass(int step,
+    bool me_refine_pass(int step,
                         bool want_signal,
                         float* cam_sum,
                         float* pat_sum) {
+        if (aicore_cancel_requested()) return false;
         me_pass_begin(step);
+        if (me_failed) return false;
         const int nL = m->meta.aa_depth;
         for (int i = 0; i < nL; i++) {
+            if (aicore_cancel_requested()) return false;
             me_layer_frame(i);
             if (is_register_layer(i)) {
                 me_layer_reg(i);
@@ -4418,8 +4696,11 @@ struct LoopMapImpl final : IGraphBuilder {
                 me_layer_query(i);
             }
             me_layer_tapB(i);
+            if (me_failed) return false;
         }
+        if (aicore_cancel_requested()) return false;
         me_pass_end(want_signal, cam_sum, pat_sum);
+        return !me_failed;
     }
 
     void me_decode_dense() {
@@ -4451,6 +4732,7 @@ struct LoopMapImpl final : IGraphBuilder {
     }
 
     bool me_decode_pass(int step, LoopMapOutputs& out) {
+        if (aicore_cancel_requested()) return false;
         if (me_ntaps == 0) return true;  // nothing retained to decode
         if (me_offload) {
             // the camera head reads the first Ncr rows of every frame's tap
@@ -4467,12 +4749,14 @@ struct LoopMapImpl final : IGraphBuilder {
             me_compute(me_camload);
         }
         me_compute(me_cam);
+        if (me_failed) return false;
         LoopMapPass pass;
         pass.pose_enc.resize((size_t)9 * S);
         ggml_backend_tensor_get(me_pose, pass.pose_enc.data(), 0,
                                 (size_t)9 * S * sizeof(float));
         if (me_ntaps == 4) {
             me_decode_dense();
+            if (me_failed) return false;
             pass.depth.resize((size_t)S * H * W);
             me_read_depth(pass.depth, 0);
             if (!decode_cameras_and_points(pass.pose_enc, S, H, W, pass.depth,
@@ -4491,17 +4775,19 @@ struct LoopMapImpl final : IGraphBuilder {
         return true;
     }
 
-    void me_encode(const float* imgs_local) {
+    bool me_encode(const float* imgs_local) {
         ggml_backend_tensor_set(in_images, imgs_local, 0,
                                 (size_t)S * 3 * H * W * sizeof(float));
         for (size_t c = 0; c < me_fchunk_off.size(); c++) {
             me_compute(me_enc[c]);
+            if (me_failed) return false;
             if (me_offload) {
                 const size_t off = (size_t)me_fchunk_off[c] * C * Nagg;
                 const size_t n = (size_t)C * Nagg * me_fchunk_len[c];
                 me_download(me_x0_stage[c], me_x0_host.data() + off, n);
             }
         }
+        return true;
     }
 
     // ===================== sequence-parallel (P3) =====================
@@ -4566,8 +4852,12 @@ struct LoopMapImpl final : IGraphBuilder {
     bool sp_decode(int step, LoopMapOutputs& out) {
         if (me_ntaps == 0) return true;
         for (int r = 0; r < sp_size; r++) sp_peers[r]->sp_cam_prepare();
+        for (int r = 0; r < sp_size; r++)
+            if (sp_peers[r]->me_failed) return false;
         sp_exchange_cam();
         for (int r = 0; r < sp_size; r++) sp_peers[r]->sp_cam_run();
+        for (int r = 0; r < sp_size; r++)
+            if (sp_peers[r]->me_failed) return false;
         LoopMapPass pass;
         pass.pose_enc.resize((size_t)9 * sp_global);
         ggml_backend_tensor_get(sp_peers[0]->sp_pose, pass.pose_enc.data(), 0,
@@ -4575,6 +4865,8 @@ struct LoopMapImpl final : IGraphBuilder {
         if (me_ntaps == 4) {
             // dense decoding stays local; only the decoded maps are gathered
             for (int r = 0; r < sp_size; r++) sp_peers[r]->me_decode_dense();
+            for (int r = 0; r < sp_size; r++)
+                if (sp_peers[r]->me_failed) return false;
             pass.depth.resize((size_t)sp_global * H * W);
             for (int r = 0; r < sp_size; r++)
                 sp_peers[r]->me_read_depth(pass.depth,
@@ -4917,8 +5209,11 @@ struct LoopMapImpl final : IGraphBuilder {
         } else {
             for (int r = 0; r < sp_size; r++) {
                 LoopMapImpl* p = sp_peers[r];
+                p->me_failed = false;
+                p->me_aborted = false;
                 p->reset_sparse_session();
-                p->me_encode(imgs + (size_t)p->sp_offset * 3 * H * W);
+                if (!p->me_encode(imgs + (size_t)p->sp_offset * 3 * H * W))
+                    return false;
             }
             const auto t1 = now();
             out.timing_ms["encode"] = ms_between(t0, t1);
@@ -4930,8 +5225,13 @@ struct LoopMapImpl final : IGraphBuilder {
         decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
 
         double refine_ms = 0.0, decode_ms = 0.0;
+        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
         const int nL = m->meta.aa_depth;
         for (int step = first_step; step <= max_steps; step++) {
+            if (aicore_cancel_requested()) {
+                log_info("LoopMap cancelled at pass %d", step);
+                return false;
+            }
             executed = step;
             const auto tp0 = now();
             const bool retain_now = step_should_retain(
@@ -4944,6 +5244,10 @@ struct LoopMapImpl final : IGraphBuilder {
             const auto tr0 = now();
             for (int r = 0; r < sp_size; r++) sp_peers[r]->me_pass_begin(step);
             for (int i = 0; i < nL; i++) {
+                if (aicore_cancel_requested()) {
+                    log_info("LoopMap cancelled at pass %d layer %d", step, i);
+                    return false;
+                }
                 for (int r = 0; r < sp_size; r++)
                     sp_peers[r]->me_layer_frame(i);
                 if (is_register_layer(i)) {
@@ -4960,6 +5264,8 @@ struct LoopMapImpl final : IGraphBuilder {
                         sp_peers[r]->me_layer_query(i);
                 }
                 for (int r = 0; r < sp_size; r++) sp_peers[r]->me_layer_tapB(i);
+                for (int r = 0; r < sp_size; r++)
+                    if (sp_peers[r]->me_failed) return false;
             }
             for (int r = 0; r < sp_size; r++)
                 if (sp_peers[r]->sparse_failed) return false;
@@ -4970,6 +5276,7 @@ struct LoopMapImpl final : IGraphBuilder {
             for (int r = 0; r < sp_size; r++) {
                 float c = 0.0f, pt = 0.0f;
                 sp_peers[r]->me_pass_end(want_signal, &c, &pt);
+                if (sp_peers[r]->me_failed) return false;
                 cam_sum += c;
                 pat_sum += pt;
             }
@@ -4996,6 +5303,7 @@ struct LoopMapImpl final : IGraphBuilder {
             if (is_endpoint ||
                 std::binary_search(decode.begin(), decode.end(), step) ||
                 (resuming && step == max_steps)) {
+                if (aicore_cancel_requested()) return false;
                 const auto td0 = now();
                 if (!sp_decode(step, out)) return false;
                 decode_ms += ms_between(td0, now());
@@ -5006,7 +5314,7 @@ struct LoopMapImpl final : IGraphBuilder {
             emit_loop_progress(step, cb_signal, want_signal, is_endpoint,
                                pass_ms, ms_between(t0, now()));
             if (!resuming && stopped &&
-                (decode.empty() || step >= decode.back()))
+                (decode_all || decode.empty() || step >= decode.back()))
                 break;
         }
         out.executed_steps = executed;
@@ -5026,6 +5334,8 @@ struct LoopMapImpl final : IGraphBuilder {
                 bool resuming,
                 LoopMapOutputs& out) {
         if (!me_built) return false;
+        me_failed = false;
+        me_aborted = false;
         auto now = []() { return std::chrono::steady_clock::now(); };
         auto ms_between = [](std::chrono::steady_clock::time_point a,
                              std::chrono::steady_clock::time_point b) {
@@ -5053,7 +5363,7 @@ struct LoopMapImpl final : IGraphBuilder {
             out.timing_ms["encode"] = 0.0;
         } else {
             reset_sparse_session();
-            me_encode(imgs);
+            if (!me_encode(imgs)) return false;
             const auto t1 = now();
             out.timing_ms["encode"] = ms_between(t0, t1);
         }
@@ -5064,6 +5374,7 @@ struct LoopMapImpl final : IGraphBuilder {
         decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
 
         double refine_ms = 0.0, decode_ms = 0.0;
+        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
         for (int step = first_step; step <= max_steps; step++) {
             executed = step;
             const auto tp0 = now();
@@ -5076,7 +5387,11 @@ struct LoopMapImpl final : IGraphBuilder {
             const bool want_signal = step >= 2 && !stopped;
             float cam_sum = 0.0f, pat_sum = 0.0f;
             const auto tr0 = now();
-            me_refine_pass(step, want_signal, &cam_sum, &pat_sum);
+            if (!me_refine_pass(step, want_signal, &cam_sum, &pat_sum)) {
+                if (aicore_cancel_requested() || me_aborted)
+                    log_info("LoopMap cancelled at pass %d", step);
+                return false;
+            }
             if (sparse_failed) return false;
             refine_ms += ms_between(tr0, now());
             const float signal = cam_sum / (float)S + pat_sum / (float)S;
@@ -5100,8 +5415,13 @@ struct LoopMapImpl final : IGraphBuilder {
             if (is_endpoint ||
                 std::binary_search(decode.begin(), decode.end(), step) ||
                 (resuming && step == max_steps)) {
+                if (aicore_cancel_requested()) return false;
                 const auto td0 = now();
-                if (!me_decode_pass(step, out)) return false;
+                if (!me_decode_pass(step, out)) {
+                    if (aicore_cancel_requested() || me_aborted)
+                        log_info("LoopMap cancelled at pass %d", step);
+                    return false;
+                }
                 decode_ms += ms_between(td0, now());
             }
             const double pass_ms = ms_between(tp0, now());
@@ -5110,7 +5430,7 @@ struct LoopMapImpl final : IGraphBuilder {
             emit_loop_progress(step, cb_signal, want_signal, is_endpoint,
                                pass_ms, ms_between(t0, now()));
             if (!resuming && stopped &&
-                (decode.empty() || step >= decode.back()))
+                (decode_all || decode.empty() || step >= decode.back()))
                 break;
         }
         out.executed_steps = executed;
@@ -5165,7 +5485,11 @@ struct LoopMapImpl final : IGraphBuilder {
             // (GGUF mean/std), so no host-side intermediate buffer is needed
             ggml_backend_tensor_set(in_images, imgs, 0,
                                     (size_t)S * 3 * H * W * sizeof(float));
-            ggml_backend_graph_compute(be.handle, graph_enc);
+            if (!be.compute(graph_enc, "loopmap encode")) {
+                if (aicore_cancel_requested())
+                    log_info("LoopMap cancelled at encode");
+                return false;
+            }
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
             dump_flush("encode", DUMP_ENC);
 #endif
@@ -5179,8 +5503,13 @@ struct LoopMapImpl final : IGraphBuilder {
         decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
 
         double refine_ms = 0.0, decode_ms = 0.0;
+        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
 
         for (int step = first_step; step <= max_steps; step++) {
+            if (aicore_cancel_requested()) {
+                log_info("LoopMap cancelled at pass %d", step);
+                return false;
+            }
             executed = step;
             const auto tp0 = now();
             const float g_fuse = step == 1 ? 0.0f : 1.0f;
@@ -5188,7 +5517,15 @@ struct LoopMapImpl final : IGraphBuilder {
             ggml_backend_tensor_set(in_gate, &g_fuse, 0, sizeof(float));
             ggml_backend_tensor_set(in_gate_x0, &g_x0, 0, sizeof(float));
             const auto tr0 = now();
-            ggml_backend_graph_compute(be.handle, graph_ref);
+            const bool abortable = be.is_metal() && graph_has_long_fa(graph_ref);
+            if (abortable) set_metal_abort_callback(be.handle, true);
+            const bool refined = be.compute(graph_ref, "loopmap refine");
+            if (abortable) set_metal_abort_callback(be.handle, false);
+            if (!refined) {
+                if (aicore_cancel_requested())
+                    log_info("LoopMap cancelled at pass %d", step);
+                return false;
+            }
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
             // pass 1 is the no-fusion branch and pass 2 the fusion branch:
             // those two cover every refine code path, so they are the only
@@ -5198,6 +5535,10 @@ struct LoopMapImpl final : IGraphBuilder {
             }
 #endif
             refine_ms += ms_between(tr0, now());
+            if (aicore_cancel_requested()) {
+                log_info("LoopMap cancelled at pass %d", step);
+                return false;
+            }
 
             // ONE host read per pass — the same deliberate device-to-host sync
             // the python loop performs to decide whether to decode and exit.
@@ -5223,6 +5564,7 @@ struct LoopMapImpl final : IGraphBuilder {
             if (is_endpoint ||
                 std::binary_search(decode.begin(), decode.end(), step) ||
                 (resuming && step == max_steps)) {
+                if (aicore_cancel_requested()) return false;
                 const auto td0 = now();
                 if (!decode_pass(step, out)) return false;
                 decode_ms += ms_between(td0, now());
@@ -5233,7 +5575,7 @@ struct LoopMapImpl final : IGraphBuilder {
             emit_loop_progress(step, cb_signal, has_signal, is_endpoint,
                                pass_ms, ms_between(t0, now()));
             if (!resuming && stopped &&
-                (decode.empty() || step >= decode.back()))
+                (decode_all || decode.empty() || step >= decode.back()))
                 break;
         }
 
@@ -5354,7 +5696,8 @@ struct LoopMapImpl final : IGraphBuilder {
     // DECODE on the taps of the pass just refined, plus the host-side camera
     // and point decode (mirrors loopmap.inference.decode_cameras_and_points).
     bool decode_pass(int step, LoopMapOutputs& out) {
-        ggml_backend_graph_compute(be.handle, graph_dec);
+        if (aicore_cancel_requested()) return false;
+        if (!be.compute(graph_dec, "loopmap decode")) return false;
 #ifdef MULTI_VIEW_RECON_ENABLE_DUMP
         dump_flush(("decode" + std::to_string(step)).c_str(), DUMP_DEC);
 #endif

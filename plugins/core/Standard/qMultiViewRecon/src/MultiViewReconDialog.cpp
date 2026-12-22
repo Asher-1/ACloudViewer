@@ -436,6 +436,7 @@ void MultiViewReconDialog::setupUi() {
                 }
                 const int pct = int(
                         std::min<qint64>(100, qint64(current) * 100 / total));
+                m_progress->setFormat(QStringLiteral("%p%"));
                 if (m_progress->value() == pct) return;
                 setProgress(pct, 100);
                 const auto info =
@@ -544,11 +545,12 @@ void MultiViewReconDialog::populatePanels() {
                 panel.loopMaxStepsSpin->setObjectName(
                         QStringLiteral("mapLoopMaxSteps%1").arg(panelTag));
                 panel.loopMaxStepsSpin->setRange(1, 64);
-                panel.loopMaxStepsSpin->setValue(8);
+                panel.loopMaxStepsSpin->setValue(32);
                 panel.loopMaxStepsSpin->setToolTip(
                         tr("Upper bound on the recurrent refinement passes "
-                           "(upstream demo default 8, range 1-64; K_stop "
-                           "when the adaptive rule fires earlier)."));
+                           "(official AdaptiveStopping default 32, range "
+                           "1-64; K_stop when the adaptive rule fires "
+                           "earlier)."));
                 form->addRow(tr("Max refinement passes:"),
                              panel.loopMaxStepsSpin);
                 panel.loopCutoffSpin = new QDoubleSpinBox(panel.page);
@@ -585,16 +587,19 @@ void MultiViewReconDialog::populatePanels() {
                 form->addRow(tr("Extra decoded passes:"),
                              panel.loopDecodeStepsEdit);
                 panel.loopDecodeAllCheck = new QCheckBox(
-                        tr("Decode all passes (retain every pass 1..Max)"),
+                        tr("Decode all passes (retain every executed pass "
+                           "1..K_stop)"),
                         panel.page);
                 panel.loopDecodeAllCheck->setObjectName(
                         QStringLiteral("mapLoopDecodeAll%1").arg(panelTag));
+                panel.loopDecodeAllCheck->setChecked(true);
                 panel.loopDecodeAllCheck->setToolTip(
-                        tr("Upstream demo 'Decode all passes': decode and "
-                           "keep every refinement pass from 1 to Max "
-                           "refinement passes (ignores the extra decoded "
-                           "passes list). LoopMap Studio playback steps "
-                           "through all of them."));
+                        tr("Upstream demo 'Decode all passes' (default on): "
+                           "decode and keep every refinement pass the "
+                           "adaptive loop actually executes (1..K_stop, "
+                           "capped by Max refinement passes; ignores the "
+                           "extra decoded passes list). LoopMap Studio "
+                           "playback steps through all of them."));
                 form->addRow(QString(), panel.loopDecodeAllCheck);
                 QObject::connect(
                         panel.loopDecodeAllCheck, &QCheckBox::toggled,
@@ -602,6 +607,8 @@ void MultiViewReconDialog::populatePanels() {
                             if (panel.loopDecodeStepsEdit != nullptr)
                                 panel.loopDecodeStepsEdit->setEnabled(!on);
                         });
+                panel.loopDecodeStepsEdit->setEnabled(
+                        !panel.loopDecodeAllCheck->isChecked());
                 panel.loopVideoPathEdit = new QLineEdit(panel.page);
                 panel.loopVideoPathEdit->setObjectName(
                         QStringLiteral("mapLoopVideo%1").arg(panelTag));
@@ -885,6 +892,9 @@ void MultiViewReconDialog::populatePanels() {
                 QObject::connect(
                         panel.loopAutoSaveCheck, &QCheckBox::toggled,
                         panel.page, [this, panel](bool checked) {
+                            // An explicit user edit overrides any RPC-injected
+                            // transient auto-save value: persist it on close.
+                            m_rpcTransientAutoSave = false;
                             if (panel.loopAutoSaveRow != nullptr) {
                                 panel.loopAutoSaveRow->setVisible(checked);
                             }
@@ -920,6 +930,7 @@ void MultiViewReconDialog::populatePanels() {
                 QObject::connect(
                         panel.loopAutoSaveDirEdit, &QLineEdit::textEdited,
                         panel.page, [this, panel](const QString& text) {
+                            m_rpcTransientAutoSave = false;
                             emit loopAutoSaveChanged(
                                     panel.loopAutoSaveCheck != nullptr &&
                                             panel.loopAutoSaveCheck
@@ -1376,6 +1387,7 @@ void MultiViewReconDialog::onBrowseLoopAutoSaveDir() {
         panel->loopAutoSaveCheck->blockSignals(false);
         enabled = panel->loopAutoSaveCheck->isChecked();
     }
+    m_rpcTransientAutoSave = false;
     emit loopAutoSaveChanged(enabled, dir.trimmed());
 }
 
@@ -1396,6 +1408,14 @@ void MultiViewReconDialog::setLoopAutoSaveConfig(bool enabled,
     if (panel->loopAutoSaveRow != nullptr) {
         panel->loopAutoSaveRow->setVisible(enabled);
     }
+}
+
+void MultiViewReconDialog::setLoopAutoSaveConfigTransient(
+        bool enabled, const QString& dir) {
+    setLoopAutoSaveConfig(enabled, dir);
+    // Suppress only the injected auto-save keys; a full RPC run sets
+    // m_rpcTransientConfig separately and restores the panel on finish.
+    m_rpcTransientAutoSave = true;
 }
 
 void MultiViewReconDialog::onPi4InputTypeChanged(int index) {
@@ -2033,11 +2053,9 @@ void MultiViewReconDialog::startDownload(
     // so waiting for the first progress callback left the dialog looking
     // idle while the checkpoint transfer was already running (pulsing bar +
     // filename + enabled Cancel).
-    m_downloadLabel->setText(tr("Downloading %1 ...").arg(model.filename));
-    m_downloadLabel->setVisible(true);
-    m_progress->setRange(0, 0);  // busy indicator until Content-Length is known
-    m_progress->setTextVisible(true);
-    m_taskStatusLabel->setText(tr("Downloading %1 ...").arg(model.filename));
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       model.filename);
+    m_taskStatusLabel->clear();
     ecvModelDownloader::Request request;
     request.url = model.downloadUrl;
     request.destPath = modelCacheDir() + QStringLiteral("/") + model.filename;
@@ -2057,20 +2075,8 @@ void MultiViewReconDialog::cancelDownload() {
 
 void MultiViewReconDialog::onModelDownloadProgress(qint64 received,
                                                    qint64 total) {
-    m_downloadLabel->setText(
-            ecvModelDownloader::formatDownloadProgress(received, total));
-    if (total > 0) {
-        if (m_progress->minimum() == m_progress->maximum()) {
-            m_progress->setRange(0, 100);
-        }
-        const int percent = int(std::min<qint64>(100, received * 100 / total));
-        setProgress(percent, 100);
-        if (!m_downloadFilename.isEmpty()) {
-            m_taskStatusLabel->setText(tr("Downloading %1 — %2%")
-                                               .arg(m_downloadFilename)
-                                               .arg(percent));
-        }
-    }
+    ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel, received,
+                                     total, m_downloadFilename);
 }
 
 void MultiViewReconDialog::onModelDownloadLog(const QString& msg) {
@@ -2087,8 +2093,7 @@ void MultiViewReconDialog::onModelDownloadFinished(bool ok,
     m_testDataBtn->setEnabled(!m_taskRunning && !m_testDataBusy);
     m_cancelBtn->setEnabled(m_taskRunning || m_testDataBusy);
     m_downloadLabel->clear();
-    m_progress->setRange(0, 100);
-    m_progress->setValue(0);
+    ecvAICoreUi::finishDownloadProgress(m_progress, ok);
     m_taskStatusLabel->clear();
     if (!ok) {
         if (cancelled) {
@@ -2180,6 +2185,7 @@ void MultiViewReconDialog::beginTestDataPreparation(Dataset kind,
     m_testDataBtn->setEnabled(false);
     m_runBtn->setEnabled(false);
     m_cancelBtn->setEnabled(true);
+    m_progress->setFormat(QString());
     m_progress->setRange(0, 0);  // busy indicator until byte progress arrives
     m_progress->setTextVisible(true);
     m_taskStatusLabel->setText(
@@ -2260,8 +2266,14 @@ void MultiViewReconDialog::onTestDataProgress(int percent,
     if (m_progress->minimum() == m_progress->maximum()) {
         m_progress->setRange(0, 100);
     }
+    // The shared repository's status text is already "received / total
+    // (pct%)": show it inside the progress bar so size and progress stay
+    // merged like every other AICore download.
+    m_progress->setTextVisible(true);
+    m_progress->setFormat(statusText);
     setProgress(percent, 100);
-    m_taskStatusLabel->setText(statusText);
+    const auto info = ecvTestDataRepository::getDatasetInfo(m_pendingScene);
+    m_taskStatusLabel->setText(tr("Downloading %1").arg(info.displayName));
 }
 
 void MultiViewReconDialog::onTestDataLog(const QString& message) {
@@ -2309,13 +2321,22 @@ void MultiViewReconDialog::appendLog(const QString& msg) {
 
 void MultiViewReconDialog::setProgress(int current, int total) {
     const int percent = total > 0 ? current * 100 / total : 0;
+    if (total > 0 && m_progress->minimum() == 0 &&
+        m_progress->maximum() == 0) {
+        // Leave the start-up busy indicator once the worker reports real
+        // stage progress, so the bar tracks the run instead of pulsing.
+        m_progress->setRange(0, 100);
+    }
     m_progress->setValue(std::min(100, std::max(0, percent)));
     // Reconstruction-driven preview sync (qLingbotMap replay semantics:
     // the run owns the transport while it processes the view set — frame
     // i of the run shows shared-input view i, pausing manual playback).
     // The worker emits (0..N+2) where 1..N are the per-view decode steps;
-    // clamp the shown frame to the actual list range.
-    if (m_reconstructionOwnsPreview && total > 0 && current > 0) {
+    // clamp the shown frame to the actual list range. Weighted progress
+    // (LoopMap passes / post-processing) is not a view index: skip the
+    // preview sync once the step count moves past the view-list layout.
+    if (m_reconstructionOwnsPreview && total > 0 && current > 0 &&
+        current <= m_imageList->count() + 2) {
         onPreviewPause();
         showFrame(std::min(current - 1, m_imageList->count() - 1));
     }
@@ -2349,15 +2370,30 @@ void MultiViewReconDialog::setRunning(bool running) {
         if (!monocular) {
             showFrame(0);  // deterministic start: the run walks views in order
         }
-        // Busy indicator: the single forward is one blocking GPU call with
-        // no per-frame progress - a pulsing bar reads as "working" instead
-        // of a frozen percentage that invites killing the app.
+        // Busy indicator until the worker reports its first stage step: the
+        // single forward is one blocking GPU call with no per-frame progress,
+        // so a pulsing bar reads as "working" instead of a frozen percentage
+        // that invites killing the app. The first progress event switches the
+        // bar to determinate (setProgress) and completion settles at 100%
+        // (setTaskFinished) instead of resetting to 0%.
+        m_progress->setFormat(QStringLiteral("%p%"));
         m_progress->setRange(0, 0);
         m_taskStatusLabel->setText(tr("Loading GGUF model..."));
-    } else {
-        m_progress->setRange(0, 100);
-        m_progress->setValue(0);
-        m_taskStatusLabel->clear();
+    }
+    // Leaving the running state keeps the settled progress state so a
+    // completed run stays visible at 100% (setTaskFinished sets the value).
+}
+
+void MultiViewReconDialog::setTaskFinished(bool success) {
+    m_progress->setFormat(QStringLiteral("%p%"));
+    m_progress->setRange(0, 100);
+    m_progress->setValue(success ? 100 : 0);
+    if (success) m_taskStatusLabel->setText(tr("Done"));
+    if (m_rpcTransientConfig) {
+        // The RPC run kept the user's QSettings untouched; restore the
+        // persisted controls so the next manual Run uses them.
+        m_rpcTransientConfig = false;
+        restorePersistedUiAfterRpc();
     }
 }
 
@@ -2504,9 +2540,9 @@ void MultiViewReconDialog::rpcRunLoopMap(const QVariant& config) {
     setSpin(panel->loopPatienceSpin, "patience");
     if (panel->loopDecodeAllCheck != nullptr) {
         const bool decodeAll =
-                map.value(QStringLiteral("decodeAll"), false).toBool();
+                map.value(QStringLiteral("decodeAll"), true).toBool();
         panel->loopDecodeAllCheck->setChecked(decodeAll);
-        if (!decodeAll && panel->loopDecodeStepsEdit != nullptr &&
+        if (panel->loopDecodeStepsEdit != nullptr && !decodeAll &&
             map.contains(QStringLiteral("decodeSteps"))) {
             const QVariant steps = map.value(QStringLiteral("decodeSteps"));
             QString text;
@@ -2598,7 +2634,16 @@ void MultiViewReconDialog::rpcRunLoopMap(const QVariant& config) {
                 "disabled"));
         return;
     }
+    // Automation config is transient: saveSettings() must not overwrite the
+    // user's persisted preferences with these widget values.
+    m_rpcTransientConfig = true;
     m_runBtn->click();
+    if (!m_taskRunning) {
+        // Run was rejected before the worker started; drop the transient
+        // config and restore the persisted values right away.
+        m_rpcTransientConfig = false;
+        restorePersistedUiAfterRpc();
+    }
 }
 
 void MultiViewReconDialog::rpcReportState() {
@@ -2701,17 +2746,36 @@ void MultiViewReconDialog::loadSettings() {
     // pi4 page habits (the pi4 video itself belongs to one input, like the
     // reference-camera file, and is deliberately not restored; the LoopMap
     // video path is persisted with the other LoopMap settings).
+    applyLoopMapSettings(settings);
+    if (auto* pi4 = pi4Panel()) {
+        pi4->inputTypeCombo->setCurrentIndex(
+                settings.value(QStringLiteral("pi4/inputType"), 0).toInt());
+        pi4->strideSpin->setValue(
+                settings.value(QStringLiteral("pi4/stride"), 1).toInt());
+        pi4->maxFramesSpin->setValue(
+                settings.value(QStringLiteral("pi4/maxFrames"), 150).toInt());
+        pi4->trackingCheck->setChecked(
+                settings.value(QStringLiteral("pi4/tracking"), true).toBool());
+        pi4->queryFrameSpin->setValue(
+                settings.value(QStringLiteral("pi4/queryFrame"), 0).toInt());
+    }
+    settings.endGroup();
+}
+
+void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
     if (auto* loop = panelForVariant(QStringLiteral("loopmap"))) {
-        // Version 2 moved the LoopMap max-steps default from 32 to the
-        // upstream demo default 8. A saved legacy default (32, written before
-        // this version marker existed) migrates once; explicitly saved
-        // values in version >= 2 are preserved.
+        // Version 3 restored the official AdaptiveStopping max_steps default
+        // (32) after version 2 had down-migrated stored 32 values to 8.
+        // Version 4 turns the official demo 'Decode all passes' default on
+        // after earlier versions saved it off by default. Values saved by
+        // version >= 4 are preserved.
         const int loopSettingsVersion =
                 settings.value(QStringLiteral("loopmap/settingsVersion"), 1)
                         .toInt();
         int maxSteps =
-                settings.value(QStringLiteral("loopmap/maxSteps"), 8).toInt();
-        if (loopSettingsVersion < 2 && maxSteps == 32) maxSteps = 8;
+                settings.value(QStringLiteral("loopmap/maxSteps"), 32)
+                        .toInt();
+        if (loopSettingsVersion < 3 && maxSteps == 8) maxSteps = 32;
         loop->loopMaxStepsSpin->setValue(maxSteps);
         loop->loopCutoffSpin->setValue(
                 settings.value(QStringLiteral("loopmap/cutoff"), 0.2)
@@ -2771,6 +2835,7 @@ void MultiViewReconDialog::loadSettings() {
                         .toBool(),
                 settings.value(QStringLiteral("loopmap/autoSaveDir"), QString())
                         .toString());
+        m_rpcTransientAutoSave = false;
         const int retained = loop->loopRetainedOutputsCombo->findData(
                 settings.value(QStringLiteral("loopmap/retainedOutputs"), -1)
                         .toInt());
@@ -2781,11 +2846,12 @@ void MultiViewReconDialog::loadSettings() {
                 QStringLiteral("off");
         loop->loopChunkTokensSpin->setEnabled(chunked);
         loop->loopRetainedOutputsCombo->setEnabled(chunked);
-        loop->loopDecodeAllCheck->setChecked(
-                settings.value(QStringLiteral("loopmap/decodeAll"), false)
-                        .toBool());
-        loop->loopDecodeStepsEdit->setEnabled(
-                !loop->loopDecodeAllCheck->isChecked());
+        bool decodeAll =
+                settings.value(QStringLiteral("loopmap/decodeAll"), true)
+                        .toBool();
+        if (loopSettingsVersion < 4) decodeAll = true;
+        loop->loopDecodeAllCheck->setChecked(decodeAll);
+        loop->loopDecodeStepsEdit->setEnabled(!decodeAll);
         loop->loopModeCombo->setCurrentIndex(
                 settings.value(QStringLiteral("loopmap/mode"), 0).toInt() == 1
                         ? 1
@@ -2821,22 +2887,25 @@ void MultiViewReconDialog::loadSettings() {
                     loop->loopModeCombo->currentIndex() == 0);
         }
     }
-    if (auto* pi4 = pi4Panel()) {
-        pi4->inputTypeCombo->setCurrentIndex(
-                settings.value(QStringLiteral("pi4/inputType"), 0).toInt());
-        pi4->strideSpin->setValue(
-                settings.value(QStringLiteral("pi4/stride"), 1).toInt());
-        pi4->maxFramesSpin->setValue(
-                settings.value(QStringLiteral("pi4/maxFrames"), 150).toInt());
-        pi4->trackingCheck->setChecked(
-                settings.value(QStringLiteral("pi4/tracking"), true).toBool());
-        pi4->queryFrameSpin->setValue(
-                settings.value(QStringLiteral("pi4/queryFrame"), 0).toInt());
+}
+
+void MultiViewReconDialog::restorePersistedUiAfterRpc() {
+    const MultiViewReconPanel* active = currentPanel();
+    const QString activeVariant = active ? active->variant : QString();
+    loadSettings();
+    if (activeVariant.isEmpty()) return;
+    for (int i = 0; i < m_modelList->count(); ++i) {
+        if (m_modelList->item(i)->text() == activeVariant) {
+            m_modelList->setCurrentRow(i);
+            break;
+        }
     }
-    settings.endGroup();
 }
 
 void MultiViewReconDialog::saveSettings() const {
+    // RPC automation applies transient panel values for one run; do not
+    // persist them over the user's saved preferences.
+    if (m_rpcTransientConfig) return;
     QSettings settings;
     settings.beginGroup(QStringLiteral("qMultiViewRecon"));
     settings.setValue(QStringLiteral("device"),
@@ -2857,7 +2926,7 @@ void MultiViewReconDialog::saveSettings() const {
                           m_modelList->currentItem()->text());
     }
     if (auto* loop = panelForVariant(QStringLiteral("loopmap"))) {
-        settings.setValue(QStringLiteral("loopmap/settingsVersion"), 2);
+        settings.setValue(QStringLiteral("loopmap/settingsVersion"), 4);
         settings.setValue(QStringLiteral("loopmap/maxSteps"),
                           loop->loopMaxStepsSpin->value());
         settings.setValue(QStringLiteral("loopmap/cutoff"),
@@ -2881,13 +2950,15 @@ void MultiViewReconDialog::saveSettings() const {
                           loop->loopChunkTokensSpin->value());
         settings.setValue(QStringLiteral("loopmap/numGpus"),
                           loop->loopNumGpusSpin->value());
-        if (loop->loopAutoSaveCheck != nullptr) {
-            settings.setValue(QStringLiteral("loopmap/autoSave"),
-                              loop->loopAutoSaveCheck->isChecked());
-        }
-        if (loop->loopAutoSaveDirEdit != nullptr) {
-            settings.setValue(QStringLiteral("loopmap/autoSaveDir"),
-                              loop->loopAutoSaveDirEdit->text().trimmed());
+        if (!m_rpcTransientAutoSave) {
+            if (loop->loopAutoSaveCheck != nullptr) {
+                settings.setValue(QStringLiteral("loopmap/autoSave"),
+                                  loop->loopAutoSaveCheck->isChecked());
+            }
+            if (loop->loopAutoSaveDirEdit != nullptr) {
+                settings.setValue(QStringLiteral("loopmap/autoSaveDir"),
+                                  loop->loopAutoSaveDirEdit->text().trimmed());
+            }
         }
         settings.setValue(
                 QStringLiteral("loopmap/retainedOutputs"),

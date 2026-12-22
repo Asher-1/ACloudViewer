@@ -81,17 +81,19 @@ on the shipped headless path.
    headless `OUT_SIZE H W` / `OUT_HEIGHT`+`OUT_WIDTH`, JSON-RPC `out_size`);
    unchecked keeps the patch-aligned preprocessing grid. The LoopMap page
    exposes the adaptive refinement-loop controls (*Max refinement passes*,
-   *Stopping cutoff (latent RMSE)*, *Stopping patience*, *Extra decoded
-   passes*, *F32 accuracy profile*, *Accelerate*, *Accelerate backend*,
+   *Stopping cutoff (latent RMSE)*, *Stopping patience*, *Decode all passes*
+   (default on), *Extra decoded passes* (used when *Decode all passes* is
+   unticked), *F32 accuracy profile*, *Accelerate*, *Accelerate backend*,
    *Memory preset*, *Quantize weights*, *Chunk tokens*, *Retained outputs*
    and *Sequence-parallel GPUs* (LoopMap sequence-parallel rank/device count,
    default 1; > 1 splits views across that many visible GPUs or reuses an
    explicit indexed device / CPU for protocol validation and requires a
-   memory-efficient schedule), default max passes 8 matching the upstream
-   demo slider 1..64)
+   memory-efficient schedule), default max passes 32 matching the official
+   AdaptiveStopping default (panel slider 1..64)
    and the upstream `strict`/`stretch`/`crop_resize`
    preprocessing modes; the same controls are available as `LOOP_MAX_STEPS`/
-   `LOOP_CUTOFF`/`LOOP_PATIENCE`/`LOOP_DECODE_STEPS`/`LOOP_F32_ACCURACY`/
+   `LOOP_CUTOFF`/`LOOP_PATIENCE`/`LOOP_DECODE_STEPS`/`LOOP_DECODE_ALL`
+   (default 1/true)/`LOOP_F32_ACCURACY`/
    `NUM_GPUS` (`LOOP_NUM_GPUS` alias)/
    `ACCELERATE` (`auto|balanced|sparse|low_vram|off`, default `auto`; explicit
    presets also run natively on CPU)/
@@ -111,7 +113,8 @@ on the shipped headless path.
    LoopMap demo's video input and keyframe SLAM are also exposed headless and
    through JSON-RPC: `VIDEO`/`video` (exclusive with `IMAGE`/`images`),
    `VIDEO_FPS`/`video_fps`, `VIDEO_EVERY`/`video_every`,
-   `LOOP_DECODE_ALL`/`loop_decode_all`, `LOOP_MODE slam`/`loop_mode: "slam"`,
+   `LOOP_DECODE_ALL`/`loop_decode_all` (default on),
+   `LOOP_MODE slam`/`loop_mode: "slam"`,
    `LOOP_SLAM_FPS`/`loop_slam_fps`, `LOOP_SLAM_MAX_KEYFRAMES`/
    `loop_slam_max_keyframes`, `LOOP_SLAM_TOKEN_BUDGET`/
    `loop_slam_token_budget`, `LOOP_SLAM_KEYFRAME_HZ`/
@@ -160,17 +163,23 @@ on the shipped headless path.
    `keyframes_K<k>.npz`, `keyframes.ply`, `scene.glb` and `summary.json`
    (the headless run-folder set) with atomic `.tmp` -> rename writes and
    Console warnings on failure; when OFF nothing is written automatically.
-   Before Continue or a new Run replaces an in-memory result that was not
-   exported and is not covered by a valid auto-save folder, the Studio shows
-   a non-blocking banner with *Export* (all formats for the current pass),
-   *Continue overwrite* and *Cancel* (the first run never prompts). The LoopMap video path is persisted with the other
-   `loopmap/*` settings (LoopMap settings carry `loopmap/settingsVersion`
-   so a legacy stored default `maxSteps=32` migrates once to the upstream
-   demo default 8 while explicit values are kept). A single decoded K_stop
-   pass keeps the Studio display/camera/filter/export controls usable (the
-   pass folder is built for every decoded LoopMap pass); Play/slider stay
-   disabled and a hint asks to tick *Decode all passes* for iteration
-   playback, matching the upstream viewer. Like the official project page,
+   Before Continue replaces an in-memory result that was not exported and is
+   not covered by a valid auto-save folder, the Studio shows a non-blocking
+   banner with *Export* (all formats for the current pass), *Continue
+   overwrite* and *Cancel* (the first run never prompts). A new Run is never
+   blocked on export: the console reminds that the in-memory result is
+   replaced (the previous result stays in the DB tree disabled) and starts
+   immediately, so replacing input data or switching models always works.
+   The LoopMap video path is persisted with the other `loopmap/*` settings
+   (LoopMap settings carry `loopmap/settingsVersion = 4` so the version-2
+   demo default `maxSteps=8` migrates once to the official default 32 and a
+   pre-version-4 saved *Decode all passes* off migrates to the default on
+   while version-4 explicit values are kept). A single decoded K_stop
+   pass (e.g. *Decode all passes* unticked) keeps the Studio
+   display/camera/filter/export controls usable (the pass folder is built
+   for every decoded LoopMap pass); Play/slider stay disabled and a hint
+   asks to tick *Decode all passes* for iteration playback, matching the
+   upstream viewer. Like the official project page,
    LoopMap Studio overlays the ground-truth camera trajectory (charcoal,
    from `scene_meta.json`/reference cameras, display-aligned with a robust
    Sim3 when the anchor is off) with the per-pass reconstructed trajectory

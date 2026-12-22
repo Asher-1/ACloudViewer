@@ -252,6 +252,7 @@ void MultiViewReconWorker::appendViewRasters(aicore_multi_view_recon_ctx* ctx,
 }
 
 bool MultiViewReconWorker::runInference() {
+    m_cancelled = false;
     const auto totalStart = std::chrono::steady_clock::now();
     auto msSince = [](std::chrono::steady_clock::time_point t0) {
         return std::chrono::duration<double, std::milli>(
@@ -639,17 +640,54 @@ bool MultiViewReconWorker::runInference() {
         }
     }
 
-    // Steps: 1 model load, 1 decode, one per view (emitted by the shared
-    // driver's first-cover hook, so overlap frames never count twice), 1
-    // scene filter.
+    // Steps: 1 model load, viewCount decode/preprocess, one weighted block
+    // per LoopMap refinement pass, one per assembled view (emitted by the
+    // shared driver's first-cover hook, so overlap frames never count twice),
+    // one GT evaluation, one LoopMap state-cache write and 1 publish step.
     // GT evaluation path: explicit GT_META wins; otherwise the WAI scene
     // beside images/ is discovered automatically (independent of anchoring).
     const QString evalGtPath =
             continuing ? QString()
                        : MultiViewReconEvaluation::discoverGtPath(
                                  inputPaths, m_settings.gtMetaPath);
-    const int totalSteps = viewCount + 3;
+    int totalSteps = viewCount + 3;
     int step = 0;
+    // Non-LoopMap jobs keep the simple step layout: 1 load, 1 decode, one
+    // step per assembled view, 1 scene filter. LoopMap has a data-dependent
+    // number of refinement passes and heavy post-processing, so it uses a
+    // fixed permille scale (total 1000) instead of step counts:
+    //   load 10, decode up to 86, refinement saturating toward 800, and the
+    //   stopped remainder split across assembly / GT evaluation / state
+    //   cache / publish. The pass law k/(k+2) advances the bar on every pass
+    //   without assuming max_steps can be reached, so no 17% -> 91% jump.
+    constexpr int kLoopProgressTotal = 1000;
+    constexpr int kLoopPhaseEnd = 800;
+    int loopPassProgressCount = 0;
+    bool loopProgressTotalFinalized = false;
+    bool loopmapProgress = false;
+    int loopDecodeStep = 0;
+    int loopPostBase = 0;
+    int loopPostSpan = 0;
+    int loopAssembledViews = 0;
+    const bool loopStateExpected = !m_settings.loopStatePath.isEmpty() ||
+                                   !resumeInfo.statePath.isEmpty();
+    const bool loopEvalExpected = !continuing && !evalGtPath.isEmpty();
+    const auto loopPassStep = [&](int k) {
+        if (k <= 0) return loopDecodeStep;
+        const int span = kLoopPhaseEnd - loopDecodeStep;
+        return loopDecodeStep + span * k / (k + 2);
+    };
+    auto finalizeLoopProgress = [&]() {
+        if (!loopmapProgress || loopProgressTotalFinalized) return;
+        loopProgressTotalFinalized = true;
+        loopPostBase = step;
+        loopPostSpan = (kLoopProgressTotal - 10) - loopPostBase;  // to 990
+        loopAssembledViews = 0;
+    };
+    if (continuing) {
+        loopmapProgress = true;
+        totalSteps = kLoopProgressTotal;
+    }
 
     const bool reuseCachedContext =
             continuing && m_settings.loopReuseContext != nullptr;
@@ -661,7 +699,8 @@ bool MultiViewReconWorker::runInference() {
             emit logMessage(tr("[Error] Cached LoopMap context is not ready."));
             return false;
         }
-        emit progressUpdate(++step, totalSteps);
+        step = 10;
+        emit progressUpdate(step, totalSteps, tr("Resuming LoopMap loop..."));
     } else {
         aicore_multi_view_recon_options* opts =
                 aicore_multi_view_recon_options_new();
@@ -748,7 +787,6 @@ bool MultiViewReconWorker::runInference() {
         aicore_multi_view_recon_options_set_num_gpus(opts,
                                                      m_settings.loopNumGpus);
 
-        emit progressUpdate(++step, totalSteps);
         const auto loadT0 = std::chrono::steady_clock::now();
         m_pendingCtx = aicore_multi_view_recon_load_opts(
                 m_settings.modelPath.toUtf8().constData(), opts);
@@ -769,6 +807,15 @@ bool MultiViewReconWorker::runInference() {
     }
     const QString loadedArch = QString::fromUtf8(
             aicore_multi_view_recon_result_architecture(m_pendingCtx));
+    loopmapProgress = loadedArch == QStringLiteral("loopmap");
+    if (loopmapProgress) totalSteps = kLoopProgressTotal;
+    if (!reuseCachedContext) {
+        if (loopmapProgress)
+            step = 10;
+        else
+            ++step;
+        emit progressUpdate(step, totalSteps, tr("Decoding views..."));
+    }
     if (reuseCachedContext) {
         emit logMessage(
                 tr("[MultiViewRecon] Continue the loop: reusing the cached "
@@ -780,8 +827,9 @@ bool MultiViewReconWorker::runInference() {
     }
     if (loadedArch == QStringLiteral("loopmap") && m_settings.loopDecodeAll &&
         !continuing) {
-        // Upstream demo "Decode all passes": every pass 1..max_steps is
-        // decoded/retained (validated against max_steps by the context).
+        // Upstream demo "Decode all passes": request every pass 1..max_steps
+        // so each pass the adaptive loop actually executes (1..K_stop) is
+        // decoded/retained; the loop still stops at K_stop <= max_steps.
         const int maxSteps = std::max(1, m_settings.loopMaxSteps);
         std::vector<int> allSteps;
         allSteps.reserve((size_t)maxSteps);
@@ -892,7 +940,15 @@ bool MultiViewReconWorker::runInference() {
     }
     const aicore_image_view* viewPtr = views.empty() ? nullptr : views.data();
     decodeMs = msSince(decodeT0);
-    emit progressUpdate(++step, totalSteps);
+    if (loopmapProgress) {
+        loopDecodeStep = 10 + std::min(140, std::max(1, viewCount) * 2);
+        step = loopDecodeStep;
+        emit progressUpdate(step, totalSteps,
+                            tr("Running LoopMap refinement..."));
+    } else {
+        emit progressUpdate(++step, totalSteps,
+                            tr("Running multi-view inference..."));
+    }
 
     // ---- one shared driver for GUI and headless ---------------------------
     // Single pass is the default and the best-quality path; the worker logs
@@ -928,9 +984,9 @@ bool MultiViewReconWorker::runInference() {
     ro.keepFramePoints = m_settings.keepFramePoints;
     ro.captureLoopPasses = loadedArch == QStringLiteral("loopmap");
     ro.bundleAdjust = m_settings.bundleAdjust;
-    ro.loopProgress = [this](int chunk, int step, int maxSteps,
-                             double signalRmse, bool endpoint, double passMs,
-                             double elapsedMs) {
+    ro.loopProgress = [&](int chunk, int passStep, int maxSteps,
+                          double signalRmse, bool endpoint, double passMs,
+                          double elapsedMs) {
         const QString signalText = signalRmse >= 0.0
                                            ? QString::number(signalRmse, 'g', 7)
                                            : tr("n/a");
@@ -938,13 +994,19 @@ bool MultiViewReconWorker::runInference() {
                            "latent_rmse\u2193=%4 (unitless, cutoff=%5), "
                            "pass_ms=%6 ms, elapsed_ms=%7 ms%8")
                                 .arg(chunk)
-                                .arg(step)
+                                .arg(passStep)
                                 .arg(maxSteps)
                                 .arg(signalText)
                                 .arg(m_settings.loopCutoff, 0, 'g', 4)
                                 .arg(passMs, 0, 'f', 1)
                                 .arg(elapsedMs, 0, 'f', 1)
                                 .arg(endpoint ? tr(" [K_stop]") : QString()));
+        ++loopPassProgressCount;
+        step = loopPassStep(loopPassProgressCount);
+        emit progressUpdate(step, totalSteps,
+                            tr("LoopMap refinement pass %1/%2...")
+                                    .arg(passStep)
+                                    .arg(maxSteps));
     };
     if (continuing) {
         // The continuation only consumes the new decoded passes: skip the
@@ -1000,7 +1062,21 @@ bool MultiViewReconWorker::runInference() {
                         appendViewRasters(cv.ctx, i, g);
                     }
                     if (reportProgress) {
-                        emit progressUpdate(++step, totalSteps);
+                        finalizeLoopProgress();
+                        if (loopmapProgress) {
+                            ++loopAssembledViews;
+                            const int assemblySpan = loopPostSpan * 12 / 100;
+                            step = loopPostBase +
+                                   assemblySpan * loopAssembledViews /
+                                           std::max(1, viewCount);
+                        } else {
+                            ++step;
+                        }
+                        emit progressUpdate(
+                                step, totalSteps,
+                                tr("Assembling view points (%1/%2)...")
+                                        .arg(g + 1)
+                                        .arg(viewCount));
                     }
                 },
                 [](int, int) { return aicore_cancel_requested() == 0; },
@@ -1042,6 +1118,10 @@ bool MultiViewReconWorker::runInference() {
         };
         const bool hasRetainedImages = (int)sources.size() == viewCount;
         const auto tryResumeState = [&]() -> bool {
+            if (aicore_cancel_requested()) {
+                rc = MultiViewReconReconstruction::kCancelled;
+                return false;
+            }
             loopStateGuard.reset();
             loopStateGuard.state = aicore_multi_view_recon_loop_state_load(
                     resumeInfo.statePath.toUtf8().constData());
@@ -1099,6 +1179,10 @@ bool MultiViewReconWorker::runInference() {
             return true;
         };
         const auto tryRebuildThenResume = [&]() -> bool {
+            if (aicore_cancel_requested()) {
+                rc = MultiViewReconReconstruction::kCancelled;
+                return false;
+            }
             if (!hasRetainedImages) return false;
             loopStateGuard.reset();
             setCtxLoop(prevExecuted, {});
@@ -1172,6 +1256,10 @@ bool MultiViewReconWorker::runInference() {
             return true;
         };
         const auto tryFullRerun = [&]() -> bool {
+            if (aicore_cancel_requested()) {
+                rc = MultiViewReconReconstruction::kCancelled;
+                return false;
+            }
             if (!hasRetainedImages) {
                 error = "no retained processed images for a full rerun";
                 emit logMessage(tr("[Warning] LoopMap full rerun skipped: %1")
@@ -1245,8 +1333,10 @@ bool MultiViewReconWorker::runInference() {
             }
         }
         if (!okMode) {
-            if (rc != MultiViewReconReconstruction::kCancelled &&
-                rc != MultiViewReconReconstruction::kOk) {
+            if (rc == MultiViewReconReconstruction::kCancelled) {
+                m_cancelled = true;
+                emit logMessage(tr("[MultiViewRecon] Cancelled."));
+            } else if (rc != MultiViewReconReconstruction::kOk) {
                 emit logMessage(tr("[Error] Continue the loop failed: %1")
                                         .arg(QString::fromStdString(error)));
             }
@@ -1263,7 +1353,8 @@ bool MultiViewReconWorker::runInference() {
     }
     reconstructMs = msSince(reconstructT0);
     if (rc == MultiViewReconReconstruction::kCancelled) {
-        emit logMessage(tr("[MultiViewRecon] Cancelled between chunks."));
+        m_cancelled = true;
+        emit logMessage(tr("[MultiViewRecon] Cancelled."));
         return false;
     }
     if (rc != MultiViewReconReconstruction::kOk) {
@@ -1671,6 +1762,10 @@ bool MultiViewReconWorker::runInference() {
         emit logMessage(
                 QString::fromLatin1(MultiViewReconEvaluation::kNoGtNotice));
     } else {
+        if (loopmapProgress) {
+            emit progressUpdate(step, totalSteps,
+                                tr("Evaluating against ground truth..."));
+        }
         const QString memoryLabel =
                 loadedArch == QStringLiteral("loopmap")
                         ? QString::fromLatin1(
@@ -1692,6 +1787,11 @@ bool MultiViewReconWorker::runInference() {
                 MultiViewReconEvaluation::evaluateScene(
                         rec, loadedArch, m_pendingCtx, inputPaths, evalGtPath,
                         loadedArch == QStringLiteral("loopmap"));
+        if (aicore_cancel_requested()) {
+            m_cancelled = true;
+            emit logMessage(tr("[MultiViewRecon] Cancelled."));
+            return false;
+        }
         if (evalReport.ok) {
             const QStringList lines = MultiViewReconEvaluation::formatConsole(
                     evalReport,
@@ -1706,6 +1806,13 @@ bool MultiViewReconWorker::runInference() {
             emit logMessage(
                     tr("[MultiViewRecon] Accuracy evaluation failed: %1")
                             .arg(evalReport.error));
+        }
+    }
+    if (loopmapProgress) {
+        if (loopEvalExpected) step = loopPostBase + loopPostSpan * 52 / 100;
+        if (loopStateExpected) {
+            emit progressUpdate(step, totalSteps,
+                                tr("Caching LoopMap state..."));
         }
     }
 
@@ -1771,7 +1878,7 @@ bool MultiViewReconWorker::runInference() {
             }
             pass.previewCount = pass.previewPoints.size() / 3;
             pass.passMs = srcPass.passMs;
-            pass.signalRmse = std::numeric_limits<double>::quiet_NaN();
+            pass.signalRmse = -1.0;
             if (srcPass.step >= 2 &&
                 (size_t)(srcPass.step - 2) < rec.loopSignals.size()) {
                 pass.signalRmse = rec.loopSignals[(size_t)srcPass.step - 2];
@@ -1935,11 +2042,24 @@ bool MultiViewReconWorker::runInference() {
                 MultiViewReconLoopState::StateMetadata meta;
                 meta.version = 1;
                 QString digestError;
+                const int evalPct = loopEvalExpected ? 52 : 12;
+                const int stateStart =
+                        loopPostBase + loopPostSpan * evalPct / 100;
+                const int stateEnd = loopPostBase + loopPostSpan * 57 / 100;
+                const auto digestProgress = [&](int pct) {
+                    const int shown =
+                            stateStart + (stateEnd - stateStart) * pct / 100;
+                    emit progressUpdate(
+                            std::min(shown, totalSteps - 1), totalSteps,
+                            tr("Caching LoopMap state (model digest %1%)...")
+                                    .arg(pct));
+                };
                 meta.modelDigest =
                         !resumeInfo.modelDigest.isEmpty()
                                 ? resumeInfo.modelDigest
                                 : MultiViewReconLoopState::modelDigest(
-                                          m_settings.modelPath, &digestError);
+                                          m_settings.modelPath, &digestError,
+                                          digestProgress);
                 if (meta.modelDigest.isEmpty()) {
                     emit logMessage(
                             tr("[Warning] LoopMap model digest failed: %1")
@@ -1991,14 +2111,13 @@ bool MultiViewReconWorker::runInference() {
                 m_result.loopModelDigest = meta.modelDigest;
                 m_result.loopInputDigest = meta.inputDigest;
                 if (metaSaved) {
-                    emit logMessage(
-                            tr("[MultiViewRecon] LoopMap state cached at "
-                               "pass %1 (mode %2, steps_done %3, "
-                               "stop_step %4).")
-                                    .arg(m_settings.loopMaxSteps)
-                                    .arg(continueModeLabel)
-                                    .arg(meta.stepsDone)
-                                    .arg(meta.stopStep));
+                    emit logMessage(tr("[MultiViewRecon] LoopMap state cached "
+                                       "(mode %1, max_steps %2, steps_done %3, "
+                                       "stop_step %4).")
+                                            .arg(continueModeLabel)
+                                            .arg(meta.maxSteps)
+                                            .arg(meta.stepsDone)
+                                            .arg(meta.stopStep));
                 }
             }
         } else if (!stateOutPath.isEmpty() || continuing) {
@@ -2006,6 +2125,11 @@ bool MultiViewReconWorker::runInference() {
                     tr("[Warning] LoopMap state cache unavailable for this "
                        "run; Continue the loop will rebuild from retained "
                        "processed images."));
+        }
+        if (loopStateExpected) {
+            step = loopPostBase + loopPostSpan * 57 / 100;
+            emit progressUpdate(std::min(step, totalSteps - 1), totalSteps,
+                                tr("Publishing results..."));
         }
     }
     m_result.tracking = rec.tracking;
@@ -2045,6 +2169,11 @@ bool MultiViewReconWorker::runInference() {
     }
 
     // ---- scene-wide official filter stack (shared with headless) --------
+    if (aicore_cancel_requested()) {
+        m_cancelled = true;
+        emit logMessage(tr("[MultiViewRecon] Cancelled."));
+        return false;
+    }
     MultiViewReconReconstruction::Cloud& cloud = rec.cloud;
     MultiViewReconReconstruction::FilterOptions fo;
     fo.minConf = m_settings.minConf;
@@ -2072,7 +2201,14 @@ bool MultiViewReconWorker::runInference() {
                                                    .arg(fo.voxelSize, 0, 'f', 3)
                                                    .arg(fr.fused.size())
                                          : QString()));
-    emit progressUpdate(++step, totalSteps);
+    if (loopmapProgress) {
+        step = kLoopProgressTotal - 10;
+        emit progressUpdate(step, totalSteps,
+                            tr("Filtering scene & publishing results..."));
+    } else {
+        emit progressUpdate(++step, totalSteps,
+                            tr("Scene-wide confidence filter..."));
+    }
 
     if (m_settings.addPointCloud) {
         const size_t count = fr.voxelApplied ? fr.fused.size() : cloud.size();

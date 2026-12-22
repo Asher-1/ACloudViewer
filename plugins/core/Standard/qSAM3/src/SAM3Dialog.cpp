@@ -459,18 +459,9 @@ SAM3Dialog::SAM3Dialog(QWidget* parent) : QDialog(parent) {
             &SAM3Dialog::appendLog);
     connect(m_modelDownloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0 && m_progress) {
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
-                if (m_downloadLabel) {
-                    m_downloadLabel->setText(
-                            tr("Downloading %1 — %2")
-                                    .arg(m_downloadTargetFilename)
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total,
+                                                 m_downloadTargetFilename);
             });
     connect(m_modelDownloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {
@@ -1123,14 +1114,7 @@ void SAM3Dialog::startDownload(bool thenRun) {
     m_downloadThenRun = thenRun;
     m_downloadTab = static_cast<int>(currentTab());
     m_downloadTargetFilename = filename;
-    if (m_downloadLabel) {
-        m_downloadLabel->setText(tr("Downloading %1 ...").arg(filename));
-        m_downloadLabel->setVisible(true);
-    }
-    if (m_progress) {
-        m_progress->setVisible(true);
-        m_progress->setValue(0);
-    }
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel, filename);
     setBusy(true);
     appendLog(tr("Downloading model %1 (%2) ...")
                       .arg(filename)

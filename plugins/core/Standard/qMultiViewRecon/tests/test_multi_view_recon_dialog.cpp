@@ -608,8 +608,16 @@ TEST_F(MultiViewReconDialogPi4Test, ModelDownloadShowsImmediateProgressUi) {
     EXPECT_EQ(progress->minimum(), 0);
     EXPECT_EQ(progress->maximum(), 100);
     EXPECT_EQ(progress->value(), 25);
-    EXPECT_TRUE(downloadLabel->text().contains(QStringLiteral("25%")))
-            << "The download label and progress bar must track bytes";
+    EXPECT_TRUE(progress->isTextVisible());
+    EXPECT_TRUE(progress->format().contains(
+            QStringLiteral("1.0 MB / 4.0 MB (25%)")))
+            << progress->format().toStdString();
+    EXPECT_TRUE(downloadLabel->text().contains(
+            QStringLiteral("moge3-q8_0.gguf")))
+            << downloadLabel->text().toStdString();
+    EXPECT_FALSE(downloadLabel->text().contains(QStringLiteral("25%")))
+            << "Size and percentage belong in the progress bar, not the "
+               "label";
     cancel->click();
     EXPECT_FALSE(downloader->isBusy());
     EXPECT_TRUE(run->isEnabled());
@@ -624,6 +632,39 @@ TEST_F(MultiViewReconDialogPi4Test, ModelDownloadShowsImmediateProgressUi) {
             << downloadLog.toStdString();
     EXPECT_FALSE(hasError(console.messages))
             << "A user cancel is not an Error: " << downloadLog.toStdString();
+    dialog.close();
+    QApplication::processEvents();
+}
+
+TEST_F(MultiViewReconDialogPi4Test,
+       CompletedRunSettlesProgressAtHundredPercent) {
+    Dialog dialog;
+    dialog.refreshModelList();
+    auto* progress = dialog.findChild<QProgressBar*>(
+            QStringLiteral("multiViewReconProgress"));
+    ASSERT_NE(progress, nullptr);
+    auto* status =
+            dialog.findChild<QLabel*>(QStringLiteral("multiViewReconStatus"));
+    ASSERT_NE(status, nullptr);
+    dialog.setRunning(true);
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 0)
+            << "A run starts in the busy state until the first stage step";
+    dialog.setProgress(2, 4);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 50);
+    dialog.setRunning(false);
+    EXPECT_EQ(progress->value(), 50)
+            << "Leaving the running state must not reset the bar to 0%";
+    dialog.setTaskFinished(true);
+    EXPECT_EQ(progress->minimum(), 0);
+    EXPECT_EQ(progress->maximum(), 100);
+    EXPECT_EQ(progress->value(), 100);
+    EXPECT_EQ(status->text(), QStringLiteral("Done"));
+    dialog.setRunning(true);
+    dialog.setTaskFinished(false);
+    EXPECT_EQ(progress->value(), 0);
+    dialog.setRunning(false);
     dialog.close();
     QApplication::processEvents();
 }
@@ -865,7 +906,12 @@ TEST_F(MultiViewReconDialogPi4Test,
     EXPECT_EQ(progress->minimum(), 0);
     EXPECT_EQ(progress->maximum(), 100);
     EXPECT_EQ(progress->value(), 37);
-    EXPECT_EQ(status->text(), QStringLiteral("152 MB / 410 MB (37%)"));
+    EXPECT_TRUE(progress->isTextVisible());
+    EXPECT_EQ(progress->format(), QStringLiteral("152 MB / 410 MB (37%)"))
+            << "The shared test-data byte progress belongs inside the "
+               "progress bar";
+    EXPECT_TRUE(status->text().contains(QStringLiteral("Downloading")))
+            << status->text().toStdString();
     ASSERT_TRUE(QMetaObject::invokeMethod(&repo, "extractionProgress",
                                           Qt::DirectConnection, Q_ARG(int, 2),
                                           Q_ARG(int, 4)));
@@ -1357,7 +1403,7 @@ TEST_F(MultiViewReconDialogPi4Test,
     EXPECT_GE(resizeCombo->findText(QStringLiteral("crop_resize")), 0);
     EXPECT_GE(resizeCombo->findText(QStringLiteral("stretch")), 0);
     EXPECT_EQ(resizeCombo->currentText(), QStringLiteral("strict"));
-    EXPECT_EQ(maxSteps->value(), 8);
+    EXPECT_EQ(maxSteps->value(), 32);
     EXPECT_EQ(maxSteps->minimum(), 1);
     EXPECT_EQ(maxSteps->maximum(), 64);
     EXPECT_DOUBLE_EQ(cutoff->value(), 0.2);
@@ -1396,8 +1442,10 @@ TEST_F(MultiViewReconDialogPi4Test,
     EXPECT_EQ(modeCombo->count(), 2);
     EXPECT_EQ(modeCombo->currentText(), QStringLiteral("Reconstruction"));
     EXPECT_EQ(modeCombo->itemText(1), QStringLiteral("SLAM (keyframes)"));
-    EXPECT_FALSE(decodeAll->isChecked());
-    EXPECT_TRUE(decodeSteps->isEnabled());
+    // Official demo default: Decode all passes is on and the extra decoded
+    // passes list stays disabled until the user unticks it.
+    EXPECT_TRUE(decodeAll->isChecked());
+    EXPECT_FALSE(decodeSteps->isEnabled());
     EXPECT_TRUE(loopVideoPath->text().isEmpty());
     EXPECT_DOUBLE_EQ(videoFps->value(), 1.0);
     EXPECT_DOUBLE_EQ(videoFps->minimum(), 0.5);
@@ -1419,6 +1467,8 @@ TEST_F(MultiViewReconDialogPi4Test,
     maxSteps->setValue(12);
     cutoff->setValue(0.35);
     patience->setValue(2);
+    decodeAll->setChecked(false);
+    EXPECT_TRUE(decodeSteps->isEnabled());
     decodeSteps->setText(QStringLiteral("4,8"));
     f32Accuracy->setChecked(false);
     accelerate->setCurrentIndex(accelerate->findData(QStringLiteral("sparse")));
@@ -1576,11 +1626,14 @@ TEST_F(MultiViewReconDialogPi4Test,
     reopened.close();
 }
 
-TEST_F(MultiViewReconDialogPi4Test, LegacyMaxStepsDefaultMigratesToEightOnce) {
+TEST_F(MultiViewReconDialogPi4Test,
+       LegacyDemoMaxStepsMigratesToOfficialDefaultOnce) {
     {
         QSettings settings;
         settings.beginGroup(QStringLiteral("qMultiViewRecon"));
-        settings.setValue(QStringLiteral("loopmap/maxSteps"), 32);
+        settings.remove(QStringLiteral("loopmap/settingsVersion"));
+        settings.setValue(QStringLiteral("loopmap/maxSteps"), 8);
+        settings.setValue(QStringLiteral("loopmap/decodeAll"), false);
         settings.endGroup();
     }
     {
@@ -1588,8 +1641,19 @@ TEST_F(MultiViewReconDialogPi4Test, LegacyMaxStepsDefaultMigratesToEightOnce) {
         legacy.refreshModelList();
         auto* spin = pi4Widget<QSpinBox>(legacy, "mapLoopMaxSteps");
         ASSERT_NE(spin, nullptr);
-        EXPECT_EQ(spin->value(), 8)
-                << "The legacy pre-version default 32 must migrate to 8";
+        EXPECT_EQ(spin->value(), 32)
+                << "The version-2 demo default 8 must migrate to the "
+                   "official AdaptiveStopping default 32";
+        auto* decodeAll =
+                pi4Widget<QCheckBox>(legacy, "mapLoopDecodeAll");
+        auto* decodeSteps =
+                pi4Widget<QLineEdit>(legacy, "mapLoopDecodeSteps");
+        ASSERT_NE(decodeAll, nullptr);
+        ASSERT_NE(decodeSteps, nullptr);
+        EXPECT_TRUE(decodeAll->isChecked())
+                << "A pre-v4 saved Decode all off must migrate to the official "
+                   "default on";
+        EXPECT_FALSE(decodeSteps->isEnabled());
         legacy.close();
     }
     {
@@ -1597,11 +1661,14 @@ TEST_F(MultiViewReconDialogPi4Test, LegacyMaxStepsDefaultMigratesToEightOnce) {
         settings.beginGroup(QStringLiteral("qMultiViewRecon"));
         EXPECT_EQ(settings.value(QStringLiteral("loopmap/settingsVersion"))
                           .toInt(),
-                  2);
+                  4);
         EXPECT_EQ(settings.value(QStringLiteral("loopmap/maxSteps")).toInt(),
-                  8);
-        // An explicit choice saved by the current version is preserved.
-        settings.setValue(QStringLiteral("loopmap/maxSteps"), 32);
+                  32);
+        EXPECT_TRUE(
+                settings.value(QStringLiteral("loopmap/decodeAll")).toBool());
+        // An explicit version-4 choice is preserved.
+        settings.setValue(QStringLiteral("loopmap/maxSteps"), 8);
+        settings.setValue(QStringLiteral("loopmap/decodeAll"), false);
         settings.endGroup();
     }
     {
@@ -1609,8 +1676,66 @@ TEST_F(MultiViewReconDialogPi4Test, LegacyMaxStepsDefaultMigratesToEightOnce) {
         explicitChoice.refreshModelList();
         auto* spin = pi4Widget<QSpinBox>(explicitChoice, "mapLoopMaxSteps");
         ASSERT_NE(spin, nullptr);
-        EXPECT_EQ(spin->value(), 32);
+        EXPECT_EQ(spin->value(), 8);
+        auto* decodeAll =
+                pi4Widget<QCheckBox>(explicitChoice, "mapLoopDecodeAll");
+        ASSERT_NE(decodeAll, nullptr);
+        EXPECT_FALSE(decodeAll->isChecked());
         explicitChoice.close();
+    }
+}
+
+TEST_F(MultiViewReconDialogPi4Test,
+       RpcTransientAutoSaveDoesNotSuppressLaterSaves) {
+    const QString transientDir = tmp.filePath("rpc-transient-autosave");
+    {
+        Dialog dialog;
+        dialog.refreshModelList();
+        auto* autoSave = pi4Widget<QCheckBox>(dialog, "mapLoopAutoSave");
+        auto* maxSteps = pi4Widget<QSpinBox>(dialog, "mapLoopMaxSteps");
+        ASSERT_NE(autoSave, nullptr);
+        ASSERT_NE(maxSteps, nullptr);
+        EXPECT_FALSE(autoSave->isChecked());
+        dialog.setLoopAutoSaveConfigTransient(true, transientDir);
+        EXPECT_TRUE(autoSave->isChecked());
+        maxSteps->setValue(13);
+        dialog.close();
+    }
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("qMultiViewRecon"));
+        EXPECT_EQ(settings.value(QStringLiteral("loopmap/maxSteps")).toInt(),
+                  13)
+                << "A transient RPC auto-save toggle must not discard "
+                   "unrelated user edits on close";
+        EXPECT_FALSE(settings.value(QStringLiteral("loopmap/autoSave"), false)
+                             .toBool());
+        EXPECT_TRUE(settings.value(QStringLiteral("loopmap/autoSaveDir"))
+                            .toString()
+                            .isEmpty());
+        settings.endGroup();
+    }
+    {
+        // An explicit user edit overrides the transient state and persists.
+        Dialog dialog;
+        dialog.refreshModelList();
+        auto* autoSave = pi4Widget<QCheckBox>(dialog, "mapLoopAutoSave");
+        ASSERT_NE(autoSave, nullptr);
+        dialog.setLoopAutoSaveConfigTransient(true, transientDir);
+        autoSave->setChecked(false);
+        autoSave->setChecked(true);
+        dialog.close();
+    }
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("qMultiViewRecon"));
+        EXPECT_TRUE(
+                settings.value(QStringLiteral("loopmap/autoSave")).toBool());
+        EXPECT_EQ(settings.value(QStringLiteral("loopmap/autoSaveDir"))
+                          .toString(),
+                  transientDir);
+        settings.remove(QStringLiteral("loopmap"));
+        settings.endGroup();
     }
 }
 

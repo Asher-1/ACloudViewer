@@ -362,8 +362,7 @@ RAMDialog::RAMDialog(QWidget* parent) : QDialog(parent) {
             &RAMDialog::log);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 n, qint64 total) {
-                m_progress->setRange(0, total > 0 ? 100 : 0);
-                if (total > 0) m_progress->setValue(int(100 * n / total));
+                ecvAICoreUi::setDownloadProgress(m_progress, nullptr, n, total);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString&) {

@@ -42,6 +42,10 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
+
+#include "ecvDownloadProgressFormat.h"
+
 // ---------------------------------------------------------------------------
 //  DPI-aware logical-pixel helpers
 // ---------------------------------------------------------------------------
@@ -515,6 +519,70 @@ inline void setupProgressSection(QVBoxLayout* parent,
     progressBar->setTextVisible(true);
     progressBar->setVisible(false);
     parent->addWidget(progressBar);
+}
+
+// ---------------------------------------------------------------------------
+//  Unified model-download progress (all AICore plugins)
+// ---------------------------------------------------------------------------
+//
+// One renderer for every AICore plugin: the progress bar itself carries the
+// real-time byte counter and percentage ("99.3 MB / 1.23 GB (7%)"), so the
+// size readout and the bar are never split across separate widgets. The
+// optional label names the asset being fetched only.
+
+/// Show the immediate busy state before Content-Length is known.
+inline void beginDownloadProgress(QProgressBar* bar,
+                                  QLabel* label = nullptr,
+                                  const QString& name = QString()) {
+    if (label != nullptr) {
+        label->setText(name.isEmpty()
+                               ? QObject::tr("Downloading ...")
+                               : QObject::tr("Downloading %1 ...").arg(name));
+        label->setVisible(true);
+    }
+    if (bar != nullptr) {
+        bar->setRange(0, 0);
+        bar->setTextVisible(true);
+        bar->setFormat(QString());
+        bar->setVisible(true);
+    }
+}
+
+/// Apply a real-time byte counter: the bar shows "received / total (pct%)"
+/// in its own text; the label (when supplied with a name) carries the asset
+/// name without duplicating the size or percentage.
+inline void setDownloadProgress(QProgressBar* bar,
+                                QLabel* label,
+                                qint64 received,
+                                qint64 total,
+                                const QString& name = QString()) {
+    if (label != nullptr && !name.isEmpty()) {
+        label->setText(QObject::tr("Downloading %1").arg(name));
+        label->setVisible(true);
+    }
+    if (bar == nullptr) return;
+    bar->setVisible(true);
+    bar->setTextVisible(true);
+    if (total > 0) {
+        bar->setRange(0, 100);
+        bar->setValue(static_cast<int>(
+                std::min<qint64>(100, received * 100 / total)));
+        bar->setFormat(ecvDownloadFormat::formatDownloadProgress(received,
+                                                                 total));
+    } else {
+        bar->setRange(0, 0);
+        bar->setFormat(ecvDownloadFormat::formatDownloadProgress(received,
+                                                                 total));
+    }
+}
+
+/// Settle the download bar: 100% on success, 0% on failure or cancel.
+inline void finishDownloadProgress(QProgressBar* bar, bool ok) {
+    if (bar == nullptr) return;
+    bar->setRange(0, 100);
+    bar->setValue(ok ? 100 : 0);
+    bar->setTextVisible(true);
+    bar->setFormat(QStringLiteral("%p%"));
 }
 
 }  // namespace ecvAICoreUi

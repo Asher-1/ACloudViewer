@@ -10,6 +10,9 @@
 // CV_CORE_LIB
 #include <CVPlatform.h>
 
+// RPC transient settings suppression
+#include <ecvPersistentSettings.h>
+
 // CV_DB_LIB
 #include <ecvSingleton.h>
 
@@ -18,6 +21,7 @@
 #include <QDesktopWidget>
 #endif
 #include <QDialog>
+#include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QGuiApplication>
@@ -236,8 +240,17 @@ void ecvSettingManager::Init(const QString& fileName) {
 
 #ifdef CV_WINDOWS  // only support QSettings Writting in file in Windows now!
     QString configPath;
-    configPath = QCoreApplication::applicationDirPath() + "/";
-    configPath += fileName;
+    // RPC-spawned helper children redirect every QSettings domain to a
+    // throwaway directory (see app/main.cpp); keep this INI there too.
+    const QString rpcSettingsDir =
+            qEnvironmentVariable("ACLOUDVIEWER_RPC_SETTINGS_DIR");
+    if (!rpcSettingsDir.isEmpty()) {
+        QDir().mkpath(rpcSettingsDir);
+        configPath = rpcSettingsDir + "/" + fileName;
+    } else {
+        configPath = QCoreApplication::applicationDirPath() + "/";
+        configPath += fileName;
+    }
     s_manager.instance->m_iniFile = QSharedPointer<QSettings>(
             new QSettings(configPath, QSettings::IniFormat));
     // s_manager.instance->m_iniFile->setIniCodec(QTextCodec::codecForName("System"));
@@ -252,7 +265,11 @@ void ecvSettingManager::Init(const QString& fileName) {
     }
 #else
     Q_UNUSED(fileName)
-    QSettings::setDefaultFormat(QSettings::NativeFormat);
+    // RPC helper children keep the IniFormat redirected by app/main.cpp so
+    // no QSettings write can reach the user's native preferences.
+    if (!qEnvironmentVariableIsSet("ACLOUDVIEWER_RPC_CHILD")) {
+        QSettings::setDefaultFormat(QSettings::NativeFormat);
+    }
     s_manager.instance->m_iniFile = QSharedPointer<QSettings>(new QSettings());
     // s_manager.instance->m_iniFile->setIniCodec(QTextCodec::codecForName("System"));
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -264,6 +281,7 @@ void ecvSettingManager::Init(const QString& fileName) {
 void ecvSettingManager::setValue(const QString& section,
                                  const QString& key,
                                  const QVariant& value) {
+    if (ecvPS::persistentWritesSuppressed()) return;
     s_manager.instance->m_iniFile->beginGroup(section);  // set node name
     s_manager.instance->m_iniFile->setValue(
             key, value);  // set key and value according to key
@@ -271,10 +289,12 @@ void ecvSettingManager::setValue(const QString& section,
 }
 
 void ecvSettingManager::removeNode(const QString& section) {
+    if (ecvPS::persistentWritesSuppressed()) return;
     s_manager.instance->m_iniFile->remove(section);
 }
 
 void ecvSettingManager::removeKey(const QString& section, const QString& key) {
+    if (ecvPS::persistentWritesSuppressed()) return;
     s_manager.instance->m_iniFile->beginGroup(section);
     s_manager.instance->m_iniFile->remove(key);
     s_manager.instance->m_iniFile->endGroup();
@@ -289,7 +309,10 @@ QVariant ecvSettingManager::getValue(const QString& section,
     return result;
 }
 
-void ecvSettingManager::clear() { s_manager.instance->m_iniFile->clear(); }
+void ecvSettingManager::clear() {
+    if (ecvPS::persistentWritesSuppressed()) return;
+    s_manager.instance->m_iniFile->clear();
+}
 
 void ecvSettingManager::sync() { s_manager.instance->m_iniFile->sync(); }
 
@@ -350,6 +373,7 @@ bool ecvSettingManager::isWritable() const {
 }
 
 void ecvSettingManager::setValue(const QString& key, const QVariant& value) {
+    if (ecvPS::persistentWritesSuppressed()) return;
     s_manager.instance->m_iniFile->setValue(key, value);
 }
 
@@ -359,6 +383,7 @@ QVariant ecvSettingManager::value(const QString& key,
 }
 
 void ecvSettingManager::remove(const QString& key) {
+    if (ecvPS::persistentWritesSuppressed()) return;
     s_manager.instance->m_iniFile->remove(key);
 }
 

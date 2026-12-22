@@ -696,6 +696,116 @@ When integrating a new model (e.g., a new YOLO variant, depth model, MLP-only mo
 
 ---
 
+### 5.1 LoopMap Metal optimization record (2026-12-20)
+
+Patch `0070-acv-metal-loopmap.patch` (Metal manifest only) adds:
+- `acv_linear_f32`: F16/F32 weight x F32 activation + F32 bias -> F32 in the
+  non-tensor 64x32 `kernel_mul_mm` epilogue (same accumulator bits as
+  `ggml_mul_mat`, one F32 bias add -> bit-identical to `MUL_MAT + ADD`);
+  `ggml_metal_library_get_pipeline_mul_mm` sizes the staging smem to 8192 B
+  when `with_bias` is set; `supports_op` rejects the Metal4 tensor API.
+- F16 `NORM + MUL + ADD` fusion in `ggml_metal_fusion_check_norm` (RMS_NORM
+  and NORM_SCALE stay F32); the fused F16 norm kernels round each step to
+  half like the unfused norm -> mul -> add chain.
+
+Companion AICore changes in `multi_view_recon_loopmap.cpp`:
+- W8A16 trunk weights staged F16 on Metal in both profiles (bit-identical;
+  weights buffer 4.58 -> 2.77 GB). The remaining 27 legacy-quant weights
+  stay F32 on the F32 profile: staging them F16 changed the PLY hash/ATE.
+- `acv_linear_f32` on Metal F32 linears (encode/refine/camera/fusion/DPT
+  `projects`).
+- Fast-profile Metal F16 activation island: aggregator `dt=F16`, F16-staged
+  norm/bias/LayerScale parameters, `acv_linear_f16`, F16
+  norm/rope_vision/fa_steel/gelu. Guarded by `metal_fast() &&
+  !uses_chunked_schedule()`; `LOOPMAP_NO_METAL_F16_ACT=1` is the control arm.
+- Fast-profile F16 im2col for `conv_2d_f32` (halves im2col write and GEMM read
+  traffic; `LOOPMAP_NO_METAL_IM2COL_F16=1` control). The F32-accuracy profile
+  keeps F32 im2col because F16 im2col was measured NOT bit-identical there
+  (PLY sha256 `4e54bc4a...` vs `39392876...`).
+
+Measured on M2 Max / Metal, `loopmap-q8_0.gguf`, courtyard 2 views 512x336
+`crop_resize`, `MEMORY_MODE auto` (W8A16), `maxSteps=4`, `LOOP_DECODE_ALL=0`,
+2 alternating rounds after warm-up (median):
+
+| profile | infer ms | encode ms | refine ms (per pass) | decode ms |
+|---|---|---|---|---|
+| F32 baseline | 1077.7 | 134.9 | 889.0 (222.3) | 53.7 |
+| F32 after | 990.9 (-8.1%) | 119.1 | 819.8 (204.5, -8.0%) | 51.9 |
+| fast baseline | 1008.9 | 124.3 | 831.8 (207.9) | 52.6 |
+| fast after | 902.2 (-10.6%) | 116.9 | 736.6 (183.4, -11.8%) | 48.6 (-7.6%) |
+
+F32-accuracy profile PLY sha256 is bit-identical before/after
+(`39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85`) and the
+2-view result metrics are identical. Fast profile 2-view courtyard metrics:
+depth abs_rel 0.00860 -> 0.00869, pose ATE 0.00120 -> 0.00112, f-score
+0.96329 -> 0.96325, all outputs finite (the official 66-set accuracy gate
+needs the upstream loopmap-ggml reference checkout, which is not present on
+this host). Cross-model regression: Pi4 and VGGT-Omega 2-view courtyard PLY
+sha256 are unchanged before/after (pi4 `3a2de877...`, vggt-omega
+`9a59888f...`), so the shared F16 norm fusion keeps their output bits. A
+4-view adaptive-stopping run (cutoff 0.2, maxSteps 8) stops at K_stop=4 on
+both profiles: depth abs_rel 0.005589 (f32) vs 0.005585 (fast), pose ATE
+0.000420 vs 0.000394, F-score 0.96737 vs 0.96738. Island-only control
+(`LOOPMAP_NO_METAL_F16_ACT=1`): refine
+196.7 ms/pass (island saves 13.3 ms/pass, -6.8%); F16 im2col control
+(`LOOPMAP_NO_METAL_IM2COL_F16=1`): decode 51.4 ms vs 48.5 ms (-5.6%).
+
+#### Follow-up pass (2026-12-21): bottleneck re-location and decode convT
+
+Same-host upstream check (`loopmap-ggml@2523b8a`, ggml v1.2.0, same inputs):
+encode 117.1 ms, refine 938.7 ms (234.7 ms/pass), decode 17152.6 ms,
+total 18208 ms. The upstream tree has no Metal patch or Metal benchmark;
+ACloudViewer matches encode (~115-120 ms), is faster on refine
+(203.5 ms/pass F32, 184 ms/pass fast), and avoids the upstream Metal
+decode slow path. The official LoopMap accuracy gate still exits 77 on
+this host (no configured loopmap-ggml reference checkout; a temporary
+clone at 2523b8a also lacks the Python `einops` dependency, and the
+pinned manifest revision is 07309b3), so local regression relies on the
+2-view courtyard metrics below. Remaining bottleneck (measured end-to-end): fast refine
+~184 ms/pass is GEMM ~142 ms (~77%, ~10.5 TFLOPS vs 11.7-12.1 TFLOPS
+kernel peak), FA ~27 ms (~15%), elementwise/norm/rope ~14 ms (~8%);
+F32 refine ~203.5 ms/pass is GEMM ~142 ms, FA ~32 ms, elementwise ~20 ms;
+decode ~46-49 ms is MUL_MAT 18-19 ms, IM2COL 10-12 ms, CUSTOM 5.6 ms,
+CONV_TRANSPOSE 5.2 ms. Per-op command-buffer profiling was used only for
+attribution because it overstates small kernels.
+
+Patch `0070` now also adds (all bit-identical to the prior patch):
+- `kernel_acv_conv_transpose_2d_ks2_f32` for contiguous F32/F32/F32
+  `k == s == 2` (64 threads, conflict-free `[tap][oc]` shared weights
+  reused 8x, same ascending `in_c` accumulation order); ks4 threadgroup
+  weight staging transposed `[tap][oc]` to remove the shared bank
+  conflict; unchanged generic fallback for all other shapes.
+- `kernel_mul_mm` non-F16 store uses all 128 threads writing coalesced
+  float4 chunks through the shared staging tile instead of the former
+  single-simdgroup 32-thread serial copy (bias epilogue preserved).
+- F32 fused norm recomputes `(x - mean)` in passes 2/3 instead of the
+  thread-memory round trip; the F16 volatile round-to-half helpers stay.
+
+Follow-up A/B (prior 0070 build vs this patch, 2 alternating rounds after
+warm-up, median, same inputs):
+
+| profile | infer ms | encode ms | refine ms | decode ms |
+|---|---|---|---|---|
+| F32 prior 0070 | 986.8 | 115.7 | 819.4 | 51.6 |
+| F32 follow-up | 978.2 (-0.9%) | 114.7 | 814.1 (-0.65%) | 49.3 (-4.6%) |
+| fast prior 0070 | 902.1 | 116.1 | 737.5 | 48.5 |
+| fast follow-up | 905.8 (noise) | 120.5 | 738.7 (noise) | 46.4 (-4.2%) |
+
+F32 PLY sha256 and all accuracy metrics are unchanged
+(`39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85`,
+depth abs_rel 0.008594558901857126, pose ATE 0.001206244351881998,
+f-score 0.9632299026655763); fast PLY sha256
+`56611efcb41210c397007ade3701f96a5f7e64668942459aab30ca5899bc8739` is
+unchanged (depth abs_rel 0.008691103087495608, ATE 0.0011236645408398724,
+f-score 0.963247843340188). Rejected after measurement and reverted:
+removing the F16 norm volatile helpers (fast hash 56611efc -> 68067f29,
+refine change within noise); FA BQ64 for T=677/689 (F32 encode FA
+16.59 -> 19.73 ms); F32 implicit conv (slower than im2col + GEMM). The
+prior manifest note quoted stale baseline numbers; the table above
+matches the recorded baseline->first-patch table earlier in this section.
+
+---
+
 ## 6. References
 
 - Merged Metal optimization patch: `3rdparty/ggml/patches/metal_merged/0001-metal-optimizations.patch`

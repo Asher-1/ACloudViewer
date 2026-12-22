@@ -41,6 +41,7 @@
 #include "ecvTestDataRepository.h"
 
 class ecvMainAppInterface;
+class QSettings;
 class QShowEvent;
 class QSplitter;
 class VideoPlaybackWidget;
@@ -162,7 +163,9 @@ public:
         bool tracking = false;  // dense motion tracking head
         int queryFrame = 0;     // tracked query frame (after sampling)
         // LoopMap refinement loop (ignored by the other architectures).
-        int loopMaxSteps = 8;
+        // Official AdaptiveStopping defaults: max_steps 32, cutoff 0.2,
+        // patience 1 (loopmap/models/adaptive_stopping.py).
+        int loopMaxSteps = 32;
         double loopCutoff = 0.2;
         int loopPatience = 1;
         std::vector<int> loopDecodeSteps;
@@ -176,7 +179,10 @@ public:
         int loopNumGpus = 1;           // sequence-parallel rank/device count
         bool loopAutoSave = false;     // auto-save the LoopMap run folder
         QString loopAutoSaveDir;
-        bool loopDecodeAll = false;
+        // Official demo default: decode/retain every executed pass 1..K_stop
+        // on every surface (GUI, worker, headless command and JSON-RPC);
+        // adaptive stopping still bounds the loop by max_steps.
+        bool loopDecodeAll = true;
         bool loopSlam = false;
         QString loopVideoPath;
         double loopVideoFps = 1.0;       // Reconstruction video sampling (fps)
@@ -199,6 +205,9 @@ public:
     void setProgress(int current, int total);
     void setTaskStage(const QString& stage, int percent = -1);
     void setRunning(bool running);
+    /** Settles the task progress bar after a run: 100% and "Done" on
+     *  success, 0% on failure (the error text set by appendLog stays). */
+    void setTaskFinished(bool success);
     void refreshModelList();
     /** Appends DB image entity names to the shared input list. */
     void applyDbTreeSelection(const QStringList& imageNames);
@@ -219,6 +228,9 @@ public:
     /** Mirrors the LoopMap auto-save controls without emitting the user
      *  signal (used by the plugin when LoopStudio toggles the config). */
     void setLoopAutoSaveConfig(bool enabled, const QString& dir);
+    /** RPC/automation auto-save change: reflect it in the UI for this
+     *  session but never persist it over the user's QSettings. */
+    void setLoopAutoSaveConfigTransient(bool enabled, const QString& dir);
 
     static QString modelCacheDir();
 
@@ -285,6 +297,12 @@ protected:
 private:
     void setupUi();
     void loadSettings();
+    /** Applies the persisted LoopMap controls (shared by loadSettings and
+     *  the post-RPC restore). */
+    void applyLoopMapSettings(QSettings& settings);
+    /** Restore the persisted dialog settings after an RPC-driven run while
+     *  keeping the RPC-selected model variant active for the session. */
+    void restorePersistedUiAfterRpc();
     void saveSettings() const;
     void populatePanels();
     void populateModelCombo(MultiViewReconPanel& panel,
@@ -403,6 +421,13 @@ private:
     bool m_downloadCancelled = false;
     QString m_downloadFilename;
     bool m_taskRunning = false;
+    // RPC automation (rpcRunLoopMap) applies transient panel values for one
+    // run; they must never be persisted over the user's saved settings.
+    bool m_rpcTransientConfig = false;
+    // RPC auto-save injection (LoopStudio rpcSetAutoSave) is transient too,
+    // but it only suppresses the two loopmap auto-save keys so unrelated
+    // user edits still save normally.
+    bool m_rpcTransientAutoSave = false;
     QString m_pendingAfterDownload;  // model path to run once downloaded
     QString m_lastTaskError;
 

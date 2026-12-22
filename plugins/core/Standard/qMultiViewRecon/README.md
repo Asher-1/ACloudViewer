@@ -400,12 +400,27 @@ returns 6 (the GT evaluation API carries its own
   camera folder; their per-view pixel intrinsics are stored on the merged
   cloud as `MultiViewRecon/Intrinsics` JSON metadata (`[[fx,fy,cx,cy],...]`).
 - **LoopMap adaptive refinement loop**: the LoopMap page exposes *Max
-  refinement passes* (`loopmaxsteps`, default 8, GUI range 1..64, matching
-  the upstream `demo_gradio`/`demo_slam` default 8; the C ABI / `loopmap-cli`
-  `AdaptiveStopping` default stays 32), *Stopping cutoff (latent
-  RMSE)* (default 0.2), *Stopping patience* (default 1), *Extra decoded
-  passes* (`decodeSteps`, comma-separated steps in `[1, max_steps]`, default
-  empty), *F32 accuracy profile* (`f32Accuracy`, default on), *Accelerate*
+  refinement passes* (`loopmaxsteps`, default 32, GUI range 1..64, matching
+  the official `AdaptiveStopping` default 32 in
+  `loopmap/models/adaptive_stopping.py`; the C ABI, headless command and
+  JSON-RPC use the same default), *Stopping cutoff (latent
+  RMSE)* (default 0.2), *Stopping patience* (default 1), *Decode all
+  passes* (`decodeAll`, default on: disables the extra decoded passes list
+  and decodes/retains every executed pass `1..K_stop` on every surface: GUI,
+  worker, headless command and JSON-RPC; adaptive stopping still ends the
+  loop at `K_stop <= max_steps` and never refines past it), *Extra decoded passes*
+  (`decodeSteps`, comma-separated steps in `[1, max_steps]`, used when
+  *Decode all passes* is unticked; default empty), *F32 accuracy profile*
+  (`f32Accuracy`, default on; on Metal the F32 profile keeps F32
+  activations and stages the W8A16 trunk weights F16 — bit-identical,
+  because the non-tensor mul_mm kernel rounds operands to half for
+  simdgroup MMA anyway — while the remaining quantized weights stay F32
+  matching the CPU/CUDA reference; the fast profile additionally casts
+  flash-attention K/V to F16, runs the aggregator blocks as a native F16
+  activation island (`acv_linear_f16`, F16 norm/rope/attention/gelu) and
+  uses F16 im2col for the conv path; the Metal 0070 follow-up also adds
+  bit-identical `k == s == 2/4` `conv_transpose_2d` fast kernels, a
+  128-thread `mul_mm` F32 store and F32 fused-norm recompute), *Accelerate*
   (`accelerate`, upstream preset `auto|balanced|sparse|low_vram|off`, default
   `auto` = balanced on GPU, off on CPU; explicit presets also run natively on
   CPU), *Accelerate backend* (`accelerateBackend`, `auto|triton|pytorch`,
@@ -423,11 +438,14 @@ returns 6 (the GT evaluation API carries its own
   > 1 splits the views across that many visible GPUs of the selected family
   or reuses an explicit indexed device / CPU for single-device protocol
   validation, requires a memory-efficient schedule), persisted under
-  `loopmap/*`; the loop settings carry `loopmap/settingsVersion = 2` so a
-  legacy stored default `loopmap/maxSteps = 32` (written before the default
-  moved to the upstream demo value 8) migrates once while later explicit
-  values are preserved; the headless command accepts `LOOP_MAX_STEPS`, `LOOP_CUTOFF`,
-  `LOOP_PATIENCE`, `LOOP_DECODE_STEPS`, `LOOP_F32_ACCURACY`, `NUM_GPUS`
+  `loopmap/*`; the loop settings carry `loopmap/settingsVersion = 4` so the
+  version-2 demo default `loopmap/maxSteps = 8` migrates once to the
+  official default 32 and a pre-version-4 saved *Decode all passes* off
+  migrates once to the default on, while version-4 explicit values are
+  preserved; the
+  headless command accepts `LOOP_MAX_STEPS`, `LOOP_CUTOFF`,
+  `LOOP_PATIENCE`, `LOOP_DECODE_STEPS`, `LOOP_DECODE_ALL` (default 1),
+  `LOOP_F32_ACCURACY`, `NUM_GPUS`
   (`LOOP_NUM_GPUS` alias), `ACCELERATE`
   (`auto|balanced|sparse|low_vram|off`, default `auto`), `ACCELERATE_BACKEND`
   (`auto|triton|pytorch`, default `auto`), `MEMORY_MODE` /
@@ -438,7 +456,8 @@ returns 6 (the GT evaluation API carries its own
   `HOST_OFFLOAD_ABOVE_PATCHES` (legacy overrides), `CHUNK_TOKENS` and
   `RETAINED_OUTPUTS` (`auto|dense|camera|none`), JSON-RPC accepts the matching
   `loop_*` keys (`loop_max_steps`/`loop_cutoff`/`loop_patience`/
-  `loop_decode_steps` / `loop_f32_accuracy`/`loop_accelerate`/
+  `loop_decode_steps`/`loop_decode_all` (default true)/
+  `loop_f32_accuracy`/`loop_accelerate`/
   `loop_accelerate_backend`/`loop_memory_mode`/`loop_memory_preset`/
   `loop_quantize_weights`/
   `loop_accelerate_budget`/`loop_accelerate_dense_token_threshold`/
@@ -516,9 +535,11 @@ returns 6 (the GT evaluation API carries its own
   - *Mode* `Reconstruction` / `SLAM (keyframes)` (persisted with *Decode all
     passes*, the video path (`loopmap/video`, restored on the next session like
     a regular preference) and the video/SLAM settings under `loopmap/*`).
-    *Decode all passes* disables the extra decoded passes list and
-    decodes/retains every pass `1..Max refinement passes` through
-    `aicore_multi_view_recon_ctx_set_decode_steps` after load.
+    *Decode all passes* defaults on (upstream demo default), disables the
+    extra decoded passes list and decodes/retains every executed pass
+    `1..K_stop` through
+    `aicore_multi_view_recon_ctx_set_decode_steps` after load (adaptive
+    stopping still bounds the loop by `Max refinement passes`).
   - Optional *Video* input (video file ignores the shared image list):
     Reconstruction samples every `max(1, round(fps / video_fps))`-th source
     frame (`Video frames/s` 0.5-10, default 1; source fps falls back to 30),
@@ -551,7 +572,8 @@ returns 6 (the GT evaluation API carries its own
   - Headless / JSON-RPC demo parity: the command adds `VIDEO` (video file
     exclusive with `IMAGE`), `VIDEO_FPS` (default 1.0) / `VIDEO_EVERY`
     (reconstruction sampling, upstream `loopmap-infer`), `LOOP_DECODE_ALL`
-    (decode every pass `1..LOOP_MAX_STEPS`), `LOOP_MODE`
+    (default 1: decode every executed pass `1..K_stop`, adaptive stop
+    applies; set 0 to keep only K_stop plus `LOOP_DECODE_STEPS`), `LOOP_MODE`
     (`reconstruction|slam`), `LOOP_SLAM_FPS` (default 0 = unset, matching
     `demo_slam --fps`: image sequences use frame indices and a video keeps
     PTS / video fps / frame indices with a PTS-derived `stream_hz`; a
@@ -565,8 +587,8 @@ returns 6 (the GT evaluation API carries its own
     2,000,000; max points written to `keyframes.ply`/`scene.glb`, upstream
     `demo_slam --max-points`) and `NO_SCENE` (0/1; skip `keyframes.ply` and
     `scene.glb`, upstream `demo_slam --no-scene`). JSON-RPC accepts the
-    matching `video`, `video_fps`, `video_every`, `loop_decode_all`,
-    `loop_mode`, `loop_slam_fps`, `loop_slam_max_keyframes`,
+    matching `video`, `video_fps`, `video_every`, `loop_decode_all`
+    (default true), `loop_mode`, `loop_slam_fps`, `loop_slam_max_keyframes`,
     `loop_slam_token_budget`, `loop_slam_keyframe_hz`,
     `loop_slam_min_keyframe_hz`, `loop_slam_stride`, `max_points`,
     `no_scene` keys. SLAM runs one forward over all keyframes, interpolates
@@ -605,10 +627,11 @@ returns 6 (the GT evaluation API carries its own
     interpolated trajectory, resampled to <= 2000 segments).
   - **LoopMap Studio** dock: *Play* loops through the decoded passes (wrapping
     like the upstream viewer, 700 ms base interval with 0.5x/1x/2x speed); a
-    single decoded K_stop pass (the upstream default `Decode all passes` off)
-    keeps the display/camera/filter/export controls enabled and logs a hint to
-    tick *Decode all passes* for iteration playback (Play/slider stay disabled
-    just like the upstream viewer's `<2 passes` step group),
+    single decoded K_stop pass (e.g. `Decode all passes` unticked or only one
+    pass requested) keeps the display/camera/filter/export controls enabled
+    and logs a hint to tick *Decode all passes* for iteration playback
+    (Play/slider stay disabled just like the upstream viewer's `<2 passes`
+    step group),
     pass slider, *Show cameras*, point size 0.5-10 (default 2), opacity,
     viewer display filters matching the Gradio viewer toggles: *Mask sky*
     (`mask_sky`), *Filter black* (`filter_black`), *Filter white*
@@ -705,22 +728,24 @@ returns 6 (the GT evaluation API carries its own
     (reconstruction results synthesize the one-view-per-frame SLAM timeline
     so the same set exists) through `MultiViewReconLoopExport::exportRunFolder`
     using atomic `.tmp` -> rename replacement; failures are logged as Console
-    warnings, never modal dialogs. Before *Continue the loop* or a same-model
-    Run replaces a result that was neither exported nor covered by an enabled
-    auto-save with a valid folder, the Studio shows a non-blocking inline
-    banner with *Export* (all available formats for the current pass into a
-    chosen folder), *Continue without exporting* / *Run without exporting*
-    and *Cancel*; the first run with no in-memory result never prompts.
-    Switching to a different model or checkpoint is never blocked: the new
-    run logs a Console reminder and starts immediately (the user can still
-    export first from the Studio if needed). Each run's result root folder is
+    warnings, never modal dialogs. Before *Continue the loop* replaces a
+    result that was neither exported nor covered by an enabled auto-save
+    with a valid folder, the Studio shows a non-blocking inline banner with
+    *Export* (all available formats for the current pass into a chosen
+    folder), *Continue without exporting* and *Cancel*; the first run with
+    no in-memory result never prompts. A new *Run* is never blocked on
+    exporting the previous result: the console reminds that the in-memory
+    LoopMap result is replaced (the previous result stays in the DB tree
+    disabled), then the run starts immediately — the user may have replaced
+    the input data or switched models. Each run's result root folder is
     named uniquely (`MultiViewRecon_<model>_<device>[_NN]`); starting a new
     run keeps previous result groups in the DB tree but unchecks (disables)
     them instead of deleting them, so the user removes old exports manually.
   - GUI automation drivers (RPC/test): `MultiViewReconDialog` exposes
     `Q_INVOKABLE rpcRunLoopMap(config)` (configures the LoopMap page through
     its real widgets and clicks Run; config is a QVariantMap/JSON object with
-    keys `model`, `images`, `video`, `mode`, `decodeAll`, `decodeSteps`,
+    keys `model`, `images`, `video`, `mode`, `decodeAll` (default true),
+    `decodeSteps`,
     `maxSteps`, `cutoff`, `patience`, `numGpus`, `videoFps`, `slamFps`,
     `maxKeyframes`,
     `tokenBudget`, `keyframeHz`, `minKeyframeHz`, `device`, `threads`,

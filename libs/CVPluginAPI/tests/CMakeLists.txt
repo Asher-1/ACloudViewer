@@ -115,6 +115,21 @@ endif()
 cloudviewer_set_bin_runtime_output_directory(test_cvpluginapi_dataset_lifecycle)
 _cvpluginapi_register_asset_test(test_cvpluginapi_dataset_lifecycle)
 
+# RPC requests must never persist user preferences into QSettings.
+add_executable(test_cvpluginapi_rpc_settings_guard test_rpc_settings_guard.cpp)
+target_link_libraries(test_cvpluginapi_rpc_settings_guard PRIVATE
+    CVPluginAPI Qt${QT_VERSION_MAJOR}::Core gtest_main)
+if(NOT MSVC)
+    target_compile_options(test_cvpluginapi_rpc_settings_guard PRIVATE -Wall -Wextra -fPIC)
+    set_target_properties(test_cvpluginapi_rpc_settings_guard PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
+    if(NOT APPLE)
+        target_link_options(test_cvpluginapi_rpc_settings_guard PRIVATE "-no-pie")
+    endif()
+endif()
+cloudviewer_set_bin_runtime_output_directory(test_cvpluginapi_rpc_settings_guard)
+_cvpluginapi_register_asset_test(test_cvpluginapi_rpc_settings_guard)
+
 # Focused unit tests for the shared AICore runtime helper header
 # (include/ecvAICoreRuntimeHelpers.h). Header-only under test, but the lock
 # helper exercises the real exported C API, so link libAICore.

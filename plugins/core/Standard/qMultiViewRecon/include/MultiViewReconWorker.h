@@ -50,7 +50,7 @@ struct MultiViewReconLoopPass {
     QVector<quint8> previewColors;  // rgb, 3 per point
     int previewCount = 0;
     double passMs = 0.0;
-    double signalRmse = 0.0;  // NaN when no transition signal was evaluated
+    double signalRmse = -1.0;  // < 0 when no transition signal was evaluated
     // Keyframe SLAM: interpolated full-sequence cameras for this pass
     // (empty without SLAM); loopTimestamps holds the matching times.
     QVector<float> trajectoryPoses16;     // N * 16 c2w
@@ -184,7 +184,7 @@ struct MultiViewReconResult {
     double loopStreamHz = 0.0;
     double loopLoadSeconds = 0.0;
     double loopLoopSeconds = 0.0;
-    bool loopDecodeAll = false;
+    bool loopDecodeAll = true;
     QString sourcePath;
     // Reference-frame Sim3 applied to the first run; a continuation applies
     // the same transform to its new passes so the merged result stays in one
@@ -288,11 +288,15 @@ public:
         bool keepFramePoints = false;
         // LoopMap refinement loop (ignored by the other architectures):
         // max_steps / cutoff / patience of the adaptive stopping rule.
-        int loopMaxSteps = 8;
+        // Official AdaptiveStopping defaults (loopmap/models/
+        // adaptive_stopping.py): max_steps 32, cutoff 0.2, patience 1.
+        int loopMaxSteps = 32;
         double loopCutoff = 0.2;
         int loopPatience = 1;
         std::vector<int> loopDecodeSteps;
-        bool loopDecodeAll = false;
+        // Official demo default: decode/retain every executed pass 1..K_stop
+        // (adaptive stopping still bounds the loop by max_steps).
+        bool loopDecodeAll = true;
         bool loopF32Accuracy = true;
         int loopNumGpus = 1;  // sequence-parallel rank/device count
         // Keyframe SLAM (offline): uniformly strided keyframes from the
@@ -341,10 +345,11 @@ public:
      *  keep the GPU-resident weights for a LoopMap continuation). */
     struct aicore_multi_view_recon_ctx* takeContextOnMainThread();
     void requestTaskCancel();
+    bool wasCancelled() const { return m_cancelled; }
 
 signals:
     void logMessage(const QString& msg);
-    void progressUpdate(int current, int total);
+    void progressUpdate(int current, int total, const QString& stage);
     void resultReady(const MultiViewReconResult& result);
     void taskFinished(bool success);
     void modelInfoReady(const QString& info);
@@ -366,5 +371,6 @@ private:
     Settings m_settings;
     struct aicore_multi_view_recon_ctx* m_pendingCtx = nullptr;
     aicore_cancel_token* m_cancelToken = nullptr;
+    bool m_cancelled = false;
     MultiViewReconResult m_result;
 };

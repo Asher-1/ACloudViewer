@@ -583,10 +583,15 @@ int run(aicore_multi_view_recon_ctx* ctx,
             continue;
         }
         if (runRc != 0) {
+            const std::string ctxErr = ctx_error(ctx);
+            if (runRc == -2 && ctxErr == "cancelled") {
+                set_error(error, "cancelled");
+                return kCancelled;
+            }
             set_error(error, "chunk " + std::to_string(ci) + " (frames " +
                                      std::to_string(st) + ".." +
                                      std::to_string(st + count - 1) +
-                                     "): " + ctx_error(ctx));
+                                     "): " + ctxErr);
             return kError;
         }
         out->framesPerPass = K;

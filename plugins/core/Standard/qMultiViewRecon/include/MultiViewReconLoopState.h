@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <vector>
 
 namespace MultiViewReconLoopState {
@@ -81,7 +82,7 @@ struct MultiViewReconLoopResume {
     int loopKeyframeMaxKeyframes = 0;
     double loopKeyframeHz = 0.0;
     double loopKeyframeMinKeyframeHz = 0.0;
-    bool loopDecodeAll = false;
+    bool loopDecodeAll = true;
     bool anchored = false;
     QVector<float> anchorR;  // 9 row-major
     QVector<float> anchorT;  // 3
@@ -139,25 +140,59 @@ inline void appendU32(QByteArray& out, quint32 value) {
     out.append(char((value >> 24) & 0xff));
 }
 
-/** SHA-256 hex of a model file (read in 1 MiB chunks). */
-inline QString modelDigest(const QString& path, QString* error = nullptr) {
+/** SHA-256 hex fingerprint of a model file: file size plus sampled 1 MiB
+ *  windows (the whole file up to 64 MiB, otherwise 16 evenly spaced windows
+ *  including the start and the end). Hashing every byte of a multi-GB GGUF
+ *  with Qt's software SHA-256 costs ~40 s; this fingerprint only guards the
+ *  ephemeral LoopMap state cache. */
+inline QString modelDigest(const QString& path, QString* error = nullptr,
+                           const std::function<void(int)>& progress = {}) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         setError(error, QStringLiteral("cannot open model for digest: %1 (%2)")
                                 .arg(path, file.errorString()));
         return QString();
     }
+    const qint64 total = file.size();
     QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QByteArray::number(total));
     QByteArray buffer;
     buffer.resize(1 << 20);
-    qint64 read = 0;
-    while ((read = file.read(buffer.data(), buffer.size())) > 0) {
-        hash.addData(buffer.constData(), int(read));
-    }
-    if (read < 0) {
-        setError(error,
-                 QStringLiteral("cannot read model for digest: %1").arg(path));
-        return QString();
+    constexpr qint64 kFullHashLimit = 64LL * 1024 * 1024;
+    if (total <= kFullHashLimit) {
+        qint64 read = 0;
+        while ((read = file.read(buffer.data(), buffer.size())) > 0) {
+            hash.addData(buffer.constData(), int(read));
+            if (progress && total > 0) {
+                progress(int(std::min<qint64>(100, file.pos() * 100 / total)));
+            }
+        }
+        if (read < 0) {
+            setError(error, QStringLiteral("cannot read model for digest: %1")
+                                    .arg(path));
+            return QString();
+        }
+    } else {
+        constexpr int kWindows = 16;
+        const qint64 maxOff = total - buffer.size();
+        for (int w = 0; w < kWindows; ++w) {
+            const qint64 off = maxOff * w / (kWindows - 1);
+            if (!file.seek(off)) {
+                setError(error,
+                         QStringLiteral("cannot seek model for digest: %1")
+                                 .arg(path));
+                return QString();
+            }
+            const qint64 read = file.read(buffer.data(), buffer.size());
+            if (read <= 0) {
+                setError(error,
+                         QStringLiteral("cannot read model for digest: %1")
+                                 .arg(path));
+                return QString();
+            }
+            hash.addData(buffer.constData(), int(read));
+            if (progress) progress((w + 1) * 100 / kWindows);
+        }
     }
     return QString::fromLatin1(hash.result().toHex());
 }

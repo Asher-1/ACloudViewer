@@ -56,6 +56,7 @@
 #include <cstring>
 
 #include "aicore/runtime_capi.h"
+#include "ecvAICoreUiHelper.h"
 #include "ecvPersistentSettings.h"
 
 namespace {
@@ -142,19 +143,9 @@ FaceCaptureWidget::FaceCaptureWidget(QWidget* parent)
             &FaceCaptureWidget::logMessage);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (m_downloadProgress) {
-                    m_downloadProgress->setMaximum(
-                            total > 0 ? static_cast<int>(total) : 0);
-                    m_downloadProgress->setValue(static_cast<int>(received));
-                }
-                if (m_downloadLabel && total > 0) {
-                    m_downloadLabel->setText(
-                            tr("Downloading %1 — %2")
-                                    .arg(currentGgmlFilename())
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
-                }
+                ecvAICoreUi::setDownloadProgress(m_downloadProgress,
+                                                 m_downloadLabel, received,
+                                                 total, currentGgmlFilename());
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {

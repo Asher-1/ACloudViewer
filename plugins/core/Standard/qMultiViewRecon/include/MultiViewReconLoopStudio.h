@@ -92,9 +92,6 @@ public:
     QString autoSaveDir() const { return m_autoSaveDir; }
     bool autoSaved() const { return m_autoSaved; }
     bool exported() const { return m_exported; }
-    /** External (new Run) overwrite prompt request; resolves through
-     *  overwriteRunConfirmed when the user picks Export or Continue. */
-    void requestOverwritePromptForRun();
 
 public slots:
     void setCurrent(int index);
@@ -141,7 +138,6 @@ signals:
     void logMessage(const QString& message);
     void passChanged(int index);
     void continueLoopRequested(int morePasses);
-    void overwriteRunConfirmed();
     void autoSaveConfigRequested(bool enabled, const QString& dir);
 
 private slots:
@@ -214,8 +210,7 @@ private:
     // Export / auto-save / overwrite-prompt state.
     enum OverwriteReason {
         OverwriteNone = 0,
-        OverwriteContinue = 1,
-        OverwriteRun = 2
+        OverwriteContinue = 1
     };
     int m_overwriteReason = OverwriteNone;
     int m_pendingMorePasses = 1;

@@ -471,7 +471,7 @@ ACloudViewer -SILENT -NO_TIMESTAMP -MULTI_VIEW_RECONSTRUCT \
     DEVICE cuda \                            # auto|cpu|cuda|vulkan
     IMAGE_SIZE 512 RESIZE_MODE balanced \    # balanced|max_size|square|strict|stretch|crop_resize (default: catalog)
     OUT_SIZE 731 1024 \                      # MoGe-2/MoGe-3 only: head output H W
-    LOOP_MAX_STEPS 8 \                       # LoopMap only: max refinement passes (default 8)
+    LOOP_MAX_STEPS 32 \                      # LoopMap only: max refinement passes (official default 32)
     LOOP_CUTOFF 0.2 LOOP_PATIENCE 1 \        # LoopMap only: adaptive stopping rule
     LOOP_DECODE_STEPS 4,8 \                  # LoopMap only: extra decoded passes
     LOOP_F32_ACCURACY 1 \                    # LoopMap only: 1 exact F32, 0 fast F16
@@ -518,7 +518,7 @@ place the GGUF in `~/cloudViewer_data/extract/multi_view_recon_models/`.
 LoopMap runs the upstream adaptive refinement loop (encode once, repeat the
 refinement passes until the latent-token RMSE stays below `LOOP_CUTOFF` for
 `LOOP_PATIENCE` consecutive transitions, at most `LOOP_MAX_STEPS`
-(default 8, matching the upstream demo panel slider 1..64); the
+(default 32, the official `AdaptiveStopping` default; panel slider 1..64); the
 `K_stop` pass is the primary result and `LOOP_DECODE_STEPS` keeps extra
 decoded passes, exported as
 `pass<K>.{pose_enc,c2w,intrinsics,depth,points}.bin` under
@@ -561,8 +561,10 @@ LoopMap video input and keyframe SLAM follow upstream `demo_gradio.py` /
 `demo_slam.py` / `loopmap-infer`: `VIDEO` gives a video file instead of
 `IMAGE` entries; Reconstruction samples it with `VIDEO_FPS` (default 1.0
 frames/s, `round(source_fps / VIDEO_FPS)`) or `VIDEO_EVERY` (every N-th
-frame, exclusive with `VIDEO_FPS`), and `LOOP_DECODE_ALL 1` keeps every pass
-`1..LOOP_MAX_STEPS`. `LOOP_MODE slam` runs LoopMap on uniformly strided
+frame, exclusive with `VIDEO_FPS`), and `LOOP_DECODE_ALL` (default 1) keeps
+every executed pass `1..K_stop` (adaptive stop applies; `LOOP_MAX_STEPS` is
+the upper bound; `LOOP_DECODE_ALL 0` keeps only K_stop plus
+`LOOP_DECODE_STEPS`). `LOOP_MODE slam` runs LoopMap on uniformly strided
 keyframes of the sequence (video frames or the `IMAGE` list) and interpolates
 every other frame's camera: `LOOP_SLAM_FPS` (image sequence rate and VIDEO
 override, default 0 = unset like `demo_slam --fps`: image sequences use frame
@@ -585,7 +587,7 @@ decoded pass, plus (unless `NO_SCENE 1`) `keyframes.ply`, `scene.glb` and
 RESULT_JSON adds a `loop_slam` object (including `keyframes_npz` and the
 artifact paths) plus `trajectory_npz` / `trajectory_tum` and a `video`
 object. The matching JSON-RPC keys are `video`, `video_fps`,
-`video_every`, `loop_decode_all`, `loop_mode`, `loop_slam_fps`,
+`video_every`, `loop_decode_all` (default true), `loop_mode`, `loop_slam_fps`,
 `loop_slam_max_keyframes`, `loop_slam_token_budget`,
 `loop_slam_keyframe_hz`, `loop_slam_min_keyframe_hz`,
 `loop_slam_stride`, `max_points` and `no_scene`.

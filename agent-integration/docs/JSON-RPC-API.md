@@ -18,6 +18,26 @@ other requests, including concurrent children. Malformed JSON is answered
 with `-32700` and a request without `method`/`jsonrpc` with `-32600`, both
 with `"id": null` when no id could be read; batch arrays are not supported.
 
+RPC operations are **transient with respect to user preferences**: every
+request and every deferred child-process completion runs under an
+`ecvRpcSettingsGuard` that snapshots all application `QSettings` domains
+(including the `PythonRuntime` / `PythonRuntime.Settings` / `PythonRuntime.Editor`
+domains), suppresses `ecvSettingManager` / browse-directory writes, and
+restores any preference keys changed by the triggered code. ACloudViewer
+child processes spawned by RPC (`process.run_cli`, `aicore.batch`,
+`multiviewrecon.reconstruct`, ...) inherit `ACLOUDVIEWER_RPC_CHILD=1` and
+redirect every `QSettings` domain to a throwaway INI directory, so they
+cannot write the user's preferences either. An RPC request that closes the
+main window keeps a shutdown guard alive through plugin stop and window/dialog
+destruction, so shutdown-time writes are rolled back as well. RPC-configured dialogs
+(`MultiViewRecon` LoopMap, `LingbotMap`, LoopStudio auto-save) restore the
+persisted panel state when the task finishes; the LoopStudio auto-save
+injection suppresses only the two `loopmap/autoSave*` keys so unrelated user
+edits still persist normally. RPC is therefore safe to use for tests and
+automation without overwriting saved GUI preferences; it is not a way to
+change persistent settings (use the GUI or an explicit settings reset action
+instead).
+
 ## Protocol
 
 All requests must follow JSON-RPC 2.0:
@@ -883,7 +903,7 @@ pass (AICore `run_images` returns -3 before running), the driver halves the
 pass size and re-plans; `frames_per_pass` and `memory_downshifts` in the
 manifest record what actually ran.
 
-**Params:** `{images[>=1] | video, output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device: auto|cpu|cuda|vulkan, ?image_size, ?resize_mode: balanced|max_size|max_size_nocrop|square|strict|stretch|crop_resize (LoopMap defaults to strict; crop_resize is the official ETH3D benchmark preprocessing), ?out_size: [height, width] or "H W" | "HxW" (MoGe-2/MoGe-3 head-output resize; default patch-aligned input grid; official model uses the original image size), ?out_height, ?out_width, ?video: video file instead of images[] (mutually exclusive; LoopMap demo), ?video_fps: VIDEO Reconstruction target frames/s (default 1.0), ?video_every: VIDEO Reconstruction every N-th frame (exclusive with video_fps; upstream loopmap-infer --video-every), ?loop_max_steps (LoopMap, default 8; upstream demo panel 1..64), ?loop_cutoff (LoopMap latent-token RMSE cutoff, default 0.2), ?loop_patience (default 1), ?loop_decode_steps: [k, ...] or "k,k" (extra decoded passes besides K_stop), ?loop_decode_all: bool (upstream 'Decode all passes': every pass 1..loop_max_steps; takes precedence over loop_decode_steps; in SLAM mode one keyframes_K_stop.npz / keyframes_K<k>.npz per decoded pass is written), ?loop_mode: reconstruction|slam (LoopMap keyframe SLAM; default reconstruction), ?loop_slam_fps: image sequence rate Hz / VIDEO override (default unset/0 matching demo_slam --fps: image sequences use frame indices and videos keep the PTS/video-fps/frame-index timeline with stream_hz = video fps or the PTS-derived rate; a positive value sets the image rate and overrides VIDEO timestamps), ?loop_slam_max_keyframes (default 0 = no limit, matching upstream demo_slam --max-keyframes; the Gradio GUI panel defaults 200), ?loop_slam_token_budget (default 1147968; 0 = no limit), ?loop_slam_keyframe_hz (nominal maximum keyframes/s, default 0 = off), ?loop_slam_min_keyframe_hz (nominal minimum keyframes/s, default 0 = off; may override the caps), ?loop_slam_stride (explicit stride overriding the budget/rate rules; default 0 = auto), ?max_points (LoopMap SLAM: cap for keyframes.ply/scene.glb points, default 2000000; 0 = empty), ?no_scene (LoopMap SLAM: skip keyframes.ply/scene.glb), ?loop_f32_accuracy (default 1 exact F32 profile; 0 fast F16), ?loop_accelerate: auto|balanced|sparse|low_vram|off (default auto = balanced on GPU, off on CPU; explicit presets also run natively on CPU), ?loop_accelerate_backend: auto|triton|pytorch (default auto; auto/pytorch resolve to the native ggml path, triton only CUDA/Vulkan), ?loop_memory_mode: auto|off|on|offload|low_vram (LoopMap unified memory_efficient preset, default auto = GPU 65536-token chunks, offload above 1,000,000 patches, W8A16; CPU off), ?loop_memory_preset (alias of loop_memory_mode), ?loop_quantize_weights: bool (W8A16 INT8 trunk; unset follows the memory preset), ?loop_accelerate_budget, ?loop_accelerate_dense_token_threshold, ?loop_accelerate_min_sampled_keys, ?loop_accelerate_warm_start_kmeans, ?loop_accelerate_seed, ?loop_memory_efficient (legacy override), ?loop_chunk_tokens (override; unset follows the preset), ?loop_host_offload_above_patches (legacy threshold override), ?loop_retained_outputs: auto|dense|camera|none (default auto), ?loop_num_gpus (LoopMap sequence-parallel rank/device count, default 1; > 1 splits views across that many visible GPUs of the selected family or reuses an explicit indexed device/cpu for protocol validation; requires loop_memory_mode != off), ?min_conf, ?max_frames_per_pass, ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text "<image_name> X Y Z" per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}`
+**Params:** `{images[>=1] | video, output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device: auto|cpu|cuda|vulkan, ?image_size, ?resize_mode: balanced|max_size|max_size_nocrop|square|strict|stretch|crop_resize (LoopMap defaults to strict; crop_resize is the official ETH3D benchmark preprocessing), ?out_size: [height, width] or "H W" | "HxW" (MoGe-2/MoGe-3 head-output resize; default patch-aligned input grid; official model uses the original image size), ?out_height, ?out_width, ?video: video file instead of images[] (mutually exclusive; LoopMap demo), ?video_fps: VIDEO Reconstruction target frames/s (default 1.0), ?video_every: VIDEO Reconstruction every N-th frame (exclusive with video_fps; upstream loopmap-infer --video-every), ?loop_max_steps (LoopMap, default 32; official AdaptiveStopping default, panel 1..64), ?loop_cutoff (LoopMap latent-token RMSE cutoff, default 0.2), ?loop_patience (default 1), ?loop_decode_steps: [k, ...] or "k,k" (extra decoded passes besides K_stop when loop_decode_all is false), ?loop_decode_all: bool (default true, upstream 'Decode all passes': every executed pass 1..K_stop, adaptive stopping still ends the loop at K_stop <= loop_max_steps; takes precedence over loop_decode_steps; set false to keep only K_stop plus loop_decode_steps; in SLAM mode one keyframes_K_stop.npz / keyframes_K<k>.npz per decoded pass is written), ?loop_mode: reconstruction|slam (LoopMap keyframe SLAM; default reconstruction), ?loop_slam_fps: image sequence rate Hz / VIDEO override (default unset/0 matching demo_slam --fps: image sequences use frame indices and videos keep the PTS/video-fps/frame-index timeline with stream_hz = video fps or the PTS-derived rate; a positive value sets the image rate and overrides VIDEO timestamps), ?loop_slam_max_keyframes (default 0 = no limit, matching upstream demo_slam --max-keyframes; the Gradio GUI panel defaults 200), ?loop_slam_token_budget (default 1147968; 0 = no limit), ?loop_slam_keyframe_hz (nominal maximum keyframes/s, default 0 = off), ?loop_slam_min_keyframe_hz (nominal minimum keyframes/s, default 0 = off; may override the caps), ?loop_slam_stride (explicit stride overriding the budget/rate rules; default 0 = auto), ?max_points (LoopMap SLAM: cap for keyframes.ply/scene.glb points, default 2000000; 0 = empty), ?no_scene (LoopMap SLAM: skip keyframes.ply/scene.glb), ?loop_f32_accuracy (default 1 exact F32 profile; 0 fast F16), ?loop_accelerate: auto|balanced|sparse|low_vram|off (default auto = balanced on GPU, off on CPU; explicit presets also run natively on CPU), ?loop_accelerate_backend: auto|triton|pytorch (default auto; auto/pytorch resolve to the native ggml path, triton only CUDA/Vulkan), ?loop_memory_mode: auto|off|on|offload|low_vram (LoopMap unified memory_efficient preset, default auto = GPU 65536-token chunks, offload above 1,000,000 patches, W8A16; CPU off), ?loop_memory_preset (alias of loop_memory_mode), ?loop_quantize_weights: bool (W8A16 INT8 trunk; unset follows the memory preset), ?loop_accelerate_budget, ?loop_accelerate_dense_token_threshold, ?loop_accelerate_min_sampled_keys, ?loop_accelerate_warm_start_kmeans, ?loop_accelerate_seed, ?loop_memory_efficient (legacy override), ?loop_chunk_tokens (override; unset follows the preset), ?loop_host_offload_above_patches (legacy threshold override), ?loop_retained_outputs: auto|dense|camera|none (default auto), ?loop_num_gpus (LoopMap sequence-parallel rank/device count, default 1; > 1 splits views across that many visible GPUs of the selected family or reuses an explicit indexed device/cpu for protocol validation; requires loop_memory_mode != off), ?min_conf, ?max_frames_per_pass, ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text "<image_name> X Y Z" per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}`
 
 - `images[]`: absolute input image paths (the child decodes them through
   Qt and feeds borrowed `aicore_image_view`s). `video`: absolute video file
@@ -1019,7 +1039,9 @@ Monocular MoGe-2/MoGe-3 with original-image output size (one image):
 ```
 
 LoopMap with explicit adaptive-stopping controls (the catalog `strict`
-preprocessing and K_stop pass are the defaults):
+preprocessing, max steps 32 and `loop_decode_all` on are the defaults;
+setting `loop_decode_all` false makes `loop_decode_steps` select the extra
+passes):
 
 ```json
 {"jsonrpc": "2.0", "id": 3, "method": "multiviewrecon.reconstruct",
@@ -1027,7 +1049,8 @@ preprocessing and K_stop pass are the defaults):
             "output_dir": "/tmp/loopmap_out",
             "model": "loopmap-q8_0.gguf", "device": "cuda",
             "loop_max_steps": 16, "loop_cutoff": 0.2,
-            "loop_patience": 1, "loop_decode_steps": [4, 8],
+            "loop_patience": 1, "loop_decode_all": false,
+            "loop_decode_steps": [4, 8],
             "loop_f32_accuracy": 1}}
 ```
 
@@ -1076,10 +1099,11 @@ The running GUI's LoopMap controls are driven through
   result when enabled with a valid folder. `rpcExportCurrentAll(dir)` writes
   every available format for the selected pass into `dir`.
 - `rpcConfirmOverwrite()` / `rpcCancelOverwrite()` resolve the non-blocking
-  overwrite banner shown before Continue or a same-model Run when an
-  in-memory result has neither been exported nor covered by an enabled
-  auto-save with a valid folder (first run never prompts; switching to a
-  different model logs a reminder and runs immediately without blocking).
+  overwrite banner shown before Continue when an in-memory result has
+  neither been exported nor covered by an enabled auto-save with a valid
+  folder (first run never prompts; a new Run never blocks on export — it logs
+  a reminder and starts immediately, keeping the previous result in the DB
+  tree disabled).
   `rpcReportState()` adds `exported`,
   `autoSaveEnabled`, `autoSaveDir`, `autoSaved`, `overwritePromptVisible`,
   `overwritePromptReason`, `loopStateSaved`, `loopStateReused`,

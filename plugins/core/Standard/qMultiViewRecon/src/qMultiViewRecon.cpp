@@ -242,15 +242,26 @@ qMultiViewRecon::qMultiViewRecon(QObject* parent)
     connect(m_action, &QAction::triggered, this, &qMultiViewRecon::showDialog);
 }
 
-qMultiViewRecon::~qMultiViewRecon() {
+qMultiViewRecon::~qMultiViewRecon() { releaseRuntimeResources(); }
+
+void qMultiViewRecon::stop() { releaseRuntimeResources(); }
+
+void qMultiViewRecon::releaseRuntimeResources() {
     if (m_worker != nullptr) {
         m_worker->disconnect();
         m_worker->requestTaskCancel();
-        if (m_worker->isRunning()) m_worker->wait(5000);
+        // ~MultiViewReconWorker waits without a timeout as well: never free
+        // m_pendingCtx while the worker thread may still be using it.
+        if (m_worker->isRunning()) m_worker->wait();
         m_worker->releaseContextOnMainThread();
         delete m_worker;
         m_worker = nullptr;
     }
+    // LoopMap keeps its GPU context alive between runs for Continue the loop.
+    // The plugin singleton is not destroyed before process exit, so this
+    // cached context must be released from stop() while the shared ggml
+    // backends are still alive (otherwise libggml-metal's device teardown
+    // aborts on a non-empty resource-set list).
     clearLoopCache();
 }
 
@@ -374,8 +385,6 @@ void qMultiViewRecon::ensureLoopStudio() {
             &MultiViewReconDialog::appendLog);
     connect(m_loopStudio, &MultiViewReconLoopStudio::continueLoopRequested,
             this, &qMultiViewRecon::continueLoop);
-    connect(m_loopStudio, &MultiViewReconLoopStudio::overwriteRunConfirmed,
-            this, &qMultiViewRecon::onOverwriteRunConfirmed);
     connect(m_loopStudio, &MultiViewReconLoopStudio::autoSaveConfigRequested,
             this, &qMultiViewRecon::onAutoSaveConfigRequestedFromStudio);
 }
@@ -407,38 +416,29 @@ void qMultiViewRecon::onRunRequested(
     if (m_loopStudio != nullptr && m_loopStudio->hasPasses() &&
         m_loopStudio->needsOverwritePrompt()) {
         const MultiViewReconResult* shown = m_loopStudio->result();
-        // A model switch must never be blocked on the export prompt: the
-        // user asked for another reconstruction model, so remind in the
-        // console and run it immediately instead of demanding an export.
         const bool sameModel =
                 shown != nullptr &&
                 MultiViewReconLoopState::isSameModelRun(
                         shown->modelPath, shown->architecture,
                         settings.modelPath, settings.modelVariant);
-        if (!sameModel) {
-            m_hasPendingRunSettings = false;
-            m_dialog->appendLog(
-                    tr("[Warning] Current LoopMap result is not exported and "
-                       "will be replaced by the new run (%1). Export it from "
-                       "the LoopMap Studio first if you need it.")
-                            .arg(settings.modelVariant.isEmpty()
-                                         ? tr("new model")
-                                         : settings.modelVariant));
-            executeTask(settings);
-            return;
-        }
-        m_pendingRunSettings = settings;
-        m_hasPendingRunSettings = true;
-        m_loopStudio->requestOverwritePromptForRun();
-        return;
+        // A new Run is never blocked on exporting the previous in-memory
+        // result: the user may have replaced the input data or switched
+        // models, and executeTask keeps prior results in the DB tree
+        // (disabled) anyway. Remind in the console and run immediately.
+        m_dialog->appendLog(
+                sameModel
+                        ? tr("[MultiViewRecon] Replacing the in-memory "
+                             "LoopMap result with the new run; the previous "
+                             "result stays in the DB tree (disabled). Export "
+                             "it from LoopMap Studio first if you need it.")
+                        : tr("[MultiViewRecon] Current LoopMap result is "
+                             "not exported and will be replaced by the new "
+                             "run (%1). Export it from the LoopMap Studio "
+                             "first if you need it.")
+                                  .arg(settings.modelVariant.isEmpty()
+                                               ? tr("new model")
+                                               : settings.modelVariant));
     }
-    executeTask(settings);
-}
-
-void qMultiViewRecon::onOverwriteRunConfirmed() {
-    if (!m_hasPendingRunSettings) return;
-    const MultiViewReconDialog::Settings settings = m_pendingRunSettings;
-    m_hasPendingRunSettings = false;
     executeTask(settings);
 }
 
@@ -646,7 +646,6 @@ void qMultiViewRecon::executeTask(
         const MultiViewReconDialog::Settings& settings) {
     if (m_worker && m_worker->isRunning()) return;
     clearLoopCache();
-    m_hasPendingRunSettings = false;
 
     // Materialized-result lifecycle: keep every previous run in the DB tree
     // but uncheck (disable) its top-level group instead of deleting it. Each
@@ -947,7 +946,7 @@ void qMultiViewRecon::onLoopAutoSaveChanged(bool enabled, const QString& dir) {
 void qMultiViewRecon::onAutoSaveConfigRequestedFromStudio(bool enabled,
                                                           const QString& dir) {
     if (m_dialog != nullptr) {
-        m_dialog->setLoopAutoSaveConfig(enabled, dir);
+        m_dialog->setLoopAutoSaveConfigTransient(enabled, dir);
     }
     applyAutoSaveConfig(enabled, dir);
 }
@@ -1021,25 +1020,14 @@ void qMultiViewRecon::autoSaveCurrentLoopResult() {
     }
 }
 
-void qMultiViewRecon::onWorkerProgress(int current, int total) {
+void qMultiViewRecon::onWorkerProgress(int current, int total,
+                                       const QString& stage) {
     if (!m_dialog) return;
     m_dialog->setProgress(current, total);
     const int pct = total > 0 ? (current * 100 / total) : 0;
-    // Step layout (see MultiViewReconWorker::runInference): 1 model load,
-    // 1 decode, N per-view assembly (one per view, first-cover chunk),
-    // 1 scene filter. Map stages at those boundaries so the label never
-    // disagrees with the bar.
-    QString stage;
-    if (current <= 1) {
-        stage = tr("Loading GGUF model...");
-    } else if (current == 2) {
-        stage = tr("Decoding views & running multi-view inference...");
-    } else if (current < total) {
-        stage = tr("Inference & per-view assembly... (%1%)").arg(pct);
-    } else {
-        stage = tr("Scene-wide confidence filter... (%1%)").arg(pct);
-    }
-    m_dialog->setTaskStage(stage, pct);
+    QString label = stage.isEmpty() ? tr("Running...") : stage;
+    label += QStringLiteral(" (%1%)").arg(pct);
+    m_dialog->setTaskStage(label, pct);
 }
 
 void qMultiViewRecon::onResultReady(const MultiViewReconResult& result) {
@@ -2046,7 +2034,9 @@ void qMultiViewRecon::handleContinueResult(const MultiViewReconResult& result) {
 
 void qMultiViewRecon::onTaskFinished(bool success) {
     m_dialog->setRunning(false);
+    bool cancelled = false;
     if (m_worker) {
+        cancelled = m_worker->wasCancelled();
         struct aicore_multi_view_recon_ctx* keep = nullptr;
         if (success && m_lastTaskLoopMap && m_loopCache.passFolder != nullptr) {
             keep = m_worker->takeContextOnMainThread();
@@ -2075,7 +2065,7 @@ void qMultiViewRecon::onTaskFinished(bool success) {
             m_pendingStatePath.clear();
             m_pendingStateMetaPath.clear();
         }
-        m_dialog->appendLog(tr("[Error] Task failed."));
+        if (!cancelled) m_dialog->appendLog(tr("[Error] Task failed."));
     } else if (!m_workerIsContinuation) {
         if (!m_lastTaskLoopMap) {
             if (!m_pendingStatePath.isEmpty()) {
@@ -2090,4 +2080,5 @@ void qMultiViewRecon::onTaskFinished(bool success) {
     }
     clearStagedInputFiles();
     m_workerIsContinuation = false;
+    m_dialog->setTaskFinished(success);
 }

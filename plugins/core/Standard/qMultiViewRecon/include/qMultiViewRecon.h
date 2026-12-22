@@ -33,6 +33,9 @@ public:
 
     void onNewSelection(const ccHObject::Container& selectedEntities) override;
     QList<QAction*> getActions() override;
+    /** Release retained AICore GPU contexts and workers before the
+     *  application tears down shared Metal/ggml backend state. */
+    void stop() override;
     /** Headless CLI: registers -MULTI_VIEW_RECONSTRUCT (multi-view
      *  reconstruction, merged world-frame PLY + RESULT_JSON). */
     void registerCommands(ccCommandLineInterface* cmd) override;
@@ -43,12 +46,11 @@ private slots:
     void continueLoop(int morePasses);
     void importSceneZip();
     void onRunRequested(const MultiViewReconDialog::Settings& settings);
-    void onOverwriteRunConfirmed();
     void onLoopAutoSaveChanged(bool enabled, const QString& dir);
     void onAutoSaveConfigRequestedFromStudio(bool enabled, const QString& dir);
     void onResultReady(const MultiViewReconResult& result);
     void onTaskFinished(bool success);
-    void onWorkerProgress(int current, int total);
+    void onWorkerProgress(int current, int total, const QString& stage);
 
 private:
     struct LoopStateCache {
@@ -80,6 +82,7 @@ private:
             bool isStop,
             const MultiViewReconLoopFilter::Filters& displayFilters);
     void clearLoopCache();
+    void releaseRuntimeResources();
     bool loopStateCacheUsable(QString* reason) const;
     void applyAutoSaveConfig(bool enabled, const QString& dir);
     void autoSaveCurrentLoopResult();
@@ -106,8 +109,6 @@ private:
     bool m_showSceneStudio =
             false;  // raise the dock once the group is in the DB
     MultiViewReconDialog::Settings m_currentSettings;
-    MultiViewReconDialog::Settings m_pendingRunSettings;
-    bool m_hasPendingRunSettings = false;
     bool m_workerIsContinuation = false;
     bool m_lastTaskLoopMap = false;
     LoopStateCache m_loopCache;

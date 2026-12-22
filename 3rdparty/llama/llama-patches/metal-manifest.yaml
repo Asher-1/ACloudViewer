@@ -11,7 +11,7 @@ patches:
   - file: 0006-acv-cpu-moge-numerics.patch
     note: "MoGe CPU parity with upstream MultiViewRecon: owner-scoped (moge_gelu_erf / parity_moge_convT node-name gated) AVX2 GELU_ERF polynomial and k==s==2 F32 conv_transpose tinyBLAS GEMM fast path with its graph-plan scratch, the explicit AVX2 4x3 F32 SGEMM microkernel (bit-exact), and narrowed conv_transpose scratch memset. Preserve every non-MoGe CPU model's existing arithmetic and paths."
   - file: 0030-acv-metal-operators.patch
-    note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads and norm fusion operand ownership. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
+    note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads, norm fusion operand ownership and the Metal backend proc-address export for the graph abort callback. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
   - file: 0031-acv-metal-vision-ops.patch
     note: "Metal F32 BatchNorm, contiguous zero-padded GridSample and original UPN Grounding deformable attention. Require identical-input GPU operator truth and full original-source model gates on an Apple host; static replay is not native compilation or device acceptance."
   - file: 0027-acv-ggml-alloc-chunk-reserve.patch
@@ -165,3 +165,52 @@ patches:
       for the vggt convs and rejected: depth rel-L2 4.0e-5 / conf 9.9e-5
       drift (hash 4fa1348300effbc7) for ~1% speedup, so the bit-exact F32
       im2col is kept. Metal-only."
+  - file: 0070-acv-metal-loopmap.patch
+    note: "Metal optimization pass for the qMultiViewRecon LoopMap builder
+      (ordered after 0059 pi4 and 0069 vggt_omega). F32 bias epilogue in the
+      non-tensor kernel_mul_mm store path (FC_mul_mm_bias,
+      !FC_mul_mm_dst_f16; bit-identical to the unfused MUL_MAT + ADD chain),
+      128-thread coalesced float4 store through the shared staging tile, and
+      the acv_linear_f32 custom op (F16/F32 weight x F32 activation + F32
+      bias -> F32, same 64x32 mul_mm tile/accumulator as ggml_mul_mat; 8192 B
+      staging smem sized for with_bias; supports_op rejects the tensor API).
+      F32 k == s == 2 conv_transpose_2d fast kernel
+      (kernel_acv_conv_transpose_2d_ks2_f32, bit-identical to the generic ks2
+      kernel) and conflict-free [tap][oc] ks4 threadgroup weight staging
+      (bit-identical), selected only for contiguous F32/F32/F32 shapes with
+      unchanged fallback otherwise. F32 fused norm recomputes (x - mean) in
+      passes 2/3 (bit-identical); F16 NORM + MUL + ADD fusion is enabled for
+      F16 affine operands (RMS_NORM and NORM_SCALE stay F32) and the fused
+      F16 norm_mul / norm_mul_add math rounds exactly like the unfused chain
+      (half intermediate after each op, volatile float temporaries).
+      Companion AICore Metal changes: W8A16 trunk weights staged F16 in both
+      profiles (bit-identical; mul_mm f32_f32 already rounds operands to half
+      for simdgroup MMA; weights buffer 4.58 -> 2.77 GB); acv_linear_f32
+      bias-fused linears on the Metal F32 path (encode/refine/camera/fusion/
+      DPT projects); fast-profile Metal F16 activation island (aggregator
+      dt=F16, F16-staged norm/bias/gamma parameters, acv_linear_f16, F16
+      norm/rope/attention/gelu); fast-profile F16 im2col for the conv path.
+      Model tested: loopmap-q8_0.gguf, 2 views 512x336 crop_resize,
+      MEMORY_MODE auto (W8A16), maxSteps=4, LOOP_CUTOFF=0, LOOP_DECODE_ALL=0,
+      M2 Max / Metal. Prior 0070 pass (guide baseline -> first patch): F32
+      infer 1077.7 -> 990.9 ms (encode 134.9 -> 119.1, refine 889.0 -> 819.8
+      ms = 204.5 ms/pass, decode 53.7 -> 51.9), PLY sha256
+      39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85
+      bit-identical; fast infer 1008.9 -> 902.2 ms (encode 124.3 -> 116.9,
+      refine 831.8 -> 736.6 ms = 183.4 ms/pass, decode 52.6 -> 48.6), 2-view
+      courtyard depth abs_rel 0.00860 -> 0.00869, pose ATE 0.00120 -> 0.00112,
+      f-score 0.96329 -> 0.96325, all finite. Follow-up A/B (prior 0070 build
+      -> this patch, 2 alternating rounds): F32 infer 986.8 -> 978.2 ms,
+      encode 115.7 -> 114.7, refine 819.4 -> 814.1, decode 51.6 -> 49.3
+      (-4.6%); F32 PLY sha256 and metrics unchanged (depth abs_rel
+      0.008594558901857126, pose ATE 0.001206244351881998, f-score
+      0.9632299026655763). Fast decode 48.5 -> 46.4 ms (-4.2%), infer/refine
+      within noise; fast PLY sha256 56611efc... unchanged. F16 im2col on the
+      F32-accuracy profile is not bit-identical (4e54bc4a... vs 39392876...)
+      and stays fast-profile only. Rejected after measurement: F16 norm
+      volatile removal (fast hash 56611efc -> 68067f29, no real gain,
+      reverted), FA BQ64 for T=677/689 (F32 encode FA 16.59 -> 19.73 ms,
+      reverted), implicit F32 conv (slower, reverted). Upstream
+      loopmap-ggml@2523b8a Metal reference (ggml v1.2.0, same host/inputs):
+      encode 117.1 ms, refine 938.7 ms (234.7 ms/pass), decode 17152.6 ms,
+      total 18208 ms; no upstream Metal patch/benchmark exists. Metal-only."

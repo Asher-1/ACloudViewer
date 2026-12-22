@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QString>
+#include <memory>
 
 #include "CVPluginAPI.h"
 
@@ -119,6 +120,18 @@ public:
     /** Clear every group registered via registerSettingsGroup(). */
     static CVPLUGIN_LIB_API void resetAllRegistered();
 
+    /** True while an RPC request is executing. Automation/agent RPC calls
+     *  are transient drivers: they must never persist preferences into
+     *  QSettings. Long-lived settings owners (ecvSettingManager, browse-dir
+     *  helpers) check this flag before writing. */
+    static CVPLUGIN_LIB_API bool persistentWritesSuppressed();
+
+    /** The current RPC request closed the main window: main() keeps a
+     *  settings guard alive through plugin stop / window destruction so
+     *  shutdown-time QSettings writes are rolled back as well. */
+    static CVPLUGIN_LIB_API void markRpcShutdown();
+    static CVPLUGIN_LIB_API bool rpcShutdownRequested();
+
     static inline QString settingsKey(const QString& groupPrefix,
                                       const QString& key) {
         return groupPrefix + QLatin1Char('/') + key;
@@ -136,7 +149,7 @@ public:
                                      const QString& groupPrefix,
                                      const QString& key,
                                      const QString& fileOrDirPath) {
-        if (fileOrDirPath.isEmpty()) return;
+        if (fileOrDirPath.isEmpty() || persistentWritesSuppressed()) return;
         settings.setValue(settingsKey(groupPrefix, key),
                           QFileInfo(fileOrDirPath).absolutePath());
     }
@@ -153,8 +166,25 @@ public:
                                       const QString& groupPrefix,
                                       const QString& key,
                                       const QString& filePath) {
-        if (filePath.isEmpty()) return;
+        if (filePath.isEmpty() || persistentWritesSuppressed()) return;
         settings.setValue(settingsKey(groupPrefix, key),
                           QFileInfo(filePath).absoluteFilePath());
     }
+};
+
+/** RAII guard for one RPC request / deferred RPC completion. Snapshots
+ *  every QSettings domain used by the application, suppresses the central
+ *  settings-manager writes while active, and restores any preference keys
+ *  changed by the RPC-triggered code before returning. Nested guards are
+ *  reference-counted through the suppression flag. */
+class CVPLUGIN_LIB_API ecvRpcSettingsGuard {
+public:
+    ecvRpcSettingsGuard();
+    ~ecvRpcSettingsGuard();
+    ecvRpcSettingsGuard(const ecvRpcSettingsGuard&) = delete;
+    ecvRpcSettingsGuard& operator=(const ecvRpcSettingsGuard&) = delete;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };

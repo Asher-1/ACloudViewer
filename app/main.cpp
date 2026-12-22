@@ -38,6 +38,7 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QPixmap>
+#include <QSettings>
 #include <QSplashScreen>
 #include <QStorageInfo>
 #include <QSurfaceFormat>
@@ -45,8 +46,10 @@
 #include <QTime>
 #include <QTimer>
 #include <QTranslator>
+#include <QUuid>
 #include <QtWidgets/QApplication>
 #include <cstdio>  // fprintf: fatal errors on unattended platforms
+#include <memory>
 #ifdef CC_GAMEPAD_SUPPORT
 #include <QGamepadManager>
 #endif
@@ -565,6 +568,28 @@ int main(int argc, char* argv[]) {
 
     if (int rc = HandleQuickFlags(argc, argv); rc >= 0) return rc;
 
+    // RPC-spawned ACloudViewer helpers (process.run_cli, aicore.batch,
+    // multiviewrecon.reconstruct, ...) inherit ACLOUDVIEWER_RPC_CHILD from
+    // JsonRPCChildProcess::headlessChildEnvironment(). Redirect every
+    // QSettings domain (native plists, explicit-org plugins, ecvSettingManager)
+    // to a throwaway INI directory so an RPC child can never alter the user's
+    // real preferences.
+    QString rpcChildSettingsDir;
+    if (qEnvironmentVariableIsSet("ACLOUDVIEWER_RPC_CHILD")) {
+        rpcChildSettingsDir =
+                QDir::tempPath() +
+                QStringLiteral("/ACloudViewer-rpc-settings-") +
+                QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QDir().mkpath(rpcChildSettingsDir);
+        qputenv("ACLOUDVIEWER_RPC_SETTINGS_DIR",
+                rpcChildSettingsDir.toLocal8Bit());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           rpcChildSettingsDir);
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope,
+                           rpcChildSettingsDir);
+    }
+
 #ifdef Q_OS_MAC
     // On macOS, when double-clicking the application, the Finder (sometimes!)
     // adds a command-line parameter like "-psn_0_582385" which is a "process
@@ -687,6 +712,7 @@ int main(int argc, char* argv[]) {
     InitEnvironment();
 
     int result = 0;
+    std::unique_ptr<ecvRpcSettingsGuard> rpcShutdownGuard;
     // command line mode
     if (commandLine) {
         // command line processing (no GUI)
@@ -837,6 +863,12 @@ int main(int argc, char* argv[]) {
                                              "crashed... Sorry about that :)"));
         }
 
+        // An RPC-triggered close quits the loop after that request's guard
+        // is gone: keep a guard alive through plugin stop and window/dialog
+        // destruction so their QSettings writes are rolled back as well.
+        if (ecvPS::rpcShutdownRequested()) {
+            rpcShutdownGuard = std::make_unique<ecvRpcSettingsGuard>();
+        }
         // release the plugins
         for (ccPluginInterface* plugin : ccPluginManager::get().pluginList()) {
             plugin->stop();  // just in case
@@ -861,6 +893,12 @@ int main(int argc, char* argv[]) {
 
     // release setting manager
     ecvSettingManager::ReleaseInstance();
+
+    rpcShutdownGuard.reset();
+
+    if (!rpcChildSettingsDir.isEmpty()) {
+        QDir(rpcChildSettingsDir).removeRecursively();
+    }
 
 #ifdef CV_TRACK_ALIVE_SHARED_OBJECTS
     // for debug purposes

@@ -456,6 +456,10 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
         ok = ctx->runtime->run(frames.data(), out);
     }
     if (!ok) {
+        if (aicore_cancel_requested()) {
+            ctx->last_error = "cancelled";
+            return -2;
+        }
         ctx->last_error =
                 "inference failed (see the [MultiViewRecon] log lines)";
         return -2;
@@ -1086,6 +1090,10 @@ AICORE_CAPI int aicore_multi_view_recon_resume_state(
     multi_view_recon::VGGTOutputs out;
     const double t_inf0 = steady_ms();
     if (!ctx->runtime->run_loop(nullptr, &state->st, out)) {
+        if (aicore_cancel_requested()) {
+            ctx->last_error = "cancelled";
+            return -2;
+        }
         ctx->last_error = "resume failed (see the [MultiViewRecon] log lines)";
         return -2;
     }

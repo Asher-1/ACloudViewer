@@ -912,7 +912,7 @@ def scenario_video_reconstruction(gui, args, out_dir, video):
 
 
 def scenario_single_pass(gui, args, out_dir, video):
-    """Single decoded K_stop pass (upstream default decode_all=False):
+    """Single decoded K_stop pass (explicit decode_all=False):
     Play stays disabled like the upstream viewer, but the pass entities and
     display/camera/filter controls remain usable and a resume hint is logged."""
     offset = gui.log_offset()

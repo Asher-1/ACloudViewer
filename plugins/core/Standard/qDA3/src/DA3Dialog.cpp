@@ -179,18 +179,9 @@ DA3Dialog::DA3Dialog(QWidget* parent) : QDialog(parent) {
             &DA3Dialog::appendLog);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0) {
-                    m_progressBar->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
-                if (m_downloadLabel) {
-                    m_downloadLabel->setText(
-                            tr("Downloading %1 — %2")
-                                    .arg(m_downloadTargetFilename)
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
-                }
+                ecvAICoreUi::setDownloadProgress(
+                        m_progressBar, m_downloadLabel, received, total,
+                        m_downloadTargetFilename);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {
@@ -202,7 +193,7 @@ DA3Dialog::DA3Dialog(QWidget* parent) : QDialog(parent) {
                 const bool shouldAutoRun = m_autoRunAfterDownload;
                 m_downloadInProgress = false;
                 m_downloadLabel->setVisible(false);
-                m_progressBar->setValue(ok ? 100 : 0);
+                ecvAICoreUi::finishDownloadProgress(m_progressBar, ok);
                 populateModelCombos(keepModel, keepMetric);
 
                 if (ok && !m_downloadQueue.isEmpty()) {

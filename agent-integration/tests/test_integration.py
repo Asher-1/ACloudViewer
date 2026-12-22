@@ -986,7 +986,8 @@ cuda_wheel_build focal py310 dev
                     'choice:balanced|max_size|max_size_nocrop|square|strict|',
                     'stretch|crop_resize'):
             assert key in header, key
-        assert '"LOOP_MAX_STEPS", "int", "8"' in header
+        assert '"LOOP_MAX_STEPS", "int", "32"' in header
+        assert '"LOOP_DECODE_ALL", "bool", "1"' in header
         assert '"NUM_GPUS", "int", "1"' in header
         assert '"LOOP_SLAM_FPS", "float", "0"' in header
         assert '"LOOP_SLAM_MAX_KEYFRAMES", "int", "0"' in header

@@ -105,9 +105,9 @@ struct CommandMultiViewReconReconstruct
                  "Empty uses the catalog default (LoopMap: strict); "
                  "crop_resize is the official MapAnything ETH3D benchmark "
                  "preprocessing (Lanczos cover-resize + centered crop)"},
-                {"LOOP_MAX_STEPS", "int", "8",
-                 "LoopMap only: maximum refinement passes (>= 1; upstream "
-                 "demo default 8)"},
+                {"LOOP_MAX_STEPS", "int", "32",
+                 "LoopMap only: maximum refinement passes (>= 1; official "
+                 "AdaptiveStopping default 32)"},
                 {"LOOP_CUTOFF", "float", "0.2",
                  "LoopMap only: latent-token RMSE stopping cutoff (>= 0; 0 = "
                  "fixed budget)"},
@@ -117,10 +117,12 @@ struct CommandMultiViewReconReconstruct
                 {"LOOP_DECODE_STEPS", "int list", "",
                  "LoopMap only: extra passes to decode besides K_stop "
                  "(comma-separated, each in [1, LOOP_MAX_STEPS])"},
-                {"LOOP_DECODE_ALL", "bool", "0",
-                 "LoopMap only: upstream demo 'Decode all passes': decode and "
-                 "keep every pass 1..LOOP_MAX_STEPS (takes precedence over "
-                 "LOOP_DECODE_STEPS)"},
+                {"LOOP_DECODE_ALL", "bool", "1",
+                 "LoopMap only: upstream demo 'Decode all passes' (default "
+                 "on): decode and keep every executed pass 1..K_stop "
+                 "(adaptive stop applies; LOOP_MAX_STEPS is the upper bound; "
+                 "takes precedence over LOOP_DECODE_STEPS); set 0 to keep "
+                 "only K_stop plus LOOP_DECODE_STEPS"},
                 {"LOOP_MODE", "choice:reconstruction|slam", "reconstruction",
                  "LoopMap only: Reconstruction or keyframe SLAM (upstream "
                  "demo_gradio / demo_slam). SLAM runs LoopMap on uniformly "
@@ -286,11 +288,15 @@ struct CommandMultiViewReconReconstruct
         bool maxFramesExplicit = false;
         bool bundleAdjust = false;  // BA: optional post-processing stage
         // LoopMap refinement loop (ignored by other architectures).
-        int loopMaxSteps = 8;
+        // Official AdaptiveStopping defaults: max_steps 32, cutoff 0.2,
+        // patience 1.
+        int loopMaxSteps = 32;
         double loopCutoff = 0.2;
         int loopPatience = 1;
         std::vector<int> loopDecodeSteps;
-        bool loopDecodeAll = false;
+        // Official demo default: decode/retain every executed pass
+        // 1..K_stop (adaptive stop bounds it; max_steps is the upper bound).
+        bool loopDecodeAll = true;
         QString loopMode = QStringLiteral("reconstruction");
         double loopSlamFps = 0.0;
         int loopSlamMaxKeyframes = 0;
@@ -1362,8 +1368,9 @@ struct CommandMultiViewReconReconstruct
                             .arg(loadedArch));
         }
         if (loadedArch == QStringLiteral("loopmap") && loopDecodeAll) {
-            // Upstream demo "Decode all passes": every pass 1..max_steps is
-            // decoded/retained (validated against max_steps by the context).
+            // Upstream demo "Decode all passes": request every pass
+            // 1..max_steps so every executed pass 1..K_stop is decoded and
+            // retained; the adaptive loop still stops at K_stop <= max_steps.
             const int maxSteps = std::max(1, loopMaxSteps);
             std::vector<int> allSteps;
             allSteps.reserve((size_t)maxSteps);

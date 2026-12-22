@@ -166,6 +166,12 @@ bool resolve_sequence_parallel_devices(const std::string& device_request,
 
 bool Backend::compute(struct ggml_cgraph* graph, const char* stage) {
     const enum ggml_status status = ggml_backend_graph_compute(handle, graph);
+    if (status == GGML_STATUS_ABORTED) {
+        // An in-flight Metal graph aborted through the cancel callback:
+        // report the interruption without flagging a device failure.
+        log_info("%s: aborted", stage);
+        return false;
+    }
     if (status != GGML_STATUS_SUCCESS) {
         log_error("%s: device submission failed (%s)", stage,
                   ggml_status_to_string(status));

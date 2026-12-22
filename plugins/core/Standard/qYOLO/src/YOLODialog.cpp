@@ -757,15 +757,8 @@ void YOLODialog::setupUi() {
     });
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                m_progress->setVisible(true);
-                if (total > 0) {
-                    m_progress->setRange(0, 100);
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                    m_downloadLabel->setText(
-                            ecvModelDownloader::formatDownloadProgress(received,
-                                                                       total));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             &YOLODialog::appendLog);

@@ -7,6 +7,8 @@
 
 #include "ecvModelDownloader.h"
 
+#include "ecvDownloadProgressFormat.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -66,34 +68,12 @@ ecvModelDownloader::~ecvModelDownloader() {
 }
 
 QString ecvModelDownloader::formatFileSize(qint64 bytes) {
-    if (bytes < 0) {
-        return QStringLiteral("?");
-    }
-    if (bytes < 1024) {
-        return QStringLiteral("%1 B").arg(bytes);
-    }
-    if (bytes < 1024LL * 1024) {
-        return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 1);
-    }
-    if (bytes < 1024LL * 1024 * 1024) {
-        return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f',
-                                           1);
-    }
-    return QStringLiteral("%1 GB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0,
-                                       'f', 2);
+    return ecvDownloadFormat::formatFileSize(bytes);
 }
 
 QString ecvModelDownloader::formatDownloadProgress(qint64 received,
                                                    qint64 total) {
-    if (total > 0) {
-        const int percent =
-                static_cast<int>(received * 100 / qMax<qint64>(total, 1));
-        return QObject::tr("%1 / %2 (%3%)")
-                .arg(formatFileSize(received))
-                .arg(formatFileSize(total))
-                .arg(percent);
-    }
-    return QObject::tr("%1 downloaded").arg(formatFileSize(received));
+    return ecvDownloadFormat::formatDownloadProgress(received, total);
 }
 
 double ecvModelDownloader::progressPercent() const {

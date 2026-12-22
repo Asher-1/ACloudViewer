@@ -1157,7 +1157,7 @@ void MultiViewReconLoopStudio::updateLabels() {
                     .arg(m_current + 1)
                     .arg(m_result.loopPasses.size()));
     QString stats = tr("Pass: %1").arg(passName);
-    if (std::isfinite(pass->signalRmse)) {
+    if (pass->signalRmse >= 0.0 && std::isfinite(pass->signalRmse)) {
         stats += tr("  |  latent RMSE: %1 (unitless)")
                          .arg(pass->signalRmse, 0, 'g', 5);
     } else {
@@ -1565,32 +1565,22 @@ void MultiViewReconLoopStudio::onOverwriteCancel() {
 void MultiViewReconLoopStudio::showOverwriteBanner(int reason, int morePasses) {
     m_overwriteReason = reason;
     m_pendingMorePasses = std::max(1, morePasses);
+    Q_UNUSED(reason);
     if (m_overwriteLabel != nullptr) {
         m_overwriteLabel->setText(
-                reason == OverwriteContinue
-                        ? tr("The current in-memory result has not been "
-                             "exported. Continuing will replace it. Export "
-                             "first to keep it, or continue without "
-                             "exporting.")
-                        : tr("The current in-memory result has not been "
-                             "exported. Running again will replace it. "
-                             "Export first to keep it, or run without "
-                             "exporting."));
+                tr("The current in-memory result has not been "
+                   "exported. Continuing will replace it. Export "
+                   "first to keep it, or continue without "
+                   "exporting."));
     }
     if (m_overwriteConfirmButton != nullptr) {
-        m_overwriteConfirmButton->setText(
-                reason == OverwriteContinue ? tr("Continue without exporting")
-                                            : tr("Run without exporting"));
+        m_overwriteConfirmButton->setText(tr("Continue without exporting"));
     }
     if (m_overwriteBanner != nullptr) m_overwriteBanner->setVisible(true);
     emit logMessage(
-            reason == OverwriteContinue
-                    ? tr("[MultiViewRecon] Current LoopMap result is not "
-                         "exported; confirm Continue the loop without "
-                         "exporting, export first, or cancel.")
-                    : tr("[MultiViewRecon] Current LoopMap result is not "
-                         "exported; confirm the new run without exporting, "
-                         "export first, or cancel."));
+            tr("[MultiViewRecon] Current LoopMap result is not "
+               "exported; confirm Continue the loop without "
+               "exporting, export first, or cancel."));
 }
 
 void MultiViewReconLoopStudio::hideOverwriteBanner() {
@@ -1621,8 +1611,6 @@ void MultiViewReconLoopStudio::onOverwriteExport() {
     hideOverwriteBanner();
     if (reason == OverwriteContinue) {
         emit continueLoopRequested(morePasses);
-    } else if (reason == OverwriteRun) {
-        emit overwriteRunConfirmed();
     }
     rpcReportState();
 }
@@ -1633,8 +1621,6 @@ void MultiViewReconLoopStudio::onOverwriteConfirm() {
     hideOverwriteBanner();
     if (reason == OverwriteContinue) {
         emit continueLoopRequested(morePasses);
-    } else if (reason == OverwriteRun) {
-        emit overwriteRunConfirmed();
     }
     rpcReportState();
 }
@@ -1695,18 +1681,6 @@ void MultiViewReconLoopStudio::updateAutoSaveStatus() {
     m_autoSaveStatusLabel->setText(
             m_autoSaved ? tr("Auto-save: saved to %1").arg(m_autoSaveDir)
                         : tr("Auto-save: on -> %1").arg(m_autoSaveDir));
-}
-
-void MultiViewReconLoopStudio::requestOverwritePromptForRun() {
-    if (!needsOverwritePrompt()) {
-        emit overwriteRunConfirmed();
-        return;
-    }
-    // The prompt lives in this dock: surface it so a Run started from the
-    // main dialog cannot leave the user staring at a hidden banner.
-    if (isHidden()) show();
-    raise();
-    showOverwriteBanner(OverwriteRun, 0);
 }
 
 void MultiViewReconLoopStudio::rpcConfirmOverwrite() {
