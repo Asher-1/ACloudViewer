@@ -7,6 +7,67 @@ set(CONTRIB_MD5 "a3969f1db6732340e492c0323178f6f1")
 set(OPENCV_MD5 "481a9ee5b0761978832d02d8861b8156")
 
 set(OPENCV_VERSION_FILE "${OPENCV_MAJOR_VERSION}.${OPENCV_MINOR_VERSION}.${OPENCV_PATCH_VERSION}.zip")
+
+# GitHub's codeload host rate-limits concurrent archive downloads (HTTP 429,
+# curl status 22). ExternalProject's retry list excludes HTTP errors, so one
+# 429 aborts the whole CI build. Prefetch both archives with bounded,
+# hash-verified retries at configure time (same pattern as filament): a
+# corrupt or partial cached archive is removed and re-downloaded, and
+# ExternalProject then finds a valid archive in DOWNLOAD_DIR and skips its
+# own download.
+function(_opencv_prefetch_archive URL DOWNLOAD_DIR FILE_NAME HASH_ALGO EXPECTED_HASH)
+    set(_dest "${DOWNLOAD_DIR}/${FILE_NAME}")
+    set(_attempts 4)
+    set(_ok FALSE)
+    while(_attempts GREATER_EQUAL 0 AND NOT _ok)
+        if(EXISTS "${_dest}")
+            file(${HASH_ALGO} "${_dest}" _actual_hash)
+            if("${_actual_hash}" STREQUAL "${EXPECTED_HASH}")
+                set(_ok TRUE)
+                break()
+            endif()
+            message(STATUS "OpenCV: cached ${FILE_NAME} hash mismatch, re-downloading")
+            file(REMOVE "${_dest}")
+        endif()
+        message(STATUS "OpenCV: downloading ${URL}")
+        file(DOWNLOAD "${URL}" "${_dest}" STATUS _status)
+        list(GET _status 0 _rc)
+        if(_rc EQUAL 0)
+            file(${HASH_ALGO} "${_dest}" _actual_hash)
+            if("${_actual_hash}" STREQUAL "${EXPECTED_HASH}")
+                set(_ok TRUE)
+            else()
+                message(WARNING "OpenCV: ${FILE_NAME} hash mismatch "
+                        "(got ${_actual_hash}, expected ${EXPECTED_HASH})")
+                file(REMOVE "${_dest}")
+            endif()
+        else()
+            list(GET _status 1 _msg)
+            message(WARNING "OpenCV: ${FILE_NAME} download attempt failed: ${_msg}")
+            file(REMOVE "${_dest}")
+        endif()
+        math(EXPR _attempts "${_attempts} - 1")
+        if(NOT _ok AND _attempts GREATER_EQUAL 0)
+            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 10)
+        endif()
+    endwhile()
+    if(NOT _ok)
+        message(FATAL_ERROR "OpenCV: could not download a hash-valid ${FILE_NAME} "
+                "archive from ${URL} (attempts exhausted)")
+    endif()
+endfunction()
+
+_opencv_prefetch_archive(
+    "https://github.com/opencv/opencv_contrib/archive/${OPENCV_VERSION_FILE}"
+    "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/opencv_contrib"
+    "${OPENCV_VERSION_FILE}"
+    MD5 "${CONTRIB_MD5}")
+_opencv_prefetch_archive(
+    "https://github.com/opencv/opencv/archive/${OPENCV_VERSION_FILE}"
+    "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/opencv"
+    "${OPENCV_VERSION_FILE}"
+    MD5 "${OPENCV_MD5}")
+
 file(GLOB PATCH_FILES "${CloudViewer_3RDPARTY_DIR}/opencv/boostdesc_bgm/*.i")
 ExternalProject_Add(ext_opencv_contrib
         PREFIX opencv_contrib
