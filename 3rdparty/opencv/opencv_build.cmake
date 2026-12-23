@@ -17,9 +17,14 @@ set(OPENCV_VERSION_FILE "${OPENCV_MAJOR_VERSION}.${OPENCV_MINOR_VERSION}.${OPENC
 # own download.
 function(_opencv_prefetch_archive URL DOWNLOAD_DIR FILE_NAME HASH_ALGO EXPECTED_HASH)
     set(_dest "${DOWNLOAD_DIR}/${FILE_NAME}")
-    set(_attempts 4)
+    # The codeload 429 window outlasted the original 4x10s retry budget
+    # (ubuntu focal 2026-12-22: five attempts over ~2 minutes all failed), so
+    # keep backing off progressively for roughly five minutes.
+    set(_attempt 1)
+    set(_max_attempts 7)
+    set(_delay 10)
     set(_ok FALSE)
-    while(_attempts GREATER_EQUAL 0 AND NOT _ok)
+    while(_attempt LESS_EQUAL _max_attempts AND NOT _ok)
         if(EXISTS "${_dest}")
             file(${HASH_ALGO} "${_dest}" _actual_hash)
             if("${_actual_hash}" STREQUAL "${EXPECTED_HASH}")
@@ -29,7 +34,7 @@ function(_opencv_prefetch_archive URL DOWNLOAD_DIR FILE_NAME HASH_ALGO EXPECTED_
             message(STATUS "OpenCV: cached ${FILE_NAME} hash mismatch, re-downloading")
             file(REMOVE "${_dest}")
         endif()
-        message(STATUS "OpenCV: downloading ${URL}")
+        message(STATUS "OpenCV: downloading ${URL} (attempt ${_attempt}/${_max_attempts})")
         file(DOWNLOAD "${URL}" "${_dest}" STATUS _status)
         list(GET _status 0 _rc)
         if(_rc EQUAL 0)
@@ -43,13 +48,16 @@ function(_opencv_prefetch_archive URL DOWNLOAD_DIR FILE_NAME HASH_ALGO EXPECTED_
             endif()
         else()
             list(GET _status 1 _msg)
-            message(WARNING "OpenCV: ${FILE_NAME} download attempt failed: ${_msg}")
+            message(WARNING "OpenCV: ${FILE_NAME} download attempt "
+                    "${_attempt}/${_max_attempts} failed: ${_msg}")
             file(REMOVE "${_dest}")
         endif()
-        math(EXPR _attempts "${_attempts} - 1")
-        if(NOT _ok AND _attempts GREATER_EQUAL 0)
-            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 10)
+        if(NOT _ok AND _attempt LESS _max_attempts)
+            message(STATUS "OpenCV: retrying ${FILE_NAME} in ${_delay}s")
+            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep ${_delay})
+            math(EXPR _delay "${_delay} + 10")
         endif()
+        math(EXPR _attempt "${_attempt} + 1")
     endwhile()
     if(NOT _ok)
         message(FATAL_ERROR "OpenCV: could not download a hash-valid ${FILE_NAME} "
