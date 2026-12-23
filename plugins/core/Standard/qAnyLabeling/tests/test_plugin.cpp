@@ -834,9 +834,14 @@ bool downloadProgressRoundTrip(QMainWindow* window) {
     downloader->download(request);
     if (!downloader->isBusy()) return false;
     downloader->progress(32768, 65536);
+    // ecvAICoreUi::setDownloadProgress carries the byte counter and percentage
+    // in the progress bar text ("... / ... (50%)"); the label only names the
+    // download state (same contract as the qMultiViewRecon dialog test).
     if (row->isHidden() || bar->minimum() != 0 || bar->maximum() != 100 ||
-        bar->value() != 50 || !label->text().contains("50%") ||
-        model->isEnabled() || !cancel->isEnabled())
+        bar->value() != 50 || !bar->isTextVisible() ||
+        !bar->format().contains("50%") || label->text().isEmpty() ||
+        label->text().contains("50%") || model->isEnabled() ||
+        !cancel->isEnabled())
         return false;
     downloader->progress(1024, -1);
     if (bar->maximum() != 0 || label->text().isEmpty()) return false;
