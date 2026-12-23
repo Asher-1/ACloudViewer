@@ -67,6 +67,7 @@
 #include "aicore/runtime_raii.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/sam3d_capi.h"
+#include "aicore/skyseg_capi.h"
 #include "aicore/table_capi.h"
 #include "aicore/tagging_capi.h"
 #include "aicore/tracking_capi.h"

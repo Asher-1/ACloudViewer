@@ -1,0 +1,88 @@
+diff --git a/src/ggml-cuda/pad.cu b/src/ggml-cuda/pad.cu
+index e39a6bf..dc95dba 100644
+--- a/src/ggml-cuda/pad.cu
++++ b/src/ggml-cuda/pad.cu
+@@ -7,11 +7,17 @@ __device__ __forceinline__ int64_t wrap_around(int64_t coord, int64_t size) {
+     return (coord + size) % size;
+ }
+ 
++// Replicate (edge) padding: clamp into range. Selected by op_params[8] == 2
++// (ggml_pad_ext_replicate); used by the MoGe ConvStack on CUDA.
++__device__ __forceinline__ int64_t clamp_coord(int64_t coord, int64_t size) {
++    return coord < 0 ? 0 : (coord >= size ? size - 1 : coord);
++}
++
+ static __global__ void pad_f32(const float * src, size_t s00, size_t s01, size_t s02, size_t s03, float * dst,
+                                const int lp0, const int rp0, const int lp1, const int rp1,
+                                const int lp2, const int rp2, const int lp3, const int rp3,
+                                const int ne0, const int ne1, const int ne2, const int ne3,
+-                               const bool circular) {
++                               const int mode) {
+     // blockIdx.z: i3*ne2+i2
+     // blockIdx.y: i1
+     // blockIDx.x: i0 / CUDA_PAD_BLOCK_SIZE
+@@ -28,7 +34,7 @@ static __global__ void pad_f32(const float * src, size_t s00, size_t s01, size_t
+ 
+             const int64_t dst_idx = i3 * (ne0 * ne1 * ne2) + i2 * (ne0 * ne1) + i1 * ne0 + i0;
+ 
+-            if (!circular) {
++            if (mode == 0) {
+                 if ((i0 >= lp0 && i0 < ne0 - rp0) && (i1 >= lp1 && i1 < ne1 - rp1) && (i2 >= lp2 && i2 < ne2 - rp2) &&
+                     (i3 >= lp3 && i3 < ne3 - rp3)) {
+                     const int64_t i00  = i0 - lp0;
+@@ -43,17 +49,18 @@ static __global__ void pad_f32(const float * src, size_t s00, size_t s01, size_t
+                     dst[dst_idx] = 0.0f;
+                 }
+             }
+-            // circular means on a torus, so x and y wrap around
++            // mode 1 = circular (on a torus, so x and y wrap around),
++            // mode 2 = replicate (clamp to the edge element)
+             else {
+                 const int64_t ne00 = ne0 - lp0 - rp0;
+                 const int64_t ne01 = ne1 - lp1 - rp1;
+                 const int64_t ne02 = ne2 - lp2 - rp2;
+                 const int64_t ne03 = ne3 - lp3 - rp3;
+ 
+-                const int64_t i00 = wrap_around(i0 - lp0, ne00);
+-                const int64_t i01 = wrap_around(i1 - lp1, ne01);
+-                const int64_t i02 = wrap_around(i2 - lp2, ne02);
+-                const int64_t i03 = wrap_around(i3 - lp3, ne03);
++                const int64_t i00 = mode == 2 ? clamp_coord(i0 - lp0, ne00) : wrap_around(i0 - lp0, ne00);
++                const int64_t i01 = mode == 2 ? clamp_coord(i1 - lp1, ne01) : wrap_around(i1 - lp1, ne01);
++                const int64_t i02 = mode == 2 ? clamp_coord(i2 - lp2, ne02) : wrap_around(i2 - lp2, ne02);
++                const int64_t i03 = mode == 2 ? clamp_coord(i3 - lp3, ne03) : wrap_around(i3 - lp3, ne03);
+ 
+                 const int64_t src_idx = i03 * s03 + i02 * s02 + i01 * s01 + i00 * s00;
+ 
+@@ -68,12 +75,12 @@ static void pad_f32_cuda(const float * src, size_t s00, size_t s01, size_t s02,
+     const int lp0, const int rp0, const int lp1, const int rp1,
+     const int lp2, const int rp2, const int lp3, const int rp3,
+     const int ne0, const int ne1, const int ne2, const int ne3,
+-    const bool circular, cudaStream_t stream) {
++    const int mode, cudaStream_t stream) {
+     int  num_blocks = (ne0 + CUDA_PAD_BLOCK_SIZE - 1) / CUDA_PAD_BLOCK_SIZE;
+     dim3 gridDim(num_blocks, std::min(ne1, 65535), std::min(ne2 * ne3, 65535));
+     pad_f32<<<gridDim, CUDA_PAD_BLOCK_SIZE, 0, stream>>>(src, s00, s01, s02, s03, dst,
+                                                          lp0, rp0, lp1, rp1, lp2, rp2, lp3, rp3,
+-                                                         ne0, ne1, ne2, ne3, circular);
++                                                         ne0, ne1, ne2, ne3, mode);
+ }
+ 
+ void ggml_cuda_op_pad(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+@@ -95,7 +102,8 @@ void ggml_cuda_op_pad(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const int32_t rp2      = ((const int32_t *) (dst->op_params))[5];
+     const int32_t lp3      = ((const int32_t *) (dst->op_params))[6];
+     const int32_t rp3      = ((const int32_t *) (dst->op_params))[7];
+-    const int32_t circular = ((const int32_t *) (dst->op_params))[8];
++    // 0 = zero pad (default), 1 = circular, 2 = replicate (edge clamp)
++    const int32_t pad_mode = ((const int32_t *) (dst->op_params))[8];
+ 
+     const size_t s00 = nb00 / ggml_type_size(src0->type);
+     const size_t s01 = nb01 / ggml_type_size(src0->type);
+@@ -105,5 +113,5 @@ void ggml_cuda_op_pad(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     pad_f32_cuda(src0_d, s00, s01, s02, s03, dst_d,
+                  lp0, rp0, lp1, rp1, lp2, rp2, lp3, rp3,
+                  dst->ne[0], dst->ne[1], dst->ne[2], dst->ne[3],
+-                 (bool) circular, stream);
++                 pad_mode, stream);
+ }

@@ -7,6 +7,8 @@
 
 #include "ecvDrawableObject.h"
 
+#include "ecvHObject.h"
+
 ccDrawableObject::ccDrawableObject() {
     setOpacity(1.0);
     setFixedId(false);
@@ -72,6 +74,7 @@ void ccDrawableObject::setDisplay(ecvGenericGLDisplay* display) {
         m_displays.clear();
         m_displayBindingExplicit = true;
     }
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
@@ -83,6 +86,7 @@ void ccDrawableObject::addToDisplay(ecvGenericGLDisplay* display) {
     }
     m_displays.push_back(display);
     m_displayBindingExplicit = true;
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
@@ -90,6 +94,7 @@ void ccDrawableObject::removeFromDisplay(const ecvGenericGLDisplay* display) {
     auto it = std::find(m_displays.begin(), m_displays.end(), display);
     if (it != m_displays.end()) {
         m_displays.erase(it);
+        ccHObject::notifyDisplayBBoxChanged();
         setRedraw(true);
     }
 }
@@ -98,32 +103,40 @@ void ccDrawableObject::clearAllDisplays() {
     if (m_displays.empty() && m_displayBindingExplicit) return;
     m_displays.clear();
     m_displayBindingExplicit = true;
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
 void ccDrawableObject::setDisplayAll() {
     m_displays.clear();
     m_displayBindingExplicit = false;
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
 void ccDrawableObject::enableGLTransformation(bool state) {
+    if (m_glTransEnabled != state) {
+        ccHObject::notifyDisplayBBoxChanged();
+    }
     m_glTransEnabled = state;
 }
 
 void ccDrawableObject::setGLTransformation(const ccGLMatrix& trans) {
     m_glTrans = trans;
     enableGLTransformation(true);
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccDrawableObject::rotateGL(const ccGLMatrix& rotMat) {
     m_glTrans = rotMat * m_glTrans;
     enableGLTransformation(true);
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccDrawableObject::translateGL(const CCVector3& trans) {
     m_glTrans += trans;
     enableGLTransformation(true);
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccDrawableObject::resetGLTransformation() {

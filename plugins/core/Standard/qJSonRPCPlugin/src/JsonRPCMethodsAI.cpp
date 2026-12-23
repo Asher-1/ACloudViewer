@@ -239,7 +239,9 @@ JsonRPCResult JsonRPCPlugin::rpcYoloTrack(
     };
 
     QStringList argList;
-    argList << "-SILENT" << "-NO_TIMESTAMP" << "-YOLO_TRACK"
+    argList << "-SILENT"
+            << "-NO_TIMESTAMP"
+            << "-YOLO_TRACK"
             << "MODEL" << model;
     argList << (video.isEmpty() ? QStringLiteral("FRAMES_DIR")
                                 : QStringLiteral("VIDEO"))
@@ -316,7 +318,9 @@ JsonRPCResult JsonRPCPlugin::rpcQuerySplat(
     if (!childTimeout(params, 3600000, &timeoutMs, &invalid)) return invalid;
 
     QStringList argList;
-    argList << "-SILENT" << "-NO_TIMESTAMP" << "-QUERY_SPLAT";
+    argList << "-SILENT"
+            << "-NO_TIMESTAMP"
+            << "-QUERY_SPLAT";
     for (const QString& image : images) {
         argList << "IMAGE" << image;
     }
@@ -454,7 +458,9 @@ JsonRPCResult JsonRPCPlugin::rpcSam3dGenerate(
     if (!childTimeout(params, 3600000, &timeoutMs, &invalid)) return invalid;
 
     QStringList argList;
-    argList << "-SILENT" << "-NO_TIMESTAMP" << "-SAM3D_GENERATE";
+    argList << "-SILENT"
+            << "-NO_TIMESTAMP"
+            << "-SAM3D_GENERATE";
     for (int i = 0; i < images.size(); ++i) {
         argList << "IMAGE" << images[i];
         if (i < masks.size() && !masks[i].isEmpty()) {
@@ -548,11 +554,28 @@ JsonRPCResult JsonRPCPlugin::rpcSam3dGenerate(
 
 JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
         const QMap<QString, QVariant>& params) {
-    const QVariantList imageList = params.value("images").toList();
+    const QVariant imagesValue = params.value("images");
+    const QVariantList imageList = qtCompatVariantIsList(imagesValue)
+                                           ? imagesValue.toList()
+                                           : QVariantList();
     const QString outputDir = params.value("output_dir").toString();
-    if (imageList.isEmpty() || outputDir.isEmpty()) {
+    const QString video = params.value("video").toString().trimmed();
+    if (params.contains(QStringLiteral("video")) && video.isEmpty()) {
+        return JsonRPCResult::error(-32602, "video must be a non-empty path");
+    }
+    if (imageList.isEmpty() && video.isEmpty()) {
         return JsonRPCResult::error(
-                -32602, "Missing required parameters: images[] and output_dir");
+                -32602,
+                "Missing required parameters: images[] (or video) and "
+                "output_dir");
+    }
+    if (!imageList.isEmpty() && !video.isEmpty()) {
+        return JsonRPCResult::error(
+                -32602, "images[] and video are mutually exclusive");
+    }
+    if (outputDir.isEmpty()) {
+        return JsonRPCResult::error(-32602,
+                                    "Missing required parameter: output_dir");
     }
     QStringList images;
     for (const QVariant& v : imageList) {
@@ -574,9 +597,15 @@ JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
     if (!childTimeout(params, 3600000, &timeoutMs, &invalid)) return invalid;
 
     QStringList argList;
-    argList << "-SILENT" << "-NO_TIMESTAMP" << "-MULTI_VIEW_RECONSTRUCT";
-    for (const QString& image : images) {
-        argList << "IMAGE" << image;
+    argList << "-SILENT"
+            << "-NO_TIMESTAMP"
+            << "-MULTI_VIEW_RECONSTRUCT";
+    if (!video.isEmpty()) {
+        argList << "VIDEO" << video;
+    } else {
+        for (const QString& image : images) {
+            argList << "IMAGE" << image;
+        }
     }
     argList << "OUT_DIR" << outputDir;
 
@@ -585,6 +614,39 @@ JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
             {"device", "DEVICE"},
             {"image_size", "IMAGE_SIZE"},
             {"resize_mode", "RESIZE_MODE"},
+            {"video_fps", "VIDEO_FPS"},
+            {"video_every", "VIDEO_EVERY"},
+            {"loop_max_steps", "LOOP_MAX_STEPS"},
+            {"loop_cutoff", "LOOP_CUTOFF"},
+            {"loop_patience", "LOOP_PATIENCE"},
+            {"loop_decode_all", "LOOP_DECODE_ALL"},
+            {"loop_mode", "LOOP_MODE"},
+            {"loop_slam_fps", "LOOP_SLAM_FPS"},
+            {"loop_slam_max_keyframes", "LOOP_SLAM_MAX_KEYFRAMES"},
+            {"loop_slam_token_budget", "LOOP_SLAM_TOKEN_BUDGET"},
+            {"loop_slam_keyframe_hz", "LOOP_SLAM_KEYFRAME_HZ"},
+            {"loop_slam_min_keyframe_hz", "LOOP_SLAM_MIN_KEYFRAME_HZ"},
+            {"loop_slam_stride", "LOOP_SLAM_STRIDE"},
+            {"max_points", "MAX_POINTS"},
+            {"no_scene", "NO_SCENE"},
+            {"loop_f32_accuracy", "LOOP_F32_ACCURACY"},
+            {"loop_accelerate", "ACCELERATE"},
+            {"loop_accelerate_backend", "ACCELERATE_BACKEND"},
+            {"loop_quantize_weights", "QUANTIZE_WEIGHTS"},
+            {"loop_accelerate_budget", "ACCELERATE_BUDGET"},
+            {"loop_accelerate_dense_token_threshold",
+             "ACCELERATE_DENSE_TOKEN_THRESHOLD"},
+            {"loop_accelerate_min_sampled_keys", "ACCELERATE_MIN_SAMPLED_KEYS"},
+            {"loop_accelerate_warm_start_kmeans",
+             "ACCELERATE_WARM_START_KMEANS"},
+            {"loop_accelerate_seed", "ACCELERATE_SEED"},
+            {"loop_memory_mode", "MEMORY_MODE"},
+            {"loop_memory_preset", "MEMORY_PRESET"},
+            {"loop_memory_efficient", "MEMORY_EFFICIENT"},
+            {"loop_chunk_tokens", "CHUNK_TOKENS"},
+            {"loop_host_offload_above_patches", "HOST_OFFLOAD_ABOVE_PATCHES"},
+            {"loop_retained_outputs", "RETAINED_OUTPUTS"},
+            {"loop_num_gpus", "NUM_GPUS"},
             {"min_conf", "MIN_CONF"},
             {"max_frames_per_pass", "MAX_FRAMES_PER_PASS"},
             {"threads", "THREADS"},
@@ -600,6 +662,122 @@ JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
         const QString value = params.value(it.key()).toString().trimmed();
         if (!value.isEmpty()) {
             argList << it.value() << value;
+        }
+    }
+    // MoGe-2/MoGe-3 head-output resize (upstream --out-size H W): accept
+    // out_size: [height, width] (or "H W" / "HxW" / "H,W") and/or the
+    // scalar out_height / out_width shorthands.
+    auto parseInt = [](const QVariant& v, int* out) -> bool {
+        if (!v.isValid() || v.isNull()) return false;
+        bool ok = false;
+        const int value = v.toInt(&ok);
+        if (!ok) return false;
+        *out = value;
+        return true;
+    };
+    auto parsePair = [&](const QVariant& value, int* h, int* w) -> bool {
+        *h = *w = 0;
+        if (qtCompatVariantIsList(value)) {
+            const QVariantList list = value.toList();
+            return list.size() == 2 && parseInt(list[0], h) &&
+                   parseInt(list[1], w);
+        }
+        if (qtCompatVariantIsMap(value)) {
+            const QVariantMap map = value.toMap();
+            return parseInt(map.value(QStringLiteral("height")), h) &&
+                   parseInt(map.value(QStringLiteral("width")), w);
+        }
+        QString text = value.toString().trimmed();
+        if (text.isEmpty()) return true;
+        text.replace(QLatin1Char('X'), QLatin1Char('x'))
+                .replace(QLatin1Char(','), QLatin1Char('x'))
+                .replace(QLatin1Char(' '), QLatin1Char('x'));
+        QStringList parts = text.split(QLatin1Char('x'));
+        parts.removeAll(QString());
+        if (parts.size() != 2) return false;
+        bool okH = false, okW = false;
+        *h = parts[0].toInt(&okH);
+        *w = parts[1].toInt(&okW);
+        return okH && okW;
+    };
+    int outH = 0, outW = 0;
+    bool haveOutSize = false;
+    if (params.contains(QStringLiteral("out_size"))) {
+        int h = 0, w = 0;
+        if (!parsePair(params.value(QStringLiteral("out_size")), &h, &w) ||
+            h < 0 || w < 0) {
+            return JsonRPCResult::error(
+                    -32602,
+                    "out_size must be [height, width] or 'H W' (both >= 0)");
+        }
+        if ((h > 0) != (w > 0)) {
+            return JsonRPCResult::error(
+                    -32602,
+                    "out_size must have both height and width > 0 (or 0 0 "
+                    "for the patch-aligned input grid)");
+        }
+        outH = h;
+        outW = w;
+        haveOutSize = true;
+    }
+    const bool hasHeight = params.contains(QStringLiteral("out_height"));
+    const bool hasWidth = params.contains(QStringLiteral("out_width"));
+    if (hasHeight) {
+        int h = 0;
+        if (!parseInt(params.value(QStringLiteral("out_height")), &h) ||
+            h < 0) {
+            return JsonRPCResult::error(-32602,
+                                        "out_height must be an integer >= 0");
+        }
+        if (haveOutSize && h != outH) {
+            return JsonRPCResult::error(-32602,
+                                        "out_height conflicts with out_size");
+        }
+        outH = h;
+    }
+    if (hasWidth) {
+        int w = 0;
+        if (!parseInt(params.value(QStringLiteral("out_width")), &w) || w < 0) {
+            return JsonRPCResult::error(-32602,
+                                        "out_width must be an integer >= 0");
+        }
+        if (haveOutSize && w != outW) {
+            return JsonRPCResult::error(-32602,
+                                        "out_width conflicts with out_size");
+        }
+        outW = w;
+    }
+    if (!haveOutSize && hasHeight != hasWidth) {
+        return JsonRPCResult::error(
+                -32602, "out_height and out_width must be given together");
+    }
+    if ((outH > 0) != (outW > 0)) {
+        return JsonRPCResult::error(
+                -32602,
+                "out_height and out_width must both be positive (or both 0 "
+                "for the patch-aligned input grid)");
+    }
+    if (outH > 0 && outW > 0) {
+        argList << QStringLiteral("OUT_SIZE") << QString::number(outH)
+                << QString::number(outW);
+    }
+    // LoopMap decoded passes besides K_stop: accept a JSON array ("[4,8]") or
+    // the CLI's comma-separated list form.
+    if (params.contains(QStringLiteral("loop_decode_steps"))) {
+        const QVariant value =
+                params.value(QStringLiteral("loop_decode_steps"));
+        QString text;
+        if (qtCompatVariantIsList(value)) {
+            QStringList parts;
+            for (const QVariant& item : value.toList()) {
+                parts << item.toString().trimmed();
+            }
+            text = parts.join(QLatin1Char(','));
+        } else {
+            text = value.toString().trimmed();
+        }
+        if (!text.isEmpty()) {
+            argList << QStringLiteral("LOOP_DECODE_STEPS") << text;
         }
     }
     argList << "RESULT_JSON" << resultJson;
@@ -653,6 +831,47 @@ JsonRPCResult JsonRPCPlugin::rpcMultiViewReconReconstruct(
                         result["ply"] = manifest.value("ply").toString();
                         result["frames_per_pass"] =
                                 manifest.value("frames_per_pass").toInt();
+                        if (manifest.contains(QStringLiteral("loop"))) {
+                            result["loop"] =
+                                    manifest.value(QStringLiteral("loop"));
+                        }
+                        if (manifest.contains(QStringLiteral("loop_slam"))) {
+                            result["loop_slam"] =
+                                    manifest.value(QStringLiteral("loop_slam"));
+                        }
+                        if (manifest.contains(QStringLiteral("video"))) {
+                            result["video"] =
+                                    manifest.value(QStringLiteral("video"));
+                        }
+                        if (manifest.contains(
+                                    QStringLiteral("loop_decode_all"))) {
+                            result["loop_decode_all"] = manifest.value(
+                                    QStringLiteral("loop_decode_all"));
+                        }
+                        if (manifest.contains(QStringLiteral("loop_mode"))) {
+                            result["loop_mode"] =
+                                    manifest.value(QStringLiteral("loop_mode"));
+                        }
+                        if (manifest.contains(
+                                    QStringLiteral("loop_num_gpus"))) {
+                            result["loop_num_gpus"] = manifest.value(
+                                    QStringLiteral("loop_num_gpus"));
+                        }
+                        if (manifest.contains(
+                                    QStringLiteral("trajectory_npz"))) {
+                            result["trajectory_npz"] = manifest.value(
+                                    QStringLiteral("trajectory_npz"));
+                        }
+                        if (manifest.contains(
+                                    QStringLiteral("trajectory_tum"))) {
+                            result["trajectory_tum"] = manifest.value(
+                                    QStringLiteral("trajectory_tum"));
+                        }
+                        if (manifest.contains(
+                                    QStringLiteral("accuracy_metrics"))) {
+                            result["accuracy_metrics"] = manifest.value(
+                                    QStringLiteral("accuracy_metrics"));
+                        }
                     }
                 }
 

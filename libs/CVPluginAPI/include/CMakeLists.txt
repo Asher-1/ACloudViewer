@@ -10,6 +10,7 @@ target_sources( ${PROJECT_NAME}
 		${CMAKE_CURRENT_LIST_DIR}/ecvCommandLineInterface.h
 		${CMAKE_CURRENT_LIST_DIR}/ecvMainAppInterface.h
 		${CMAKE_CURRENT_LIST_DIR}/ecvClickableImageLabel.h
+		${CMAKE_CURRENT_LIST_DIR}/ecvDownloadProgressFormat.h
 		${CMAKE_CURRENT_LIST_DIR}/ecvModelDownloader.h
 		${CMAKE_CURRENT_LIST_DIR}/ecvOverlayDialog.h
 		${CMAKE_CURRENT_LIST_DIR}/ecvPersistentSettings.h

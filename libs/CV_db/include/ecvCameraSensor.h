@@ -276,6 +276,7 @@ public:  // frustum display
     inline void drawFrustum(bool state) {
         m_frustumInfos.drawFrustum = state;
         m_geometryDirty = true;
+        ccHObject::notifyDisplayBBoxChanged();
         setRedraw(true);
     }
 
@@ -288,6 +289,7 @@ public:  // frustum display
     inline void drawFrustumPlanes(bool state) {
         m_frustumInfos.drawSidePlanes = state;
         m_geometryDirty = true;
+        ccHObject::notifyDisplayBBoxChanged();
         setRedraw(true);
     }
 
@@ -588,7 +590,14 @@ public:  // misc
     virtual void hideShowDrawings(CC_DRAW_CONTEXT& context) override;
 
     void setGraphicScale(PointCoordinateType scale) override {
+        if (getGraphicScale() == scale) return;
+        // Frustum corner orientation follows the scale sign only; a
+        // magnitude-only change keeps the cached corners valid.
+        const bool signChanged = (getGraphicScale() < 0) != (scale < 0);
         ccSensor::setGraphicScale(scale);
+        if (signChanged) {
+            m_frustumInfos.isComputed = false;
+        }
         m_geometryDirty = true;
     }
     void setFrameColor(ecvColor::Rgb color) override {

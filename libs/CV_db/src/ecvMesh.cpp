@@ -177,6 +177,7 @@ void ccMesh::setAssociatedCloud(ccGenericPointCloud* cloud) {
                 this, DP_NOTIFY_OTHER_ON_DELETE | DP_NOTIFY_OTHER_ON_UPDATE);
 
     m_bBox.setValidity(false);
+    notifyDisplayBBoxChanged();
 }
 
 bool ccMesh::CreateInternalCloud() {

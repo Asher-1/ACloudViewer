@@ -246,6 +246,9 @@ private:
     ecvModelDownloader* m_downloader = nullptr;
     bool m_downloadInProgress = false;
     bool m_taskRunning = false;
+    // RPC/automation runs mutate the panel for one session; they must not
+    // persist those values into the user's QSettings.
+    bool m_rpcTransientConfig = false;
     /** First showEvent still pending (polish-time geometry re-pin). */
     bool m_firstShow = true;
     PendingAction m_pendingActionAfterDownload = PendingAction::None;

@@ -4,7 +4,7 @@
   "group": "aicore",
   "name": "MultiViewRecon Multi-View Reconstruction",
   "icon": ":/CC/plugin/qMultiViewRecon/images/qMultiViewRecon.svg",
-  "description": "Universal feed-forward metric 3D reconstruction from multi-view image sets (VGGT-Omega, VGGT, Pi3, Pi3X, Pi4, MapAnything, DUSt3R) via native GGML inference.",
+  "description": "Universal feed-forward metric 3D reconstruction from multi-view image sets or single-image monocular depth (VGGT-Omega, VGGT, Pi3, Pi3X, Pi4, MapAnything, DUSt3R, MoGe-2, MoGe-3, LoopMap) via native GGML inference.",
   "authors": [
     {
       "name": "ACloudViewer Contributors"
@@ -17,8 +17,12 @@
   ],
   "references": [
     {
-      "text": "upstream reference cpp_ggml",
-      "url": "https://github.com/facebookresearch/map-anything"
+      "text": "upstream reference MultiViewRecon",
+      "url": "https://github.com/Asher-1/MultiViewRecon"
+    },
+    {
+      "text": "upstream reference loopmap-ggml",
+      "url": "https://github.com/Asher-1/loopmap-ggml"
     },
     {
       "text": "MapAnything",

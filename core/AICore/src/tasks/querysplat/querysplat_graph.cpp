@@ -157,10 +157,7 @@ struct QuerySplatDecoder::Impl {
     // CUDA flash attention narrows F32 K/V internally. Vulkan flash attention
     // preserves F32, so match the reference graph there.
     bool f32_accuracy = false;
-    bool f32_attn() const {
-        return f32_accuracy &&
-               ggml_common::to_lower(be.name).rfind("cuda", 0) == 0;
-    }
+    bool f32_attn() const { return f32_accuracy && be.is_cuda(); }
 
     // staged weights
     ggml_context* wctx = nullptr;
@@ -278,11 +275,10 @@ struct QuerySplatDecoder::Impl {
                      ggml_tensor* w_,
                      ggml_tensor* b) const {
         ggml_tensor* w32 = w_;
-        if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
+        if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (f32_accuracy && w_->type == GGML_TYPE_Q8_0 &&
-                   (be.name == "CPU" ||
-                    ggml_common::to_lower(be.name).rfind("cuda", 0) == 0)) {
+                   (be.is_cpu() || be.is_cuda())) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         const int64_t kn = x->ne[1] * x->ne[2] * x->ne[3];
@@ -298,11 +294,7 @@ struct QuerySplatDecoder::Impl {
         }
         // {Cout, kn}
         ggml_tensor* r = ggml_common::mul_mat(
-                ctx, w32, x2,
-                f32_accuracy &&
-                        (ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
-                                 0 ||
-                         ggml_common::to_lower(be.name).rfind("cuda", 0) == 0));
+                ctx, w32, x2, f32_accuracy && (be.is_vulkan() || be.is_cuda()));
         ggml_tensor* out = ggml_reshape_4d(ctx, r, w32->ne[1], x->ne[1],
                                            x->ne[2], x->ne[3]);
         if (b) {
@@ -440,7 +432,7 @@ struct QuerySplatDecoder::Impl {
                              ggml_tensor* in,
                              int ps) const {
         ggml_tensor* w32 = w_;
-        if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
+        if (w_->type == GGML_TYPE_F16 && be.is_cpu()) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         ggml_tensor* im2col = ggml_im2col(ctx, w32, in, ps, ps, 0, 0, 1, 1,
@@ -451,10 +443,7 @@ struct QuerySplatDecoder::Impl {
                                 im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
                 ggml_reshape_2d(ctx, w32, w32->ne[0] * w32->ne[1] * w32->ne[2],
                                 w32->ne[3]),
-                f32_accuracy &&
-                        (ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
-                                 0 ||
-                         ggml_common::to_lower(be.name).rfind("cuda", 0) == 0));
+                f32_accuracy && (be.is_vulkan() || be.is_cuda()));
         r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
                             w32->ne[3]);
         return ggml_cont(ctx, ggml_permute(ctx, r, 0, 1, 3, 2));
@@ -696,7 +685,7 @@ struct QuerySplatDecoder::Impl {
         // Match the encoder's session-local F32 attention policy. The CPU
         // kernel selects its reference FMA rounding through this node option;
         // F32 tensor storage alone does not select that arithmetic.
-        if (f32_accuracy && be.name == "CPU") {
+        if (f32_accuracy && be.is_cpu()) {
             for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
                 ggml_tensor* node = ggml_graph_node(graph, i);
                 if (node->op == GGML_OP_FLASH_ATTN_EXT) {
@@ -1532,7 +1521,7 @@ bool QuerySplatDecoder::tto_begin(int S,
     // to alter TTO gradients. Annotate these nodes locally; shared backend
     // policy and the encoder's inference graph remain untouched.
     const auto annotate_tto_reductions = [&](ggml_cgraph* graph) {
-        if (!m.f32_accuracy || m.be.name != "CPU") return;
+        if (!m.f32_accuracy || !m.be.is_cpu()) return;
         for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
             ggml_tensor* node = ggml_graph_node(graph, i);
             if (node->op == GGML_OP_MUL_MAT &&

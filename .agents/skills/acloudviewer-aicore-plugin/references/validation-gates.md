@@ -188,11 +188,14 @@ only published tier (loma, deeplsd, facedetect, lightglue).
 
 1. Build and export/ABI contract tests.
 2. Probe-level numeric accuracy against the declared reference.
-3. Repeated-forward stability and context recreation.
-4. Real checkpoint execution on every claimed backend and quantization.
-5. Controlled release-profile A/B for performance changes.
-6. Plugin still/live/cancel/stale/error/teardown workflow tests.
-7. Agent automation closure: native HELP schema, RPC whitelist, exact CLI
+3. Official-protocol end-to-end metric gate on the shipping path with
+   production defaults (preprocessing, memory/precision preset, stopping rule)
+   and absolute bounds plus upstream-reference deltas.
+4. Repeated-forward stability and context recreation.
+5. Real checkpoint execution on every claimed backend and quantization.
+6. Controlled release-profile A/B for performance changes.
+7. Plugin still/live/cancel/stale/error/teardown workflow tests.
+8. Agent automation closure: native HELP schema, RPC whitelist, exact CLI
    registry, MCP tools, installed-plugin L3 checks on all three platforms,
    and L4 against the packaged GUI under the offscreen QPA.
 
@@ -240,6 +243,27 @@ with provenance and a verified digest. A temporary reference directory is a
 local receipt, not a durable runtime dependency of the manifest; verify the
 repository-owned path in the runner tests and rerun the numerical consumer.
 
+## Upstream Behavior and Benchmark Protocol Parity
+
+Operator parity against one upstream CLI call validates tensor math only. An
+upstream integration is incomplete until the upstream behavior contract is
+audited and implemented across every surface: default inference/memory/
+precision/stopping presets and their presets matrix, official benchmark
+preprocessing protocol (resize/crop/interpolation/grid), long-sequence single
+joint-forward semantics with native chunking/offload, export ordering and
+off-by-default post-processing, and official benchmark datasets/metrics.
+
+Every item needs a bound/native-only disposition across C ABI, facade/pybind,
+example CLI/recipe, GUI/worker, headless command, JSON-RPC, docs and tests,
+with the production default matching upstream and legacy overrides tested.
+Named benchmark preprocessing must be owned by the task and validated against
+upstream GT transforms; prepared-input shortcuts require an equivalence proof
+and a gate on the original-image path. The shipped path needs an
+official-metric E2E manifest scenario using the upstream dataset wrappers and
+metric functions, recording model/input digests, effective options, backend,
+and reference revision. See
+[upstream-behavior-parity.md](upstream-behavior-parity.md) for the full gate.
+
 ## New Task / Model Gate
 
 Update the owning task catalog, stable URL/cache folder, digest header, catalog
@@ -270,18 +294,33 @@ makes an unattended start observable. The CLI-Anything change that a new
 registry row depends on must reach its default branch before the
 ACloudViewer change is pushed.
 
-## Upstream Reference Checkout
+## Upstream Reference Checkouts
 
-Every upstream-parity row needs a pinned reference checkout whose
-`cpp_ggml/build-<backend>/bin/vggt-cli` runs the SAME tensor. Building it
-wrong fails in two silent ways, both reported as
+Every upstream-parity row needs a pinned checkout of the upstream
+[MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) reference whose
+`vggt-cli` runs the SAME tensor. The current manifest pin (2026-12-15) is
+upstream main `4d95fea530aff7be0262a7d1a5325cfddfc1e0a8` with its
+`third_party/ggml` submodule at **v0.27.0**
+(`a05c9922613c6a2230dbb1d0de679519ecafb4f0`, "ggml : bump version to 0.27.0")
+and the four upstream patches `0001`–`0004` (working-tree diff sha256
+`80075fbd38f616ba93100704b359ff83e925c1ca3012d3738863dc437e969142`). The
+current repository promotes the former `cpp_ggml/` tree to the repository
+root; the parity scripts resolve both that root layout and the legacy
+`cpp_ggml/` layout carried by older pinned checkouts, and the remote
+repository address is the source of truth. The parity probe mirrors upstream
+`vggt-cli`'s default GPU runtime profile: CUDA exact-F32 cuBLAS
+(`GGML_CUDA_DISABLE_TF32=1`) and Vulkan with NV_coopmat2 off
+(`GGML_VK_DISABLE_COOPMAT2=1`), unless the shell overrides those variables.
+Upstream v0.27.0 also defaults to the occupancy-aware Vulkan matmul tile
+selector (`0020-acv-vulkan-operators`). Building it wrong
+fails in two silent ways, both reported as
 `reference resolved backend 'CPU', requested '<GPU>'`:
 
-1. The backend switch is cpp_ggml's own `MAP_GGML_CUDA` / `MAP_GGML_VULKAN`
-   (declared in `cpp_ggml/CMakeLists.txt`), not ggml's `GGML_CUDA` /
-   `GGML_VULKAN`. `-DGGML_CUDA=ON` alone builds `libggml-cuda.so` but leaves
-   `MAP_USE_CUDA` undefined, so `try_cuda()` is compiled out and every run
-   falls back to CPU.
+1. The backend switch is the upstream project's own `MAP_GGML_CUDA` /
+   `MAP_GGML_VULKAN` (declared in the upstream CMakeLists.txt), not ggml's
+   `GGML_CUDA` / `GGML_VULKAN`. `-DGGML_CUDA=ON` alone builds
+   `libggml-cuda.so` but leaves `MAP_USE_CUDA` undefined, so `try_cuda()` is
+   compiled out and every run falls back to CPU.
 2. ggml registers a backend through static initializers, so the default
    `--as-needed` drops `libggml-cuda.so` from `vggt-cli` when no symbol in
    it is referenced directly. Pass
@@ -297,3 +336,25 @@ revision instead of disturbing a development tree.
 files: they become untracked and drop out of `git diff HEAD`, so the hash
 misses. Copy the submodule working tree and point its `.git` gitfile at the
 shared modules directory when a byte-identical `ggml_diff_sha256` is needed.
+
+LoopMap uses its own reference checkout (`loopmap-ggml`). The frames parity row
+`multi_view_recon-upstream-frames-loopmap` pins revision
+`07309b3792fef01547f9c3ce9c4b785a3d91de93` with `cpp_ggml` at ggml v1.2.0
+`4b326040f9303c302abf1ab9703261be2286b167` and the
+`loopmap-ggml-{cpu,cuda,vulkan,alloc}` patch working-tree diff sha256
+`4b9c2fdd...`; its identity check rejects a dirty or advanced checkout, so run
+it from a detached worktree of that revision. The LoopMap E2E rows
+(`multi_view_recon-loopmap-e2e-recon-alignment`,
+`multi_view_recon-loopmap-e2e-eth3d-multiview`) resolve the `loopmap_ggml`
+reference root supplied to the runner and record its resolved revision (plus
+any reference-metric digest) in the report instead of pinning the older
+frames-parity revision. The multiview row is the default ETH3D gate: the
+TDX-style 2-32-view composition (66 scene x view-count pairs; the manifest
+row runs 1 set per pair = 66 sets, the script default is 14 sets per pair =
+924 sets) averaged per view count then equally across view counts, with
+ETH3D WAI scenes auto-filled from the shared ACloudViewer test-data cache
+when the reference checkout carries no data tree. The legacy 2-view
+`eth3d-130` protocol is no longer the default. Do not conflate
+the two policies: keep pinned rows exact, record the resolved revision in
+dynamic E2E reports, and update pins or docs deliberately when upstream
+advances.

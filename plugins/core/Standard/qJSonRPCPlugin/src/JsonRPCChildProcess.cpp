@@ -7,6 +7,8 @@
 
 #include "JsonRPCChildProcess.h"
 
+#include <ecvPersistentSettings.h>
+
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
@@ -16,6 +18,11 @@ namespace jsonrpc {
 
 QProcessEnvironment headlessChildEnvironment() {
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    // ACloudViewer helper children must never write the user's persistent
+    // QSettings: app/main.cpp redirects every settings domain to a throwaway
+    // INI directory when this marker is present.
+    environment.insert(QStringLiteral("ACLOUDVIEWER_RPC_CHILD"),
+                       QStringLiteral("1"));
 #if defined(Q_OS_MACOS)
     // .app bundles ship only the cocoa platform plugin.
     environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
@@ -65,7 +72,14 @@ JsonRPCResult runChildProcess(QProcess* process,
         if (*ended) return;
         *ended = true;
         deadline->stop();
-        reply->complete(finish(outcome, *process));
+        // Deferred handlers may import finished outputs (e.g. recent-file
+        // bookkeeping) after the child exits: keep that transient too.
+        JsonRPCResult done;
+        {
+            ecvRpcSettingsGuard settingsGuard;
+            done = finish(outcome, *process);
+        }
+        reply->complete(done);
         process->deleteLater();
     };
     QObject::connect(

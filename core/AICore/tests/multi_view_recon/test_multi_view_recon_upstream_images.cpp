@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
         failures++;
     }
 
-    // Export under the upstream vggt-cli names (see cpp_ggml src/cli.cpp).
+    // Export under the upstream vggt-cli names (see upstream src/cli.cpp).
     const size_t plane = (size_t)H * W;
     const size_t n = (size_t)views * plane;
     const int32_t stride = aicore_multi_view_recon_result_pose_stride(ctx);

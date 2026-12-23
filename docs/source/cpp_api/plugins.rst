@@ -220,7 +220,7 @@ README for each plugin is under ``plugins/core/Standard/``.
 * **qInstantMesh**: InstantMesh GGUF (14 files) — Zero123++ 6-view diffusion to FlexiCubes mesh + UV atlas (GLB/OBJ). CMake: ``PLUGIN_STANDARD_QINSTANTMESH``. Guide: :doc:`../guides/plugins/qInstantMesh`.
 * **qSAM3D**: SAM 3D Objects GGUF — single image to Gaussian splat PLY + optional FlexiCubes mesh. CMake: ``PLUGIN_STANDARD_QSAM3D``. Guide: :doc:`../guides/plugins/qSAM3D`.
 * **qQuerySplat**: QuerySplat + VGGT-Omega GGUF — 2–16 unposed photos to a 3DGS scene (524 288 gaussians), optional test-time optimization. CMake: ``PLUGIN_STANDARD_QQUERYSPLAT``. Guide: :doc:`../guides/plugins/qQuerySplat`.
-* **qMultiViewRecon**: VGGT-Omega / MapAnything / Pi3 / Pi3X / VGGT-1B / DUSt3R GGUF — feed-forward metric multi-view reconstruction, ETH3D benchmark anchoring. CMake: ``PLUGIN_STANDARD_QMULTIVIEWRECON``. Guide: :doc:`../guides/plugins/qMultiViewRecon`.
+* **qMultiViewRecon**: VGGT-Omega / MapAnything / Pi4 / Pi3 / Pi3X / VGGT-1B / DUSt3R / MoGe-2 / MoGe-3 GGUF — feed-forward metric multi-view or monocular reconstruction, ETH3D benchmark anchoring (upstream <https://github.com/Asher-1/MultiViewRecon>). CMake: ``PLUGIN_STANDARD_QMULTIVIEWRECON``. Guide: :doc:`../guides/plugins/qMultiViewRecon`.
 * **qLingbotMap**: LingBot-Map GCT GGUF — streaming RGB-D reconstruction from image folders / video with live per-frame map, frustums and sky masking. CMake: ``PLUGIN_STANDARD_QLINGBOTMAP``. Guide: :doc:`../guides/plugins/qLingbotMap`.
 * **qOpenPCDet**: OpenPCDet GGUF (54 models) — PointPillars / SECOND / PV-RCNN LiDAR 3D detection on KITTI + nuScenes, wireframe boxes + CSV export. CMake: ``PLUGIN_STANDARD_QOPENPCDET``. Guide: :doc:`../guides/plugins/qOpenPCDet`.
 

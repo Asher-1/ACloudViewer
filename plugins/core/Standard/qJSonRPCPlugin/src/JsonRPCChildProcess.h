@@ -30,7 +30,9 @@ namespace jsonrpc {
 
 // Environment for a headless ACloudViewer child. insert() replaces an
 // inherited value; appending "QT_QPA_PLATFORM=..." to systemEnvironment()
-// leaves the parent's entry first, which getenv() returns.
+// leaves the parent's entry first, which getenv() returns. It also sets
+// ACLOUDVIEWER_RPC_CHILD so the child redirects all QSettings domains to a
+// throwaway INI directory instead of the user's preferences.
 QProcessEnvironment headlessChildEnvironment();
 
 // Reads params["timeout_ms"] (defaultMs when absent) into *timeoutMs. A

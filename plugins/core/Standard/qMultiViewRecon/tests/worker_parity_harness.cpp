@@ -94,8 +94,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "usage: %s MODEL DEVICE RESPONSIVE OUT_PLY|- [--ref REF "
                      "IS_GPS] [--video PATH STRIDE MAX_FRAMES] [--tracking "
-                     "QUERY] [--threads N] [--scene-zip PATH] [--raw-dir DIR] "
-                     "[--frames-dir DIR] IMAGE...\n",
+                     "QUERY] [--threads N] [--out-size H W] "
+                     "[--out-size-original] [--bundle-adjust] [--rasters] "
+                     "[--scene-zip PATH] [--raw-dir DIR] [--frames-dir DIR] "
+                     "IMAGE...\n",
                      argv[0]);
         return 2;
     }
@@ -105,6 +107,7 @@ int main(int argc, char** argv) {
     s.responsiveStreaming = std::atoi(argv[3]) != 0;
     const QString outPly = QString::fromLocal8Bit(argv[4]);
     QString sceneZip, rawDir, framesDir;
+    bool wantRasters = false;
     for (int i = 5; i < argc; ++i) {
         const QByteArray a = argv[i];
         const auto next = [&](QString* value) {
@@ -137,6 +140,19 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--threads must be positive\n");
                 return 2;
             }
+        } else if (a == "--out-size" && next(&value) && next(&value2)) {
+            s.outHeight = std::atoi(value.toLocal8Bit().constData());
+            s.outWidth = std::atoi(value2.toLocal8Bit().constData());
+            if (s.outHeight < 0 || s.outWidth < 0) {
+                std::fprintf(stderr, "--out-size needs H W >= 0\n");
+                return 2;
+            }
+        } else if (a == "--out-size-original") {
+            s.outSizeOriginal = true;
+        } else if (a == "--bundle-adjust") {
+            s.bundleAdjust = true;
+        } else if (a == "--rasters") {
+            wantRasters = true;
         } else if (a == "--scene-zip" && next(&sceneZip)) {
         } else if (a == "--raw-dir" && next(&rawDir)) {
         } else if (a == "--frames-dir" && next(&framesDir)) {
@@ -154,7 +170,7 @@ int main(int argc, char** argv) {
     s.keepFramePoints = wantScene;
     const bool skipCloud = outPly == QLatin1String("-");
     s.addPointCloud = !skipCloud;
-    s.addDepthRasters = !rawDir.isEmpty();  // depth.bin source
+    s.addDepthRasters = !rawDir.isEmpty() || wantRasters;  // rasters source
     s.addPerViewClouds = false;
     // Dialog default: anchor to a discovered WAI benchmark frame unless a
     // reference file is given (it wins, as in qMultiViewRecon::executeTask).
@@ -290,11 +306,22 @@ int main(int argc, char** argv) {
         }
         f.close();
     }
+    int depthRasters = 0, confRasters = 0, maskRasters = 0, normalRasters = 0;
+    for (const auto& v : result.views) {
+        depthRasters += v.depthImage.isNull() ? 0 : 1;
+        confRasters += v.confImage.isNull() ? 0 : 1;
+        maskRasters += v.maskImage.isNull() ? 0 : 1;
+        normalRasters += v.normalImage.isNull() ? 0 : 1;
+    }
     std::printf(
             "{\"points\":%d,\"views\":%d,\"architecture\":\"%s\","
-            "\"e2e_ms\":%.1f,\"result\":%s,\"scene\":%s}\n",
+            "\"e2e_ms\":%.1f,\"result\":%s,\"scene\":%s,"
+            "\"rasters\":{\"depth\":%d,\"conf\":%d,\"mask\":%d,"
+            "\"normal\":%d},\"intrinsics\":%d}\n",
             result.pointCount, result.viewCount,
             result.architecture.toUtf8().constData(), result.e2eMs,
-            result.resultJson.constData(), sceneJson.constData());
+            result.resultJson.constData(), sceneJson.constData(), depthRasters,
+            confRasters, maskRasters, normalRasters,
+            static_cast<int>(result.intrinsics.size()));
     return 0;
 }

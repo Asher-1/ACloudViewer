@@ -148,14 +148,9 @@ LightGlueDialog::LightGlueDialog(QWidget* parent) : QDialog(parent) {
             &LightGlueDialog::appendLog);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0 && m_progress) {
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                    m_downloadLabel->setText(
-                            tr("Downloading... %1 / %2")
-                                    .arg(formatFileSize(received))
-                                    .arg(formatFileSize(total)));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total,
+                                                 m_downloadTargetFilename);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {
@@ -1126,10 +1121,8 @@ void LightGlueDialog::startAlikedExtractorDownload(
 
     m_downloadInProgress = true;
     m_downloadTargetFilename = extractorFilename;
-    m_downloadLabel->setText(tr("Downloading %1 ...").arg(extractorFilename));
-    m_downloadLabel->setVisible(true);
-    m_progress->setVisible(true);
-    m_progress->setValue(0);
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       extractorFilename);
     updateRunButtonState();
 
     ecvModelDownloader::Request req;
@@ -1276,10 +1269,8 @@ void LightGlueDialog::startDownload(const LightGlueBuiltinModel& model) {
 
     m_downloadInProgress = true;
     m_downloadTargetFilename = model.filename;
-    m_downloadLabel->setText(tr("Downloading %1 ...").arg(model.filename));
-    m_downloadLabel->setVisible(true);
-    m_progress->setVisible(true);
-    m_progress->setValue(0);
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       model.filename);
     updateRunButtonState();
 
     ecvModelDownloader::Request req;

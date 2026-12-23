@@ -1,0 +1,40 @@
+diff --git a/src/ggml-vulkan/vulkan-shaders/pad.comp b/src/ggml-vulkan/vulkan-shaders/pad.comp
+index 5abd2f6..72e2f63 100644
+--- a/src/ggml-vulkan/vulkan-shaders/pad.comp
++++ b/src/ggml-vulkan/vulkan-shaders/pad.comp
+@@ -23,6 +23,13 @@ uint wrap_around(int coord, uint size) {
+     return (uint(coord + int(size))) % size; // add size to avoid issues with negative
+ }
+ 
++// replicate (edge clamp) padding, selected by p.circular == 2u
++// (op_params[8]: 0 = zero, 1 = circular, 2 = replicate, see
++// ggml_pad_ext_replicate); used by the MoGe ConvStack on Vulkan.
++uint clamp_coord(int coord, uint size) {
++    return uint(coord < 0 ? 0 : (coord >= int(size) ? int(size) - 1 : coord));
++}
++
+ layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+ layout (binding = 1) writeonly buffer D {D_TYPE data_d[];};
+ 
+@@ -45,13 +52,20 @@ void main() {
+     const uint src0_idx = (i3 - p.lp3)*p.nb03 + (i2 - p.lp2)*p.nb02 + (i1 - p.lp1)*p.nb01 + (i0 - p.lp0)*p.nb00;
+     const uint dst_idx = i3*p.nb13 + i2*p.nb12 + i1*p.nb11 + i0*p.nb10;
+ 
+-    if (p.circular != 0u) {
++    if (p.circular == 1u) {
+         const uint ci0 = wrap_around(int(i0) - int(p.lp0), p.ne00);
+         const uint ci1 = wrap_around(int(i1) - int(p.lp1), p.ne01);
+         const uint ci2 = wrap_around(int(i2) - int(p.lp2), p.ne02);
+         const uint ci3 = wrap_around(int(i3) - int(p.lp3), p.ne03);
+         const uint circular_src_idx = ci3*p.nb03 + ci2*p.nb02 + ci1*p.nb01 + ci0*p.nb00;
+         data_d[get_doffset() + dst_idx] = D_TYPE(data_a[get_aoffset() + circular_src_idx]);
++    } else if (p.circular == 2u) {
++        const uint ri0 = clamp_coord(int(i0) - int(p.lp0), p.ne00);
++        const uint ri1 = clamp_coord(int(i1) - int(p.lp1), p.ne01);
++        const uint ri2 = clamp_coord(int(i2) - int(p.lp2), p.ne02);
++        const uint ri3 = clamp_coord(int(i3) - int(p.lp3), p.ne03);
++        const uint replicate_src_idx = ri3*p.nb03 + ri2*p.nb02 + ri1*p.nb01 + ri0*p.nb00;
++        data_d[get_doffset() + dst_idx] = D_TYPE(data_a[get_aoffset() + replicate_src_idx]);
+     } else {
+         const bool is_src0 = i0 >= p.lp0 && i0 < p.ne10 - p.rp0 &&
+                              i1 >= p.lp1 && i1 < p.ne11 - p.rp1 &&

@@ -15,9 +15,15 @@
 #include <mutex>
 
 #include "common/aicore_log.hpp"
+#include "common/loopmap_ab_flags.hpp"
 #include "ggml.h"
 
 namespace aicore {
+
+bool loopmap_ab_control_enabled(const char* name) {
+    return name != nullptr && std::getenv(name) != nullptr;
+}
+
 namespace {
 
 std::mutex g_mutex;

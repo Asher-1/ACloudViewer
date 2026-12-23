@@ -11,8 +11,10 @@
 // through aicore_multi_view_recon_run_frames on the requested backend, and
 // exports every public typed output under the upstream vggt-cli file names. The
 // reference half (run_multi_view_recon_upstream_parity.py) feeds the SAME bytes
-// to the upstream cpp_ggml CLI through --bin and compares bit-for-bit, so the
-// feed content only has to be realistic, not identical to any resampler.
+// to the upstream MultiViewRecon CLI
+// (https://github.com/Asher-1/MultiViewRecon) through --bin and compares
+// bit-for-bit, so the feed content only has to be realistic, not identical to
+// any resampler.
 //
 // Usage: test_multi_view_recon_upstream_frames <model.gguf> <image1> <image2>
 //        <backend> <out_dir> [views=3] [iters=1] [warmups=0] [threads=0]
@@ -22,10 +24,13 @@
 // tracking_query_frame >= 0 enables the pi4 dense motion tracking head
 // (the reference runs with --tracking --query-frame <n>) and exports
 // tracks / visibility / track_conf / dynamic_mask / tracks_3d.
-// dust3r is a pair model: views is clamped to 2 there. View 3+ cycles the
-// inputs, mirrored, so every view is distinct content.
+// dust3r is a pair model: views is clamped to 2 there. Monocular MoGe-2/
+// MoGe-3 are clamped to 1 view. View 3+ cycles the inputs, mirrored, so every
+// view is distinct content.
 // island_off is the debug F16 island A/B mask (DUMP builds only; see
 // aicore_multi_view_recon_options_set_island_off) for drift attribution.
+// out_h/out_w (optional argv 13/14) set the MoGe head-output resize target
+// (upstream vggt-cli --out-size H W; 0 keeps the preprocessing grid).
 // Missing inputs -> exit 77; backend fallback / any failure -> exit 1.
 
 #include <algorithm>
@@ -150,6 +155,8 @@ uint64_t result_hash(const aicore_multi_view_recon_ctx* ctx, size_t plane) {
     add(aicore_multi_view_recon_result_local_points(ctx), plane * 3);
     add(aicore_multi_view_recon_result_mask(ctx), plane);
     add(aicore_multi_view_recon_result_scale(ctx), 1);
+    add(aicore_multi_view_recon_result_intrinsics(ctx), (size_t)views * 4);
+    add(aicore_multi_view_recon_result_normal(ctx), plane * 3);
     add(aicore_multi_view_recon_result_pose(ctx),
         (size_t)views * aicore_multi_view_recon_result_pose_stride(ctx));
     int32_t dim = 0;
@@ -180,8 +187,10 @@ int main(int argc, char** argv) {
     const char* stage_dump_dir = argc > 10 ? argv[10] : "";
     const int tracking_query = argc > 11 ? std::atoi(argv[11]) : -1;
     const int island_off = argc > 12 ? std::atoi(argv[12]) : 0;
-    if (views < 2 || iters < 1 || warmups < 0 || threads < 0 ||
-        tracking_query < -1 || island_off < 0) {
+    const int out_h = argc > 13 ? std::atoi(argv[13]) : 0;
+    const int out_w = argc > 14 ? std::atoi(argv[14]) : 0;
+    if (views < 1 || iters < 1 || warmups < 0 || threads < 0 ||
+        tracking_query < -1 || island_off < 0 || out_h < 0 || out_w < 0) {
         std::fprintf(stderr, "invalid views/iters/warmups/threads/tracking\n");
         return 1;
     }
@@ -208,6 +217,16 @@ int main(int argc, char** argv) {
     if (island_off > 0) {
         aicore_multi_view_recon_options_set_island_off(opts, island_off);
     }
+    if (out_h > 0 && out_w > 0) {
+        aicore_multi_view_recon_options_set_out_size(opts, out_h, out_w);
+    }
+    // Parity feed pins the plain schedule so the frame comparison isolates the
+    // F32-accuracy graphs from the auto memory schedule; the shipped production
+    // default resolves memory_efficient="auto" (GPU: accelerate=balanced +
+    // balanced-auto chunk 65536 + W8A16; CPU: off), which the E2E auto schedule
+    // gate covers.
+    aicore_multi_view_recon_options_set_memory_mode(
+            opts, AICORE_MULTI_VIEW_RECON_LOOP_MEMORY_PLAIN);
     aicore_multi_view_recon_ctx* ctx =
             aicore_multi_view_recon_load_opts(gguf, opts);
     aicore_multi_view_recon_options_free(opts);
@@ -227,6 +246,8 @@ int main(int argc, char** argv) {
     }
     const std::string arch = aicore_multi_view_recon_result_architecture(ctx);
     if (arch == "dust3r") views = 2;
+    if (arch == "moge2" || arch == "moge3") views = 1;
+    if (!folder && views < 1) views = 1;
 
     // Geometry: the checkpoint's nominal long side (patch-floored) and the
     // first input's aspect, patch-rounded -- the shape the images path
@@ -266,6 +287,7 @@ int main(int argc, char** argv) {
 
     uint64_t first_hash = 0;
     int failures = 0;
+    int32_t result_h = 0, result_w = 0;
     for (int iter = -warmups; iter < iters; ++iter) {
         if (aicore_multi_view_recon_run_frames(ctx, frames.data(), views, H,
                                                W) != 0) {
@@ -274,7 +296,10 @@ int main(int argc, char** argv) {
             aicore_multi_view_recon_free(ctx);
             return 1;
         }
-        const uint64_t hash = result_hash(ctx, (size_t)views * plane);
+        result_h = aicore_multi_view_recon_result_height(ctx);
+        result_w = aicore_multi_view_recon_result_width(ctx);
+        const size_t out_plane = (size_t)result_h * result_w;
+        const uint64_t hash = result_hash(ctx, (size_t)views * out_plane);
         if (tracking_query >= 0 &&
             aicore_multi_view_recon_result_tracks(ctx) == nullptr) {
             std::fprintf(stderr, "tracking requested but no tracks exported\n");
@@ -286,19 +311,39 @@ int main(int argc, char** argv) {
             failures++;
         }
     }
+    const bool moge = arch == "moge2" || arch == "moge3";
+    const int expected_h = moge && out_h > 0 && out_w > 0 ? out_h : H;
+    const int expected_w = moge && out_h > 0 && out_w > 0 ? out_w : W;
     if (aicore_multi_view_recon_result_view_count(ctx) != views ||
-        aicore_multi_view_recon_result_height(ctx) != H ||
-        aicore_multi_view_recon_result_width(ctx) != W) {
+        aicore_multi_view_recon_result_height(ctx) != expected_h ||
+        aicore_multi_view_recon_result_width(ctx) != expected_w) {
         std::fprintf(stderr, "result geometry mismatch\n");
         failures++;
     }
+    const size_t out_plane = (size_t)result_h * result_w;
 
-    // Export under the upstream vggt-cli names (see cpp_ggml src/cli.cpp).
-    const size_t n = (size_t)views * plane;
+    // Export under the upstream vggt-cli names (see upstream src/cli.cpp).
+    const size_t n = (size_t)views * out_plane;
     const int32_t stride = aicore_multi_view_recon_result_pose_stride(ctx);
     int32_t text_dim = 0;
     const float* text =
             aicore_multi_view_recon_result_text_embedding(ctx, &text_dim);
+    int32_t n_signals = 0;
+    const float* loop_signals =
+            aicore_multi_view_recon_result_signals(ctx, &n_signals);
+    const int32_t loop_stop_step =
+            aicore_multi_view_recon_result_stop_step(ctx);
+    const int32_t loop_stopped = aicore_multi_view_recon_result_stopped(ctx);
+    const int32_t loop_executed =
+            aicore_multi_view_recon_result_executed_steps(ctx);
+    const int32_t loop_pass_count =
+            aicore_multi_view_recon_result_loop_pass_count(ctx);
+    // MoGe intrinsics are exported in the public C API pixel contract
+    // (fx, fy, cx, cy) [S*4]. Upstream vggt-cli writes the normalized 3x3
+    // {S, 3, 3}; the parity runner converts the reference to the same pixel
+    // layout with the same float32 formula (no lossy pixel->normalized
+    // round trip).
+    const bool export_c2w = arch == "loopmap";
     const struct {
         const char* name;
         const float* data;
@@ -306,6 +351,10 @@ int main(int argc, char** argv) {
     } exports[] = {
             {"pose.bin", aicore_multi_view_recon_result_pose(ctx),
              (size_t)views * std::max(0, stride)},
+            {"camera_to_world.bin",
+             export_c2w ? aicore_multi_view_recon_result_camera_to_world(ctx)
+                        : nullptr,
+             export_c2w ? (size_t)views * 16 : 0},
             {"depth.bin", aicore_multi_view_recon_result_depth(ctx), n},
             // vggt family exports depth_conf; pi3/mapanything/dust3r conf
             {stride == 9 ? "depth_conf.bin" : "conf.bin",
@@ -315,6 +364,9 @@ int main(int argc, char** argv) {
             {"points.bin", aicore_multi_view_recon_result_points(ctx), n * 3},
             {"mask.bin", aicore_multi_view_recon_result_mask(ctx), n},
             {"scale.bin", aicore_multi_view_recon_result_scale(ctx), 1},
+            {"intrinsics.bin", aicore_multi_view_recon_result_intrinsics(ctx),
+             (size_t)views * 4},
+            {"normal.bin", aicore_multi_view_recon_result_normal(ctx), n * 3},
             {"text_embedding.bin", text, (size_t)std::max(0, text_dim)},
             // pi4 tracking head: pixel coords {S,H,W,2}, probabilities
             // {S,H,W}, lifted metric points {S,H,W,3} (NaN padded).
@@ -327,6 +379,7 @@ int main(int argc, char** argv) {
              aicore_multi_view_recon_result_dynamic_mask(ctx), n},
             {"tracks_3d.bin", aicore_multi_view_recon_result_tracks_3d(ctx),
              n * 3},
+            {"signals.bin", loop_signals, (size_t)std::max(0, n_signals)},
     };
     for (const auto& e : exports) {
         if (e.data == nullptr || e.count == 0) continue;
@@ -341,10 +394,15 @@ int main(int argc, char** argv) {
     } else {
         std::fprintf(meta,
                      "{\"architecture\":\"%s\",\"device\":\"%s\",\"S\":%d,"
-                     "\"H\":%d,\"W\":%d,\"pose_stride\":%d,"
-                     "\"tracking_query_frame\":%d}\n",
-                     arch.c_str(), resolved.c_str(), views, H, W, stride,
-                     tracking_query);
+                     "\"H\":%d,\"W\":%d,\"out_h\":%d,\"out_w\":%d,"
+                     "\"pose_stride\":%d,"
+                     "\"tracking_query_frame\":%d,"
+                     "\"loop_stop_step\":%d,\"loop_stopped\":%d,"
+                     "\"loop_executed_steps\":%d,"
+                     "\"loop_pass_count\":%d,\"n_signals\":%d}\n",
+                     arch.c_str(), resolved.c_str(), views, H, W, result_h,
+                     result_w, stride, tracking_query, loop_stop_step,
+                     loop_stopped, loop_executed, loop_pass_count, n_signals);
         std::fclose(meta);
     }
 

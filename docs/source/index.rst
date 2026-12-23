@@ -164,9 +164,9 @@ Results land directly in the DB tree and plug into reconstruction, COLMAP, and S
      - 524 288 gaussians feed-forward, optional TTO
      - ``PLUGIN_STANDARD_QQUERYSPLAT``
    * - **qMultiViewRecon**
-     - Multi-view metric reconstruction
-     - VGGT-Omega / MapAnything / Pi3 / VGGT-1B / DUSt3R GGUF
-     - 6 model variants, ETH3D benchmark anchoring
+     - Multi-view or monocular metric reconstruction
+     - VGGT-Omega / MapAnything / Pi4 / Pi3 / Pi3X / VGGT-1B / DUSt3R / MoGe-2 / MoGe-3 GGUF
+     - 11 model variants, ETH3D benchmark anchoring
      - ``PLUGIN_STANDARD_QMULTIVIEWRECON``
    * - **qLingbotMap**
      - Streaming RGB-D reconstruction
@@ -307,7 +307,7 @@ Results land directly in the DB tree and plug into reconstruction, COLMAP, and S
          <img src="_static/plugin-assets/qMultiViewRecon/courtyard_reconstruction.png" alt="MultiViewRecon courtyard reconstruction" style="width:100%; border-radius:8px; border:1px solid rgba(0,0,0,.08);">
          <img src="_static/plugin-assets/qMultiViewRecon/relief_reconstruction.png" alt="MultiViewRecon relief reconstruction" style="width:100%; border-radius:8px; border:1px solid rgba(0,0,0,.08);">
        </div>
-       <figcaption style="margin-top:10px; font-size:.9em; color:#475569;"><strong>qMultiViewRecon</strong> — multi-view feed-forward metric reconstruction (VGGT-Omega &amp; five more families)</figcaption>
+       <figcaption style="margin-top:10px; font-size:.9em; color:#475569;"><strong>qMultiViewRecon</strong> — multi-view and monocular feed-forward metric reconstruction (VGGT-Omega, MoGe-2/MoGe-3 &amp; more families)</figcaption>
      </figure>
      <figure style="margin:0; text-align:center;">
        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">

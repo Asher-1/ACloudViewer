@@ -38,6 +38,7 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QPixmap>
+#include <QSettings>
 #include <QSplashScreen>
 #include <QStorageInfo>
 #include <QSurfaceFormat>
@@ -45,8 +46,10 @@
 #include <QTime>
 #include <QTimer>
 #include <QTranslator>
+#include <QUuid>
 #include <QtWidgets/QApplication>
 #include <cstdio>  // fprintf: fatal errors on unattended platforms
+#include <memory>
 #ifdef CC_GAMEPAD_SUPPORT
 #include <QGamepadManager>
 #endif
@@ -534,6 +537,15 @@ int HandleQuickFlags(int argc, char* argv[]) {
 }
 
 int main(int argc, char* argv[]) {
+#if defined(Q_OS_MAC)
+    // macOS 26 IOGPU/AGX can abort long foreground command buffers with
+    // kIOGPUCommandBufferCallbackErrorImpactingInteractivity while the
+    // display is active. Relax the driver context-store timeout before Qt or
+    // Metal initializes; keep any explicit user setting.
+    if (getenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT") == nullptr) {
+        setenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", "1", 0);
+    }
+#endif
 #ifdef _WIN32
     // Set UTF-8 code page for console output to properly display Chinese
     // characters CP_UTF8 = 65001
@@ -555,6 +567,28 @@ int main(int argc, char* argv[]) {
 #endif
 
     if (int rc = HandleQuickFlags(argc, argv); rc >= 0) return rc;
+
+    // RPC-spawned ACloudViewer helpers (process.run_cli, aicore.batch,
+    // multiviewrecon.reconstruct, ...) inherit ACLOUDVIEWER_RPC_CHILD from
+    // JsonRPCChildProcess::headlessChildEnvironment(). Redirect every
+    // QSettings domain (native plists, explicit-org plugins, ecvSettingManager)
+    // to a throwaway INI directory so an RPC child can never alter the user's
+    // real preferences.
+    QString rpcChildSettingsDir;
+    if (qEnvironmentVariableIsSet("ACLOUDVIEWER_RPC_CHILD")) {
+        rpcChildSettingsDir =
+                QDir::tempPath() +
+                QStringLiteral("/ACloudViewer-rpc-settings-") +
+                QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QDir().mkpath(rpcChildSettingsDir);
+        qputenv("ACLOUDVIEWER_RPC_SETTINGS_DIR",
+                rpcChildSettingsDir.toLocal8Bit());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           rpcChildSettingsDir);
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope,
+                           rpcChildSettingsDir);
+    }
 
 #ifdef Q_OS_MAC
     // On macOS, when double-clicking the application, the Finder (sometimes!)
@@ -678,6 +712,7 @@ int main(int argc, char* argv[]) {
     InitEnvironment();
 
     int result = 0;
+    std::unique_ptr<ecvRpcSettingsGuard> rpcShutdownGuard;
     // command line mode
     if (commandLine) {
         // command line processing (no GUI)
@@ -828,6 +863,12 @@ int main(int argc, char* argv[]) {
                                              "crashed... Sorry about that :)"));
         }
 
+        // An RPC-triggered close quits the loop after that request's guard
+        // is gone: keep a guard alive through plugin stop and window/dialog
+        // destruction so their QSettings writes are rolled back as well.
+        if (ecvPS::rpcShutdownRequested()) {
+            rpcShutdownGuard = std::make_unique<ecvRpcSettingsGuard>();
+        }
         // release the plugins
         for (ccPluginInterface* plugin : ccPluginManager::get().pluginList()) {
             plugin->stop();  // just in case
@@ -852,6 +893,12 @@ int main(int argc, char* argv[]) {
 
     // release setting manager
     ecvSettingManager::ReleaseInstance();
+
+    rpcShutdownGuard.reset();
+
+    if (!rpcChildSettingsDir.isEmpty()) {
+        QDir(rpcChildSettingsDir).removeRecursively();
+    }
 
 #ifdef CV_TRACK_ALIVE_SHARED_OBJECTS
     // for debug purposes

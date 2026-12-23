@@ -1,0 +1,94 @@
+diff --git a/include/ggml-alloc.h b/include/ggml-alloc.h
+--- a/include/ggml-alloc.h
++++ b/include/ggml-alloc.h
+@@ -73,6 +73,26 @@
+ 
+ GGML_API size_t ggml_gallocr_get_buffer_size(ggml_gallocr_t galloc, int buffer_id);
+ 
++// Per-chunk sizes from the last measure/reserve call for `buffer_id`, capped
++// at `max_chunks`; returns the number of chunks used by that call.
++// LoopMap memory-efficient scheduling support: the shared-pool inventory
++// measures every graph first, then reserves one pool from per-chunk maxima.
++GGML_API int ggml_gallocr_get_chunk_sizes(
++    ggml_gallocr_t galloc,
++    int buffer_id,
++    size_t * chunk_sizes,
++    int max_chunks);
++
++// Reserve a pool for `buffer_id` from explicit per-chunk sizes (e.g. the
++// per-chunk maxima over an inventory of graphs). Later graphs whose chunk
++// high-water marks fit in these chunk sizes reuse the pool without reallocating.
++GGML_API bool ggml_gallocr_reserve_chunks(
++    ggml_gallocr_t galloc,
++    int buffer_id,
++    const size_t * chunk_sizes,
++    int n_chunks);
++
++
+ // Utils
+ // Create a buffer and allocate all the tensors in a ggml_context
+ 
+diff --git a/src/ggml-alloc.c b/src/ggml-alloc.c
+--- a/src/ggml-alloc.c
++++ b/src/ggml-alloc.c
+@@ -1115,6 +1115,60 @@
+     return ggml_vbuffer_size(galloc->buffers[buffer_id]);
+ }
+ 
++int ggml_gallocr_get_chunk_sizes(ggml_gallocr_t galloc, int buffer_id, size_t * chunk_sizes, int max_chunks) {
++    GGML_ASSERT(buffer_id >= 0 && buffer_id < galloc->n_buffers);
++    GGML_ASSERT(max_chunks >= 0);
++
++    struct ggml_dyn_tallocr * alloc = galloc->buf_tallocs[buffer_id];
++    const int n_chunks = alloc ? alloc->n_chunks : 0;
++    if (chunk_sizes) {
++        const int lim = n_chunks < max_chunks ? n_chunks : max_chunks;
++        for (int c = 0; c < lim; c++) {
++            chunk_sizes[c] = ggml_dyn_tallocr_max_size(alloc, c);
++        }
++        for (int c = lim; c < max_chunks; c++) {
++            chunk_sizes[c] = 0;
++        }
++    }
++    return n_chunks;
++}
++
++bool ggml_gallocr_reserve_chunks(ggml_gallocr_t galloc, int buffer_id, const size_t * chunk_sizes, int n_chunks) {
++    GGML_ASSERT(buffer_id >= 0 && buffer_id < galloc->n_buffers);
++    if (n_chunks <= 0 || n_chunks > GGML_VBUFFER_MAX_CHUNKS || chunk_sizes == NULL) {
++        return false;
++    }
++
++    if (galloc->buffers[buffer_id] != NULL) {
++        bool shared = false;
++        for (int j = 0; j < buffer_id; j++) {
++            if (galloc->buffers[j] == galloc->buffers[buffer_id]) {
++                shared = true;
++                break;
++            }
++        }
++        if (!shared) {
++            ggml_vbuffer_free(galloc->buffers[buffer_id]);
++        }
++        galloc->buffers[buffer_id] = NULL;
++    }
++
++    struct vbuffer * buf = (struct vbuffer *) calloc(1, sizeof(struct vbuffer));
++    if (buf == NULL) {
++        return false;
++    }
++    for (int n = 0; n < n_chunks; n++) {
++        buf->chunks[n] = ggml_backend_buft_alloc_buffer(galloc->bufts[buffer_id], chunk_sizes[n]);
++        if (buf->chunks[n] == NULL) {
++            ggml_vbuffer_free(buf);
++            return false;
++        }
++        ggml_backend_buffer_set_usage(buf->chunks[n], GGML_BACKEND_BUFFER_USAGE_COMPUTE);
++    }
++    galloc->buffers[buffer_id] = buf;
++    return true;
++}
++
+ // utils
+ 
+ static struct ggml_tensor ** ggml_backend_alloc_ctx_tensors_from_buft_collect(

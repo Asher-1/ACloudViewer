@@ -939,6 +939,240 @@ cuda_wheel_build focal py310 dev
                          plugin_sources), (
             f"{task}: {classes[0]} is not passed to registerCommand()")
 
+    def test_level1_multiviewrecon_moge_out_size_contract(self):
+        """MoGe-2/MoGe-3 single-image + out-size wiring stays in the CLI,
+        JSON-RPC bridge and docs (native command schema owns the defaults)."""
+        header = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/include/"
+                         "MultiViewReconReconstructCommand.h")
+        assert '"OUT_SIZE"' in header and '"OUT_HEIGHT"' in header and \
+               '"OUT_WIDTH"' in header
+        assert "aicore_multi_view_recon_options_set_out_size" in header
+        rpc_src = _rpc_plugin_sources()
+        assert '"out_size"' in rpc_src and '"OUT_SIZE"' in rpc_src
+        assert '"out_height"' in rpc_src and '"out_width"' in rpc_src
+        doc = _read_repo_text(REPO_ROOT / "agent-integration/docs/JSON-RPC-API.md")
+        assert "out_size" in doc and "MoGe-2/MoGe-3" in doc
+        cli_doc = _read_repo_text(
+            REPO_ROOT / "agent-integration/docs/CLI-QUICK-REFERENCE.md")
+        assert "OUT_SIZE 731 1024" in cli_doc and "MoGe-2/MoGe-3" in cli_doc
+
+    def test_level1_multiviewrecon_loopmap_contract(self):
+        """LoopMap adaptive-loop, SLAM artifacts, viewer filters and
+        strict/stretch preprocessing stay wired through the native command,
+        JSON-RPC bridge, LoopStudio and docs."""
+        header = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/include/"
+            "MultiViewReconReconstructCommand.h")
+        for key in ('"LOOP_MAX_STEPS"', '"LOOP_CUTOFF"', '"LOOP_PATIENCE"',
+                    '"LOOP_DECODE_STEPS"', '"LOOP_DECODE_ALL"',
+                    '"LOOP_MODE"', 'choice:reconstruction|slam',
+                    '"LOOP_SLAM_FPS"', '"LOOP_SLAM_MAX_KEYFRAMES"',
+                    '"LOOP_SLAM_TOKEN_BUDGET"',
+                    '"LOOP_SLAM_KEYFRAME_HZ"',
+                    '"LOOP_SLAM_MIN_KEYFRAME_HZ"', '"LOOP_SLAM_STRIDE"',
+                    '"MAX_POINTS"', '"NO_SCENE"',
+                    '"VIDEO"', '"VIDEO_FPS"', '"VIDEO_EVERY"',
+                    '"LOOP_F32_ACCURACY"', '"NUM_GPUS"',
+                    '"ACCELERATE"', '"ACCELERATE_BACKEND"',
+                    '"QUANTIZE_WEIGHTS"',
+                    '"ACCELERATE_BUDGET"',
+                    '"ACCELERATE_DENSE_TOKEN_THRESHOLD"',
+                    '"ACCELERATE_MIN_SAMPLED_KEYS"',
+                    '"ACCELERATE_WARM_START_KMEANS"',
+                    '"ACCELERATE_SEED"',
+                    '"MEMORY_MODE"', '"MEMORY_EFFICIENT"', '"CHUNK_TOKENS"',
+                    '"HOST_OFFLOAD_ABOVE_PATCHES"', '"RETAINED_OUTPUTS"',
+                    'choice:balanced|max_size|max_size_nocrop|square|strict|',
+                    'stretch|crop_resize'):
+            assert key in header, key
+        assert '"LOOP_MAX_STEPS", "int", "32"' in header
+        assert '"LOOP_DECODE_ALL", "bool", "1"' in header
+        assert '"NUM_GPUS", "int", "1"' in header
+        assert '"LOOP_SLAM_FPS", "float", "0"' in header
+        assert '"LOOP_SLAM_MAX_KEYFRAMES", "int", "0"' in header
+        for artifact in ('"keyframes_%1.npz"', '"keyframes.ply"',
+                         '"scene.glb"', '"summary.json"'):
+            assert artifact in header, artifact
+        for setter in ("aicore_multi_view_recon_options_set_max_steps",
+                       "aicore_multi_view_recon_options_set_cutoff",
+                       "aicore_multi_view_recon_options_set_patience",
+                       "aicore_multi_view_recon_options_set_decode_steps",
+                       "aicore_multi_view_recon_options_set_f32_accuracy",
+                       "aicore_multi_view_recon_options_set_accelerate",
+                       "aicore_multi_view_recon_options_set_accelerate_backend",
+                       "aicore_multi_view_recon_options_set_memory_preset",
+                       "aicore_multi_view_recon_options_set_quantize_weights",
+                       "aicore_multi_view_recon_options_set_accelerate_budget",
+                       "aicore_multi_view_recon_options_set_"
+                       "accelerate_dense_token_threshold",
+                       "aicore_multi_view_recon_options_set_"
+                       "accelerate_min_sampled_keys",
+                       "aicore_multi_view_recon_options_set_"
+                       "accelerate_warm_start_kmeans",
+                       "aicore_multi_view_recon_options_set_accelerate_seed",
+                       "aicore_multi_view_recon_options_set_chunk_tokens",
+                       "aicore_multi_view_recon_options_set_"
+                       "host_offload_above_patches",
+                       "aicore_multi_view_recon_options_set_retained_outputs"):
+            assert setter in header, setter
+        assert "aicore_multi_view_recon_options_set_num_gpus" in header
+        capi_header = _read_repo_text(
+            REPO_ROOT / "core/AICore/include/aicore/multi_view_recon_capi.h")
+        assert "aicore_multi_view_recon_context_num_gpus" in capi_header
+        rpc_src = _rpc_plugin_sources()
+        for key in ('"loop_max_steps"', '"LOOP_MAX_STEPS"', '"loop_cutoff"',
+                    '"LOOP_CUTOFF"', '"loop_patience"', '"LOOP_PATIENCE"',
+                    '"loop_decode_steps"', '"LOOP_DECODE_STEPS"',
+                    '"loop_decode_all"', '"LOOP_DECODE_ALL"',
+                    '"loop_mode"', '"LOOP_MODE"',
+                    '"loop_slam_fps"', '"LOOP_SLAM_FPS"',
+                    '"loop_slam_max_keyframes"',
+                    '"LOOP_SLAM_MAX_KEYFRAMES"',
+                    '"loop_slam_token_budget"',
+                    '"LOOP_SLAM_TOKEN_BUDGET"',
+                    '"loop_slam_keyframe_hz"',
+                    '"LOOP_SLAM_KEYFRAME_HZ"',
+                    '"loop_slam_min_keyframe_hz"',
+                    '"LOOP_SLAM_MIN_KEYFRAME_HZ"',
+                    '"loop_slam_stride"', '"LOOP_SLAM_STRIDE"',
+                    '"max_points"', '"MAX_POINTS"',
+                    '"no_scene"', '"NO_SCENE"',
+                    '"video_fps"', '"VIDEO_FPS"',
+                    '"video_every"', '"VIDEO_EVERY"',
+                    '"VIDEO"', '"trajectory_npz"',
+                    '"loop_f32_accuracy"', '"LOOP_F32_ACCURACY"',
+                    '"loop_accelerate"', '"ACCELERATE"',
+                    '"loop_accelerate_backend"', '"ACCELERATE_BACKEND"',
+                    '"loop_quantize_weights"', '"QUANTIZE_WEIGHTS"',
+                    '"loop_accelerate_budget"', '"ACCELERATE_BUDGET"',
+                    '"loop_accelerate_dense_token_threshold"',
+                    '"ACCELERATE_DENSE_TOKEN_THRESHOLD"',
+                    '"loop_accelerate_min_sampled_keys"',
+                    '"ACCELERATE_MIN_SAMPLED_KEYS"',
+                    '"loop_accelerate_warm_start_kmeans"',
+                    '"ACCELERATE_WARM_START_KMEANS"',
+                    '"loop_accelerate_seed"', '"ACCELERATE_SEED"',
+                    '"loop_memory_mode"', '"MEMORY_MODE"',
+                    '"loop_memory_preset"', '"MEMORY_PRESET"',
+                    '"loop_memory_efficient"', '"MEMORY_EFFICIENT"',
+                    '"loop_chunk_tokens"', '"CHUNK_TOKENS"',
+                    '"loop_host_offload_above_patches"',
+                    '"HOST_OFFLOAD_ABOVE_PATCHES"',
+                    '"loop_retained_outputs"', '"RETAINED_OUTPUTS"'):
+            assert key in rpc_src, key
+        assert '"loop_num_gpus"' in rpc_src and '"NUM_GPUS"' in rpc_src
+        doc = _read_repo_text(REPO_ROOT /
+                              "agent-integration/docs/JSON-RPC-API.md")
+        assert "LoopMap" in doc and "loop_max_steps" in doc and \
+               "loop_f32_accuracy" in doc and "loop_memory_mode" in doc and \
+               "loop_accelerate_backend" in doc and \
+               "loop_memory_efficient" in doc and \
+               "strict|stretch|crop_resize" in doc and \
+               "loop_mode" in doc and "loop_slam_fps" in doc and \
+               "loop_slam_token_budget" in doc and \
+               "loop_slam_stride" in doc and "video_every" in doc and \
+               "max_points" in doc and "no_scene" in doc and \
+               "loop_num_gpus" in doc and \
+               "keyframes_K_stop.npz" in doc and "summary.json" in doc and \
+               "rpcSetAutoSave" in doc and "autoSaveDir" in doc and \
+               "continueMode" in doc
+        cli_doc = _read_repo_text(
+            REPO_ROOT / "agent-integration/docs/CLI-QUICK-REFERENCE.md")
+        assert "LOOP_MAX_STEPS" in cli_doc and "LoopMap" in cli_doc and \
+               "LOOP_F32_ACCURACY" in cli_doc and \
+               "ACCELERATE_BACKEND" in cli_doc and \
+               "MEMORY_MODE" in cli_doc and "MEMORY_EFFICIENT" in cli_doc and \
+               "LOOP_MODE" in cli_doc and "LOOP_SLAM_TOKEN_BUDGET" in cli_doc and \
+               "LOOP_SLAM_STRIDE" in cli_doc and "VIDEO_FPS" in cli_doc and \
+               "VIDEO_EVERY" in cli_doc and \
+               "MAX_POINTS" in cli_doc and "NO_SCENE" in cli_doc and \
+               "NUM_GPUS" in cli_doc and \
+               "keyframes_K_stop.npz" in cli_doc and "summary.json" in cli_doc
+
+        # Shared SkySeg C API module and the LoopMap viewer filters (Gradio
+        # parity); LoopMap must not grow a second Lingbot-bound SkySeg API.
+        skyseg_header = _read_repo_text(
+            REPO_ROOT / "core/AICore/include/aicore/skyseg_capi.h")
+        for symbol in ("aicore_skyseg_load", "aicore_skyseg_non_sky_mask",
+                       "aicore_skyseg_model_url",
+                       "aicore_skyseg_model_sha256",
+                       "aicore_skyseg_default_filename"):
+            assert symbol in skyseg_header, symbol
+        lingbot_header = _read_repo_text(
+            REPO_ROOT / "core/AICore/include/aicore/lingbot_capi.h")
+        assert "aicore_lingbot_skyseg_ctx" not in lingbot_header
+        filter_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconLoopFilter.cpp")
+        assert "aicore/skyseg_capi.h" in filter_src
+        assert "aicore_lingbot_capi.h" not in filter_src
+        assert "aicore_skyseg_non_sky_mask" in filter_src
+        studio_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconLoopStudio.cpp")
+        for token in ("rpcSetFilters", "rpcSetFrame", "rpcContinueLoop",
+                      "rpcSetAutoSave", "rpcExportCurrentAll",
+                      "loopStudioFrames", "loopStudioContinue",
+                      "loopStudioMorePasses", "loopStudioMaskSky",
+                      "filterBlack", "filterWhite", "filterEdges",
+                      "skyStatus", "displayedPoints", "playEnabled",
+                      "filtersEnabled", "all passes", "unitless",
+                      "hasGtTrajectory", "gtTrajectoryVisible",
+                      "passTrajectoryCount", "visiblePassTrajectory",
+                      "sharedCenterPass", "includeCameras",
+                      "appendResult", "overwritePromptVisible",
+                      "autoSaved"):
+            assert token in studio_src, token
+        plugin_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "qMultiViewRecon.cpp")
+        assert "tick 'Decode all passes'" in plugin_src
+        for token in ("MultiViewReconPassTrajectory_K",
+                      "MultiViewReconGtTrajectory_", "ground_truth",
+                      "kLoopTrajectoryColor", "kGtTrajectoryColor"):
+            assert token in plugin_src, token
+        worker_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconWorker.cpp")
+        assert "gtTrajectoryPoints" in worker_src
+        assert "GT trajectory aligned" in worker_src
+        for token in ("aicore_multi_view_recon_loop_state_save",
+                      "aicore_multi_view_recon_loop_state_load",
+                      "loopContinueMode"):
+            assert token in worker_src, token
+        reconstruction_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconReconstruction.cpp")
+        for token in ("aicore_multi_view_recon_run_images_state",
+                      "aicore_multi_view_recon_resume_state"):
+            assert token in reconstruction_src, token
+        eval_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconEvaluation.cpp")
+        assert "[normalized scene units]" in eval_src
+        assert "[unitless ratio]" in eval_src
+        assert "Units: normalized scene units" in eval_src
+        dialog_src = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/src/"
+                         "MultiViewReconDialog.cpp")
+        assert "loopmap/video" in dialog_src
+        assert "loopmap/settingsVersion" in dialog_src
+        assert "loopMaxStepsSpin->setRange(1, 64)" in dialog_src
+        plugin_readme = _read_repo_text(
+            REPO_ROOT / "plugins/core/Standard/qMultiViewRecon/README.md")
+        for token in ("MAX_POINTS", "NO_SCENE", "rpcSetFilters",
+                      "rpcSetFrame", "rpcContinueLoop", "loopmap/video",
+                      "summary.json",
+                      "keyframes_K_stop.npz", "Decode all passes",
+                      "Continue the loop", "settingsVersion", "unitless",
+                      "MultiViewReconGtTrajectory_",
+                      "MultiViewReconPassTrajectory_K", "#d62839",
+                      "charcoal", "default_rng(0)",
+                      "Auto-save run folder", "rpcSetAutoSave",
+                      "resume_state", "overwritePromptVisible"):
+            assert token in plugin_readme, token
+
     def test_level1_documented_rpc_method_count(self):
         """Documented RPC method totals equal the registered method set."""
         methods = set(re.findall(r'reg\("([^"]+)"', _rpc_plugin_sources()))
@@ -1194,7 +1428,7 @@ cuda_wheel_build focal py310 dev
     def test_level1_plugin_builds(self):
         if not (BUILD_DIR / "CMakeCache.txt").exists():
             pytest.skip("No build directory")
-        
+
         # Check if plugin already exists and is built
         if IS_WINDOWS:
             plugin_paths = [
@@ -1212,17 +1446,17 @@ cuda_wheel_build focal py310 dev
                 BUILD_DIR / "bin/plugins/libQJSON_RPC_PLUGIN.so",
                 BUILD_DIR / "bin/plugins/QJSON_RPC_PLUGIN.so",
             ]
-        
+
         # If plugin already exists, verify it's valid and skip build
         for plugin_path in plugin_paths:
             if plugin_path.exists() and plugin_path.stat().st_size > 0:
                 # Plugin exists with non-zero size, assume it's valid
                 # This test is about verifying buildability, not forcing a rebuild
                 return
-        
+
         # Plugin doesn't exist, need to build it
         timeout = 900  # 15 min for full build
-        
+
         cmd = ["cmake", "--build", str(BUILD_DIR), "--target", "QJSON_RPC_PLUGIN", "--config", "Release"]
         if not IS_WINDOWS:
             cmd += ["--", "-j4"]
@@ -1231,14 +1465,14 @@ cuda_wheel_build focal py310 dev
             # Parallel builds can cause "error C1041: cannot open program database file"
             # when multiple cl.exe instances try to write the same PDB file
             pass  # No parallelism flag
-        
+
         # Avoid text=True on Windows: MSBuild may emit bytes that are not valid
         # in the process ANSI code page (e.g. GBK), which breaks subprocess's decoder.
         try:
             result = subprocess.run(cmd, capture_output=True, timeout=timeout)
             stderr = (result.stderr or b"").decode(errors="replace")
             stdout = (result.stdout or b"").decode(errors="replace")
-            
+
             assert result.returncode == 0, (
                 f"Build failed (returncode={result.returncode}):\n"
                 f"Last 2000 chars of stderr:\n{stderr[-2000:]}\n"
@@ -1389,14 +1623,14 @@ class TestLevel2_CLIHarness:
                      "poisson-recon",
                      "cork-boolean", "voxfall"]:
             assert cmd in r.stdout, f"Missing process subcommand: {cmd}"
-    
+
     def test_level2_sf_group_exists(self):
         r = subprocess.run(
             ["cli-anything-acloudviewer", "sf", "--help"],
             capture_output=True, text=True, timeout=10)
         assert r.returncode == 0
         assert "Scalar field operations" in r.stdout or "sf" in r.stdout.lower()
-    
+
     def test_level2_sf_subcommands(self):
         r = subprocess.run(
             ["cli-anything-acloudviewer", "sf", "--help"],
@@ -1406,14 +1640,14 @@ class TestLevel2_CLIHarness:
                      "filter", "color-scale", "convert-to-rgb", "set-active",
                      "rename", "remove", "remove-all"]:
             assert cmd in r.stdout, f"Missing sf subcommand: {cmd}"
-    
+
     def test_level2_normals_group_exists(self):
         r = subprocess.run(
             ["cli-anything-acloudviewer", "normals", "--help"],
             capture_output=True, text=True, timeout=10)
         assert r.returncode == 0
         assert "Normal vector operations" in r.stdout or "normals" in r.stdout.lower()
-    
+
     def test_level2_normals_subcommands(self):
         r = subprocess.run(
             ["cli-anything-acloudviewer", "normals", "--help"],
@@ -1513,7 +1747,7 @@ class TestLevel2_CLIHarness:
         assert r.returncode == 0
         assert "viewer" in r.stdout.lower() or "tool" in r.stdout.lower(), \
             "SIBR group should reference viewer or tool functionality"
-    
+
     def test_level2_sibr_viewer_help(self):
         """Test sibr viewer subcommand help and viewer types."""
         r = subprocess.run(
@@ -1776,7 +2010,7 @@ def _build_env_for_binary(binary_path: str) -> dict[str, str]:
 
     bin_dir = str(Path(binary_path).parent)
     sep = ";" if IS_WINDOWS else ":"
-    
+
     if IS_WINDOWS:
         # On Windows, add multiple potential DLL locations to PATH
         dll_dirs = [
@@ -2137,7 +2371,7 @@ class TestLevel3_CLIHarness:
         data = json.loads(r.stdout)
         assert ".ply" in data["point_cloud"]
         assert ".obj" in data["mesh"]
-    
+
     def test_level3_cli_density(self, sample_ply, tmp_path, cli_env):
         """Test process density command."""
         out = str(tmp_path / "density.ply")
@@ -2150,7 +2384,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_curvature(self, sample_ply, tmp_path, cli_env):
         """Test process curvature command."""
         # Need normals first
@@ -2161,7 +2395,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "curvature.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2172,7 +2406,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_roughness(self, sample_ply, tmp_path, cli_env):
         """Test process roughness command."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2193,7 +2427,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_feature(self, sample_ply, tmp_path, cli_env):
         """Test process feature command."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2215,7 +2449,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_extract_cc(self, sample_ply, tmp_path, cli_env):
         """Test process extract-cc command."""
         out = str(tmp_path / "components.ply")
@@ -2229,7 +2463,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert "status" in data, f"extract-cc missing status field: {data}"
-    
+
     def test_level3_cli_color_banding(self, sample_ply, tmp_path, cli_env):
         """Test process color-banding command."""
         out = str(tmp_path / "colored.ply")
@@ -2243,7 +2477,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_merge_clouds(self, sample_ply, tmp_path, cli_env):
         """Test process merge-clouds command."""
         # Create two copies
@@ -2251,7 +2485,7 @@ class TestLevel3_CLIHarness:
         cloud2 = str(tmp_path / "cloud2.ply")
         Path(cloud1).write_text(_SAMPLE_PLY_HEADER + _SAMPLE_PLY_BODY)
         Path(cloud2).write_text(_SAMPLE_PLY_HEADER + _SAMPLE_PLY_BODY)
-        
+
         out = str(tmp_path / "merged.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2262,7 +2496,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_cross_section(self, sample_ply, tmp_path, cli_env):
         """Test process cross-section command (requires polyline input)."""
         # Create a simple polyline file for testing
@@ -2276,7 +2510,7 @@ class TestLevel3_CLIHarness:
             "1.0 1.0 1.0\n"
         )
         Path(polyline_file).write_text(polyline_content)
-        
+
         out = str(tmp_path / "cross_section.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2308,7 +2542,7 @@ class TestLevel3_CLIHarness:
             ["cli-anything-acloudviewer", "sibr", "--help"],
             capture_output=True, text=True, timeout=10, env=cli_env)
         assert r.returncode == 0, "SIBR CLI group should be available"
-    
+
     def test_level3_cli_sor(self, sample_ply, tmp_path, cli_env):
         """Test statistical outlier removal."""
         out = str(tmp_path / "cleaned.ply")
@@ -2321,7 +2555,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_delaunay(self, sample_ply, tmp_path, cli_env):
         """Test Delaunay triangulation (mesh reconstruction)."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2331,7 +2565,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "mesh.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2342,7 +2576,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sample_mesh(self, tmp_path, cli_env):
         """Test mesh sampling."""
         mesh_input = str(tmp_path / "mesh_input.ply")
@@ -2355,14 +2589,14 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         r2 = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "delaunay", temp_normals, "-o", temp_mesh],
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r2.returncode != 0:
             pytest.fail(f"delaunay prerequisite failed: {r2.stderr[:500]}")
-        
+
         out = str(tmp_path / "sampled.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2373,7 +2607,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_remove_rgb(self, sample_ply, tmp_path, cli_env):
         """Test remove RGB colors."""
         temp = str(tmp_path / "colored.ply")
@@ -2383,7 +2617,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"color-banding prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "no_color.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2394,7 +2628,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_extract_vertices(self, tmp_path, cli_env):
         """Test extract mesh vertices."""
         mesh_input = str(tmp_path / "mesh_input.ply")
@@ -2407,14 +2641,14 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         r2 = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "delaunay", temp_normals, "-o", temp_mesh],
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r2.returncode != 0:
             pytest.fail(f"delaunay prerequisite failed: {r2.stderr[:500]}")
-        
+
         out = str(tmp_path / "vertices.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2425,7 +2659,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_flip_triangles(self, tmp_path, cli_env):
         """Test flip triangle normals."""
         mesh_input = str(tmp_path / "mesh_input.ply")
@@ -2438,14 +2672,14 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         r2 = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "delaunay", temp_normals, "-o", temp_mesh],
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r2.returncode != 0:
             pytest.fail(f"delaunay prerequisite failed: {r2.stderr[:500]}")
-        
+
         out = str(tmp_path / "flipped.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2467,14 +2701,14 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         r2 = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "delaunay", temp_normals, "-o", temp_mesh],
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r2.returncode != 0:
             pytest.fail(f"delaunay prerequisite failed: {r2.stderr[:500]}")
-        
+
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "mesh-volume", temp_mesh],
@@ -2484,7 +2718,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_merge_meshes(self, tmp_path, cli_env):
         """Test merge multiple meshes."""
         mesh_input = str(tmp_path / "mesh_input.ply")
@@ -2492,7 +2726,7 @@ class TestLevel3_CLIHarness:
         mesh1 = str(tmp_path / "mesh1.ply")
         mesh2 = str(tmp_path / "mesh2.ply")
         temp_normals = str(tmp_path / "with_normals.ply")
-        
+
         r1 = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
              "process", "normals", mesh_input, "-o", temp_normals],
@@ -2513,7 +2747,7 @@ class TestLevel3_CLIHarness:
 
         import shutil
         shutil.copy(mesh1, mesh2)
-        
+
         out = str(tmp_path / "merged.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2529,7 +2763,7 @@ class TestLevel3_CLIHarness:
                 "merge-meshes returned status=failed (input meshes may be invalid "
                 f"for this build): {json.dumps(data, indent=2)[:1200]}\n"
                 f"stderr: {r.stderr[:500]}")
-    
+
     def test_level3_cli_sf_coord_to_sf(self, sample_ply, tmp_path, cli_env):
         """Test sf coord-to-sf command."""
         out = str(tmp_path / "height_sf.ply")
@@ -2542,7 +2776,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_sf_arithmetic(self, sample_ply, tmp_path, cli_env):
         """Test sf arithmetic command (SQRT operation)."""
         # First create a SF
@@ -2553,7 +2787,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "sqrt_sf.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2564,7 +2798,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_sf_operation(self, sample_ply, tmp_path, cli_env):
         """Test sf operation command (MULTIPLY with constant)."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2574,11 +2808,11 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         # Check if the prerequisite file was actually created
         if not Path(temp).exists():
             pytest.fail(f"coord-to-sf did not create output file: {temp}")
-        
+
         out = str(tmp_path / "scaled_sf.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2603,7 +2837,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_normals_orient_mst(self, sample_ply, tmp_path, cli_env):
         """Test normals orient-mst command."""
         # First compute normals
@@ -2614,7 +2848,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "oriented.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2625,7 +2859,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_normals_invert(self, sample_ply, tmp_path, cli_env):
         """Test normals invert command."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2635,7 +2869,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "inverted.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2646,7 +2880,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_normals_to_sfs(self, sample_ply, tmp_path, cli_env):
         """Test normals to-sfs command (export as Nx, Ny, Nz scalar fields)."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2656,7 +2890,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "normals_as_sf.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2667,7 +2901,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed"
-    
+
     def test_level3_cli_normals_clear(self, sample_ply, tmp_path, cli_env):
         """Test normals clear command."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2677,7 +2911,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "no_normals.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2688,7 +2922,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_normals_to_dip(self, sample_ply, tmp_path, cli_env):
         """Test normals to-dip command (geological dip/dip-direction)."""
         temp = str(tmp_path / "with_normals.ply")
@@ -2698,7 +2932,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"normals octree prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "dip.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2709,7 +2943,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sf_gradient(self, sample_ply, tmp_path, cli_env):
         """Test sf gradient command."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2719,7 +2953,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "gradient.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2740,7 +2974,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "filtered.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2751,7 +2985,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sf_convert_to_rgb(self, sample_ply, tmp_path, cli_env):
         """Test sf convert-to-rgb command."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2761,7 +2995,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "colored.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2782,7 +3016,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "active_set.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2793,7 +3027,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sf_rename(self, sample_ply, tmp_path, cli_env):
         """Test sf rename command."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2803,7 +3037,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "renamed.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2814,7 +3048,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sf_remove(self, sample_ply, tmp_path, cli_env):
         """Test sf remove command."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2824,7 +3058,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "removed.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -2835,7 +3069,7 @@ class TestLevel3_CLIHarness:
             f"stdout: {r.stdout[:2000]}\nstderr: {r.stderr[:2000]}")
         data = json.loads(r.stdout)
         assert data.get("status") != "failed", f"Command returned failed: {data}"
-    
+
     def test_level3_cli_sf_remove_all(self, sample_ply, tmp_path, cli_env):
         """Test sf remove-all command."""
         temp = str(tmp_path / "with_sf.ply")
@@ -2845,7 +3079,7 @@ class TestLevel3_CLIHarness:
             capture_output=True, text=True, timeout=60, env=cli_env)
         if r1.returncode != 0:
             pytest.fail(f"coord-to-sf prerequisite failed: {r1.stderr[:500]}")
-        
+
         out = str(tmp_path / "clean.ply")
         r = subprocess.run(
             ["cli-anything-acloudviewer", "--json", "--mode", "headless",
@@ -3864,7 +4098,7 @@ class TestLevel4_RPCCloudProcessing:
             or result.get("id") is not None
         ), f"cloud.merge returned unexpected result: {result}"
         _rpc_call("clear", timeout=5)
-    
+
     def test_level4_rpc_cloud_density(self, cloud_id):
         """Test density computation via RPC."""
         result = _rpc_call("cloud.density", {

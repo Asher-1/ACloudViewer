@@ -623,6 +623,8 @@ void QuerySplatDialog::startModelDownload(const QuerySplatModelEntry& model) {
     m_downloadInProgress = true;
     m_cancelBtn->setEnabled(true);
     m_runBtn->setEnabled(false);
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       model.filename);
     ecvModelDownloader::Request request;
     request.url = model.downloadUrl;
     request.destPath = decoderCacheDir() + QStringLiteral("/") + model.filename;
@@ -642,8 +644,8 @@ void QuerySplatDialog::startModelDownload(const QuerySplatModelEntry& model) {
 }
 
 void QuerySplatDialog::onModelDownloadProgress(qint64 received, qint64 total) {
-    m_downloadLabel->setText(
-            ecvModelDownloader::formatDownloadProgress(received, total));
+    ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel, received,
+                                     total);
     const int percent = total > 0 ? int(received * 100 / total) : 0;
     setProgress(percent, 100);
 }

@@ -11,6 +11,7 @@
 #include <ecvDisplayTypes.h>
 #include <ecvGenericGLDisplay.h>
 #include <ecvGuiParameters.h>
+#include <ecvHObject.h>
 #include <ecvViewContext.h>
 #include <ecvViewportParameters.h>
 #include <vtkSmartPointer.h>
@@ -313,7 +314,12 @@ public:
     void zoomGlobal();
 
     void setEntityBindingSource(ecvGenericGLDisplay* src) {
-        m_entityBindingSource = src;
+        if (m_entityBindingSource != src) {
+            m_entityBindingSource = src;
+            // Linked-view pass-through changes isDisplayedIn() results, hence
+            // cached recursive display bounding-boxes.
+            ccHObject::notifyDisplayBBoxChanged();
+        }
     }
     bool acceptsBoundEntitiesFrom(
             const ecvGenericGLDisplay* primaryView) const override {

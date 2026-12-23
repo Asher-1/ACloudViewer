@@ -248,7 +248,7 @@ task-local environment variables.
 | [qInstantMesh](../../guides/plugins/qInstantMesh.html) | Single image → textured 3D mesh | InstantMesh GGUF (14 files) | `PLUGIN_STANDARD_QINSTANTMESH` |
 | [qSAM3D](../../guides/plugins/qSAM3D.html) | Single image → 3D object | SAM 3D Objects GGUF | `PLUGIN_STANDARD_QSAM3D` |
 | [qQuerySplat](../../guides/plugins/qQuerySplat.html) | 2–16 unposed photos → 3DGS scene | QuerySplat + VGGT-Omega GGUF | `PLUGIN_STANDARD_QQUERYSPLAT` |
-| [qMultiViewRecon](../../guides/plugins/qMultiViewRecon.html) | Multi-view metric reconstruction | VGGT-Omega / MapAnything / Pi3 / VGGT-1B / DUSt3R GGUF | `PLUGIN_STANDARD_QMULTIVIEWRECON` |
+| [qMultiViewRecon](../../guides/plugins/qMultiViewRecon.html) | Multi-view / monocular metric reconstruction | VGGT-Omega / MapAnything / Pi4 / Pi3 / Pi3X / VGGT-1B / DUSt3R / MoGe-2 / MoGe-3 GGUF | `PLUGIN_STANDARD_QMULTIVIEWRECON` |
 | [qLingbotMap](../../guides/plugins/qLingbotMap.html) | Streaming RGB-D reconstruction | LingBot-Map GCT GGUF | `PLUGIN_STANDARD_QLINGBOTMAP` |
 | [qOpenPCDet](../../guides/plugins/qOpenPCDet.html) | LiDAR 3D object detection | OpenPCDet GGUF (54 models) | `PLUGIN_STANDARD_QOPENPCDET` |
 

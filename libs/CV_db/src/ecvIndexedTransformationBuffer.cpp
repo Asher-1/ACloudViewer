@@ -107,6 +107,7 @@ bool ccIndexedTransformationBuffer::findNearest(
 
 void ccIndexedTransformationBuffer::invalidateBoundingBox() {
     m_bBox.setValidity(false);
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 ccBBox ccIndexedTransformationBuffer::getOwnBB(bool withGLFeatures /*=false*/) {

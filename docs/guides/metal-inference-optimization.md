@@ -357,8 +357,16 @@ until M5), not a pending optimization.
 
 ### 3.9 Upstream-truth audit on the Metal host (measured)
 
-Method: clone the pinned upstream reference repos under `build_app/references/`
-(disposable), build their CLI for the backends this host can run, feed both
+> Historical note (2026-12-15): the §3.9/§3.10 measurements below were taken
+> against earlier pinned upstream reference snapshots and are kept as
+> historical evidence only. Current upstream
+> [MultiViewRecon](https://github.com/Asher-1/MultiViewRecon) main (`4d95fea5`)
+> pins `third_party/ggml` at **v0.27.0** (`a05c9922`) with the four-patch stack
+> `0001-0004`; AICore's embedded llama.cpp ggml is also 0.27.0, so the CUDA
+> flash-attention twin has been retired.
+
+Method: clone the pinned upstream reference repos into disposable local
+checkouts, build their CLI for the backends this host can run, feed both
 engines the IDENTICAL preprocessed f32 tensor bytes, and compare every typed
 output with the official comparators. This upgrades the audit from "Metal vs
 CPU proxy" to "Metal vs upstream truth on the same backend kind".
@@ -366,22 +374,25 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 - qVLXSeek: Metal and CPU produce the BIT-EXACT same token_hash
   (2a9522e8...) and identical detection answer on the pinned demo image;
   Metal p50 1.60s vs CPU 27.3s (17.1x). Closed.
-- qMultiViewRecon (`multi_view_recon_ggml@774f3c8d`, ggml v0.24.0 + the two
-  published CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT
+- qMultiViewRecon ([MultiViewRecon](https://github.com/Asher-1/MultiViewRecon)
+  historical snapshot, then-pinned reference): AICore CPU vs
+  upstream CPU is BIT-EXACT
   (max_abs 0 on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore
   Metal vs upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs,
   pose
   1.2e-7 abs) — passes the official `images`-profile tolerances, fails the
   atol-0 `frames` profile. The residual is ggml-lineage kernel noise (AICore
-  carries the llama.cpp-embedded ggml, the reference v0.24.0); closing it to
-  bit-exact would need a Metal kernel twin vendored like the CUDA
-  `multi_view_recon_merged` one. Speed: AICore Metal e2e 1.25s vs upstream
+  carries the llama.cpp-embedded ggml, the then-pinned reference had a
+  different kernel lineage); closing it to bit-exact would need a Metal
+  kernel twin vendored like the former CUDA one. Speed: AICore Metal e2e
+  1.25s vs upstream
   Metal 45.9s. Note: the pinned ggml
   working-tree diff sha256 (8e87111a...) is not reproducible from the
   published patches on a fresh checkout (measured be4f9914...); both patches
   touch CUDA-only translation units and are inert
-  in the CPU/Metal reference builds, so the manifest row stays fail-closed
-  until re-calibration while this manual comparison remains valid evidence.
+  in the CPU/Metal reference builds, so the manifest row was fail-closed until
+  the current v0.27.0 re-pin while this manual comparison remains valid
+  historical evidence.
   The upstream-frames probe also needed a Metal family-name fix: ggml reports
   "MTL0", which the fail-closed fallback guard misclassified as a backend
   fallback (`device_matches` now accepts the mtl/metal spellings).
@@ -403,30 +414,31 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 
 ### 3.10 multi_view_recon Metal residual closed by same-lineage upstream rebuild
 
-The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the pinned v0.24.0-lineage
-upstream Metal reference) is now attributed and closed WITHOUT any AICore code
-change or kernel-twin vendoring:
+The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the then-pinned
+older-lineage upstream Metal reference) is now attributed and closed WITHOUT
+any AICore code change or kernel-twin vendoring:
 
-- Method: rebuild the upstream `multi_view_recon_ggml@774f3c8d` CLI against
-  the repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV
-  Metal patches included) under `build_app/references/parity-samelineage/`
-  (disposable). All 93 ggml API symbols the upstream uses exist unchanged in
-  the current headers — zero upstream source edits. The two published upstream
-  ggml patches touch CUDA-only translation units (inert on Metal), so omitting
+- Method: rebuild the then-pinned upstream MultiViewRecon CLI
+  (https://github.com/Asher-1/MultiViewRecon) against the repository's EXACT
+  ggml tree (the llama.cpp-embedded ggml, ACV Metal patches included) in a
+  disposable reference checkout/build. All 93 ggml API symbols the upstream
+  uses exist unchanged in the current headers — zero upstream source edits.
+  The two published upstream ggml patches touch CUDA-only translation units
+  (inert on Metal), so omitting
   them in the same-lineage build is numerically justified.
 - Gate: AICore Metal candidate vs same-lineage upstream Metal (identical
   frames.bin, q8_0, 3 views, courtyard pair) is BIT-EXACT — max_abs 0 on
   depth/depth_conf/pose, official `frames` profile (atol 0) PASS
   (`compare_multi_view_recon_parity.py --profile frames`).
 - Attribution: the two upstream Metal builds themselves (same-lineage vs
-  pinned v0.24.0 lineage, AICore not involved) differ by depth max_abs
+  then-pinned older lineage, AICore not involved) differ by depth max_abs
   1.448e-4, depth_conf 3.936e-3, pose 1.192e-7 — the entire §3.9 residual
   lives between the ggml lineages, not in the AICore graph or dtype path.
 - Conclusion: the AICore multi_view_recon Metal path is numerically exact against
-  same-lineage upstream truth; the atol-0 gap vs the pinned old-lineage
-  reference is pure ggml kernel-lineage drift. The manifest row stays
-  fail-closed against the pinned reference until re-calibration (unchanged);
-  no Metal kernel twin is needed.
+  same-lineage upstream truth; the atol-0 gap vs the then-pinned old-lineage
+  reference is pure ggml kernel-lineage drift. No Metal kernel twin is needed;
+  the manifest row has since been re-pinned to upstream main `4d95fea5` /
+  ggml v0.27.0 `a05c9922` (see the qMultiViewRecon README).
 
 ### 3.11 Post-fix Metal defect sweep (M2 Max, measured)
 
@@ -541,6 +553,71 @@ demo_image2 (ocr-det proposals, target 0) after ebike -> "FANTASY [obj0]"
 (was garbage "1993 [obj0]"); reasoning_detection demo_image2 after ebike ->
 2 boxes (was 0 / ebike reasoning).
 
+### 3.14 multi_view_recon vggt_omega / vggt Metal pass and prep rewrite
+
+Measured on M2 Max with `vggt-omega-1b-512-q8_0.gguf`, ETH3D courtyard
+38 views, `resize_mode=balanced` (512 -> 624x416), Metal:
+
+- **Per-op profile (16f, ACV_OPTIME=1 per-node)**: FLASH_ATTN_EXT 39.5%
+  (19 global attention nodes over 16496 tokens = 2.62 s of 3.08 s), MUL_MAT
+  36.9%, CONV_TRANSPOSE_2D 6.6% (one F32 k==s==4 4x4 pixel-shuffle node =
+  460 ms), ADD/MUL elementwise 9.1%, IM2COL 2.0% (F32 3x3 conv, 2.4 GB
+  materialized per call), CONT 1.7% (the 3 permute+cont copies per
+  attention), CONCAT 1.3% (rope). No GET_ROWS or separate SOFT_MAX nodes
+  (flash-attention folds softmax), so the small-row dispatch pathologies do
+  not occur in this graph.
+- **Bit-identical fixes**: strided q/k/v views into fa_steel (drop 3 cont
+  per attention); fused F32 rope custom op `acv_vggt_rope` (two layouts:
+  mode 0 omega pair halves, mode 1 original VGGT four 16-wide segments;
+  volatile F32 products preserve per-op rounding); F32 k==s==4
+  conv_transpose_2d threadgroup-staged kernel
+  (`kernel_acv_conv_transpose_2d_ks4_f32`: coalesced float4 weight staging,
+  2 adjacent input pixels per lane, same ascending in_c accumulation).
+  All three keep the 16-frame hash `5d839ea724188a38` unchanged.
+- **Metal F16 attention K/V** (pi4 parity): cast contiguous {dh,nh,T,B}
+  k/v BEFORE the permute so the cast is coalesced, then feed the strided
+  F16 views to fa_steel (F32 Q x F16 KV). Casting after the permute (strided
+  source) cost 1.15 s/38f in CPY; pre-permute casting is ~3x cheaper. Recorded
+  hash offset: 16f `5d839ea724188a38` -> `be979ba5728e65b3`, 38f
+  `a04d973f155d1262` -> `9abb840fdb298bc1`; drift vs F32-KV baseline:
+  depth rel-L2 9.2e-4, depth_conf 8.0e-4, pose 5.6e-5, all finite.
+- **im2col F16 rejected for this model**: despite the pi4 contract, feeding
+  F16 im2col into the F32-weight conv GEMM changed the output (depth rel-L2
+  4.0e-5, conf 9.9e-5, hash `4fa1348300effbc7`) for only ~1% speedup; kept
+  F32 im2col to preserve bit-exact geometry.
+- **38-frame result**: prep 11263 -> 568-664 ms, infer 27713 -> 21321-21689
+  ms, wall 39507 -> 22257-22465 ms.
+- **Prep root cause**: the 11.3 s was not Qt decoding (`QtConcurrent::blockingMap`
+  is genuinely parallel); it was AICore `preprocess_official` -> single-thread
+  `resize_rgb_catmullrom`, which rebuilt the full Catmull-Rom tap table for
+  every source row (4135x per 6201x4135 PNG), transposed two float staging
+  buffers, and grew the padded CHW tensor with per-float push_back. Rewrote
+  it to precompute the 1D tap plans once, resample rows/columns with the same
+  per-element accumulation order (bit-identical uint8), fill the padded CHW
+  tensor once (white default) and parallelize independent views with OpenMP.
+  16-frame `run_images` hash stayed `5d839ea724188a38` with GPU changes off.
+- **n_cb**: the same fusion-safe adaptive watchdog scheduler from 0059 is
+  used automatically because the vggt graph contains long-KV attention nodes
+  (`acv_node_fa_work` > 0); no vggt-specific scheduling is needed. The
+  `n_cb > 2` warning is expected and benign in this path.
+- **GUI visible-window verification**: build_app/bin/ACloudViewer.app (plus
+  the deployqt/app bundles) Frameworks synced with build_app/bin
+  libAICore.dylib + libggml-metal.so + libggml CPU backends and re-signed
+  (`codesign --force --deep --sign -`, strict verify rc=0). Launched the
+  bundle binary directly with display awake/unlocked
+  (IOConsoleLocked=No, caffeinate -d -i), 1728x1029 layer-0 window onscreen
+  and frontmost, skipped AGX_RELAX_CDM_CTXSTORE_TIMEOUT in the environment;
+  RPC trigger-action -> MultiViewReconDialog::onUseTestData (courtyard, 38
+  views) -> onRun (vggt_omega, metal, 12 threads). Result: prep 620 ms,
+  infer 22727 ms, post 595 ms, Done in 23942 ms (onRun -> Results grouped
+  31 s); same dialog baseline was prep 11321 ms, infer 35895 ms, post 538
+  ms, Done in 47755 ms (Model loaded -> Results grouped 55 s), i.e. -49.9%
+  Done total, -36.7% infer, -94.5% prep and -45.5% GUI wall. Zero status 5 /
+  Impacting Interactivity / Task failed / [Error] lines. GUI output: 4,768,190
+  points vs baseline 4,768,112 (+78, +0.0016%), 38 depth rasters, 38 camera
+  sensors, Sim3 scale 11.2591 vs 11.2594, median camera residual 0.03967 vs
+  0.03994.
+
 ---
 
 ## 4. Pitfall Checklist (must avoid)
@@ -616,6 +693,116 @@ When integrating a new model (e.g., a new YOLO variant, depth model, MLP-only mo
 4. **Three-quantization verification** → run contract for f32/f16/q8 each, confirm precision consistency
 
 5. **Regression**: after all contracts pass, check whether CUDA/Vulkan/CPU baselines regressed (ggml-metal code is isolated and should not regress)
+
+---
+
+### 5.1 LoopMap Metal optimization record (2026-12-20)
+
+Patch `0070-acv-metal-loopmap.patch` (Metal manifest only) adds:
+- `acv_linear_f32`: F16/F32 weight x F32 activation + F32 bias -> F32 in the
+  non-tensor 64x32 `kernel_mul_mm` epilogue (same accumulator bits as
+  `ggml_mul_mat`, one F32 bias add -> bit-identical to `MUL_MAT + ADD`);
+  `ggml_metal_library_get_pipeline_mul_mm` sizes the staging smem to 8192 B
+  when `with_bias` is set; `supports_op` rejects the Metal4 tensor API.
+- F16 `NORM + MUL + ADD` fusion in `ggml_metal_fusion_check_norm` (RMS_NORM
+  and NORM_SCALE stay F32); the fused F16 norm kernels round each step to
+  half like the unfused norm -> mul -> add chain.
+
+Companion AICore changes in `multi_view_recon_loopmap.cpp`:
+- W8A16 trunk weights staged F16 on Metal in both profiles (bit-identical;
+  weights buffer 4.58 -> 2.77 GB). The remaining 27 legacy-quant weights
+  stay F32 on the F32 profile: staging them F16 changed the PLY hash/ATE.
+- `acv_linear_f32` on Metal F32 linears (encode/refine/camera/fusion/DPT
+  `projects`).
+- Fast-profile Metal F16 activation island: aggregator `dt=F16`, F16-staged
+  norm/bias/LayerScale parameters, `acv_linear_f16`, F16
+  norm/rope_vision/fa_steel/gelu. Guarded by `metal_fast() &&
+  !uses_chunked_schedule()`; `LOOPMAP_NO_METAL_F16_ACT=1` is the control arm.
+- Fast-profile F16 im2col for `conv_2d_f32` (halves im2col write and GEMM read
+  traffic; `LOOPMAP_NO_METAL_IM2COL_F16=1` control). The F32-accuracy profile
+  keeps F32 im2col because F16 im2col was measured NOT bit-identical there
+  (PLY sha256 `4e54bc4a...` vs `39392876...`).
+
+Measured on M2 Max / Metal, `loopmap-q8_0.gguf`, courtyard 2 views 512x336
+`crop_resize`, `MEMORY_MODE auto` (W8A16), `maxSteps=4`, `LOOP_DECODE_ALL=0`,
+2 alternating rounds after warm-up (median):
+
+| profile | infer ms | encode ms | refine ms (per pass) | decode ms |
+|---|---|---|---|---|
+| F32 baseline | 1077.7 | 134.9 | 889.0 (222.3) | 53.7 |
+| F32 after | 990.9 (-8.1%) | 119.1 | 819.8 (204.5, -8.0%) | 51.9 |
+| fast baseline | 1008.9 | 124.3 | 831.8 (207.9) | 52.6 |
+| fast after | 902.2 (-10.6%) | 116.9 | 736.6 (183.4, -11.8%) | 48.6 (-7.6%) |
+
+F32-accuracy profile PLY sha256 is bit-identical before/after
+(`39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85`) and the
+2-view result metrics are identical. Fast profile 2-view courtyard metrics:
+depth abs_rel 0.00860 -> 0.00869, pose ATE 0.00120 -> 0.00112, f-score
+0.96329 -> 0.96325, all outputs finite (the official 66-set accuracy gate
+needs the upstream loopmap-ggml reference checkout, which is not present on
+this host). Cross-model regression: Pi4 and VGGT-Omega 2-view courtyard PLY
+sha256 are unchanged before/after (pi4 `3a2de877...`, vggt-omega
+`9a59888f...`), so the shared F16 norm fusion keeps their output bits. A
+4-view adaptive-stopping run (cutoff 0.2, maxSteps 8) stops at K_stop=4 on
+both profiles: depth abs_rel 0.005589 (f32) vs 0.005585 (fast), pose ATE
+0.000420 vs 0.000394, F-score 0.96737 vs 0.96738. Island-only control
+(`LOOPMAP_NO_METAL_F16_ACT=1`): refine
+196.7 ms/pass (island saves 13.3 ms/pass, -6.8%); F16 im2col control
+(`LOOPMAP_NO_METAL_IM2COL_F16=1`): decode 51.4 ms vs 48.5 ms (-5.6%).
+
+#### Follow-up pass (2026-12-21): bottleneck re-location and decode convT
+
+Same-host upstream check (`loopmap-ggml@2523b8a`, ggml v1.2.0, same inputs):
+encode 117.1 ms, refine 938.7 ms (234.7 ms/pass), decode 17152.6 ms,
+total 18208 ms. The upstream tree has no Metal patch or Metal benchmark;
+ACloudViewer matches encode (~115-120 ms), is faster on refine
+(203.5 ms/pass F32, 184 ms/pass fast), and avoids the upstream Metal
+decode slow path. The official LoopMap accuracy gate still exits 77 on
+this host (no configured loopmap-ggml reference checkout; a temporary
+clone at 2523b8a also lacks the Python `einops` dependency, and the
+pinned manifest revision is 07309b3), so local regression relies on the
+2-view courtyard metrics below. Remaining bottleneck (measured end-to-end): fast refine
+~184 ms/pass is GEMM ~142 ms (~77%, ~10.5 TFLOPS vs 11.7-12.1 TFLOPS
+kernel peak), FA ~27 ms (~15%), elementwise/norm/rope ~14 ms (~8%);
+F32 refine ~203.5 ms/pass is GEMM ~142 ms, FA ~32 ms, elementwise ~20 ms;
+decode ~46-49 ms is MUL_MAT 18-19 ms, IM2COL 10-12 ms, CUSTOM 5.6 ms,
+CONV_TRANSPOSE 5.2 ms. Per-op command-buffer profiling was used only for
+attribution because it overstates small kernels.
+
+Patch `0070` now also adds (all bit-identical to the prior patch):
+- `kernel_acv_conv_transpose_2d_ks2_f32` for contiguous F32/F32/F32
+  `k == s == 2` (64 threads, conflict-free `[tap][oc]` shared weights
+  reused 8x, same ascending `in_c` accumulation order); ks4 threadgroup
+  weight staging transposed `[tap][oc]` to remove the shared bank
+  conflict; unchanged generic fallback for all other shapes.
+- `kernel_mul_mm` non-F16 store uses all 128 threads writing coalesced
+  float4 chunks through the shared staging tile instead of the former
+  single-simdgroup 32-thread serial copy (bias epilogue preserved).
+- F32 fused norm recomputes `(x - mean)` in passes 2/3 instead of the
+  thread-memory round trip; the F16 volatile round-to-half helpers stay.
+
+Follow-up A/B (prior 0070 build vs this patch, 2 alternating rounds after
+warm-up, median, same inputs):
+
+| profile | infer ms | encode ms | refine ms | decode ms |
+|---|---|---|---|---|
+| F32 prior 0070 | 986.8 | 115.7 | 819.4 | 51.6 |
+| F32 follow-up | 978.2 (-0.9%) | 114.7 | 814.1 (-0.65%) | 49.3 (-4.6%) |
+| fast prior 0070 | 902.1 | 116.1 | 737.5 | 48.5 |
+| fast follow-up | 905.8 (noise) | 120.5 | 738.7 (noise) | 46.4 (-4.2%) |
+
+F32 PLY sha256 and all accuracy metrics are unchanged
+(`39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85`,
+depth abs_rel 0.008594558901857126, pose ATE 0.001206244351881998,
+f-score 0.9632299026655763); fast PLY sha256
+`56611efcb41210c397007ade3701f96a5f7e64668942459aab30ca5899bc8739` is
+unchanged (depth abs_rel 0.008691103087495608, ATE 0.0011236645408398724,
+f-score 0.963247843340188). Rejected after measurement and reverted:
+removing the F16 norm volatile helpers (fast hash 56611efc -> 68067f29,
+refine change within noise); FA BQ64 for T=677/689 (F32 encode FA
+16.59 -> 19.73 ms); F32 implicit conv (slower than im2col + GEMM). The
+prior manifest note quoted stale baseline numbers; the table above
+matches the recorded baseline->first-patch table earlier in this section.
 
 ---
 

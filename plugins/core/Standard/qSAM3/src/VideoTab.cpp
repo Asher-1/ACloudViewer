@@ -125,18 +125,9 @@ VideoTab::VideoTab(QWidget* parent) : QWidget(parent) {
             &VideoTab::appendLog);
     connect(m_modelDownloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0 && m_progress) {
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
-                if (m_downloadLabel) {
-                    m_downloadLabel->setText(
-                            tr("Downloading %1 — %2")
-                                    .arg(m_downloadTargetFilename)
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total,
+                                                 m_downloadTargetFilename);
             });
     connect(m_modelDownloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {

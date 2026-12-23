@@ -1,3 +1,10 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
 // VGGT-Omega compute graph for ggml (multi_view_recon).
 //
 // Layout contract (official vggt-omega architecture, patch 16):
@@ -25,9 +32,22 @@
 
 namespace multi_view_recon {
 
+class IGraphBuilder;
+
 // Explicit runtime switches. Everything that used to travel through
 // environment variables (MULTI_VIEW_RECON_DUMP_STAGE / MAPGGML_DOT) goes
 // through this struct, so behavior is reproducible from the call site alone.
+// LoopMap per-refinement-pass progress callback (matches the public C ABI
+// aicore_multi_view_recon_loop_progress_fn). Registered on the runtime after
+// construction so changing it never rebuilds graphs.
+using LoopProgressCallback = void (*)(void* user_data,
+                                      int32_t step,
+                                      int32_t max_steps,
+                                      double signal_rmse,
+                                      int32_t is_endpoint,
+                                      double pass_ms,
+                                      double elapsed_ms);
+
 struct RuntimeOptions {
     // Stage-dump directory (only effective in builds compiled with
     // MULTI_VIEW_RECON_ENABLE_DUMP=ON): after each run() the selected
@@ -68,6 +88,57 @@ struct RuntimeOptions {
     // all frames (official query_frame; the head's reference frame). The
     // head runs in rotated order (s+q)%S and outputs are restored.
     int query_frame = 0;
+    // MoGe-2/MoGe-3 head-output resize target (upstream vggt-cli --out-size
+    // H W): the raw heads are bilinearly resampled to out_width x
+    // out_height and the focal/shift solve and outputs live at that grid
+    // (the official model resizes to the ORIGINAL image size). 0 keeps the
+    // patch-aligned preprocessing grid. Ignored by the other builders.
+    int out_height = 0;
+    int out_width = 0;
+    // LoopMap refinement loop (upstream loopmap.models.adaptive_stopping):
+    // stop once the latent-token RMSE stays below cutoff for patience
+    // consecutive transitions, at most max_steps passes; decode_steps are
+    // extra passes decoded besides K_stop. Ignored by the other builders.
+    int max_steps = 32;
+    float cutoff = 0.2f;
+    int patience = 1;
+    std::vector<int> decode_steps;
+    // LoopMap unified schedule (upstream loopmap 08f4522, resolved by the
+    // shared schedule resolver): memory-efficient chunked inventory, W8A16
+    // trunk weight quantization, hybrid dense/sparse global attention, and
+    // automatic retained outputs. Ignored by the other builders.
+    bool memory_efficient = false;
+    std::string memory_preset = "off";
+    int chunk_tokens = 65536;  // <= 0 expands to max(8192, N) at init
+    int host_offload_above_patches = -1;
+    int retained_outputs = -1;  // -1 auto, 0 dense, 1 camera, 2 none
+    bool quantize_weights = false;
+    bool accelerated = false;
+    std::string accelerate_preset = "off";
+    float sparse_budget = 0.01f;
+    int dense_token_threshold = 53248;
+    int min_sampled_keys = 2560;
+    bool warm_start_kmeans = true;
+    int accelerate_seed = 31;
+    int sequence_parallel = 1;
+    // Per-rank devices for sequence_parallel > 1 (rank 0 is the root backend).
+    // Repeated entries are allowed: an explicit indexed device or cpu reuses
+    // one device for protocol validation. Empty derives family:r devices from
+    // the root backend.
+    std::vector<std::string> sequence_devices;
+    // CPU thread count for peer ranks; <= 0 uses the root backend's threads.
+    int sequence_threads = 0;
+};
+
+// One decoded LoopMap refinement pass (step is 1-based). pixel intrinsics are
+// (fx, fy, cx, cy) in pixels of the dense output grid.
+struct LoopMapPassOutput {
+    int step = 0;
+    std::vector<float> pose_enc;         // {S, 9}
+    std::vector<float> camera_to_world;  // {S, 16} row-major, rel. to view 0
+    std::vector<float> intrinsics_px;    // {S, 4} fx, fy, cx, cy
+    std::vector<float> depth;            // {S, H, W} z-depth
+    std::vector<float> points;           // {S, H, W, 3} view-0 world points
 };
 
 struct VGGTOutputs {
@@ -93,8 +164,17 @@ struct VGGTOutputs {
     std::vector<float> conf;          // {S, H, W}
     // MapAnything outputs (empty for the other builders). mask is the
     // sigmoid probability; metric_scale = exp(scale-token head).
+    // MoGe-2/MoGe-3: mask is the binary validity map (0/1) and
+    // metric_scale = exp(scale head).
     std::vector<float> mask;  // {S, H, W}
     float metric_scale = 0.0f;
+    // MoGe-2/MoGe-3 monocular family (empty for every other builder).
+    // intrinsics are the NORMALIZED 3x3 row-major matrix (fx, fy relative to
+    // the image width / height, cx = cy = 0.5); normal is the L2-normalized
+    // normal map and stays empty when the GGUF carries no normal head
+    // (moge2).
+    std::vector<float> intrinsics;  // {S, 3, 3}
+    std::vector<float> normal;      // {S, H, W, 3}
     // vggt-omega text alignment (enable_alignment=True checkpoints): the
     // L2-normalized language-aligned embedding {2048} read out of the
     // final cached layer (empty when the GGUF carries no text head)
@@ -136,10 +216,55 @@ struct VGGTOutputs {
     // input whenever H/W are not multiples of the patch size.
     int out_h = 0;
     int out_w = 0;
+    // LoopMap refinement loop metadata (empty / zero for the other
+    // builders): the adaptive endpoint K_stop, whether the rule fired, the
+    // passes actually executed and every evaluated transition signal.
+    // loop_passes holds every decoded pass (ascending step) and the primary
+    // pass is also mirrored into the standard fields above.
+    std::vector<LoopMapPassOutput> loop_passes;
+    int loop_stop_step = 0;
+    bool loop_stopped = false;
+    int loop_executed_steps = 0;
+    std::vector<float> loop_signals;
+    // Wall-clock ms of every executed refinement pass (execution order),
+    // aligned with loop_timing_steps; plus the effective stopping rule.
+    std::vector<int> loop_timing_steps;
+    std::vector<double> loop_pass_ms;
+    int loop_max_steps = 0;
+    float loop_cutoff = 0.0f;
+    int loop_patience = 0;
+    // LoopMap resident weight accounting right after graph construction:
+    // total staged backend buffer, W8A16 trunk bytes resident as INT8, and the
+    // F16-equivalent size of those weights. Device free/total memory is
+    // sampled at the same point (0 when the backend does not report it).
+    size_t loop_weights_buffer_bytes = 0;
+    size_t loop_w8a16_resident_bytes = 0;
+    size_t loop_w8a16_f16_bytes = 0;
+    size_t loop_device_free_bytes = 0;
+    size_t loop_device_total_bytes = 0;
+    // Exact per-view pinhole intrinsics in pixels (fx, fy, cx, cy) when the
+    // builder publishes them directly (LoopMap); empty otherwise.
+    std::vector<float> pixel_intrinsics;  // {S, 4}
     // wall-clock timings (ms) filled by run(): "build_graphs",
     // "stage1_backbone", "stage2_aggregator", "stage3_heads",
     // "inference_total" (used by the CLI --timing JSON)
     std::map<std::string, double> timing_ms;
+};
+
+// Persistent LoopMap refinement-loop state (opaque to the C ABI).
+struct LoopMapState;
+
+// Runtime-measured memory facts of one built VGGTRuntime geometry: the
+// backend buffers actually allocated (not a static model estimate) and the
+// device's current free/total memory when the backend reports it.
+struct MemoryInfo {
+    int n_views = 0;
+    uint64_t weights_bytes = 0;        // staged weight buffer(s)
+    uint64_t graph_bytes = 0;          // gallocr compute buffer for n_views
+    uint64_t tracker_bytes = 0;        // pi4 tracking stage buffer (optional)
+    uint64_t scratch_bound_bytes = 0;  // per-op backend scratch upper bound
+    uint64_t device_free_bytes = 0;    // 0 when the backend reports no memory
+    uint64_t device_total_bytes = 0;   // 0 when the backend reports no memory
 };
 
 class VGGTRuntime {
@@ -157,9 +282,25 @@ public:
     // Returns false and logs on failure.
     bool run(const float* images_f32, VGGTOutputs& out);
 
+    // LoopMap only: run with loop-state capture/continuation. Passing a
+    // state with steps_done > 0 resumes that loop (images_f32 must be NULL);
+    // a fresh call fills the state when non-null. Returns false for other
+    // architectures or on failure.
+    bool supports_loop() const;
+    bool run_loop(const float* images_f32,
+                  LoopMapState* state,
+                  VGGTOutputs& out);
+    void set_loop_max_steps(int max_steps);
+    void set_loop_decode_steps(const std::vector<int>& decode_steps);
+    void set_loop_progress_callback(LoopProgressCallback callback,
+                                    void* user_data);
+
     // False when construction failed (unknown architecture / init error);
     // run() would return false as well.
     bool valid() const { return impl_ != nullptr; }
+    // Memory facts of the built runtime (zeroed when invalid). Queries the
+    // live backend buffers and current device memory.
+    MemoryInfo memory_info() const;
     // When !valid(): true if the device could not hold this geometry (the
     // caller may retry with fewer views), and the reason ("" if unknown).
     bool out_of_memory() const { return out_of_memory_; }
@@ -173,7 +314,8 @@ public:
     // "vggt_omega"); VGGTImpl is the original-VGGT builder ("vggt");
     // Pi3Impl is the Pi3 builder ("pi3"), Pi3XImpl Pi3-X ("pi3x"),
     // MultiViewReconImpl MapAnything ("mapanything"), Dust3rImpl DUSt3R
-    // ("dust3r"), Pi4Impl Pi4 ("pi4"). All implement IGraphBuilder
+    // ("dust3r"), Pi4Impl Pi4 ("pi4"), MoGe2Impl MoGe-2 ("moge2") and
+    // MoGe3Impl MoGe-3 ("moge3"). All implement IGraphBuilder
     // (see graph_builder.hpp).
     struct Impl;
     struct VGGTImpl;
@@ -182,9 +324,11 @@ public:
     struct MultiViewReconImpl;
     struct Dust3rImpl;
     struct Pi4Impl;
+    struct MoGe2Impl;
+    struct MoGe3Impl;
 
 private:
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<IGraphBuilder> impl_;
     int s_ = 0, h_ = 0, w_ = 0;
     bool out_of_memory_ = false;
     std::string error_;

@@ -1,0 +1,455 @@
+From: ACloudViewer <dev@cloudviewer.org>
+Subject: [PATCH] acv: metal - vggt_omega / vggt optimization pass
+
+Metal optimization pass for the qMultiViewRecon vggt_omega / vggt builders
+(ordered after the consolidated 0059 pi4 chain).
+
+Included changes:
+- conv.metal: kernel_acv_conv_transpose_2d_ks4_f32 for the F32 k == s == 4
+  DPT pixel-shuffle conv_transpose_2d. A 64-thread threadgroup stages the
+  32-channel weight tile for 4 IC values in threadgroup memory with
+  coalesced float4 loads and each lane accumulates two adjacent input pixels
+  (2 x 4x4 outputs), reusing every weight 4x. The per-output ascending in_c
+  accumulation order and product expression match the generic ks4 kernel, so
+  the result is bit-identical (verified on the vggt_omega 16-frame hash).
+- misc.metal / ggml-metal-impl.h / device.*: fused F32 VGGT rotary custom op
+  acv_vggt_rope: mode 0 rotates the two halves of each dh=64 row (vggt_omega
+  rope_apply), mode 1 rotates the four 16-wide segments (original VGGT
+  rope_apply_vggt). Volatile F32 products preserve the per-op rounding of
+  the decomposed mul/mul/sub/add chain -> bit-identical output.
+- ggml-metal device/ops: pipeline getters, supports_op validation and
+  single-node encoders for both custom kernels.
+
+Companion AICore graph changes (outside this ggml patch): strided q/k/v into
+fa_steel, fused rope call sites, Metal F16 attention K/V cast before permute
+and the CPU image-preprocessing rewrite. M2 Max, vggt-omega-1b-512-q8_0,
+courtyard 38 views balanced 512 -> 624x416:
+  before: prep 11263 ms, infer 27713 ms, wall 39507 ms, hash a04d973f155d1262
+  after : prep 568-664 ms, infer 21321-21689 ms, wall 22257-22465 ms,
+          hash 9abb840fdb298bc1 (16f 5d839ea724188a38 -> be979ba5728e65b3).
+The hash offset is recorded for the Metal F16 attention K/V change (the
+bit-identical ggml changes alone keep the 16-frame hash unchanged).
+
+diff --git a/src/ggml-metal/ggml-metal-device.cpp b/src/ggml-metal/ggml-metal-device.cpp
+index 67574e576..4d698f961 100644
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -799,6 +799,17 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pi4_rope(ggml_me
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_vggt_rope(ggml_metal_library_t lib) {
++    const char * base = "kernel_vggt_rope_f32";
++
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, base);
++    if (!res.pipeline) {
++        res = ggml_metal_library_compile_pipeline(lib, base, base, nullptr);
++    }
++
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pad_replicate_2d(
+         ggml_metal_library_t lib, const ggml_tensor * op) {
+     GGML_ASSERT(op->src[0]->type == GGML_TYPE_F16 ||
+@@ -2896,8 +2907,16 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_transpose_2
+     const int64_t kw = op->src[0]->ne[0];
+     const int64_t kh = op->src[0]->ne[1];
+     if (s0 == kw && s0 == kh && (s0 == 1 || s0 == 2 || s0 == 4)) {
+-        snprintf(base, 256, "kernel_conv_transpose_2d_ks%d_%s_%s", s0,
+-                 ggml_type_name(op->src[0]->type), ggml_type_name(op->src[1]->type));
++        if (s0 == 4 && kw == 4 && kh == 4 &&
++            op->src[0]->type == GGML_TYPE_F32 &&
++            op->src[1]->type == GGML_TYPE_F32 &&
++            op->ne[0] == op->src[1]->ne[0] * 4 &&
++            op->ne[1] == op->src[1]->ne[1] * 4) {
++            snprintf(base, 256, "kernel_acv_conv_transpose_2d_ks4_f32");
++        } else {
++            snprintf(base, 256, "kernel_conv_transpose_2d_ks%d_%s_%s", s0,
++                     ggml_type_name(op->src[0]->type), ggml_type_name(op->src[1]->type));
++        }
+     } else if (s0 == 1 || s0 == 2) {
+         snprintf(base, 256, "kernel_conv_transpose_2d_s%d_%s_%s", s0,
+                  ggml_type_name(op->src[0]->type), ggml_type_name(op->src[1]->type));
+diff --git a/src/ggml-metal/ggml-metal-device.h b/src/ggml-metal/ggml-metal-device.h
+index 984abf4ee..13d3eadea 100644
+--- a/src/ggml-metal/ggml-metal-device.h
++++ b/src/ggml-metal/ggml-metal-device.h
+@@ -145,6 +145,7 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_refiner_g
+ // ACV: fused pi4 tracker warp path linear
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_warp_linear (ggml_metal_library_t lib);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pi4_rope          (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_vggt_rope         (ggml_metal_library_t lib);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pad_replicate_2d   (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_maxpool2_token    (ggml_metal_library_t lib);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_add_f16      (ggml_metal_library_t lib);
+diff --git a/src/ggml-metal/ggml-metal-device.m b/src/ggml-metal/ggml-metal-device.m
+index 47e955502..b2debf8ec 100644
+--- a/src/ggml-metal/ggml-metal-device.m
++++ b/src/ggml-metal/ggml-metal-device.m
+@@ -1998,6 +1998,42 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+                 }
+                 return true;
+             }
++            // ACV: fused F32 VGGT rotary embedding (mode 0 omega, mode 1
++            // original VGGT segments; dh == 64, contiguous F32 operands).
++            if (op->name[0] != '\0' &&
++                strncmp(op->name, "acv_vggt_rope", 13) == 0) {
++                if (op->src[0] == NULL || op->src[1] == NULL ||
++                    op->src[2] == NULL) {
++                    return false;
++                }
++                if (op->type != GGML_TYPE_F32 ||
++                    op->src[0]->type != GGML_TYPE_F32 ||
++                    op->src[1]->type != GGML_TYPE_F32 ||
++                    op->src[2]->type != GGML_TYPE_F32) {
++                    return false;
++                }
++                if (!ggml_is_contiguous(op->src[0]) ||
++                    !ggml_is_contiguous(op->src[1]) ||
++                    !ggml_is_contiguous(op->src[2]) ||
++                    !ggml_is_contiguous(op)) {
++                    return false;
++                }
++                const int64_t ne0 = op->src[0]->ne[0];
++                const int64_t ne1 = op->src[0]->ne[1];
++                const int64_t ne2 = op->src[0]->ne[2];
++                const int64_t ne3 = op->src[0]->ne[3];
++                if (ne0 != 64 || op->ne[0] != ne0 || op->ne[1] != ne1 ||
++                    op->ne[2] != ne2 || op->ne[3] != ne3) {
++                    return false;
++                }
++                const int64_t total = ne0 * ne1 * ne2 * ne3;
++                if (ggml_nelements(op->src[1]) != total ||
++                    ggml_nelements(op->src[2]) != total) {
++                    return false;
++                }
++                const int32_t * cp = (const int32_t *) op->op_params;
++                return cp[0] == 0 || cp[0] == 1;
++            }
+             // ACV: replicate-pad 2D custom op.
+             if (op->name[0] != '\0' &&
+                 strncmp(op->name, "acv_pad_replicate_2d", 20) == 0) {
+diff --git a/src/ggml-metal/ggml-metal-impl.h b/src/ggml-metal/ggml-metal-impl.h
+index da23ae2c4..cb5835daa 100644
+--- a/src/ggml-metal/ggml-metal-impl.h
++++ b/src/ggml-metal/ggml-metal-impl.h
+@@ -1011,6 +1011,15 @@ typedef struct {
+     int32_t cos_width;
+ } ggml_metal_kargs_pi4_rope;
+ 
++// ACV: fused F32 VGGT rotary embedding (mode 0: omega pair halves, mode 1:
++// original VGGT four 16-wide segments).
++typedef struct {
++    int32_t n_pairs;
++    int32_t pairs_per_row;
++    int32_t width;
++    int32_t mode;
++} ggml_metal_kargs_vggt_rope;
++
+ // ACV: replicate-pad 2D custom op used by the pi4 conv3x3 paths.
+ typedef struct {
+     int32_t w;
+diff --git a/src/ggml-metal/ggml-metal-ops.cpp b/src/ggml-metal/ggml-metal-ops.cpp
+index 94788e004..39524813b 100644
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -24,6 +24,7 @@ static bool ggml_metal_op_is_rmbg_swin_qkv_layout(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_refiner_gather_mm(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_warp_linear(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_pi4_rope(const ggml_tensor * dst);
++static bool ggml_metal_op_is_vggt_rope(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_pad_replicate_2d(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_linear_f16(const ggml_tensor * dst);
+ static bool ggml_metal_op_is_maxpool2_token(const ggml_tensor * dst);
+@@ -384,6 +385,8 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+                     n_fuse = ggml_metal_op_warp_linear(ctx, idx);
+                 } else if (ggml_metal_op_is_pi4_rope(node)) {
+                     n_fuse = ggml_metal_op_pi4_rope(ctx, idx);
++                } else if (ggml_metal_op_is_vggt_rope(node)) {
++                    n_fuse = ggml_metal_op_vggt_rope(ctx, idx);
+                 } else if (ggml_metal_op_is_pad_replicate_2d(node)) {
+                     n_fuse = ggml_metal_op_pad_replicate_2d(ctx, idx);
+                 } else if (ggml_metal_op_is_linear_f16(node)) {
+@@ -2249,6 +2252,52 @@ int ggml_metal_op_pi4_rope(ggml_metal_op_t ctx, int idx) {
+     return 1;
+ }
+ 
++static bool ggml_metal_op_is_vggt_rope(const ggml_tensor * dst) {
++    return dst != nullptr && dst->op == GGML_OP_CUSTOM &&
++           dst->name[0] != '\0' &&
++           std::strncmp(dst->name, "acv_vggt_rope", 13) == 0;
++}
++
++int ggml_metal_op_vggt_rope(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    ggml_metal_library_t lib = ctx->lib;
++    ggml_metal_encoder_t enc = ctx->enc;
++
++    ggml_tensor * x = op->src[0];
++    ggml_tensor * c = op->src[1];
++    ggml_tensor * s = op->src[2];
++    GGML_ASSERT(x != nullptr && c != nullptr && s != nullptr);
++    GGML_ASSERT(x->type == GGML_TYPE_F32 && c->type == GGML_TYPE_F32 &&
++                s->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32);
++
++    const int32_t mode = ((const int32_t *) op->op_params)[0];
++    const int32_t width = (int32_t) x->ne[0];
++    const int32_t rows = (int32_t) (x->ne[1] * x->ne[2] * x->ne[3]);
++    const int32_t pairs_per_row = width / 2;
++    const int32_t n_pairs = rows * pairs_per_row;
++
++    ggml_metal_kargs_vggt_rope args = {
++        /*.n_pairs       =*/ n_pairs,
++        /*.pairs_per_row =*/ pairs_per_row,
++        /*.width         =*/ width,
++        /*.mode          =*/ mode,
++    };
++
++    auto pipeline = ggml_metal_library_get_pipeline_vggt_rope(lib);
++
++    ggml_metal_encoder_set_pipeline(enc, pipeline);
++    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(x),  1);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(c),  2);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(s),  3);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op), 4);
++
++    ggml_metal_encoder_dispatch_threadgroups(
++            enc, (n_pairs + 255) / 256, 1, 1, 256, 1, 1);
++
++    return 1;
++}
++
+ static bool ggml_metal_op_is_pad_replicate_2d(const ggml_tensor * dst) {
+     return dst != nullptr && dst->op == GGML_OP_CUSTOM &&
+            dst->name[0] != '\0' &&
+@@ -6534,8 +6583,24 @@ int ggml_metal_op_conv_transpose_2d(ggml_metal_op_t ctx, int idx) {
+     // threadgroup + tree-reduction dispatch launched OW*OH*OC threadgroups
+     // (millions on the LingBot depth head) and ran ~200x below the F32
+     // hardware rate.
++    // ACV: the f32/f32 k == s == 4 variant uses the threadgroup-staged
++    // 64-thread kernel (2 warps x 2 input pixels, 4x weight reuse), whose
++    // grid is one threadgroup per 4 input pixels x IW rows.
++    const bool acv_ks4_f32_fast =
++            s0 == 4 && KH == 4 && KW == 4 &&
++            op->src[0]->type == GGML_TYPE_F32 &&
++            op->src[1]->type == GGML_TYPE_F32 &&
++            op->type == GGML_TYPE_F32 &&
++            OW == IW * 4 && OH == IH * 4 &&
++            ggml_is_contiguous(op->src[0]) &&
++            ggml_is_contiguous(op->src[1]);
+     const int32_t oc_blocks = (OC + 31) / 32;
+-    ggml_metal_encoder_dispatch_threadgroups(enc, (OW + 3) / 4, (OH + 3) / 4, oc_blocks * N, 32, 1, 1);
++    if (acv_ks4_f32_fast) {
++        ggml_metal_encoder_dispatch_threadgroups(
++                enc, (IW + 3) / 4, IH, oc_blocks * N, 64, 1, 1);
++    } else {
++        ggml_metal_encoder_dispatch_threadgroups(enc, (OW + 3) / 4, (OH + 3) / 4, oc_blocks * N, 32, 1, 1);
++    }
+ 
+     return 1;
+ }
+diff --git a/src/ggml-metal/ggml-metal-ops.h b/src/ggml-metal/ggml-metal-ops.h
+index 07139f062..be3982fa4 100644
+--- a/src/ggml-metal/ggml-metal-ops.h
++++ b/src/ggml-metal/ggml-metal-ops.h
+@@ -67,6 +67,7 @@ int ggml_metal_op_refiner_gather_mm (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_warp_linear      (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_conv2d_f32_relu_f16(ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_pi4_rope          (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_vggt_rope         (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_pad_replicate_2d  (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_linear_f16        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_maxpool2_token    (ggml_metal_op_t ctx, int idx);
+diff --git a/src/ggml-metal/kernels/conv.metal b/src/ggml-metal/kernels/conv.metal
+index f738f84c4..3dd4f163b 100644
+--- a/src/ggml-metal/kernels/conv.metal
++++ b/src/ggml-metal/kernels/conv.metal
+@@ -717,6 +717,119 @@ kernel void kernel_conv_transpose_2d_ks4<half>(
+     uint3   tgpig[[threadgroup_position_in_grid]],
+     uint3   tpitg[[thread_position_in_threadgroup]]);
+ 
++// ACV: F32 k == s == 4 conv_transpose_2d (DPT resize layer 4x4 pixel
++// shuffle).  The generic ks4 tile reloads the weight tile once per output
++// tile from a [tap][oc][ic]-strided layout, so every SIMD lane touches a
++// different cache line and the same 16-tap weight block is re-read for every
++// spatial tile.  Here a 64-thread threadgroup stages the 32-channel weight
++// tile for 4 IC values into threadgroup memory with coalesced float4 loads
++// and each lane accumulates TWO adjacent input pixels (2 x 4x4 outputs) in
++// registers, reusing each weight 4 times.  The in_c accumulation order per
++// output element is unchanged (ascending in_c, same product expression), so
++// the output is bit-identical to the generic ks4 kernel.
++kernel void kernel_acv_conv_transpose_2d_ks4_f32(
++        constant ggml_metal_kargs_conv_transpose_2d & args,
++        device const float * src0,
++        device const float * src1,
++        device        char * dst,
++        uint3   tgpig[[threadgroup_position_in_grid]],
++        uint3   tpitg[[thread_position_in_threadgroup]]) {
++    const int tid = (int) tpitg[0];
++    const int oc_lane = tid & 31;
++    const int pair = tid >> 5;
++    const int oc_blocks = (args.OC + 31) / 32;
++    const int batch = (int) tgpig[2] / oc_blocks;
++    const int oc_base = ((int) tgpig[2] % oc_blocks) * 32;
++    const int out_c = oc_base + oc_lane;
++    const int iy = (int) tgpig[1];
++    const int ix0 = (int) tgpig[0] * 4 + pair * 2;
++    const int ix1 = ix0 + 1;
++    const bool valid_c = out_c < args.OC;
++    const bool valid_0 = ix0 < args.IW;
++    const bool valid_1 = ix1 < args.IW;
++
++    float acc[32];
++    #pragma unroll
++    for (int i = 0; i < 32; ++i) acc[i] = 0.0f;
++
++    const int64_t in_plane = (int64_t) args.IW * args.IH;
++    device const float * src1_batch = src1 + in_plane * args.IC * batch;
++    const int64_t w_ic_stride = (int64_t) 16 * args.OC;
++
++    threadgroup float4 wsm4[512];
++    threadgroup float * wsm = (threadgroup float *) wsm4;
++
++    for (int ic0 = 0; ic0 < args.IC; ic0 += 4) {
++        const int nci = min(4, args.IC - ic0);
++        // 32 oc * 16 taps = 512 floats = 128 float4 per ic; 64 threads
++        // load all 4 ic chunks in 8 coalesced float4 rounds.
++        #pragma unroll
++        for (int l = 0; l < 8; ++l) {
++            const int f4 = l * 64 + tid;
++            const int ci = f4 >> 7;
++            const int f4i = f4 & 127;
++            if (ci < nci) {
++                const int oc = oc_base + (f4i >> 2);
++                float4 v = float4(0.0f, 0.0f, 0.0f, 0.0f);
++                if (oc < args.OC) {
++                    device const float * wbase =
++                            src0 + (int64_t)(ic0 + ci) * w_ic_stride +
++                            (int64_t) oc * 16;
++                    v = ((device const float4 *) wbase)[f4i & 3];
++                }
++                wsm4[f4] = v;
++            }
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++        if (valid_c && valid_0) {
++            const int row_off = iy * args.IW;
++            for (int ci = 0; ci < nci; ++ci) {
++                device const float * in_c =
++                        src1_batch + (int64_t)(ic0 + ci) * in_plane;
++                const float x0 = in_c[row_off + ix0];
++                const float x1 = valid_1 ? in_c[row_off + ix1] : 0.0f;
++                threadgroup const float * wr =
++                        wsm + ci * 512 + oc_lane * 16;
++                #pragma unroll
++                for (int t = 0; t < 16; ++t) {
++                    const float w = wr[t];
++                    acc[t]      += w * x0;
++                    acc[16 + t] += w * x1;
++                }
++            }
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++    }
++
++    if (!valid_c || !valid_0) {
++        return;
++    }
++    device char * dst_batch = dst + batch * args.nb3 + out_c * args.nb2;
++    const int oy0 = iy * 4;
++    #pragma unroll
++    for (int ly = 0; ly < 4; ++ly) {
++        const int out_y = oy0 + ly;
++        if (out_y >= args.OH) continue;
++        #pragma unroll
++        for (int lx = 0; lx < 4; ++lx) {
++            const int out_x0 = ix0 * 4 + lx;
++            if (out_x0 < args.OW) {
++                device float * p0 = (device float *)
++                        (dst_batch + out_y * args.nb1 + out_x0 * args.nb0);
++                p0[0] = acc[ly * 4 + lx];
++            }
++            if (valid_1) {
++                const int out_x1 = ix1 * 4 + lx;
++                if (out_x1 < args.OW) {
++                    device float * p1 = (device float *)
++                            (dst_batch + out_y * args.nb1 + out_x1 * args.nb0);
++                    p1[0] = acc[16 + ly * 4 + lx];
++                }
++            }
++        }
++    }
++}
++
+ // grid: x = C tile, y = OH, z = OW * N (for channel-contiguous layouts)
+ template <typename TK>
+ kernel void kernel_conv_2d_dw_tiled(
+diff --git a/src/ggml-metal/kernels/misc.metal b/src/ggml-metal/kernels/misc.metal
+index ccf91adf1..328937172 100644
+--- a/src/ggml-metal/kernels/misc.metal
++++ b/src/ggml-metal/kernels/misc.metal
+@@ -1009,6 +1009,62 @@ kernel void kernel_pi4_rope_f16(
+     }
+ }
+ 
++// ACV: fused F32 VGGT rotary embedding.  mode 0 rotates the two halves of
++// each 64-wide row (pairs (i, i+32), cos/sin read from the row's first half
++// exactly like the decomposed ggml mul/mul/sub/add + concat chain); mode 1
++// rotates the four 16-wide segments of the original VGGT layout
++// (pairs (i, i+16) within each 32-wide axis half, cos/sin taken at the
++// matching segment).  Volatile products keep every multiply rounded to F32
++// before the add/sub, so the result is bit-identical to the separate ops.
++kernel void kernel_vggt_rope_f32(
++        constant ggml_metal_kargs_vggt_rope & args,
++        device const char * x,
++        device const char * cosb,
++        device const char * sinb,
++        device       char * dst,
++        uint gid [[thread_position_in_grid]]) {
++    if ((int32_t) gid >= args.n_pairs) {
++        return;
++    }
++    const int32_t row = (int32_t) gid / args.pairs_per_row;
++    const int32_t p   = (int32_t) gid - row * args.pairs_per_row;
++    device const float * xp = (device const float *) (x + (int64_t) row * args.width * 4);
++    device const float * cp = (device const float *) (cosb + (int64_t) row * args.width * 4);
++    device const float * sp = (device const float *) (sinb + (int64_t) row * args.width * 4);
++    device       float * dp = (device       float *) (dst + (int64_t) row * args.width * 4);
++
++    if (args.mode == 0) {
++        const int32_t h = args.width / 2;
++        const int32_t i = p;
++        const float x0 = xp[i];
++        const float x1 = xp[i + h];
++        const float c  = cp[i];
++        const float s  = sp[i];
++        volatile float m1 = x0 * c;
++        volatile float m2 = x1 * s;
++        dp[i] = (float) m1 - (float) m2;
++        volatile float m3 = x1 * c;
++        volatile float m4 = x0 * s;
++        dp[i + h] = (float) m3 + (float) m4;
++    } else {
++        const int32_t seg  = p >> 4;
++        const int32_t i    = p & 15;
++        const int32_t base = seg * 32;
++        const float x0 = xp[base + i];
++        const float x1 = xp[base + i + 16];
++        const float c1 = cp[base + i];
++        const float s1 = sp[base + i];
++        const float c2 = cp[base + i + 16];
++        const float s2 = sp[base + i + 16];
++        volatile float m1 = x0 * c1;
++        volatile float m2 = x1 * s1;
++        dp[base + i] = (float) m1 - (float) m2;
++        volatile float m3 = x1 * c2;
++        volatile float m4 = x0 * s2;
++        dp[base + i + 16] = (float) m3 + (float) m4;
++    }
++}
++
+ // ACV: replicate-pad 2D in one kernel (replaces the left/right/top/bottom
+ // concat+cont chains of pad_replicate). One thread per output element.
+ template <typename T>

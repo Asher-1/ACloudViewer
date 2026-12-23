@@ -58,6 +58,36 @@ class NewerSourceTest(unittest.TestCase):
             os.utime(bench, (3000, 3000))
             self.assertIsNone(PARITY.newer_source(Path(tmp), cli))
 
+    def test_patch_readme_is_not_a_compiled_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp, cli = self.make_tree(Path(tmp))
+            readme = cpp / "third_party" / "ggml-patches" / "README.md"
+            readme.write_text("later docs")
+            os.utime(readme, (3000, 3000))
+            self.assertIsNone(PARITY.newer_source(Path(tmp), cli))
+
+    def test_root_layout_checkout_resolves_the_promoted_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("src/vggt_graph.cpp", "CMakeLists.txt",
+                        "third_party/ggml/CMakeLists.txt",
+                        "third_party/ggml/src/ggml-cuda/conv2d-transpose.cu",
+                        "third_party/ggml-patches/0001-k.patch"):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(rel)
+                os.utime(path, (1000, 1000))
+            cli = root / "build-cuda" / "bin" / "vggt-cli"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("elf")
+            os.utime(cli, (2000, 2000))
+            self.assertEqual(PARITY.upstream_source_root(root), root)
+            self.assertEqual(PARITY.upstream_cli(root, "cuda"), cli)
+            self.assertIsNone(PARITY.newer_source(root, cli))
+            source = root / "src" / "vggt_graph.cpp"
+            os.utime(source, (3000, 3000))
+            self.assertEqual(PARITY.newer_source(root, cli), source)
+
 
 class ReferenceEnvTest(unittest.TestCase):
     def test_every_foreign_ggml_provider_is_dropped(self):
@@ -93,30 +123,133 @@ class ReferenceEnvTest(unittest.TestCase):
                              [str(toolkit), str(own)])
 
 
-class VendoredTwinTest(unittest.TestCase):
-    PATCH = (b"diff --git a/src/x.cu b/src/x.cu\n"
-             b"--- a/src/x.cu\n+++ b/src/x.cu\n@@ -1 +1,2 @@\n a\n+b\n"
-             b"diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh "
-             b"b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
-             b"new file mode 100644\n--- /dev/null\n"
-             b"+++ b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
-             b"@@ -0,0 +1,2 @@\n+#pragma once\n+int k;\n"
-             b"\\ No newline at end of file\n")
+class CandidateEnvTest(unittest.TestCase):
+    def test_gpu_probes_mirror_upstream_defaults(self):
+        keys = ("GGML_CUDA_DISABLE_TF32", "GGML_VK_DISABLE_COOPMAT2")
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            for key in keys:
+                os.environ.pop(key, None)
+            cuda = PARITY.candidate_env("cuda")
+            self.assertEqual(cuda.get("GGML_CUDA_DISABLE_TF32"), "1")
+            self.assertNotIn("GGML_VK_DISABLE_COOPMAT2", cuda)
+            vulkan = PARITY.candidate_env("vulkan")
+            self.assertEqual(vulkan.get("GGML_VK_DISABLE_COOPMAT2"), "1")
+            self.assertNotIn("GGML_CUDA_DISABLE_TF32", vulkan)
+            self.assertNotIn("GGML_VK_DISABLE_COOPMAT2",
+                             PARITY.candidate_env("cpu"))
+            os.environ["GGML_VK_DISABLE_COOPMAT2"] = "0"
+            os.environ["GGML_CUDA_DISABLE_TF32"] = "0"
+            self.assertEqual(PARITY.candidate_env("vulkan").get(
+                "GGML_VK_DISABLE_COOPMAT2"), "0")
+            self.assertEqual(PARITY.candidate_env("cuda").get(
+                "GGML_CUDA_DISABLE_TF32"), "0")
+        finally:
+            for key in keys:
+                if saved[key] is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = saved[key]
 
-    def test_only_new_twin_files_are_extracted_byte_exact(self):
+    def test_loopmap_profile_adds_the_parity_accuracy_knobs(self):
+        keys = ("GGML_CUDA_DISABLE_TF32", "GGML_CUDA_CUBLAS_COMPUTE_TYPE",
+                "GGML_VK_DISABLE_F16", "GGML_VK_DISABLE_COOPMAT",
+                "GGML_VK_DISABLE_COOPMAT2", "GGML_VK_DISABLE_DOT2",
+                "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT")
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            for key in keys:
+                os.environ.pop(key, None)
+            cuda = PARITY.candidate_env("cuda", loopmap=True)
+            self.assertEqual(cuda.get("GGML_CUDA_DISABLE_TF32"), "1")
+            self.assertEqual(cuda.get("GGML_CUDA_CUBLAS_COMPUTE_TYPE"), "f32")
+            self.assertNotIn("GGML_VK_DISABLE_F16", cuda)
+            vulkan = PARITY.candidate_env("vulkan", loopmap=True)
+            for key in ("GGML_VK_DISABLE_F16", "GGML_VK_DISABLE_COOPMAT",
+                        "GGML_VK_DISABLE_COOPMAT2", "GGML_VK_DISABLE_DOT2",
+                        "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT"):
+                self.assertEqual(vulkan.get(key), "1", key)
+            self.assertNotIn("GGML_CUDA_CUBLAS_COMPUTE_TYPE", vulkan)
+            # Non-loopmap rows must keep the calibrated narrow profile.
+            self.assertNotIn("GGML_CUDA_CUBLAS_COMPUTE_TYPE",
+                             PARITY.candidate_env("cuda"))
+            self.assertNotIn("GGML_VK_DISABLE_F16",
+                             PARITY.candidate_env("vulkan"))
+        finally:
+            for key in keys:
+                if saved[key] is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = saved[key]
+
+
+class LoopMapReferenceTest(unittest.TestCase):
+
+    def test_catalog_name_selects_loopmap_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
-            patch = Path(tmp) / "p.patch"
-            patch.write_bytes(self.PATCH)
-            self.assertEqual(PARITY.vendored_twin(patch),
-                             {"k.cuh": b"#pragma once\nint k;"})
+            root = Path(tmp)
+            cpp, _ = NewerSourceTest().make_tree(root)
+            cli = cpp / "build-cpu" / "bin" / "loopmap-cli"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("elf")
+            self.assertEqual(PARITY.upstream_cli(root, "cpu", loopmap=True),
+                             cli)
+            self.assertTrue(
+                PARITY.is_loopmap_model(
+                    Path("multi_view_recon_models/loopmap-f16.gguf")))
+            self.assertFalse(
+                PARITY.is_loopmap_model(
+                    Path("multi_view_recon_models/moge3-q8_0.gguf")))
 
-    @unittest.skipUnless(PARITY.PARITY_PATCH.is_file(),
-                         "generated MultiViewRecon twin has not been vendored")
-    def test_repository_twin_extracts_the_three_flash_attention_sources(self):
-        twin = PARITY.vendored_twin(PARITY.PARITY_PATCH)
-        self.assertEqual(sorted(twin), ["fattn-common.cuh", "fattn-mma-f16.cuh",
-                                        "fattn-swizzle.cuh"])
-        self.assertTrue(all(data.endswith(b"\n") for data in twin.values()))
+    def test_reference_normalization_maps_pixel_intrinsics_and_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            ref = out / "ref"
+            ref.mkdir()
+            for name in ("up.pose_enc.bin", "up.c2w.bin", "up.depth.bin",
+                         "up.points.bin"):
+                (ref / name).write_bytes(b"\x00\x01\x02\x03")
+            # Two views of a pixel 3x3 matrix: fx at 0, fy at 4, cx at 2,
+            # cy at 5; every other entry is ignored.
+            matrix = []
+            for view in range(2):
+                base = float(view * 100)
+                matrix.extend(
+                    [base + 1, 0, base + 3, 0, base + 2, base + 4, 0, 0, 1])
+            (ref / "up.intrinsics.bin").write_bytes(
+                np.asarray(matrix, dtype="<f4").tobytes())
+            meta = {
+                "stop_step": 4,
+                "stopped": True,
+                "executed_steps": 4,
+                "passes": [4],
+                "signals": [0.6, 0.25, 0.125],
+                "out_h": 368,
+                "out_w": 512,
+            }
+            (ref / "up.meta.json").write_text(__import__("json").dumps(meta))
+            geometry = {
+                "S": 2,
+                "H": 368,
+                "W": 512,
+                "loop_stop_step": 4,
+                "loop_stopped": 1,
+                "loop_executed_steps": 4,
+                "loop_pass_count": 1,
+                "n_signals": 3
+            }
+            norm = PARITY.convert_loopmap_reference(out, geometry)
+            got = np.fromfile(norm / "intrinsics.bin", dtype="<f4")
+            expected = np.asarray([1, 2, 3, 4, 101, 102, 103, 104], dtype="<f4")
+            np.testing.assert_array_equal(got, expected)
+            signals = np.fromfile(norm / "signals.bin", dtype="<f4")
+            np.testing.assert_array_equal(
+                signals, np.asarray([0.6, 0.25, 0.125], dtype="<f4"))
+            self.assertTrue((norm / "camera_to_world.bin").is_file())
+            # A stopping-rule mismatch must fail closed.
+            bad = dict(geometry, loop_stop_step=5)
+            with self.assertRaises(ValueError):
+                PARITY.convert_loopmap_reference(out, bad)
 
 
 class BoundRatioTest(unittest.TestCase):
@@ -223,6 +356,29 @@ class BoundRatioTest(unittest.TestCase):
         self.assertNotIn("within_fraction", module.tensor_stats(candidate, reference))
 
 
+class ReferenceIntrinsicsConversionTest(unittest.TestCase):
+    def test_normalized_matrix_converts_to_the_public_pixel_contract(self):
+        # A value whose float32 pixel -> normalized round trip is lossy:
+        # the runner must compare the reference in the candidate's pixel
+        # representation, not divide the candidate back.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "ref").mkdir()
+            values = [1.18968689, 0.0, 0.5, 0.0, 1.68493342, 0.5, 0.0, 0.0, 1.0]
+            (out / "ref" / "up.intrinsics.bin").write_bytes(
+                np.asarray(values, dtype="<f4").tobytes())
+            PARITY.convert_reference_intrinsics(
+                out, {"S": 1, "H": 364, "W": 518})
+            got = np.fromfile(out / "ref" / "up.intrinsics.bin", dtype="<f4")
+            expected = np.asarray([
+                np.float32(np.float32(values[0]) * np.float32(518)),
+                np.float32(np.float32(values[4]) * np.float32(364)),
+                np.float32(np.float32(values[2]) * np.float32(518)),
+                np.float32(np.float32(values[5]) * np.float32(364)),
+            ], dtype="<f4")
+            np.testing.assert_array_equal(got, expected)
+
+
 class ParityProfileTest(unittest.TestCase):
     """The bit-exact contract must stay the default; only the measured
     non-bit-exact (model, backend) rows may take the drift profile."""
@@ -283,13 +439,39 @@ class ParityProfileTest(unittest.TestCase):
                          "frames-ggml-drift")
 
     def test_every_other_catalog_row_keeps_the_exact_contract(self):
-        rows = catalog_rows() - PARITY.GGML_DRIFT_ROWS
+        rows = catalog_rows() - PARITY.GGML_DRIFT_ROWS - \
+                PARITY.LOOPMAP_DRIFT_ROWS
         self.assertTrue(rows)
         for model, backend in rows:
             if model.startswith("pi4-"):
                 continue
             self.assertEqual(self.route("any", f"{model}.gguf", backend),
                              "frames", (model, backend))
+
+    def test_loopmap_cpu_rows_are_exact_and_gpu_rows_are_calibrated(self):
+        for backend in ("cpu", "cuda", "vulkan"):
+            for model in ("loopmap-f16.gguf", "loopmap-q8_0.gguf"):
+                expected = ("frames" if backend == "cpu" else "frames-loopmap")
+                self.assertEqual(self.route("loopmap", model, backend),
+                                 expected, (model, backend))
+        # Tracking is a Pi4-only head; loopmap keeps its own profile.
+        self.assertEqual(
+            PARITY.parity_profile("loopmap", "loopmap-f16.gguf", "cuda", True),
+            "frames-loopmap")
+
+    def test_every_loopmap_drift_row_is_a_catalog_model(self):
+        stems = {model for model, _ in catalog_rows()}
+        self.assertTrue({stem for stem, _ in PARITY.LOOPMAP_DRIFT_ROWS}
+                        <= stems,
+                        "retired model in LOOPMAP_DRIFT_ROWS or empty catalog")
+        loopmap_stems = {stem for stem in stems if stem.startswith("loopmap-")}
+        self.assertEqual(
+            {
+                row for row in PARITY.LOOPMAP_DRIFT_ROWS
+                if row[0] in loopmap_stems
+            }, {(stem, backend)
+                for stem in loopmap_stems
+                for backend in ("cuda", "vulkan")})
 
     def test_every_drift_row_is_a_catalog_model(self):
         # A retired model must not linger in the routing table.

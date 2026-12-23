@@ -69,6 +69,7 @@ Optional native controls are available on the task scripts and in Python help:
 | Task | Example controls |
 |---|---|
 | Depth | `--multi-view`, `--force-joint-multiview`, `--no-fused-graph`, `--keep-graph-buffers`; multi-view returns depth, raw world-to-camera poses, inverse camera matrices and intrinsics for the shared reconstruction viewer/exporter |
+| MultiViewRecon | `--tracking`/`--no-tracking`, `--query-frame` (Pi4), `--out-size H W` and `--out-height`/`--out-width` (MoGe-2/MoGe-3 head resize), `--loop-max-steps`, `--loop-cutoff`, `--loop-patience`, `--loop-decode-steps`, `--loop-f32-accuracy` (LoopMap adaptive refinement loop and pass selection), `--loop-accelerate {auto,balanced,sparse,low_vram,off}`, `--loop-accelerate-backend {auto,triton,pytorch}`, `--loop-memory-mode {auto,off,on,offload,low_vram}` (default `auto`, upstream GPU resolution: `accelerate=balanced`, chunk 65536, host offload above 1,000,000 patches, W8A16; CPU resolves to `off`; legacy `--loop-memory-efficient` still accepted), `--loop-quantize-weights` / `--no-loop-quantize-weights` (default follows the memory preset), `--loop-accelerate-{budget,dense-token-threshold,min-sampled-keys,warm-start-kmeans,seed}`, `--loop-chunk-tokens`, `--loop-host-offload-above-patches`, `--loop-retained-outputs` (LoopMap memory-efficient schedule knobs), `--resize-mode ...|crop_resize`, `--video`, `--example`, `--scene` |
 | OpenPCDet | `--score-threshold`, `--nms-threshold`, `--max-boxes`; omitted score/NMS thresholds preserve native per-model settings; a zero box limit preserves the model limit |
 | YOLO | `--top-k`, `--input-size WIDTH HEIGHT`; zero values preserve native defaults, and the selected architecture must support the requested canvas |
 | SAM | `--assoc-iou-threshold`, `--hotstart-delay`, `--max-keep-alive`, `--recondition-every`, `--fill-hole-area`; score/NMS thresholds also initialize tracking. `--original-sam-input-height` accepts 1..1024 for original SAM: default 684, or 682 for the YOLOv5-MobileSAM affine canvas; a nondefault value on another architecture is rejected |
@@ -263,8 +264,19 @@ Pi4 tracking by default; `--no-tracking` disables it and `--query-frame` chooses
 the query image. Pi4 uses `max_size_nocrop` resizing by default and the plugin's
 shared geometry-confidence filter. Its viewer supports progressive build,
 smooth camera following, dynamic/static visibility, point trajectories, track
-count/confidence and trail duration. Other reconstruction models retain their
-own output channels; absent pose or tracking heads are not synthesized.
+count/confidence and trail duration. MoGe-2/MoGe-3 are monocular (one image);
+`--out-size H W` (or `--out-height` plus `--out-width`) resamples the raw heads
+like upstream `vggt-cli --out-size H W`, while omitting it keeps the
+patch-aligned preprocessing grid. `--gt-scene-dir DIR` (or auto-discovery for
+`<scene>/images` beside `<scene>/scene_meta.json`) calls
+`MultiViewResult.evaluate(gt_scene_dir, view_paths)` and prints
+`{"accuracy_metrics": ...}` with depth/pose/intrinsics/cloud/ray/mask/
+normal/tracking groups.
+LoopMap's recipe default sample is a multi-view ETH3D courtyard set (8 views)
+rather than a 2-view pair, so the adaptive refinement loop runs on the
+protocol that exercises it; `--scene <eth3d>` auto-fills the registered
+multi-view scene members the same way. Other reconstruction models retain
+their own output channels; absent pose or tracking heads are not synthesized.
 Render point budget and opacity controls change the display without changing
 predictions; explicit exports retain the full valid reconstruction.
 
@@ -612,7 +624,7 @@ Registered task demonstrations (snapshot of the tested wheel; `list` is authorit
 | [`lingbot`](./lingbot_inference.py) | `LingbotSession.infer()` |
 | [`llm`](./llm_inference.py) | `LlmSession.generate()` |
 | [`loma`](./loma_inference.py) | `LomaDetectorSession.detect()`, `LomaDescriptorSession.describe()`, `LomaMatcherSession.match()`; composed recipes retain compatible detector/descriptor dependencies |
-| [`multi_view_recon`](./multi_view_recon_inference.py) | `MultiViewReconSession.infer()` |
+| [`multi_view_recon`](./multi_view_recon_inference.py) | `MultiViewReconSession.infer()`, `MultiViewResult.evaluate(gt_scene_dir)` |
 | [`ocr`](./ocr_inference.py) | `OcrSession.infer()` |
 | [`openpcdet`](./openpcdet_inference.py) | `OpenPCDetSession.detect()`, `OpenPCDetSession.detect_scene()` |
 | [`querysplat`](./querysplat_inference.py) | `QuerySplatSession.infer()`, `render()`, optional `run_tto()`, `export_ply()` |

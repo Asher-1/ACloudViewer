@@ -47,6 +47,15 @@ QStringList MultiViewReconHelpers::catalogVariants() {
     return variants;
 }
 
+bool MultiViewReconHelpers::isMonocularVariant(const QString& variant) {
+    return variant == QStringLiteral("moge2") ||
+           variant == QStringLiteral("moge3");
+}
+
+bool MultiViewReconHelpers::publishesCameraPoses(const QString& variant) {
+    return variant != QStringLiteral("dust3r") && !isMonocularVariant(variant);
+}
+
 QVector<MultiViewReconModelEntry> MultiViewReconHelpers::modelsForVariant(
         const QString& variant) {
     QVector<MultiViewReconModelEntry> models;

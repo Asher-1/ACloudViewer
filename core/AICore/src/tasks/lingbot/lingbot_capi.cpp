@@ -6,9 +6,9 @@
 // ----------------------------------------------------------------------------
 //
 // LingBot-Map C ABI implementation. Wraps the in-tree cpp_ggml engine port
-// (lingbot_model / lingbot_skyseg) with opaque contexts, explicit options,
-// typed borrowed results, the common timing contract, and the published
-// Hugging Face model catalog (Asher-1/lingbot-map-gguf).
+// (lingbot_model and the shared skyseg model) with opaque contexts, explicit
+// options, typed borrowed results, the common timing contract, and the
+// published Hugging Face model catalog (Asher-1/lingbot-map-gguf).
 
 #include "aicore/lingbot_capi.h"
 
@@ -25,8 +25,8 @@
 #include "common/data_root_util.hpp"
 #include "common/ggml_backend_utils.hpp"
 #include "common/model_cache.hpp"
+#include "skyseg/skyseg_model.h"
 #include "tasks/lingbot/lingbot_model.h"
-#include "tasks/lingbot/lingbot_skyseg.h"
 
 namespace {
 
@@ -48,7 +48,7 @@ struct Options {
 struct Ctx {
     Options opt;
     lingbot::model model;
-    lingbot::skyseg sky;
+    aicore::skyseg::model sky;
     bool sky_ready = false;
 
     // Typed-result storage backing the borrowed aicore_lingbot_result.
@@ -389,7 +389,7 @@ AICORE_CAPI int aicore_lingbot_infer_stream(aicore_lingbot_ctx* ctx,
             for (int f = 0; f < n_frames; ++f) {
                 auto& mask = c->sky_masks[static_cast<size_t>(f)];
                 mask.resize(static_cast<size_t>(width) * height);
-                lingbot::skyseg_resize_mask_u8(
+                aicore::skyseg::resize_mask_u8(
                         c->external_masks[static_cast<size_t>(f)].data(),
                         c->external_mask_w, c->external_mask_h, mask.data(),
                         width, height);
@@ -442,7 +442,7 @@ AICORE_CAPI int aicore_lingbot_infer_stream(aicore_lingbot_ctx* ctx,
             keep.assign(static_cast<size_t>(width) * height, 0);
             std::vector<unsigned char> u8map(static_cast<size_t>(width) *
                                              height);
-            lingbot::skyseg_resize_mask_u8(sky_u8.data(), 320, 320,
+            aicore::skyseg::resize_mask_u8(sky_u8.data(), 320, 320,
                                            u8map.data(), width, height);
             for (size_t i = 0; i < u8map.size(); ++i)
                 keep[i] = (u8map[i] == 0) ? 255 : 0;

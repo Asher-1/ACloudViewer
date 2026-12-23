@@ -336,13 +336,13 @@ void InstantMeshDialog::buildGeneratePage(QWidget* page) {
             &InstantMeshDialog::appendLog);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (m_acceptDataResults)
-                    setProgressStage(
-                            0,
-                            ecvModelDownloader::formatDownloadProgress(received,
-                                                                       total),
-                            total > 0 ? int(100.0 * received / total) : 0,
-                            total > 0 ? 100 : 0);
+                if (!m_acceptDataResults) return;
+                if (m_stageLabel) {
+                    m_stageLabel->setVisible(true);
+                    m_stageLabel->setText(tr("Downloading models..."));
+                }
+                ecvAICoreUi::setDownloadProgress(m_progress, nullptr, received,
+                                                 total);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& destPath) {
