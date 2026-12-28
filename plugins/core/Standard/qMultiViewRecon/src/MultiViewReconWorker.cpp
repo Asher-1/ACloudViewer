@@ -1170,7 +1170,7 @@ bool MultiViewReconWorker::runInference() {
                             .arg(stateDone)
                             .arg(totalMaxSteps)
                             .arg(decodeStepsText(resumeInfo.loopDecodeAll,
-                                                  decode)));
+                                                 decode)));
             return true;
         };
         const auto tryRebuildThenResume = [&]() -> bool {
@@ -1248,7 +1248,7 @@ bool MultiViewReconWorker::runInference() {
                             .arg(stateDone)
                             .arg(totalMaxSteps)
                             .arg(decodeStepsText(resumeInfo.loopDecodeAll,
-                                                  decode)));
+                                                 decode)));
             return true;
         };
         const auto tryFullRerun = [&]() -> bool {
