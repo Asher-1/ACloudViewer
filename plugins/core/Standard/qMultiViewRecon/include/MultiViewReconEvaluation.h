@@ -18,6 +18,7 @@
 #include <limits>
 #include <vector>
 
+#include "MultiViewReconLoopState.h"
 #include "MultiViewReconReconstruction.h"
 
 namespace MultiViewReconEvaluation {
@@ -36,7 +37,7 @@ struct Metric {
 struct PassMetrics {
     int step = 0;
     bool isKstop = false;
-    double signalRmse = -1.0;
+    double signalRmse = MultiViewReconLoopState::kNoLoopSignalRmse;
     std::vector<Metric> metrics;
 };
 

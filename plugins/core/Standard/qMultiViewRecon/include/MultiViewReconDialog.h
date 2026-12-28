@@ -165,9 +165,9 @@ public:
         // LoopMap refinement loop (ignored by the other architectures).
         // Official AdaptiveStopping defaults: max_steps 32, cutoff 0.2,
         // patience 1 (loopmap/models/adaptive_stopping.py).
-        int loopMaxSteps = 32;
-        double loopCutoff = 0.2;
-        int loopPatience = 1;
+        int loopMaxSteps = MultiViewReconLoopState::kDefaultLoopMaxSteps;
+        double loopCutoff = MultiViewReconLoopState::kDefaultLoopCutoff;
+        int loopPatience = MultiViewReconLoopState::kDefaultLoopPatience;
         std::vector<int> loopDecodeSteps;
         bool loopF32Accuracy = true;
         QString loopAccelerate = QStringLiteral("auto");
@@ -182,7 +182,7 @@ public:
         // Official demo default: decode/retain every executed pass 1..K_stop
         // on every surface (GUI, worker, headless command and JSON-RPC);
         // adaptive stopping still bounds the loop by max_steps.
-        bool loopDecodeAll = true;
+        bool loopDecodeAll = MultiViewReconLoopState::kDefaultLoopDecodeAll;
         bool loopSlam = false;
         QString loopVideoPath;
         double loopVideoFps = 1.0;       // Reconstruction video sampling (fps)

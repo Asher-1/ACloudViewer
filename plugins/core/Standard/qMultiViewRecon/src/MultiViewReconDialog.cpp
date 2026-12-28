@@ -545,7 +545,8 @@ void MultiViewReconDialog::populatePanels() {
                 panel.loopMaxStepsSpin->setObjectName(
                         QStringLiteral("mapLoopMaxSteps%1").arg(panelTag));
                 panel.loopMaxStepsSpin->setRange(1, 64);
-                panel.loopMaxStepsSpin->setValue(32);
+                panel.loopMaxStepsSpin->setValue(
+                        MultiViewReconLoopState::kDefaultLoopMaxSteps);
                 panel.loopMaxStepsSpin->setToolTip(
                         tr("Upper bound on the recurrent refinement passes "
                            "(official AdaptiveStopping default 32, range "
@@ -559,7 +560,8 @@ void MultiViewReconDialog::populatePanels() {
                 panel.loopCutoffSpin->setRange(0.0, 10.0);
                 panel.loopCutoffSpin->setDecimals(3);
                 panel.loopCutoffSpin->setSingleStep(0.01);
-                panel.loopCutoffSpin->setValue(0.2);
+                panel.loopCutoffSpin->setValue(
+                        MultiViewReconLoopState::kDefaultLoopCutoff);
                 panel.loopCutoffSpin->setToolTip(
                         tr("Latent-token RMSE cutoff (official default 0.2); "
                            "0 disables adaptive stopping and runs exactly "
@@ -570,7 +572,8 @@ void MultiViewReconDialog::populatePanels() {
                 panel.loopPatienceSpin->setObjectName(
                         QStringLiteral("mapLoopPatience%1").arg(panelTag));
                 panel.loopPatienceSpin->setRange(1, 16);
-                panel.loopPatienceSpin->setValue(1);
+                panel.loopPatienceSpin->setValue(
+                        MultiViewReconLoopState::kDefaultLoopPatience);
                 panel.loopPatienceSpin->setToolTip(
                         tr("Consecutive transitions below the cutoff required "
                            "to stop (official default 1)."));
@@ -592,7 +595,8 @@ void MultiViewReconDialog::populatePanels() {
                         panel.page);
                 panel.loopDecodeAllCheck->setObjectName(
                         QStringLiteral("mapLoopDecodeAll%1").arg(panelTag));
-                panel.loopDecodeAllCheck->setChecked(true);
+                panel.loopDecodeAllCheck->setChecked(
+                        MultiViewReconLoopState::kDefaultLoopDecodeAll);
                 panel.loopDecodeAllCheck->setToolTip(
                         tr("Upstream demo 'Decode all passes' (default on): "
                            "decode and keep every refinement pass the "
@@ -2539,7 +2543,9 @@ void MultiViewReconDialog::rpcRunLoopMap(const QVariant& config) {
     setSpin(panel->loopPatienceSpin, "patience");
     if (panel->loopDecodeAllCheck != nullptr) {
         const bool decodeAll =
-                map.value(QStringLiteral("decodeAll"), true).toBool();
+                map.value(QStringLiteral("decodeAll"),
+                          MultiViewReconLoopState::kDefaultLoopDecodeAll)
+                        .toBool();
         panel->loopDecodeAllCheck->setChecked(decodeAll);
         if (panel->loopDecodeStepsEdit != nullptr && !decodeAll &&
             map.contains(QStringLiteral("decodeSteps"))) {
@@ -2771,15 +2777,25 @@ void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
         const int loopSettingsVersion =
                 settings.value(QStringLiteral("loopmap/settingsVersion"), 1)
                         .toInt();
-        int maxSteps =
-                settings.value(QStringLiteral("loopmap/maxSteps"), 32).toInt();
-        if (loopSettingsVersion < 3 && maxSteps == 8) maxSteps = 32;
+        constexpr int kDefaultMaxSteps =
+                MultiViewReconLoopState::kDefaultLoopMaxSteps;
+        int maxSteps = settings
+                               .value(QStringLiteral("loopmap/maxSteps"),
+                                      kDefaultMaxSteps)
+                               .toInt();
+        if (loopSettingsVersion < 3 && maxSteps == 8)
+            maxSteps = kDefaultMaxSteps;
         loop->loopMaxStepsSpin->setValue(maxSteps);
         loop->loopCutoffSpin->setValue(
-                settings.value(QStringLiteral("loopmap/cutoff"), 0.2)
+                settings
+                        .value(QStringLiteral("loopmap/cutoff"),
+                               MultiViewReconLoopState::kDefaultLoopCutoff)
                         .toDouble());
         loop->loopPatienceSpin->setValue(
-                settings.value(QStringLiteral("loopmap/patience"), 1).toInt());
+                settings
+                        .value(QStringLiteral("loopmap/patience"),
+                               MultiViewReconLoopState::kDefaultLoopPatience)
+                        .toInt());
         loop->loopDecodeStepsEdit->setText(
                 settings.value(QStringLiteral("loopmap/decodeSteps"), QString())
                         .toString());
@@ -2845,9 +2861,12 @@ void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
         loop->loopChunkTokensSpin->setEnabled(chunked);
         loop->loopRetainedOutputsCombo->setEnabled(chunked);
         bool decodeAll =
-                settings.value(QStringLiteral("loopmap/decodeAll"), true)
+                settings
+                        .value(QStringLiteral("loopmap/decodeAll"),
+                               MultiViewReconLoopState::kDefaultLoopDecodeAll)
                         .toBool();
-        if (loopSettingsVersion < 4) decodeAll = true;
+        if (loopSettingsVersion < 4)
+            decodeAll = MultiViewReconLoopState::kDefaultLoopDecodeAll;
         loop->loopDecodeAllCheck->setChecked(decodeAll);
         loop->loopDecodeStepsEdit->setEnabled(!decodeAll);
         loop->loopModeCombo->setCurrentIndex(

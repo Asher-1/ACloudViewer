@@ -763,6 +763,7 @@ int main(int argc, char** argv) {
         aicore_multi_view_recon_options_set_max_steps(stateOpts, 2);
         aicore_multi_view_recon_options_set_cutoff(stateOpts, 0.0);
         aicore_multi_view_recon_options_set_patience(stateOpts, 1);
+        aicore_multi_view_recon_options_set_decode_all(stateOpts, 1);
         aicore_multi_view_recon_ctx* sctx =
                 aicore_multi_view_recon_load_opts(gguf, stateOpts);
         aicore_multi_view_recon_options_free(stateOpts);
@@ -778,6 +779,14 @@ int main(int argc, char** argv) {
                                      state) == 2);
                 AICORE_CHECK(aicore_multi_view_recon_result_executed_steps(
                                      sctx) == 2);
+                AICORE_CHECK(aicore_multi_view_recon_result_stop_step(sctx) ==
+                             2);
+                AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_count(
+                                     sctx) == 2);
+                AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_step(
+                                     sctx, 0) == 1);
+                AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_step(
+                                     sctx, 1) == 2);
                 const std::filesystem::path statePath =
                         std::filesystem::temp_directory_path() /
                         "aicore_loopmap_state_test.bin";
@@ -836,6 +845,27 @@ int main(int argc, char** argv) {
                 std::filesystem::remove(statePath, rmEc);
                 aicore_multi_view_recon_loop_state_free(state);
             }
+        }
+        if (sctx != nullptr && aicore_multi_view_recon_is_ready(sctx) == 1) {
+            // Explicit decode_all (upstream "Decode all passes"): with the
+            // same fixed 2-pass budget, decode_all=false keeps only the
+            // K_stop endpoint while decode_all=true decoded/retained both
+            // passes; the ctx setter switches the cached runtime in place.
+            aicore_multi_view_recon_ctx_set_decode_all(sctx, 0);
+            AICORE_CHECK(aicore_multi_view_recon_run_images(sctx, views,
+                                                            n_views) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_result_executed_steps(sctx) ==
+                         2);
+            AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_count(sctx) ==
+                         1);
+            AICORE_CHECK(
+                    aicore_multi_view_recon_result_loop_pass_step(sctx, 0) ==
+                    2);
+            aicore_multi_view_recon_ctx_set_decode_all(sctx, 1);
+            AICORE_CHECK(aicore_multi_view_recon_run_images(sctx, views,
+                                                            n_views) == 0);
+            AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_count(sctx) ==
+                         2);
         }
         aicore_multi_view_recon_free(sctx);
     }

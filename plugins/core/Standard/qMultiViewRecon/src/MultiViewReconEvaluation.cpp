@@ -13,6 +13,7 @@
 #include <QJsonValue>
 #include <cmath>
 
+#include "MultiViewReconLoopState.h"
 #include "MultiViewReconSceneMeta.h"
 #include "aicore/multi_view_recon_capi.h"
 
@@ -218,8 +219,8 @@ QString passEvolutionLine(const PassMetrics& pass,
         const QString text = formatMetricValue(m);
         return trailingPad ? padRight(text, 8) : text;
     };
-    const QString signal = pass.signalRmse >= 0.0 ? formatSig4(pass.signalRmse)
-                                                  : QStringLiteral("n/a");
+    const QString signal =
+            MultiViewReconLoopState::formatLoopSignal(pass.signalRmse, 4);
     QString line =
             QStringLiteral(
                     "LoopMap pass %1/%2 (signal\u2193=%3): AbsRel\u2193=%4 "
@@ -381,6 +382,10 @@ QStringList formatConsole(const Report& report,
         return lines;
     }
     QStringList subtitle;
+    const int effectiveMaxSteps =
+            loopMaxSteps > 0
+                    ? loopMaxSteps
+                    : MultiViewReconLoopState::kDefaultLoopMaxSteps;
     if (!modelLabel.isEmpty()) subtitle << modelLabel;
     if (!memoryLabel.isEmpty()) subtitle << memoryLabel;
     if (!resizeMode.isEmpty()) subtitle << resizeMode;
@@ -401,10 +406,9 @@ QStringList formatConsole(const Report& report,
 
     if (report.architecture == QStringLiteral("loopmap") &&
         !report.passes.empty()) {
-        const int maxSteps = loopMaxSteps > 0 ? loopMaxSteps : 32;
         for (const PassMetrics& pass : report.passes) {
-            lines.append(
-                    passEvolutionLine(pass, maxSteps, memoryLabel, chunkCount));
+            lines.append(passEvolutionLine(pass, effectiveMaxSteps, memoryLabel,
+                                           chunkCount));
         }
     }
 
@@ -508,7 +512,7 @@ QStringList formatConsole(const Report& report,
                                "%3 decoded pass(es), memory=%4, chunks=%5, "
                                "inference=%6 ms.")
                         .arg(loopStopStep)
-                        .arg(loopMaxSteps > 0 ? loopMaxSteps : 32)
+                        .arg(effectiveMaxSteps)
                         .arg(std::max(1, loopPassesExecuted))
                         .arg(memoryLabel.isEmpty() ? QStringLiteral("default")
                                                    : memoryLabel)
@@ -538,7 +542,7 @@ QJsonObject toJson(const Report& report) {
             QJsonObject p;
             p.insert(QStringLiteral("step"), pass.step);
             p.insert(QStringLiteral("is_kstop"), pass.isKstop);
-            if (pass.signalRmse >= 0.0 && std::isfinite(pass.signalRmse)) {
+            if (MultiViewReconLoopState::hasLoopSignal(pass.signalRmse)) {
                 p.insert(QStringLiteral("signal_rmse"), pass.signalRmse);
             } else {
                 p.insert(QStringLiteral("signal_rmse"), QJsonValue::Null);

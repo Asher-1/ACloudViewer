@@ -56,7 +56,8 @@ MultiViewReconSession::MultiViewReconSession(
         std::optional<bool> loop_accelerate_warm_start_kmeans,
         std::optional<int> loop_accelerate_seed,
         const std::string& loop_accelerate_backend,
-        int loop_num_gpus)
+        int loop_num_gpus,
+        bool loop_decode_all)
     : impl_(new Impl) {
     requireLocalModel(model_path);
     requireDevice(device);
@@ -81,7 +82,9 @@ MultiViewReconSession::MultiViewReconSession(
                                                   loop_max_steps);
     aicore_multi_view_recon_options_set_cutoff(options.get(), loop_cutoff);
     aicore_multi_view_recon_options_set_patience(options.get(), loop_patience);
-    if (!loop_decode_steps.empty()) {
+    aicore_multi_view_recon_options_set_decode_all(options.get(),
+                                                   loop_decode_all ? 1 : 0);
+    if (!loop_decode_all && !loop_decode_steps.empty()) {
         aicore_multi_view_recon_options_set_decode_steps(
                 options.get(), loop_decode_steps.data(),
                 static_cast<int>(loop_decode_steps.size()));

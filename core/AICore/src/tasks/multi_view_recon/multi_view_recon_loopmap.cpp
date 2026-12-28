@@ -82,14 +82,6 @@ namespace multi_view_recon {
 
 namespace {
 
-// The full 1..max_steps decode list is the UI's "Decode all passes" mode:
-// it decodes every pass the adaptive loop actually executes (1..K_stop) and
-// must stop when the stopping rule fires instead of refining to max_steps.
-bool loopmap_decode_all_passes(const std::vector<int>& decode, int max_steps) {
-    return max_steps >= 1 && (int)decode.size() == max_steps &&
-           !decode.empty() && decode.front() == 1 && decode.back() == max_steps;
-}
-
 // Metal only: lets Cancel abort an in-flight long-attention graph at the next
 // command-buffer boundary (ACV metal patch 0059's acv_wave_run) instead of
 // waiting for the whole monolithic refine pass to finish. The abort callback
@@ -5148,302 +5140,31 @@ struct LoopMapImpl final : IGraphBuilder {
                             int consecutive,
                             bool stopped,
                             bool resuming,
+                            bool decode_all,
                             const std::vector<int>& decode) const {
         if (opts.retained_outputs >= 0) return true;  // explicit mode
         if (!uses_chunked_schedule()) return true;
         const bool in_decode =
+                decode_all ||
                 std::binary_search(decode.begin(), decode.end(), step);
         const bool last_of_resumed = resuming && step == max_steps;
         return step_can_be_endpoint(step, max_steps, consecutive, stopped) ||
                in_decode || last_of_resumed;
     }
 
-    bool run_sp(const float* imgs,
-                LoopMapState* state,
-                bool resuming,
-                LoopMapOutputs& out) {
-        if (sp_size < 2 || (int)sp_peers.size() != sp_size) return false;
-        // The rank-0 C API caller already holds its root lease; recursive
-        // locking keeps this safe there and also protects direct runtime use.
-        std::vector<aicore::runtime::BackendLease> leases;
-        leases.reserve((size_t)sp_size);
-        for (int r = 0; r < sp_size; ++r)
-            leases.push_back(sp_peers[(size_t)r]->be.lease);
-        auto lease_lock = aicore::runtime::lock_backend_leases(leases);
-        (void)lease_lock;
-        auto now = []() { return std::chrono::steady_clock::now(); };
-        auto ms_between = [](std::chrono::steady_clock::time_point a,
-                             std::chrono::steady_clock::time_point b) {
-            return std::chrono::duration<double, std::milli>(b - a).count();
-        };
-        out.timing_ms["build_graphs"] = build_ms;
-        out.passes.clear();
-        out.signals.clear();
-        out.pass_timing_steps.clear();
-        out.pass_ms.clear();
-        int consecutive = 0;
-        bool stopped = false;
-        int stop_step = opts.max_steps, executed = 0;
-        int first_step = 1;
-        const auto t0 = now();
-        if (resuming) {
-            first_step = state->steps_done + 1;
-            consecutive = state->consecutive_hits;
-            stopped = state->stopped;
-            stop_step = stopped ? state->stop_step : opts.max_steps;
-            out.signals = state->signal_history;
-            if (!import_state_vectors(state->x0.data(), state->latent.data()))
-                return false;
-            import_sparse_sessions(state);
-            out.timing_ms["encode"] = 0.0;
-        } else {
-            for (int r = 0; r < sp_size; r++) {
-                LoopMapImpl* p = sp_peers[r];
-                p->me_failed = false;
-                p->me_aborted = false;
-                p->reset_sparse_session();
-                if (!p->me_encode(imgs + (size_t)p->sp_offset * 3 * H * W))
-                    return false;
-            }
-            const auto t1 = now();
-            out.timing_ms["encode"] = ms_between(t0, t1);
-        }
-
-        const int max_steps = opts.max_steps;
-        std::vector<int> decode = opts.decode_steps;
-        std::sort(decode.begin(), decode.end());
-        decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
-
-        double refine_ms = 0.0, decode_ms = 0.0;
-        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
-        const int nL = m->meta.aa_depth;
-        for (int step = first_step; step <= max_steps; step++) {
-            if (aicore_cancel_requested()) {
-                log_info("LoopMap cancelled at pass %d", step);
-                return false;
-            }
-            executed = step;
-            const auto tp0 = now();
-            const bool retain_now = step_should_retain(
-                    step, max_steps, consecutive, stopped, resuming, decode);
-            for (int r = 0; r < sp_size; r++) {
-                sp_peers[r]->me_retain_now = retain_now;
-                sp_peers[r]->sparse_step = step;
-            }
-            const bool want_signal = step >= 2 && !stopped;
-            const auto tr0 = now();
-            for (int r = 0; r < sp_size; r++) sp_peers[r]->me_pass_begin(step);
-            for (int i = 0; i < nL; i++) {
-                if (aicore_cancel_requested()) {
-                    log_info("LoopMap cancelled at pass %d layer %d", step, i);
-                    return false;
-                }
-                for (int r = 0; r < sp_size; r++)
-                    sp_peers[r]->me_layer_frame(i);
-                if (is_register_layer(i)) {
-                    for (int r = 0; r < sp_size; r++)
-                        sp_peers[r]->me_compute(sp_peers[r]->sp_reg_gather[i]);
-                    sp_exchange_reg();
-                    for (int r = 0; r < sp_size; r++)
-                        sp_peers[r]->me_compute(sp_peers[r]->sp_reg_apply[i]);
-                } else {
-                    for (int r = 0; r < sp_size; r++)
-                        sp_peers[r]->me_layer_kv(i);
-                    sp_exchange_kv();
-                    for (int r = 0; r < sp_size; r++)
-                        sp_peers[r]->me_layer_query(i);
-                }
-                for (int r = 0; r < sp_size; r++) sp_peers[r]->me_layer_tapB(i);
-                for (int r = 0; r < sp_size; r++)
-                    if (sp_peers[r]->me_failed) return false;
-            }
-            for (int r = 0; r < sp_size; r++)
-                if (sp_peers[r]->sparse_failed) return false;
-            // every rank reduces its own views; the P = 1 means need the
-            // GLOBAL sums, so the driver adds them up (the python gathers the
-            // per-frame RMSE means for the same reason)
-            float cam_sum = 0.0f, pat_sum = 0.0f;
-            for (int r = 0; r < sp_size; r++) {
-                float c = 0.0f, pt = 0.0f;
-                sp_peers[r]->me_pass_end(want_signal, &c, &pt);
-                if (sp_peers[r]->me_failed) return false;
-                cam_sum += c;
-                pat_sum += pt;
-            }
-            const float signal =
-                    cam_sum / (float)sp_global + pat_sum / (float)sp_global;
-            refine_ms += ms_between(tr0, now());
-
-            bool is_endpoint = false;
-            float cb_signal = -1.0f;
-            if (want_signal) {
-                cb_signal = signal;
-                out.signals.push_back(signal);
-                consecutive = signal < opts.cutoff ? consecutive + 1 : 0;
-                if (consecutive >= opts.patience) {
-                    stopped = true;
-                    stop_step = step;
-                    is_endpoint = true;
-                }
-            }
-            if (!stopped && step == max_steps) {
-                stop_step = step;
-                is_endpoint = true;
-            }
-            if (is_endpoint ||
-                std::binary_search(decode.begin(), decode.end(), step) ||
-                (resuming && step == max_steps)) {
-                if (aicore_cancel_requested()) return false;
-                const auto td0 = now();
-                if (!sp_decode(step, out)) return false;
-                decode_ms += ms_between(td0, now());
-            }
-            const double pass_ms = ms_between(tp0, now());
-            out.pass_timing_steps.push_back(step);
-            out.pass_ms.push_back(pass_ms);
-            emit_loop_progress(step, cb_signal, want_signal, is_endpoint,
-                               pass_ms, ms_between(t0, now()));
-            if (!resuming && stopped &&
-                (decode_all || decode.empty() || step >= decode.back()))
-                break;
-        }
-        out.executed_steps = executed;
-        out.stop_step = stop_step;
-        out.stopped = stopped;
-        out.out_h = H;
-        out.out_w = W;
-        out.timing_ms["refine_total"] = refine_ms;
-        out.timing_ms["decode_total"] = decode_ms;
-        out.timing_ms["inference_total"] = ms_between(t0, now());
-        return finish_state(state, executed, stop_step, stopped, consecutive,
-                            out);
-    }
-
-    bool run_me(const float* imgs,
-                LoopMapState* state,
-                bool resuming,
-                LoopMapOutputs& out) {
-        if (!me_built) return false;
-        me_failed = false;
-        me_aborted = false;
-        auto now = []() { return std::chrono::steady_clock::now(); };
-        auto ms_between = [](std::chrono::steady_clock::time_point a,
-                             std::chrono::steady_clock::time_point b) {
-            return std::chrono::duration<double, std::milli>(b - a).count();
-        };
-        out.timing_ms["build_graphs"] = build_ms;
-        out.passes.clear();
-        out.signals.clear();
-        out.pass_timing_steps.clear();
-        out.pass_ms.clear();
-        int consecutive = 0;
-        bool stopped = false;
-        int stop_step = opts.max_steps, executed = 0;
-        int first_step = 1;
-        const auto t0 = now();
-        if (resuming) {
-            first_step = state->steps_done + 1;
-            consecutive = state->consecutive_hits;
-            stopped = state->stopped;
-            stop_step = stopped ? state->stop_step : opts.max_steps;
-            out.signals = state->signal_history;
-            if (!import_state_vectors(state->x0.data(), state->latent.data()))
-                return false;
-            import_sparse_sessions(state);
-            out.timing_ms["encode"] = 0.0;
-        } else {
-            reset_sparse_session();
-            if (!me_encode(imgs)) return false;
-            const auto t1 = now();
-            out.timing_ms["encode"] = ms_between(t0, t1);
-        }
-
-        const int max_steps = opts.max_steps;
-        std::vector<int> decode = opts.decode_steps;
-        std::sort(decode.begin(), decode.end());
-        decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
-
-        double refine_ms = 0.0, decode_ms = 0.0;
-        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
-        for (int step = first_step; step <= max_steps; step++) {
-            executed = step;
-            const auto tp0 = now();
-            // Upstream automatic retained outputs: capture the cached taps
-            // only on passes that can be an endpoint or are decoded; the
-            // explicit retained_outputs modes keep their fixed layout.
-            me_retain_now = step_should_retain(step, max_steps, consecutive,
-                                               stopped, resuming, decode);
-            sparse_step = step;
-            const bool want_signal = step >= 2 && !stopped;
-            float cam_sum = 0.0f, pat_sum = 0.0f;
-            const auto tr0 = now();
-            if (!me_refine_pass(step, want_signal, &cam_sum, &pat_sum)) {
-                if (aicore_cancel_requested() || me_aborted)
-                    log_info("LoopMap cancelled at pass %d", step);
-                return false;
-            }
-            if (sparse_failed) return false;
-            refine_ms += ms_between(tr0, now());
-            const float signal = cam_sum / (float)S + pat_sum / (float)S;
-
-            bool is_endpoint = false;
-            float cb_signal = -1.0f;
-            if (want_signal) {
-                cb_signal = signal;
-                out.signals.push_back(signal);
-                consecutive = signal < opts.cutoff ? consecutive + 1 : 0;
-                if (consecutive >= opts.patience) {
-                    stopped = true;
-                    stop_step = step;
-                    is_endpoint = true;
-                }
-            }
-            if (!stopped && step == max_steps) {
-                stop_step = step;
-                is_endpoint = true;
-            }
-            if (is_endpoint ||
-                std::binary_search(decode.begin(), decode.end(), step) ||
-                (resuming && step == max_steps)) {
-                if (aicore_cancel_requested()) return false;
-                const auto td0 = now();
-                if (!me_decode_pass(step, out)) {
-                    if (aicore_cancel_requested() || me_aborted)
-                        log_info("LoopMap cancelled at pass %d", step);
-                    return false;
-                }
-                decode_ms += ms_between(td0, now());
-            }
-            const double pass_ms = ms_between(tp0, now());
-            out.pass_timing_steps.push_back(step);
-            out.pass_ms.push_back(pass_ms);
-            emit_loop_progress(step, cb_signal, want_signal, is_endpoint,
-                               pass_ms, ms_between(t0, now()));
-            if (!resuming && stopped &&
-                (decode_all || decode.empty() || step >= decode.back()))
-                break;
-        }
-        out.executed_steps = executed;
-        out.stop_step = stop_step;
-        out.stopped = stopped;
-        out.out_h = H;
-        out.out_w = W;
-        out.timing_ms["refine_total"] = refine_ms;
-        out.timing_ms["decode_total"] = decode_ms;
-        out.timing_ms["inference_total"] = ms_between(t0, now());
-        return finish_state(state, executed, stop_step, stopped, consecutive,
-                            out);
-    }
-
-    // ---------- inference ----------
-    // One adaptive refinement loop (LoopMap.forward with B = 1): encode once,
-    // then for k in 1..max_steps refine + apply the stopping rule, decoding
-    // only the passes the caller asked for (K_stop and decode_steps).
-    bool run_plain(const float* imgs,
-                   LoopMapState* state,
-                   bool resuming,
-                   LoopMapOutputs& out) {
-        if (!graph_enc || !graph_ref || !graph_dec) return false;
+    // The ONE adaptive refinement loop shared by run_sp, run_me and
+    // run_plain: stopping-rule updates, decode-all semantics, exit condition,
+    // progress reporting, timings and state capture exist only here. The
+    // schedule wrappers own just the graph work: encode, one refine pass and
+    // one decode pass.
+    template <typename EncodeFn, typename RefineFn, typename DecodeFn>
+    bool run_adaptive_loop(const char* label,
+                           LoopMapState* state,
+                           bool resuming,
+                           LoopMapOutputs& out,
+                           EncodeFn&& encode,
+                           RefineFn&& refine,
+                           DecodeFn&& decode_pass_fn) {
         auto now = []() { return std::chrono::steady_clock::now(); };
         auto ms_between = [](std::chrono::steady_clock::time_point a,
                              std::chrono::steady_clock::time_point b) {
@@ -5467,78 +5188,43 @@ struct LoopMapImpl final : IGraphBuilder {
             stopped = state->stopped;
             stop_step = stopped ? state->stop_step : opts.max_steps;
             out.signals = state->signal_history;
-            if (!import_state_vectors(state->x0.data(), state->latent.data()))
-                return false;
+            if (!encode(true)) return false;
             out.timing_ms["encode"] = 0.0;
         } else {
-            // the only per-run input; normalization is the graph's first op
-            // (GGUF mean/std), so no host-side intermediate buffer is needed
-            ggml_backend_tensor_set(in_images, imgs, 0,
-                                    (size_t)S * 3 * H * W * sizeof(float));
-            if (!be.compute(graph_enc, "loopmap encode")) {
-                if (aicore_cancel_requested())
-                    log_info("LoopMap cancelled at encode");
-                return false;
-            }
-#ifdef MULTI_VIEW_RECON_ENABLE_DUMP
-            dump_flush("encode", DUMP_ENC);
-#endif
-            const auto t1 = now();
-            out.timing_ms["encode"] = ms_between(t0, t1);
+            if (!encode(false)) return false;
+            out.timing_ms["encode"] = ms_between(t0, now());
         }
 
         const int max_steps = opts.max_steps;
-        std::vector<int> decode = opts.decode_steps;
-        std::sort(decode.begin(), decode.end());
-        decode.erase(std::unique(decode.begin(), decode.end()), decode.end());
+        const bool decode_all = opts.decode_all;
+        std::vector<int> decode;
+        if (!decode_all) {  // decode_steps is ignored in decode-all mode
+            decode = opts.decode_steps;
+            std::sort(decode.begin(), decode.end());
+            decode.erase(std::unique(decode.begin(), decode.end()),
+                         decode.end());
+        }
 
         double refine_ms = 0.0, decode_ms = 0.0;
-        const bool decode_all = loopmap_decode_all_passes(decode, max_steps);
-
         for (int step = first_step; step <= max_steps; step++) {
             if (aicore_cancel_requested()) {
-                log_info("LoopMap cancelled at pass %d", step);
+                log_info("%s cancelled at pass %d", label, step);
                 return false;
             }
             executed = step;
             const auto tp0 = now();
-            const float g_fuse = step == 1 ? 0.0f : 1.0f;
-            const float g_x0 = 1.0f - g_fuse;
-            ggml_backend_tensor_set(in_gate, &g_fuse, 0, sizeof(float));
-            ggml_backend_tensor_set(in_gate_x0, &g_x0, 0, sizeof(float));
+            const bool retain_now = step_should_retain(
+                    step, max_steps, consecutive, stopped, resuming,
+                    decode_all, decode);
+            const bool want_signal = step >= 2 && !stopped;
+            float signal = 0.0f;
             const auto tr0 = now();
-            const bool abortable =
-                    be.is_metal() && graph_has_long_fa(graph_ref);
-            if (abortable) set_metal_abort_callback(be.handle, true);
-            const bool refined = be.compute(graph_ref, "loopmap refine");
-            if (abortable) set_metal_abort_callback(be.handle, false);
-            if (!refined) {
-                if (aicore_cancel_requested())
-                    log_info("LoopMap cancelled at pass %d", step);
-                return false;
-            }
-#ifdef MULTI_VIEW_RECON_ENABLE_DUMP
-            // pass 1 is the no-fusion branch and pass 2 the fusion branch:
-            // those two cover every refine code path, so they are the only
-            // passes dumped (the queue is emptied after each flush anyway)
-            if (step <= 2) {
-                dump_flush(step == 1 ? "refine1" : "refine2", DUMP_REF);
-            }
-#endif
+            if (!refine(step, want_signal, retain_now, &signal)) return false;
             refine_ms += ms_between(tr0, now());
-            if (aicore_cancel_requested()) {
-                log_info("LoopMap cancelled at pass %d", step);
-                return false;
-            }
 
-            // ONE host read per pass — the same deliberate device-to-host sync
-            // the python loop performs to decide whether to decode and exit.
             bool is_endpoint = false;
             float cb_signal = -1.0f;
-            const bool has_signal = step >= 2 && !stopped;
-            if (has_signal) {
-                float signal = 0.0f;
-                ggml_backend_tensor_get(out_signal, &signal, 0, sizeof(float));
+            if (want_signal) {
                 cb_signal = signal;
                 out.signals.push_back(signal);
                 consecutive = signal < opts.cutoff ? consecutive + 1 : 0;
@@ -5552,18 +5238,18 @@ struct LoopMapImpl final : IGraphBuilder {
                 stop_step = step;
                 is_endpoint = true;
             }
-            if (is_endpoint ||
+            if (is_endpoint || decode_all ||
                 std::binary_search(decode.begin(), decode.end(), step) ||
                 (resuming && step == max_steps)) {
                 if (aicore_cancel_requested()) return false;
                 const auto td0 = now();
-                if (!decode_pass(step, out)) return false;
+                if (!decode_pass_fn(step)) return false;
                 decode_ms += ms_between(td0, now());
             }
             const double pass_ms = ms_between(tp0, now());
             out.pass_timing_steps.push_back(step);
             out.pass_ms.push_back(pass_ms);
-            emit_loop_progress(step, cb_signal, has_signal, is_endpoint,
+            emit_loop_progress(step, cb_signal, want_signal, is_endpoint,
                                pass_ms, ms_between(t0, now()));
             if (!resuming && stopped &&
                 (decode_all || decode.empty() || step >= decode.back()))
@@ -5573,13 +5259,235 @@ struct LoopMapImpl final : IGraphBuilder {
         out.executed_steps = executed;
         out.stop_step = stop_step;
         out.stopped = stopped;
-        out.out_h = H;  // the pixel-shuffle head returns the input resolution
+        out.out_h = H;
         out.out_w = W;
         out.timing_ms["refine_total"] = refine_ms;
         out.timing_ms["decode_total"] = decode_ms;
         out.timing_ms["inference_total"] = ms_between(t0, now());
         return finish_state(state, executed, stop_step, stopped, consecutive,
                             out);
+    }
+
+    bool run_sp(const float* imgs,
+                LoopMapState* state,
+                bool resuming,
+                LoopMapOutputs& out) {
+        if (sp_size < 2 || (int)sp_peers.size() != sp_size) return false;
+        // The rank-0 C API caller already holds its root lease; recursive
+        // locking keeps this safe there and also protects direct runtime use.
+        std::vector<aicore::runtime::BackendLease> leases;
+        leases.reserve((size_t)sp_size);
+        for (int r = 0; r < sp_size; ++r)
+            leases.push_back(sp_peers[(size_t)r]->be.lease);
+        auto lease_lock = aicore::runtime::lock_backend_leases(leases);
+        (void)lease_lock;
+        const int nL = m->meta.aa_depth;
+        return run_adaptive_loop(
+                "LoopMap", state, resuming, out,
+                [&](bool resume) {
+                    if (resume) {
+                        if (!import_state_vectors(state->x0.data(),
+                                                  state->latent.data()))
+                            return false;
+                        import_sparse_sessions(state);
+                        return true;
+                    }
+                    for (int r = 0; r < sp_size; r++) {
+                        LoopMapImpl* p = sp_peers[r];
+                        p->me_failed = false;
+                        p->me_aborted = false;
+                        p->reset_sparse_session();
+                        if (!p->me_encode(imgs +
+                                          (size_t)p->sp_offset * 3 * H * W))
+                            return false;
+                    }
+                    return true;
+                },
+                [&](int step, bool want_signal, bool retain_now,
+                    float* signal_out) {
+                    for (int r = 0; r < sp_size; r++) {
+                        sp_peers[r]->me_retain_now = retain_now;
+                        sp_peers[r]->sparse_step = step;
+                    }
+                    for (int r = 0; r < sp_size; r++)
+                        sp_peers[r]->me_pass_begin(step);
+                    for (int i = 0; i < nL; i++) {
+                        if (aicore_cancel_requested()) {
+                            log_info(
+                                    "LoopMap cancelled at pass %d layer %d",
+                                    step, i);
+                            return false;
+                        }
+                        for (int r = 0; r < sp_size; r++)
+                            sp_peers[r]->me_layer_frame(i);
+                        if (is_register_layer(i)) {
+                            for (int r = 0; r < sp_size; r++)
+                                sp_peers[r]->me_compute(
+                                        sp_peers[r]->sp_reg_gather[i]);
+                            sp_exchange_reg();
+                            for (int r = 0; r < sp_size; r++)
+                                sp_peers[r]->me_compute(
+                                        sp_peers[r]->sp_reg_apply[i]);
+                        } else {
+                            for (int r = 0; r < sp_size; r++)
+                                sp_peers[r]->me_layer_kv(i);
+                            sp_exchange_kv();
+                            for (int r = 0; r < sp_size; r++)
+                                sp_peers[r]->me_layer_query(i);
+                        }
+                        for (int r = 0; r < sp_size; r++)
+                            sp_peers[r]->me_layer_tapB(i);
+                        for (int r = 0; r < sp_size; r++)
+                            if (sp_peers[r]->me_failed) return false;
+                    }
+                    for (int r = 0; r < sp_size; r++)
+                        if (sp_peers[r]->sparse_failed) return false;
+                    // every rank reduces its own views; the P = 1 case needs
+                    // the GLOBAL sums, so the driver adds them up (the python
+                    // gathers the per-frame RMSE means for the same reason)
+                    float cam_sum = 0.0f, pat_sum = 0.0f;
+                    for (int r = 0; r < sp_size; r++) {
+                        float c = 0.0f, pt = 0.0f;
+                        sp_peers[r]->me_pass_end(want_signal, &c, &pt);
+                        if (sp_peers[r]->me_failed) return false;
+                        cam_sum += c;
+                        pat_sum += pt;
+                    }
+                    *signal_out = cam_sum / (float)sp_global +
+                                  pat_sum / (float)sp_global;
+                    return true;
+                },
+                [&](int step) { return sp_decode(step, out); });
+    }
+
+    bool run_me(const float* imgs,
+                LoopMapState* state,
+                bool resuming,
+                LoopMapOutputs& out) {
+        if (!me_built) return false;
+        me_failed = false;
+        me_aborted = false;
+        return run_adaptive_loop(
+                "LoopMap", state, resuming, out,
+                [&](bool resume) {
+                    if (resume) {
+                        if (!import_state_vectors(state->x0.data(),
+                                                  state->latent.data()))
+                            return false;
+                        import_sparse_sessions(state);
+                        return true;
+                    }
+                    reset_sparse_session();
+                    return me_encode(imgs);
+                },
+                [&](int step, bool want_signal, bool retain_now,
+                    float* signal_out) {
+                    // Upstream automatic retained outputs: capture the cached
+                    // taps only on passes that can be an endpoint or are
+                    // decoded; explicit retained_outputs modes keep their
+                    // fixed layout.
+                    me_retain_now = retain_now;
+                    sparse_step = step;
+                    float cam_sum = 0.0f, pat_sum = 0.0f;
+                    if (!me_refine_pass(step, want_signal, &cam_sum,
+                                        &pat_sum)) {
+                        if (aicore_cancel_requested() || me_aborted)
+                            log_info("LoopMap cancelled at pass %d", step);
+                        return false;
+                    }
+                    if (sparse_failed) return false;
+                    *signal_out = cam_sum / (float)S + pat_sum / (float)S;
+                    return true;
+                },
+                [&](int step) {
+                    if (!me_decode_pass(step, out)) {
+                        if (aicore_cancel_requested() || me_aborted)
+                            log_info("LoopMap cancelled at pass %d", step);
+                        return false;
+                    }
+                    return true;
+                });
+    }
+
+    // ---------- inference ----------
+    // One adaptive refinement loop (LoopMap.forward with B = 1): encode once,
+    // then for k in 1..max_steps refine + apply the stopping rule, decoding
+    // only the passes the caller asked for (K_stop and decode_steps, or every
+    // executed pass with decode_all).
+    bool run_plain(const float* imgs,
+                   LoopMapState* state,
+                   bool resuming,
+                   LoopMapOutputs& out) {
+        if (!graph_enc || !graph_ref || !graph_dec) return false;
+        return run_adaptive_loop(
+                "LoopMap", state, resuming, out,
+                [&](bool resume) {
+                    if (resume) {
+                        return import_state_vectors(state->x0.data(),
+                                                    state->latent.data());
+                    }
+                    // the only per-run input; normalization is the graph's
+                    // first op (GGUF mean/std), so no host-side intermediate
+                    // buffer is needed
+                    ggml_backend_tensor_set(
+                            in_images, imgs, 0,
+                            (size_t)S * 3 * H * W * sizeof(float));
+                    if (!be.compute(graph_enc, "loopmap encode")) {
+                        if (aicore_cancel_requested())
+                            log_info("LoopMap cancelled at encode");
+                        return false;
+                    }
+#ifdef MULTI_VIEW_RECON_ENABLE_DUMP
+                    dump_flush("encode", DUMP_ENC);
+#endif
+                    return true;
+                },
+                [&](int step, bool want_signal, bool retain_now,
+                    float* signal_out) {
+                    (void)retain_now;
+                    const float g_fuse = step == 1 ? 0.0f : 1.0f;
+                    const float g_x0 = 1.0f - g_fuse;
+                    ggml_backend_tensor_set(in_gate, &g_fuse, 0,
+                                            sizeof(float));
+                    ggml_backend_tensor_set(in_gate_x0, &g_x0, 0,
+                                            sizeof(float));
+                    const bool abortable =
+                            be.is_metal() && graph_has_long_fa(graph_ref);
+                    if (abortable) set_metal_abort_callback(be.handle, true);
+                    const bool refined =
+                            be.compute(graph_ref, "loopmap refine");
+                    if (abortable) set_metal_abort_callback(be.handle, false);
+                    if (!refined) {
+                        if (aicore_cancel_requested())
+                            log_info("LoopMap cancelled at pass %d", step);
+                        return false;
+                    }
+#ifdef MULTI_VIEW_RECON_ENABLE_DUMP
+                    // pass 1 is the no-fusion branch and pass 2 the fusion
+                    // branch: those two cover every refine code path, so they
+                    // are the only passes dumped (the queue is emptied after
+                    // each flush anyway)
+                    if (step <= 2) {
+                        dump_flush(step == 1 ? "refine1" : "refine2",
+                                   DUMP_REF);
+                    }
+#endif
+                    if (aicore_cancel_requested()) {
+                        log_info("LoopMap cancelled at pass %d", step);
+                        return false;
+                    }
+                    // ONE host read per pass — the same deliberate
+                    // device-to-host sync the python loop performs to decide
+                    // whether to decode and exit.
+                    if (want_signal) {
+                        float signal = 0.0f;
+                        ggml_backend_tensor_get(out_signal, &signal, 0,
+                                                sizeof(float));
+                        *signal_out = signal;
+                    }
+                    return true;
+                },
+                [&](int step) { return decode_pass(step, out); });
     }
 
     bool run_state(const float* imgs,
@@ -5645,11 +5553,14 @@ struct LoopMapImpl final : IGraphBuilder {
         // decode_steps are absolute passes; a continuation only accepts
         // entries in [steps_done + 1, max_steps] (validated_decode_steps).
         const int first_step = resuming ? state->steps_done + 1 : 1;
-        for (int s : opts.decode_steps) {
-            if (s < first_step || s > opts.max_steps) {
-                log_error("decode_steps entry %d outside [%d, max_steps=%d]", s,
-                          first_step, opts.max_steps);
-                return false;
+        if (!opts.decode_all) {
+            for (int s : opts.decode_steps) {
+                if (s < first_step || s > opts.max_steps) {
+                    log_error(
+                            "decode_steps entry %d outside [%d, max_steps=%d]",
+                            s, first_step, opts.max_steps);
+                    return false;
+                }
             }
         }
         fill_weight_stats(out);
@@ -5667,6 +5578,7 @@ struct LoopMapImpl final : IGraphBuilder {
     void set_decode_steps(const std::vector<int>& steps) {
         opts.decode_steps = steps;
     }
+    void set_decode_all(bool decode_all) { opts.decode_all = decode_all; }
     void set_loop_progress_callback(LoopProgressCallback cb,
                                     void* user_data) override {
         loop_progress_cb = cb;
@@ -5809,11 +5721,14 @@ struct LoopMapImpl final : IGraphBuilder {
             opts.chunk_tokens = (int)std::min<long long>(
                     std::max<long long>(8192, tokens), 1000000000LL);
         }
-        for (int s : opts.decode_steps) {
-            if (s < 1 || s > opts.max_steps) {
-                log_error("decode_steps entry %d outside [1, max_steps=%d]", s,
-                          opts.max_steps);
-                return false;
+        if (!opts.decode_all) {
+            for (int s : opts.decode_steps) {
+                if (s < 1 || s > opts.max_steps) {
+                    log_error(
+                            "decode_steps entry %d outside [1, max_steps=%d]",
+                            s, opts.max_steps);
+                    return false;
+                }
             }
         }
         // ---- sequence-parallel: this instance becomes rank 0 and builds the
@@ -6040,6 +5955,9 @@ struct LoopMapImpl final : IGraphBuilder {
     }
     void set_loop_decode_steps(const std::vector<int>& steps) override {
         set_decode_steps(steps);
+    }
+    void set_loop_decode_all(bool decode_all) override {
+        set_decode_all(decode_all);
     }
 
     bool failed_out_of_memory() const override { return oom; }

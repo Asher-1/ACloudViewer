@@ -1157,9 +1157,10 @@ void MultiViewReconLoopStudio::updateLabels() {
                     .arg(m_current + 1)
                     .arg(m_result.loopPasses.size()));
     QString stats = tr("Pass: %1").arg(passName);
-    if (pass->signalRmse >= 0.0 && std::isfinite(pass->signalRmse)) {
+    if (MultiViewReconLoopState::hasLoopSignal(pass->signalRmse)) {
         stats += tr("  |  latent RMSE: %1 (unitless)")
-                         .arg(pass->signalRmse, 0, 'g', 5);
+                         .arg(MultiViewReconLoopState::formatLoopSignal(
+                                 pass->signalRmse, 5));
     } else {
         stats += tr("  |  latent RMSE: n/a");
     }

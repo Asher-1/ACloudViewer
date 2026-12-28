@@ -44,6 +44,7 @@
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <cstring>
+#include <limits>
 
 #include "MultiViewReconLoopMerge.h"
 #include "MultiViewReconLoopState.h"
@@ -1163,6 +1164,29 @@ TEST(MultiViewReconLoopStudioLogic,
     ASSERT_EQ(merged.loopSignals.size(), 3);
     EXPECT_FLOAT_EQ(merged.loopSignals[2], 0.125f);
     EXPECT_EQ(merged.loopImages.size(), 2);
+}
+
+TEST(MultiViewReconLoopStudioLogic, SharedLoopDefaultsAndSignalFormatting) {
+    using namespace MultiViewReconLoopState;
+    EXPECT_EQ(kDefaultLoopMaxSteps, 32);
+    EXPECT_DOUBLE_EQ(kDefaultLoopCutoff, 0.2);
+    EXPECT_EQ(kDefaultLoopPatience, 1);
+    EXPECT_TRUE(kDefaultLoopDecodeAll);
+    EXPECT_EQ(MultiViewReconLoopResume().loopDecodeAll,
+              kDefaultLoopDecodeAll);
+    EXPECT_DOUBLE_EQ(kNoLoopSignalRmse, -1.0);
+    EXPECT_FALSE(hasLoopSignal(kNoLoopSignalRmse));
+    EXPECT_FALSE(hasLoopSignal(std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_FALSE(hasLoopSignal(std::numeric_limits<double>::infinity()));
+    EXPECT_TRUE(hasLoopSignal(0.0));
+    EXPECT_TRUE(hasLoopSignal(0.2444721));
+    EXPECT_EQ(formatLoopSignal(kNoLoopSignalRmse), QStringLiteral("n/a"));
+    EXPECT_EQ(formatLoopSignal(std::numeric_limits<double>::quiet_NaN()),
+              QStringLiteral("n/a"));
+    EXPECT_EQ(formatLoopSignal(0.2444721, 7),
+              QStringLiteral("0.2444721"));
+    EXPECT_EQ(formatLoopSignal(0.2444721, 4),
+              QStringLiteral("0.2445"));
 }
 
 TEST(MultiViewReconLoopStudioLogic, StateFallbackModesAndMetadataValidation) {

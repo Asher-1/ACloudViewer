@@ -163,9 +163,18 @@ AICORE_CAPI void aicore_multi_view_recon_options_set_cutoff(
 AICORE_CAPI void aicore_multi_view_recon_options_set_patience(
         aicore_multi_view_recon_options* opts, int patience);
 /** LoopMap only: extra passes to decode besides K_stop (each entry in
- *  [1, max_steps]). n <= 0 or NULL clears the list. */
+ *  [1, max_steps]). n <= 0 or NULL clears the list. The loop runs until the
+ *  stopping rule has decided and every listed pass is decoded (upstream
+ *  literal semantics). Ignored when decode_all is enabled. */
 AICORE_CAPI void aicore_multi_view_recon_options_set_decode_steps(
         aicore_multi_view_recon_options* opts, const int* steps, int n);
+/** LoopMap only: "Decode all passes" (default 0/off). When enabled, every
+ *  pass the loop actually executes is decoded and retained: 1..K_stop for a
+ *  fresh loop (the adaptive stopping rule still ends the loop at K_stop),
+ *  or every newly executed pass of a resumed/continued loop. Takes
+ *  precedence over decode_steps. */
+AICORE_CAPI void aicore_multi_view_recon_options_set_decode_all(
+        aicore_multi_view_recon_options* opts, int enable);
 /** LoopMap only: legacy dense memory-schedule shortcut (prefer
  *  aicore_multi_view_recon_options_set_memory_preset).
  *  PLAIN = memory_efficient="off"; MEMORY_EFFICIENT = "on" (chunk_tokens
@@ -300,6 +309,8 @@ AICORE_CAPI void aicore_multi_view_recon_ctx_set_max_steps(
         aicore_multi_view_recon_ctx* ctx, int max_steps);
 AICORE_CAPI void aicore_multi_view_recon_ctx_set_decode_steps(
         aicore_multi_view_recon_ctx* ctx, const int* steps, int n);
+AICORE_CAPI void aicore_multi_view_recon_ctx_set_decode_all(
+        aicore_multi_view_recon_ctx* ctx, int enable);
 /** LoopMap only: per-refinement-pass progress callback. Invoked once per
  *  executed pass on the inference thread, before the run returns.
  *  step/max_steps are 1-based/limit; signal_rmse is the latent-token RMSE

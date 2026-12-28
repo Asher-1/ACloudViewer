@@ -761,9 +761,11 @@ bool MultiViewReconWorker::runInference() {
         aicore_multi_view_recon_options_set_cutoff(opts, m_settings.loopCutoff);
         aicore_multi_view_recon_options_set_patience(opts,
                                                      m_settings.loopPatience);
+        aicore_multi_view_recon_options_set_decode_all(
+                opts, m_settings.loopDecodeAll ? 1 : 0);
         aicore_multi_view_recon_options_set_f32_accuracy(
                 opts, m_settings.loopF32Accuracy ? 1 : 0);
-        if (!m_settings.loopDecodeSteps.empty()) {
+        if (!m_settings.loopDecodeAll && !m_settings.loopDecodeSteps.empty()) {
             aicore_multi_view_recon_options_set_decode_steps(
                     opts, m_settings.loopDecodeSteps.data(),
                     (int)m_settings.loopDecodeSteps.size());
@@ -824,18 +826,6 @@ bool MultiViewReconWorker::runInference() {
                              QString::fromUtf8(
                                      aicore_multi_view_recon_context_device(
                                              m_pendingCtx))));
-    }
-    if (loadedArch == QStringLiteral("loopmap") && m_settings.loopDecodeAll &&
-        !continuing) {
-        // Upstream demo "Decode all passes": request every pass 1..max_steps
-        // so each pass the adaptive loop actually executes (1..K_stop) is
-        // decoded/retained; the loop still stops at K_stop <= max_steps.
-        const int maxSteps = std::max(1, m_settings.loopMaxSteps);
-        std::vector<int> allSteps;
-        allSteps.reserve((size_t)maxSteps);
-        for (int s = 1; s <= maxSteps; ++s) allSteps.push_back(s);
-        aicore_multi_view_recon_ctx_set_decode_steps(
-                m_pendingCtx, allSteps.data(), (int)allSteps.size());
     }
     emit modelInfoReady(
             tr("[MultiViewRecon] Model loaded (%1, device %2, "
@@ -987,9 +977,8 @@ bool MultiViewReconWorker::runInference() {
     ro.loopProgress = [&](int chunk, int passStep, int maxSteps,
                           double signalRmse, bool endpoint, double passMs,
                           double elapsedMs) {
-        const QString signalText = signalRmse >= 0.0
-                                           ? QString::number(signalRmse, 'g', 7)
-                                           : tr("n/a");
+        const QString signalText =
+                MultiViewReconLoopState::formatLoopSignal(signalRmse, 7);
         emit logMessage(tr("[MultiViewRecon] LoopMap chunk %1 pass %2/%3: "
                            "latent_rmse\u2193=%4 (unitless, cutoff=%5), "
                            "pass_ms=%6 ms, elapsed_ms=%7 ms%8")
@@ -1095,23 +1084,28 @@ bool MultiViewReconWorker::runInference() {
         for (int stepValue : resumeInfo.prevDecodedSteps) {
             prevMaxDecoded = std::max(prevMaxDecoded, stepValue);
         }
-        const auto setCtxLoop = [&](int maxSteps,
+        const auto setCtxLoop = [&](int maxSteps, bool decodeAll,
                                     const std::vector<int>& decode) {
             aicore_multi_view_recon_ctx_set_max_steps(m_pendingCtx,
                                                       std::max(1, maxSteps));
+            aicore_multi_view_recon_ctx_set_decode_all(m_pendingCtx,
+                                                       decodeAll ? 1 : 0);
             aicore_multi_view_recon_ctx_set_decode_steps(
-                    m_pendingCtx, decode.empty() ? nullptr : decode.data(),
-                    (int)decode.size());
+                    m_pendingCtx,
+                    decodeAll || decode.empty() ? nullptr : decode.data(),
+                    decodeAll ? 0 : (int)decode.size());
         };
         const auto newDecodeSteps = [&](int stateStepsDone) {
+            if (resumeInfo.loopDecodeAll) return std::vector<int>{};
             const int firstAllowed =
                     std::max(stateStepsDone + 1, prevMaxDecoded + 1);
             return MultiViewReconLoopState::continuationDecodeSteps(
-                    resumeInfo.loopDecodeAll, firstAllowed,
-                    resumeInfo.prevDecodedSteps, m_settings.loopDecodeSteps,
-                    totalMaxSteps);
+                    false, firstAllowed, resumeInfo.prevDecodedSteps,
+                    m_settings.loopDecodeSteps, totalMaxSteps);
         };
-        const auto decodeStepsText = [](const std::vector<int>& decode) {
+        const auto decodeStepsText = [](bool decodeAll,
+                                        const std::vector<int>& decode) {
+            if (decodeAll) return QStringLiteral("all");
             QStringList parts;
             for (int value : decode) parts << QString::number(value);
             return parts.join(QLatin1Char(','));
@@ -1144,11 +1138,11 @@ bool MultiViewReconWorker::runInference() {
                 return false;
             }
             const std::vector<int> decode = newDecodeSteps(stateDone);
-            if (decode.empty()) {
+            if (decode.empty() && !resumeInfo.loopDecodeAll) {
                 loopStateGuard.reset();
                 return false;
             }
-            setCtxLoop(totalMaxSteps, decode);
+            setCtxLoop(totalMaxSteps, resumeInfo.loopDecodeAll, decode);
             MultiViewReconReconstruction::Options ro2 = ro;
             ro2.resumeState = loopStateGuard.state;
             ro2.captureLoopState = nullptr;
@@ -1175,7 +1169,8 @@ bool MultiViewReconWorker::runInference() {
                        "steps [%3]).")
                             .arg(stateDone)
                             .arg(totalMaxSteps)
-                            .arg(decodeStepsText(decode)));
+                            .arg(decodeStepsText(resumeInfo.loopDecodeAll,
+                                                  decode)));
             return true;
         };
         const auto tryRebuildThenResume = [&]() -> bool {
@@ -1185,7 +1180,7 @@ bool MultiViewReconWorker::runInference() {
             }
             if (!hasRetainedImages) return false;
             loopStateGuard.reset();
-            setCtxLoop(prevExecuted, {});
+            setCtxLoop(prevExecuted, false, {});
             MultiViewReconReconstruction::Options ro1 = ro;
             ro1.captureLoopPasses = false;
             ro1.buildCloud = false;
@@ -1220,11 +1215,11 @@ bool MultiViewReconWorker::runInference() {
                 return false;
             }
             const std::vector<int> decode = newDecodeSteps(stateDone);
-            if (decode.empty()) {
+            if (decode.empty() && !resumeInfo.loopDecodeAll) {
                 loopStateGuard.reset();
                 return false;
             }
-            setCtxLoop(totalMaxSteps, decode);
+            setCtxLoop(totalMaxSteps, resumeInfo.loopDecodeAll, decode);
             MultiViewReconReconstruction::Options ro2 = ro;
             ro2.resumeState = loopStateGuard.state;
             ro2.captureLoopState = nullptr;
@@ -1252,7 +1247,8 @@ bool MultiViewReconWorker::runInference() {
                        "(rebuild_state_resume, delta decode steps [%3]).")
                             .arg(stateDone)
                             .arg(totalMaxSteps)
-                            .arg(decodeStepsText(decode)));
+                            .arg(decodeStepsText(resumeInfo.loopDecodeAll,
+                                                  decode)));
             return true;
         };
         const auto tryFullRerun = [&]() -> bool {
@@ -1272,7 +1268,7 @@ bool MultiViewReconWorker::runInference() {
                             resumeInfo.loopDecodeAll, prevMaxDecoded + 1,
                             resumeInfo.prevDecodedSteps,
                             m_settings.loopDecodeSteps, totalMaxSteps);
-            setCtxLoop(totalMaxSteps, decode);
+            setCtxLoop(totalMaxSteps, false, decode);
             MultiViewReconReconstruction::Options ro2 = ro;
             ro2.captureLoopState = &loopStateGuard.state;
             ro2.resumeState = nullptr;
@@ -1298,7 +1294,7 @@ bool MultiViewReconWorker::runInference() {
                        "retained processed images to pass %1 "
                        "(full_rerun_retained_images, decode steps [%2]).")
                             .arg(totalMaxSteps)
-                            .arg(decodeStepsText(decode)));
+                            .arg(decodeStepsText(false, decode)));
             return true;
         };
         int mode = resumeInfo.mode;
@@ -1878,7 +1874,7 @@ bool MultiViewReconWorker::runInference() {
             }
             pass.previewCount = pass.previewPoints.size() / 3;
             pass.passMs = srcPass.passMs;
-            pass.signalRmse = -1.0;
+            pass.signalRmse = MultiViewReconLoopState::kNoLoopSignalRmse;
             if (srcPass.step >= 2 &&
                 (size_t)(srcPass.step - 2) < rec.loopSignals.size()) {
                 pass.signalRmse = rec.loopSignals[(size_t)srcPass.step - 2];

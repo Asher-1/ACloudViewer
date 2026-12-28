@@ -98,11 +98,16 @@ struct RuntimeOptions {
     // LoopMap refinement loop (upstream loopmap.models.adaptive_stopping):
     // stop once the latent-token RMSE stays below cutoff for patience
     // consecutive transitions, at most max_steps passes; decode_steps are
-    // extra passes decoded besides K_stop. Ignored by the other builders.
+    // extra passes decoded besides K_stop. decode_all decodes/retains every
+    // executed pass (1..K_stop on a fresh loop; every newly resumed pass on
+    // a continuation) while the adaptive rule still ends a fresh loop at
+    // K_stop; it takes precedence over decode_steps. Ignored by the other
+    // builders.
     int max_steps = 32;
     float cutoff = 0.2f;
     int patience = 1;
     std::vector<int> decode_steps;
+    bool decode_all = false;
     // LoopMap unified schedule (upstream loopmap 08f4522, resolved by the
     // shared schedule resolver): memory-efficient chunked inventory, W8A16
     // trunk weight quantization, hybrid dense/sparse global attention, and
@@ -292,6 +297,7 @@ public:
                   VGGTOutputs& out);
     void set_loop_max_steps(int max_steps);
     void set_loop_decode_steps(const std::vector<int>& decode_steps);
+    void set_loop_decode_all(bool decode_all);
     void set_loop_progress_callback(LoopProgressCallback callback,
                                     void* user_data);
 

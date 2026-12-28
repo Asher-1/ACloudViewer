@@ -44,6 +44,23 @@ enum class ContinueMode {
     FullRerun = 2,
 };
 
+// Shared LoopMap adaptive-stopping defaults and signal formatting, used by
+// every front end (dialog, worker, CLI, evaluation, Studio) so defaults and
+// the no-signal (n/a) sentinel cannot drift apart.
+inline constexpr int kDefaultLoopMaxSteps = 32;
+inline constexpr double kDefaultLoopCutoff = 0.2;
+inline constexpr int kDefaultLoopPatience = 1;
+inline constexpr bool kDefaultLoopDecodeAll = true;
+inline constexpr double kNoLoopSignalRmse = -1.0;
+inline bool hasLoopSignal(double signal) {
+    return signal >= 0.0 && std::isfinite(signal);
+}
+inline QString formatLoopSignal(double signal, int precision = 7) {
+    return hasLoopSignal(signal)
+                   ? QString::number(signal, 'g', precision)
+                   : QStringLiteral("n/a");
+}
+
 /** Retained LoopMap continuation inputs/context. Filled by the plugin from
  *  the shown LoopMap result and consumed by the Worker on the worker thread. */
 struct MultiViewReconLoopResume {
@@ -82,7 +99,7 @@ struct MultiViewReconLoopResume {
     int loopKeyframeMaxKeyframes = 0;
     double loopKeyframeHz = 0.0;
     double loopKeyframeMinKeyframeHz = 0.0;
-    bool loopDecodeAll = true;
+    bool loopDecodeAll = kDefaultLoopDecodeAll;
     bool anchored = false;
     QVector<float> anchorR;  // 9 row-major
     QVector<float> anchorT;  // 3
@@ -117,8 +134,8 @@ struct StateMetadata {
     int retainedOutputs = -1;
     bool f32Accuracy = true;
     int numGpus = 1;
-    double cutoff = 0.2;
-    int patience = 1;
+    double cutoff = kDefaultLoopCutoff;
+    int patience = kDefaultLoopPatience;
     // Resolved schedule facts (checked when both sides publish them).
     QString accelerateResolved;
     QString memoryResolved;
@@ -280,8 +297,10 @@ inline bool metadataFromJson(const QJsonObject& object, StateMetadata* meta) {
     value.f32Accuracy =
             object.value(QStringLiteral("f32Accuracy")).toBool(true);
     value.numGpus = object.value(QStringLiteral("numGpus")).toInt(1);
-    value.cutoff = object.value(QStringLiteral("cutoff")).toDouble(0.2);
-    value.patience = object.value(QStringLiteral("patience")).toInt(1);
+    value.cutoff =
+            object.value(QStringLiteral("cutoff")).toDouble(kDefaultLoopCutoff);
+    value.patience = object.value(QStringLiteral("patience"))
+                             .toInt(kDefaultLoopPatience);
     value.accelerateResolved =
             object.value(QStringLiteral("accelerateResolved")).toString();
     value.memoryResolved =

@@ -80,7 +80,8 @@ public:
                     std::nullopt,
             std::optional<int> loop_accelerate_seed = std::nullopt,
             const std::string& loop_accelerate_backend = "auto",
-            int loop_num_gpus = 1);
+            int loop_num_gpus = 1,
+            bool loop_decode_all = false);
     ~MultiViewReconSession();
     MultiViewResult Infer(const std::vector<aicore_image_view>& images);
     /** LoopMap only: re-read the stored result for decoded pass `index`

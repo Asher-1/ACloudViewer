@@ -110,8 +110,8 @@ struct RunFolderOptions {
     double keyframeHz = 0.0;
     double minKeyframeHz = 0.0;
     int maxSteps = 0;
-    double cutoff = 0.2;
-    int patience = 1;
+    double cutoff = MultiViewReconLoopState::kDefaultLoopCutoff;
+    int patience = MultiViewReconLoopState::kDefaultLoopPatience;
     QString accelerate;
     bool memoryEfficient = false;
     int numGpus = 1;

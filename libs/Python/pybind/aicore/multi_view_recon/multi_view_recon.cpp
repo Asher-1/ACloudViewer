@@ -41,7 +41,7 @@ void pybind_aicore_multi_view_recon_MultiViewRecon(pybind11::module& ai) {
                        std::optional<bool> loop_accelerate_warm_start_kmeans,
                        std::optional<int> loop_accelerate_seed,
                        const std::string& loop_accelerate_backend,
-                       int loop_num_gpus) {
+                       int loop_num_gpus, bool loop_decode_all) {
                         std::vector<int> decode_steps(loop_decode_steps.begin(),
                                                       loop_decode_steps.end());
                         return std::make_unique<aicore::MultiViewReconSession>(
@@ -58,7 +58,7 @@ void pybind_aicore_multi_view_recon_MultiViewRecon(pybind11::module& ai) {
                                 loop_accelerate_min_sampled_keys,
                                 loop_accelerate_warm_start_kmeans,
                                 loop_accelerate_seed, loop_accelerate_backend,
-                                loop_num_gpus);
+                                loop_num_gpus, loop_decode_all);
                     }),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
             "image_size"_a = 0, "resize_mode"_a = "balanced",
@@ -76,6 +76,7 @@ void pybind_aicore_multi_view_recon_MultiViewRecon(pybind11::module& ai) {
             "loop_accelerate_warm_start_kmeans"_a = py::none(),
             "loop_accelerate_seed"_a = py::none(),
             "loop_accelerate_backend"_a = "auto", "loop_num_gpus"_a = 1,
+            "loop_decode_all"_a = false,
             "Load a local multi-view-reconstruction GGUF without "
             "downloading. device='auto' permits fallback; explicit "
             "unavailable devices raise. threads=0 uses the "
@@ -97,7 +98,10 @@ void pybind_aicore_multi_view_recon_MultiViewRecon(pybind11::module& ai) {
             "loop_max_steps/loop_cutoff/loop_patience configure "
             "LoopMap's adaptive refinement loop (K_stop, latent-token "
             "RMSE cutoff, consecutive hits), loop_decode_steps lists "
-            "extra decoded passes besides K_stop, and loop_f32_accuracy "
+            "extra decoded passes besides K_stop, loop_decode_all=true "
+            "decodes and retains every executed pass (takes precedence over "
+            "loop_decode_steps; the adaptive rule still ends the loop at "
+            "K_stop), and loop_f32_accuracy "
             "selects the upstream F32-accuracy profile. "
             "loop_memory_efficient/loop_chunk_tokens/"
             "loop_host_offload_above_patches/loop_retained_outputs are legacy "

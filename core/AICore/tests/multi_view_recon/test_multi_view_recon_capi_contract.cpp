@@ -115,6 +115,7 @@ TEST(MultiViewReconCApiContract, LoopOptionsAreNullSafe) {
     aicore_multi_view_recon_options_set_patience(nullptr, 2);
     const int steps[] = {1, 4, 8};
     aicore_multi_view_recon_options_set_decode_steps(nullptr, steps, 3);
+    aicore_multi_view_recon_options_set_decode_all(nullptr, 1);
     auto* opts = aicore_multi_view_recon_options_new();
     ASSERT_NE(opts, nullptr);
     aicore_multi_view_recon_options_set_f32_accuracy(opts, 0);
@@ -127,6 +128,8 @@ TEST(MultiViewReconCApiContract, LoopOptionsAreNullSafe) {
     aicore_multi_view_recon_options_set_patience(opts, 2);
     aicore_multi_view_recon_options_set_decode_steps(opts, nullptr, 0);
     aicore_multi_view_recon_options_set_decode_steps(opts, steps, 3);
+    aicore_multi_view_recon_options_set_decode_all(opts, 0);
+    aicore_multi_view_recon_options_set_decode_all(opts, 1);
     aicore_multi_view_recon_options_set_memory_mode(nullptr, 2);
     aicore_multi_view_recon_options_set_memory_efficient(nullptr, 1);
     aicore_multi_view_recon_options_set_chunk_tokens(nullptr, 8192);
@@ -234,6 +237,7 @@ TEST(MultiViewReconCApiContract, NullContextLoopResults) {
     aicore_multi_view_recon_ctx_set_max_steps(nullptr, 4);
     const int steps[] = {1, 2};
     aicore_multi_view_recon_ctx_set_decode_steps(nullptr, steps, 2);
+    aicore_multi_view_recon_ctx_set_decode_all(nullptr, 1);
     EXPECT_EQ(aicore_multi_view_recon_loop_state_steps_done(nullptr), 0);
     EXPECT_EQ(aicore_multi_view_recon_loop_state_stop_step(nullptr), 0);
     EXPECT_EQ(aicore_multi_view_recon_loop_state_stopped(nullptr), 0);

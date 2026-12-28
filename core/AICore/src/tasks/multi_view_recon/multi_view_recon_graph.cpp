@@ -12813,6 +12813,10 @@ void VGGTRuntime::set_loop_decode_steps(const std::vector<int>& decode_steps) {
     if (impl_) impl_->set_loop_decode_steps(decode_steps);
 }
 
+void VGGTRuntime::set_loop_decode_all(bool decode_all) {
+    if (impl_) impl_->set_loop_decode_all(decode_all);
+}
+
 void VGGTRuntime::set_loop_progress_callback(LoopProgressCallback callback,
                                              void* user_data) {
     if (impl_) impl_->set_loop_progress_callback(callback, user_data);

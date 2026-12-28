@@ -64,6 +64,7 @@ public:
     virtual void set_loop_decode_steps(const std::vector<int>& steps) {
         (void)steps;
     }
+    virtual void set_loop_decode_all(bool decode_all) { (void)decode_all; }
     virtual void set_loop_progress_callback(LoopProgressCallback callback,
                                             void* user_data) {
         (void)callback;

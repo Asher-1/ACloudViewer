@@ -467,7 +467,7 @@ returns 6 (the GT evaluation API carries its own
   and the public
   C ABI exposes `aicore_multi_view_recon_options_set_max_steps`,
   `..._set_cutoff`, `..._set_patience`, `..._set_decode_steps`,
-  `..._set_f32_accuracy`, `..._set_accelerate`,
+  `..._set_decode_all`, `..._set_f32_accuracy`, `..._set_accelerate`,
   `..._set_accelerate_backend`, `..._set_memory_preset`,
   `..._set_quantize_weights`, `..._set_accelerate_budget`,
   `..._set_accelerate_dense_token_threshold`,
@@ -537,8 +537,9 @@ returns 6 (the GT evaluation API carries its own
     a regular preference) and the video/SLAM settings under `loopmap/*`).
     *Decode all passes* defaults on (upstream demo default), disables the
     extra decoded passes list and decodes/retains every executed pass
-    `1..K_stop` through
-    `aicore_multi_view_recon_ctx_set_decode_steps` after load (adaptive
+    `1..K_stop` through the explicit
+    `aicore_multi_view_recon_options_set_decode_all` /
+    `aicore_multi_view_recon_ctx_set_decode_all` option (adaptive
     stopping still bounds the loop by `Max refinement passes`).
   - Optional *Video* input (video file ignores the shared image list):
     Reconstruction samples every `max(1, round(fps / video_fps))`-th source

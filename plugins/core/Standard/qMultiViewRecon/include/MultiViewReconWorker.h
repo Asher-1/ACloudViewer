@@ -50,7 +50,8 @@ struct MultiViewReconLoopPass {
     QVector<quint8> previewColors;  // rgb, 3 per point
     int previewCount = 0;
     double passMs = 0.0;
-    double signalRmse = -1.0;  // < 0 when no transition signal was evaluated
+    double signalRmse =
+            MultiViewReconLoopState::kNoLoopSignalRmse;  // n/a sentinel
     // Keyframe SLAM: interpolated full-sequence cameras for this pass
     // (empty without SLAM); loopTimestamps holds the matching times.
     QVector<float> trajectoryPoses16;     // N * 16 c2w
@@ -173,8 +174,8 @@ struct MultiViewReconResult {
     QString loopAccelerateResolved;
     QString loopMemoryResolved;
     int loopNumGpus = 1;
-    double loopCutoff = 0.2;
-    int loopPatience = 1;
+    double loopCutoff = MultiViewReconLoopState::kDefaultLoopCutoff;
+    int loopPatience = MultiViewReconLoopState::kDefaultLoopPatience;
     int loopPatchesPerFrame = 0;
     int loopKeyframeStride = 0;
     int loopKeyframeTokenBudget = 1147968;
@@ -184,7 +185,7 @@ struct MultiViewReconResult {
     double loopStreamHz = 0.0;
     double loopLoadSeconds = 0.0;
     double loopLoopSeconds = 0.0;
-    bool loopDecodeAll = true;
+    bool loopDecodeAll = MultiViewReconLoopState::kDefaultLoopDecodeAll;
     QString sourcePath;
     // Reference-frame Sim3 applied to the first run; a continuation applies
     // the same transform to its new passes so the merged result stays in one
@@ -290,13 +291,13 @@ public:
         // max_steps / cutoff / patience of the adaptive stopping rule.
         // Official AdaptiveStopping defaults (loopmap/models/
         // adaptive_stopping.py): max_steps 32, cutoff 0.2, patience 1.
-        int loopMaxSteps = 32;
-        double loopCutoff = 0.2;
-        int loopPatience = 1;
+        int loopMaxSteps = MultiViewReconLoopState::kDefaultLoopMaxSteps;
+        double loopCutoff = MultiViewReconLoopState::kDefaultLoopCutoff;
+        int loopPatience = MultiViewReconLoopState::kDefaultLoopPatience;
         std::vector<int> loopDecodeSteps;
         // Official demo default: decode/retain every executed pass 1..K_stop
         // (adaptive stopping still bounds the loop by max_steps).
-        bool loopDecodeAll = true;
+        bool loopDecodeAll = MultiViewReconLoopState::kDefaultLoopDecodeAll;
         bool loopF32Accuracy = true;
         int loopNumGpus = 1;  // sequence-parallel rank/device count
         // Keyframe SLAM (offline): uniformly strided keyframes from the

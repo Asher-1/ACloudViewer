@@ -998,6 +998,7 @@ cuda_wheel_build focal py310 dev
                        "aicore_multi_view_recon_options_set_cutoff",
                        "aicore_multi_view_recon_options_set_patience",
                        "aicore_multi_view_recon_options_set_decode_steps",
+                       "aicore_multi_view_recon_options_set_decode_all",
                        "aicore_multi_view_recon_options_set_f32_accuracy",
                        "aicore_multi_view_recon_options_set_accelerate",
                        "aicore_multi_view_recon_options_set_accelerate_backend",

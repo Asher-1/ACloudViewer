@@ -100,6 +100,7 @@ struct aicore_multi_view_recon_options {
     double cutoff = 0.2;
     int patience = 1;
     std::vector<int> decode_steps;
+    int decode_all = 0;
     // Unified LoopMap schedule options (upstream loopmap 08f4522): resolved
     // once at load_opts. Explicit overrides use sentinels = follow preset.
     std::string accelerate = "auto";
@@ -145,6 +146,7 @@ struct aicore_multi_view_recon_ctx {
     float cutoff = 0.2f;
     int patience = 1;
     std::vector<int> decode_steps;
+    int decode_all = 0;
     int memory_efficient = 1;
     int chunk_tokens = 65536;
     int host_offload_above_patches = 0;
@@ -230,6 +232,7 @@ int ensure_runtime(aicore_multi_view_recon_ctx* ctx, int s, int h, int w) {
         opts.cutoff = ctx->cutoff;
         opts.patience = ctx->patience;
         opts.decode_steps = ctx->decode_steps;
+        opts.decode_all = ctx->decode_all != 0;
         opts.memory_efficient = ctx->memory_efficient != 0;
         opts.chunk_tokens = ctx->chunk_tokens;
         opts.host_offload_above_patches = ctx->host_offload_above_patches;
@@ -627,6 +630,12 @@ AICORE_CAPI void aicore_multi_view_recon_options_set_decode_steps(
     }
 }
 
+AICORE_CAPI void aicore_multi_view_recon_options_set_decode_all(
+        aicore_multi_view_recon_options* opts, int enable) {
+    if (opts == nullptr) return;
+    opts->decode_all = enable ? 1 : 0;
+}
+
 AICORE_CAPI void aicore_multi_view_recon_options_set_memory_mode(
         aicore_multi_view_recon_options* opts, int mode) {
     if (opts == nullptr) return;
@@ -776,6 +785,7 @@ AICORE_CAPI aicore_multi_view_recon_ctx* aicore_multi_view_recon_load_opts(
     ctx->patience = opts != nullptr ? opts->patience : 1;
     ctx->decode_steps =
             opts != nullptr ? opts->decode_steps : std::vector<int>();
+    ctx->decode_all = opts != nullptr ? opts->decode_all : 0;
     multi_view_recon::set_log_level(
             log_level_from_int(opts != nullptr ? opts->log_level : 1));
     if (ctx->resize_mode != "balanced" && ctx->resize_mode != "max_size" &&
@@ -867,12 +877,15 @@ AICORE_CAPI aicore_multi_view_recon_ctx* aicore_multi_view_recon_load_opts(
             ctx->last_error = "invalid LoopMap stopping rule";
             return ctx;
         }
-        for (int s : ctx->decode_steps) {
-            if (s < 1 || s > ctx->max_steps) {
-                ctx->last_error = "decode_steps entry " + std::to_string(s) +
-                                  " outside [1, max_steps=" +
-                                  std::to_string(ctx->max_steps) + "]";
-                return ctx;
+        if (!ctx->decode_all) {
+            for (int s : ctx->decode_steps) {
+                if (s < 1 || s > ctx->max_steps) {
+                    ctx->last_error =
+                            "decode_steps entry " + std::to_string(s) +
+                            " outside [1, max_steps=" +
+                            std::to_string(ctx->max_steps) + "]";
+                    return ctx;
+                }
             }
         }
         multi_view_recon::LoopMapScheduleOptions sched;
@@ -1126,6 +1139,13 @@ AICORE_CAPI void aicore_multi_view_recon_ctx_set_decode_steps(
         }
     }
     if (ctx->runtime) ctx->runtime->set_loop_decode_steps(ctx->decode_steps);
+}
+
+AICORE_CAPI void aicore_multi_view_recon_ctx_set_decode_all(
+        aicore_multi_view_recon_ctx* ctx, int enable) {
+    if (ctx == nullptr) return;
+    ctx->decode_all = enable ? 1 : 0;
+    if (ctx->runtime) ctx->runtime->set_loop_decode_all(ctx->decode_all != 0);
 }
 
 AICORE_CAPI void aicore_multi_view_recon_ctx_set_loop_progress_callback(

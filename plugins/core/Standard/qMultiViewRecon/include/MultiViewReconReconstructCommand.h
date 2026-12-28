@@ -290,13 +290,13 @@ struct CommandMultiViewReconReconstruct
         // LoopMap refinement loop (ignored by other architectures).
         // Official AdaptiveStopping defaults: max_steps 32, cutoff 0.2,
         // patience 1.
-        int loopMaxSteps = 32;
-        double loopCutoff = 0.2;
-        int loopPatience = 1;
+        int loopMaxSteps = MultiViewReconLoopState::kDefaultLoopMaxSteps;
+        double loopCutoff = MultiViewReconLoopState::kDefaultLoopCutoff;
+        int loopPatience = MultiViewReconLoopState::kDefaultLoopPatience;
         std::vector<int> loopDecodeSteps;
         // Official demo default: decode/retain every executed pass
         // 1..K_stop (adaptive stop bounds it; max_steps is the upper bound).
-        bool loopDecodeAll = true;
+        bool loopDecodeAll = MultiViewReconLoopState::kDefaultLoopDecodeAll;
         QString loopMode = QStringLiteral("reconstruction");
         double loopSlamFps = 0.0;
         int loopSlamMaxKeyframes = 0;
@@ -1281,7 +1281,9 @@ struct CommandMultiViewReconReconstruct
         aicore_multi_view_recon_options_set_max_steps(opts, loopMaxSteps);
         aicore_multi_view_recon_options_set_cutoff(opts, loopCutoff);
         aicore_multi_view_recon_options_set_patience(opts, loopPatience);
-        if (!loopDecodeSteps.empty()) {
+        aicore_multi_view_recon_options_set_decode_all(
+                opts, loopDecodeAll ? 1 : 0);
+        if (!loopDecodeAll && !loopDecodeSteps.empty()) {
             aicore_multi_view_recon_options_set_decode_steps(
                     opts, loopDecodeSteps.data(), (int)loopDecodeSteps.size());
         }
@@ -1367,17 +1369,6 @@ struct CommandMultiViewReconReconstruct
                                 "architecture: %1)")
                             .arg(loadedArch));
         }
-        if (loadedArch == QStringLiteral("loopmap") && loopDecodeAll) {
-            // Upstream demo "Decode all passes": request every pass
-            // 1..max_steps so every executed pass 1..K_stop is decoded and
-            // retained; the adaptive loop still stops at K_stop <= max_steps.
-            const int maxSteps = std::max(1, loopMaxSteps);
-            std::vector<int> allSteps;
-            allSteps.reserve((size_t)maxSteps);
-            for (int s = 1; s <= maxSteps; ++s) allSteps.push_back(s);
-            aicore_multi_view_recon_ctx_set_decode_steps(ctx, allSteps.data(),
-                                                         (int)allSteps.size());
-        }
         const QString loopAccelResolved = QString::fromLatin1(
                 aicore_multi_view_recon_context_accelerate_preset(ctx));
         const QString loopMemResolved = QString::fromLatin1(
@@ -1399,8 +1390,7 @@ struct CommandMultiViewReconReconstruct
                                              double signalRmse, bool endpoint,
                                              double passMs, double elapsedMs) {
             const QString signalText =
-                    signalRmse >= 0.0 ? QString::number(signalRmse, 'g', 7)
-                                      : QStringLiteral("n/a");
+                    MultiViewReconLoopState::formatLoopSignal(signalRmse, 7);
             cmd.print(QObject::tr("LoopMap chunk %1 pass %2/%3: "
                                   "latent_rmse\u2193=%4 (unitless, cutoff=%5), "
                                   "pass_ms=%6 ms, elapsed_ms=%7 ms%8")
