@@ -16,6 +16,7 @@
 #include <ecvPolyline.h>
 #include <ecvRedrawScope.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -38,11 +39,13 @@
 #include <QtConcurrent>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include "MultiViewReconLoopFilter.h"
 #include "MultiViewReconLoopMerge.h"
 #include "MultiViewReconLoopState.h"
 #include "QtCompat.h"
+#include "aicore/runtime_capi.h"
 #include "ecvAssetIntegrity.h"
 #include "ecvModelDownloader.h"
 
@@ -402,12 +405,30 @@ MultiViewReconLoopStudio::MultiViewReconLoopStudio(ecvMainAppInterface* app,
     connect(m_exportButton, &QPushButton::clicked, this,
             &MultiViewReconLoopStudio::exportCurrent);
 
+    // Closing the window or quitting must not wait on background sky masks
+    // or keep auto-play rebuilding pass clouds while the app tears down.
+    const auto shutdownStudio = [this]() {
+        setPlaying(false);
+        cancelSkyMaskCompute();
+    };
+    if (QCoreApplication* app = QCoreApplication::instance()) {
+        connect(app, &QCoreApplication::aboutToQuit, this, shutdownStudio);
+        if (auto* guiApp = qobject_cast<QGuiApplication*>(app)) {
+            connect(guiApp, &QGuiApplication::lastWindowClosed, this,
+                    shutdownStudio);
+        }
+    }
+
     setEnabled(false);
 }
 
 MultiViewReconLoopStudio::~MultiViewReconLoopStudio() {
     if (m_skyDownloader != nullptr && m_skyDownloader->isBusy())
         m_skyDownloader->cancel();
+    // Never block teardown on the whole multi-view SkySeg pass: the job
+    // checks this flag between views and an in-flight inference aborts at
+    // the next graph node.
+    cancelSkyMaskCompute();
     if (m_skyWatcher != nullptr && m_skyWatcher->isRunning())
         m_skyWatcher->waitForFinished();
     reset();
@@ -654,6 +675,7 @@ void MultiViewReconLoopStudio::refreshPassEntitiesFromFolder() {
 }
 
 void MultiViewReconLoopStudio::reset() {
+    cancelSkyMaskCompute();
     setPlaying(false);
     m_hasResult = false;
     ++m_resultGeneration;
@@ -1079,16 +1101,27 @@ void MultiViewReconLoopStudio::startSkyMaskCompute(const QString& modelPath) {
     m_skyStatus = tr("computing SkySeg masks...");
     const quint64 generation = m_resultGeneration;
     const QVector<QImage> images = m_result.loopImages;
+    std::shared_ptr<aicore_cancel_token> cancel(
+            aicore_cancel_token_new(), aicore_cancel_token_free);
+    m_skyCancel = cancel;
     m_skyWatcher->setFuture(
-            QtConcurrent::run([images, modelPath, generation]() {
+            QtConcurrent::run([images, modelPath, generation, cancel]() {
                 SkyMaskJob job;
                 job.generation = generation;
                 QString error;
                 job.ok = MultiViewReconLoopFilter::computeNonSkyMasks(
-                        images, modelPath, &job.masks, &error);
+                        images, modelPath, &job.masks, &error, cancel.get());
+                job.cancelled =
+                        aicore_cancel_token_requested(cancel.get()) != 0;
                 job.error = error;
                 return job;
             }));
+}
+
+void MultiViewReconLoopStudio::cancelSkyMaskCompute() {
+    if (m_skyCancel != nullptr) {
+        aicore_cancel_token_request(m_skyCancel.get());
+    }
 }
 
 void MultiViewReconLoopStudio::onSkyMasksFinished() {
@@ -1103,6 +1136,16 @@ void MultiViewReconLoopStudio::onSkyMasksFinished() {
             applyViewerFilters();
             updateLabels();
         }
+        return;
+    }
+    if (job.cancelled) {
+        // The result was replaced or the studio is closing: this is not a
+        // SkySeg failure, keep the filter idle instead of marking it
+        // unavailable.
+        m_skyMasksReady = false;
+        m_nonSkyMasks.clear();
+        m_skyStatus.clear();
+        updateLabels();
         return;
     }
     if (!job.ok) {

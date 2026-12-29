@@ -64,8 +64,11 @@ AICORE_CAPI aicore_skyseg_ctx* aicore_skyseg_load(const char* gguf_path) {
         ctx->error = "skyseg: CPU backend unavailable";
         return ctx;
     }
+    // Sky masks are a background viewer filter running alongside live
+    // auto-play and VTK rendering: leave headroom for the GUI thread.
     const unsigned hw = std::thread::hardware_concurrency();
-    if (hw > 0) ggml_common::set_cpu_threads(ctx->backend, int(hw));
+    const unsigned threads = hw > 2 ? std::max(1u, hw / 2) : 1u;
+    if (hw > 0) ggml_common::set_cpu_threads(ctx->backend, int(threads));
     ctx->seg = std::make_unique<aicore::skyseg::model>();
     if (!ctx->seg->load(gguf_path, ctx->backend)) {
         ctx->error = ctx->seg->error().empty() ? "skyseg: load failed"

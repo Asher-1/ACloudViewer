@@ -22,6 +22,7 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +31,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "MultiViewReconEvaluation.h"
@@ -43,6 +45,7 @@
 #include "MultiViewReconScene.h"
 #include "MultiViewReconSceneExport.h"
 #include "MultiViewReconWorker.h"
+#include "aicore/runtime_capi.h"
 
 #ifdef HAS_OPENCV_FACE_CAPTURE
 #include <opencv2/videoio.hpp>
@@ -3553,9 +3556,50 @@ TEST(QMultiViewReconLoopFilter, SkyCatalogAndCapPolicy) {
             &error));
     EXPECT_FALSE(error.isEmpty());
     EXPECT_TRUE(masks.isEmpty());
+    aicore_cancel_token* cancel = aicore_cancel_token_new();
+    aicore_cancel_token_request(cancel);
+    EXPECT_FALSE(MultiViewReconLoopFilter::computeNonSkyMasks(
+            images, path, &masks, &error, cancel));
+    EXPECT_EQ(error, QStringLiteral("cancelled"));
+    EXPECT_TRUE(masks.isEmpty());
+    aicore_cancel_token_free(cancel);
     EXPECT_EQ(MultiViewReconLoopFilter::viewerMaxPoints(3), 1333333);
     EXPECT_EQ(MultiViewReconLoopFilter::viewerMaxPoints(20), 200000);
     EXPECT_EQ(MultiViewReconLoopFilter::viewerMaxPoints(1), 4000000);
+}
+
+TEST(QMultiViewReconLoopFilter, SkyMaskCancellationStopsInFlight) {
+    const QString modelPath =
+            MultiViewReconLoopFilter::defaultSkySegModelPath();
+    if (modelPath.isEmpty() || !QFileInfo::exists(modelPath)) {
+        GTEST_SKIP() << "published SkySeg model is not cached";
+    }
+    QVector<QImage> images;
+    for (int i = 0; i < 40; ++i) {
+        QImage image(64, 64, QImage::Format_RGB888);
+        image.fill(qRgb(100 + (i % 100), 120, 140));
+        images.append(image);
+    }
+    aicore_cancel_token* cancel = aicore_cancel_token_new();
+    std::thread canceller([cancel]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        aicore_cancel_token_request(cancel);
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    QVector<quint8> masks;
+    QString error;
+    const bool ok = MultiViewReconLoopFilter::computeNonSkyMasks(
+            images, modelPath, &masks, &error, cancel);
+    const qint64 elapsedMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count();
+    canceller.join();
+    aicore_cancel_token_free(cancel);
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(error, QStringLiteral("cancelled"));
+    EXPECT_TRUE(masks.isEmpty());
+    EXPECT_LT(elapsedMs, 20000);
 }
 
 int main(int argc, char** argv) {

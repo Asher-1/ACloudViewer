@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QVariant>
 #include <QVector>
+#include <memory>
 
 #include "MultiViewReconLoopExport.h"
 #include "MultiViewReconLoopFilter.h"
@@ -25,6 +26,7 @@ class ccPointCloud;
 class ccPolyline;
 class ecvMainAppInterface;
 class ecvModelDownloader;
+struct aicore_cancel_token;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -156,6 +158,7 @@ private slots:
 private:
     struct SkyMaskJob {
         bool ok = false;
+        bool cancelled = false;
         QString error;
         QVector<quint8> masks;
         quint64 generation = 0;
@@ -179,6 +182,7 @@ private:
     void ensureSkyDownloader();
     void startSkyMaskPreparation();
     void startSkyMaskCompute(const QString& modelPath);
+    void cancelSkyMaskCompute();
     void rebuildPassCloud(int index,
                           const MultiViewReconLoopFilter::Filters& filters);
 
@@ -254,6 +258,7 @@ private:
     QString m_skyStatus;
     ecvModelDownloader* m_skyDownloader = nullptr;
     QFutureWatcher<SkyMaskJob>* m_skyWatcher = nullptr;
+    std::shared_ptr<aicore_cancel_token> m_skyCancel;
     quint64 m_resultGeneration = 0;
     quint64 m_filterEpoch = 1;
     QVector<quint64> m_passCloudEpoch;

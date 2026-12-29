@@ -20,6 +20,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "aicore/runtime_capi.h"
 #include "common/gguf_file_io.hpp"
 
 namespace aicore {
@@ -120,6 +121,27 @@ std::vector<std::string> split(const std::string &line) {
     std::string tok;
     while (ss >> tok) out.push_back(tok);
     return out;
+}
+
+// CPU backend abort hook: checked between graph nodes on the compute thread
+// that calls back into ggml, so it sees the caller's thread-bound AICore
+// cancel scope (aicore_cancel_scope_begin). Lets a pending sky-mask job stop
+// mid-image instead of waiting for the current 320x320 graph to finish.
+void set_cpu_abort_callback(ggml_backend_t backend, bool enable) {
+    if (backend == nullptr) return;
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    ggml_backend_reg_t reg =
+            dev != nullptr ? ggml_backend_dev_backend_reg(dev) : nullptr;
+    if (reg == nullptr) return;
+    using Setter = void (*)(ggml_backend_t, ggml_abort_callback, void *);
+    auto setter = reinterpret_cast<Setter>(
+            ggml_backend_reg_get_proc_address(
+                    reg, "ggml_backend_cpu_set_abort_callback"));
+    if (setter == nullptr) return;
+    static const auto kAbortCallback = [](void *) -> bool {
+        return aicore_cancel_requested() != 0;
+    };
+    setter(backend, enable ? kAbortCallback : nullptr, nullptr);
 }
 
 }  // namespace
@@ -439,7 +461,16 @@ bool model::infer(const float *rgb_hwc,
     }
     ggml_backend_tensor_set(p_->input, chw.data(), 0,
                             chw.size() * sizeof(float));
-    ggml_backend_graph_compute(p_->be, p_->graph);
+    set_cpu_abort_callback(p_->be, true);
+    const enum ggml_status status =
+            ggml_backend_graph_compute(p_->be, p_->graph);
+    set_cpu_abort_callback(p_->be, false);
+    if (status != GGML_STATUS_SUCCESS) {
+        error_ = status == GGML_STATUS_ABORTED
+                         ? "skyseg: inference cancelled"
+                         : "skyseg: inference failed";
+        return false;
+    }
     sky_map.assign(static_cast<size_t>(kInput) * kInput, 0.f);
     ggml_backend_tensor_get(p_->output, sky_map.data(), 0,
                             sky_map.size() * sizeof(float));

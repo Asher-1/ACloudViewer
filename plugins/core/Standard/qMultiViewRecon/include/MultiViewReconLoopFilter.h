@@ -22,6 +22,8 @@
 
 #include "MultiViewReconWorker.h"
 
+struct aicore_cancel_token;
+
 namespace MultiViewReconLoopFilter {
 
 struct Filters {
@@ -96,10 +98,14 @@ QString defaultSkySegModelPath();
 
 /** Computes views*width*height non-sky keep masks (255 = keep, 0 = sky) via
  *  the shared AICore SkySeg C API (`aicore/skyseg_capi.h`). \p modelPath
- *  empty uses the default cache path. */
+ *  empty uses the default cache path. When \p cancel is non-null it is
+ *  bound as the calling thread's AICore cancel scope: the loop stops
+ *  between images and an in-flight inference aborts at the next graph node
+ *  (error = "cancelled"). */
 bool computeNonSkyMasks(const QVector<QImage>& images,
                         const QString& modelPath,
                         QVector<quint8>* masks,
-                        QString* error);
+                        QString* error,
+                        const aicore_cancel_token* cancel = nullptr);
 
 }  // namespace MultiViewReconLoopFilter

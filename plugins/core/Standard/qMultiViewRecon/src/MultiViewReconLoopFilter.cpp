@@ -16,10 +16,25 @@
 #include <vector>
 
 #include "MultiViewReconScene.h"
+#include "aicore/runtime_capi.h"
 
 namespace MultiViewReconLoopFilter {
 
 namespace {
+
+struct CancelScope {
+    const aicore_cancel_token* token;
+    explicit CancelScope(const aicore_cancel_token* t) : token(t) {
+        if (token != nullptr) {
+            aicore_cancel_scope_begin(const_cast<aicore_cancel_token*>(token));
+        }
+    }
+    ~CancelScope() {
+        if (token != nullptr) {
+            aicore_cancel_scope_end(const_cast<aicore_cancel_token*>(token));
+        }
+    }
+};
 
 void setError(QString* error, const QString& message) {
     if (error != nullptr) *error = message;
@@ -517,9 +532,18 @@ QString defaultSkySegModelPath() {
 bool computeNonSkyMasks(const QVector<QImage>& images,
                         const QString& modelPath,
                         QVector<quint8>* masks,
-                        QString* error) {
+                        QString* error,
+                        const aicore_cancel_token* cancel) {
     if (masks == nullptr) return false;
     masks->clear();
+    CancelScope cancelScope(cancel);
+    const auto cancelled = [cancel]() {
+        return cancel != nullptr && aicore_cancel_token_requested(cancel) != 0;
+    };
+    if (cancelled()) {
+        setError(error, QStringLiteral("cancelled"));
+        return false;
+    }
     if (images.isEmpty()) {
         setError(error, QStringLiteral("no images for sky segmentation"));
         return false;
@@ -542,6 +566,12 @@ bool computeNonSkyMasks(const QVector<QImage>& images,
         return false;
     }
     for (int v = 0; v < images.size(); ++v) {
+        if (cancelled()) {
+            masks->clear();
+            aicore_skyseg_free(ctx);
+            setError(error, QStringLiteral("cancelled"));
+            return false;
+        }
         const QImage image = rgb888(images[v]);
         if (image.isNull() || image.width() <= 0 || image.height() <= 0) {
             aicore_skyseg_free(ctx);
@@ -555,9 +585,13 @@ bool computeNonSkyMasks(const QVector<QImage>& images,
                                        image.height(), image.bytesPerLine(),
                                        masks->data() + offset) != 0) {
             const QString message =
-                    aicore_skyseg_last_error(ctx) != nullptr
-                            ? QString::fromUtf8(aicore_skyseg_last_error(ctx))
-                            : QStringLiteral("skyseg inference failed");
+                    cancelled()
+                            ? QStringLiteral("cancelled")
+                            : (aicore_skyseg_last_error(ctx) != nullptr
+                                       ? QString::fromUtf8(
+                                                 aicore_skyseg_last_error(ctx))
+                                       : QStringLiteral(
+                                                 "skyseg inference failed"));
             masks->clear();
             aicore_skyseg_free(ctx);
             setError(error, message);
