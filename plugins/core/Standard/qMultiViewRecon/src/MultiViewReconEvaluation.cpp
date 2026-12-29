@@ -383,9 +383,8 @@ QStringList formatConsole(const Report& report,
     }
     QStringList subtitle;
     const int effectiveMaxSteps =
-            loopMaxSteps > 0
-                    ? loopMaxSteps
-                    : MultiViewReconLoopState::kDefaultLoopMaxSteps;
+            loopMaxSteps > 0 ? loopMaxSteps
+                             : MultiViewReconLoopState::kDefaultLoopMaxSteps;
     if (!modelLabel.isEmpty()) subtitle << modelLabel;
     if (!memoryLabel.isEmpty()) subtitle << memoryLabel;
     if (!resizeMode.isEmpty()) subtitle << resizeMode;

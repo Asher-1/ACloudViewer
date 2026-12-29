@@ -2779,21 +2779,18 @@ void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
                         .toInt();
         constexpr int kDefaultMaxSteps =
                 MultiViewReconLoopState::kDefaultLoopMaxSteps;
-        int maxSteps = settings
-                               .value(QStringLiteral("loopmap/maxSteps"),
+        int maxSteps = settings.value(QStringLiteral("loopmap/maxSteps"),
                                       kDefaultMaxSteps)
                                .toInt();
         if (loopSettingsVersion < 3 && maxSteps == 8)
             maxSteps = kDefaultMaxSteps;
         loop->loopMaxStepsSpin->setValue(maxSteps);
         loop->loopCutoffSpin->setValue(
-                settings
-                        .value(QStringLiteral("loopmap/cutoff"),
+                settings.value(QStringLiteral("loopmap/cutoff"),
                                MultiViewReconLoopState::kDefaultLoopCutoff)
                         .toDouble());
         loop->loopPatienceSpin->setValue(
-                settings
-                        .value(QStringLiteral("loopmap/patience"),
+                settings.value(QStringLiteral("loopmap/patience"),
                                MultiViewReconLoopState::kDefaultLoopPatience)
                         .toInt());
         loop->loopDecodeStepsEdit->setText(
@@ -2861,8 +2858,7 @@ void MultiViewReconDialog::applyLoopMapSettings(QSettings& settings) {
         loop->loopChunkTokensSpin->setEnabled(chunked);
         loop->loopRetainedOutputsCombo->setEnabled(chunked);
         bool decodeAll =
-                settings
-                        .value(QStringLiteral("loopmap/decodeAll"),
+                settings.value(QStringLiteral("loopmap/decodeAll"),
                                MultiViewReconLoopState::kDefaultLoopDecodeAll)
                         .toBool();
         if (loopSettingsVersion < 4)

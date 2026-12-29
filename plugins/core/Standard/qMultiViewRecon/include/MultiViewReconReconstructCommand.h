@@ -1281,8 +1281,8 @@ struct CommandMultiViewReconReconstruct
         aicore_multi_view_recon_options_set_max_steps(opts, loopMaxSteps);
         aicore_multi_view_recon_options_set_cutoff(opts, loopCutoff);
         aicore_multi_view_recon_options_set_patience(opts, loopPatience);
-        aicore_multi_view_recon_options_set_decode_all(
-                opts, loopDecodeAll ? 1 : 0);
+        aicore_multi_view_recon_options_set_decode_all(opts,
+                                                       loopDecodeAll ? 1 : 0);
         if (!loopDecodeAll && !loopDecodeSteps.empty()) {
             aicore_multi_view_recon_options_set_decode_steps(
                     opts, loopDecodeSteps.data(), (int)loopDecodeSteps.size());

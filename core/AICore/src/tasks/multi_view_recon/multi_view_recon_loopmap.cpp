@@ -5213,9 +5213,9 @@ struct LoopMapImpl final : IGraphBuilder {
             }
             executed = step;
             const auto tp0 = now();
-            const bool retain_now = step_should_retain(
-                    step, max_steps, consecutive, stopped, resuming,
-                    decode_all, decode);
+            const bool retain_now =
+                    step_should_retain(step, max_steps, consecutive, stopped,
+                                       resuming, decode_all, decode);
             const bool want_signal = step >= 2 && !stopped;
             float signal = 0.0f;
             const auto tr0 = now();
@@ -5313,9 +5313,8 @@ struct LoopMapImpl final : IGraphBuilder {
                         sp_peers[r]->me_pass_begin(step);
                     for (int i = 0; i < nL; i++) {
                         if (aicore_cancel_requested()) {
-                            log_info(
-                                    "LoopMap cancelled at pass %d layer %d",
-                                    step, i);
+                            log_info("LoopMap cancelled at pass %d layer %d",
+                                     step, i);
                             return false;
                         }
                         for (int r = 0; r < sp_size; r++)
@@ -5447,8 +5446,7 @@ struct LoopMapImpl final : IGraphBuilder {
                     (void)retain_now;
                     const float g_fuse = step == 1 ? 0.0f : 1.0f;
                     const float g_x0 = 1.0f - g_fuse;
-                    ggml_backend_tensor_set(in_gate, &g_fuse, 0,
-                                            sizeof(float));
+                    ggml_backend_tensor_set(in_gate, &g_fuse, 0, sizeof(float));
                     ggml_backend_tensor_set(in_gate_x0, &g_x0, 0,
                                             sizeof(float));
                     const bool abortable =
@@ -5468,8 +5466,7 @@ struct LoopMapImpl final : IGraphBuilder {
                     // are the only passes dumped (the queue is emptied after
                     // each flush anyway)
                     if (step <= 2) {
-                        dump_flush(step == 1 ? "refine1" : "refine2",
-                                   DUMP_REF);
+                        dump_flush(step == 1 ? "refine1" : "refine2", DUMP_REF);
                     }
 #endif
                     if (aicore_cancel_requested()) {
@@ -5724,9 +5721,8 @@ struct LoopMapImpl final : IGraphBuilder {
         if (!opts.decode_all) {
             for (int s : opts.decode_steps) {
                 if (s < 1 || s > opts.max_steps) {
-                    log_error(
-                            "decode_steps entry %d outside [1, max_steps=%d]",
-                            s, opts.max_steps);
+                    log_error("decode_steps entry %d outside [1, max_steps=%d]",
+                              s, opts.max_steps);
                     return false;
                 }
             }

@@ -56,9 +56,8 @@ inline bool hasLoopSignal(double signal) {
     return signal >= 0.0 && std::isfinite(signal);
 }
 inline QString formatLoopSignal(double signal, int precision = 7) {
-    return hasLoopSignal(signal)
-                   ? QString::number(signal, 'g', precision)
-                   : QStringLiteral("n/a");
+    return hasLoopSignal(signal) ? QString::number(signal, 'g', precision)
+                                 : QStringLiteral("n/a");
 }
 
 /** Retained LoopMap continuation inputs/context. Filled by the plugin from

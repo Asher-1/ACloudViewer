@@ -1172,8 +1172,7 @@ TEST(MultiViewReconLoopStudioLogic, SharedLoopDefaultsAndSignalFormatting) {
     EXPECT_DOUBLE_EQ(kDefaultLoopCutoff, 0.2);
     EXPECT_EQ(kDefaultLoopPatience, 1);
     EXPECT_TRUE(kDefaultLoopDecodeAll);
-    EXPECT_EQ(MultiViewReconLoopResume().loopDecodeAll,
-              kDefaultLoopDecodeAll);
+    EXPECT_EQ(MultiViewReconLoopResume().loopDecodeAll, kDefaultLoopDecodeAll);
     EXPECT_DOUBLE_EQ(kNoLoopSignalRmse, -1.0);
     EXPECT_FALSE(hasLoopSignal(kNoLoopSignalRmse));
     EXPECT_FALSE(hasLoopSignal(std::numeric_limits<double>::quiet_NaN()));
@@ -1183,10 +1182,8 @@ TEST(MultiViewReconLoopStudioLogic, SharedLoopDefaultsAndSignalFormatting) {
     EXPECT_EQ(formatLoopSignal(kNoLoopSignalRmse), QStringLiteral("n/a"));
     EXPECT_EQ(formatLoopSignal(std::numeric_limits<double>::quiet_NaN()),
               QStringLiteral("n/a"));
-    EXPECT_EQ(formatLoopSignal(0.2444721, 7),
-              QStringLiteral("0.2444721"));
-    EXPECT_EQ(formatLoopSignal(0.2444721, 4),
-              QStringLiteral("0.2445"));
+    EXPECT_EQ(formatLoopSignal(0.2444721, 7), QStringLiteral("0.2444721"));
+    EXPECT_EQ(formatLoopSignal(0.2444721, 4), QStringLiteral("0.2445"));
 }
 
 TEST(MultiViewReconLoopStudioLogic, StateFallbackModesAndMetadataValidation) {

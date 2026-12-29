@@ -880,10 +880,10 @@ AICORE_CAPI aicore_multi_view_recon_ctx* aicore_multi_view_recon_load_opts(
         if (!ctx->decode_all) {
             for (int s : ctx->decode_steps) {
                 if (s < 1 || s > ctx->max_steps) {
-                    ctx->last_error =
-                            "decode_steps entry " + std::to_string(s) +
-                            " outside [1, max_steps=" +
-                            std::to_string(ctx->max_steps) + "]";
+                    ctx->last_error = "decode_steps entry " +
+                                      std::to_string(s) +
+                                      " outside [1, max_steps=" +
+                                      std::to_string(ctx->max_steps) + "]";
                     return ctx;
                 }
             }

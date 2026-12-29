@@ -858,9 +858,8 @@ int main(int argc, char** argv) {
                          2);
             AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_count(sctx) ==
                          1);
-            AICORE_CHECK(
-                    aicore_multi_view_recon_result_loop_pass_step(sctx, 0) ==
-                    2);
+            AICORE_CHECK(aicore_multi_view_recon_result_loop_pass_step(sctx,
+                                                                       0) == 2);
             aicore_multi_view_recon_ctx_set_decode_all(sctx, 1);
             AICORE_CHECK(aicore_multi_view_recon_run_images(sctx, views,
                                                             n_views) == 0);
