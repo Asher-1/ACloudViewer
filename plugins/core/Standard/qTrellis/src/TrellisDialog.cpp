@@ -537,12 +537,8 @@ void TrellisDialog::buildGeneratePage(QWidget* page) {
             &ecvModelDownloader::cancel);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                m_progress->setVisible(true);
-                if (total > 0) {
-                    m_progress->setRange(0, 100);
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, nullptr, received,
+                                                 total);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             &TrellisDialog::appendLog);

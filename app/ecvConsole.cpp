@@ -29,6 +29,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMessageBox>
@@ -221,9 +222,39 @@ private:
     bool m_hasEmojiFont = false;
 };
 
+QFont consoleFixedFont() {
+    // The evaluation tables rely on a true fixed-pitch console: under
+    // headless/offscreen platform themes Qt can resolve FixedFont to a
+    // proportional fallback (e.g. DejaVu Sans), which breaks column
+    // alignment for Greek/superscript/box-drawing glyphs. Fall back to the
+    // first installed monospace family when that happens.
+    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    if (QFontInfo(mono).fixedPitch()) return mono;
+    const QStringList families = qtCompatFontFamilies();
+    for (const QString& family : {
+                 QStringLiteral("DejaVu Sans Mono"),
+                 QStringLiteral("Liberation Mono"),
+                 QStringLiteral("Noto Sans Mono"),
+                 QStringLiteral("Ubuntu Mono"),
+                 QStringLiteral("Consolas"),
+                 QStringLiteral("Menlo"),
+                 QStringLiteral("Monaco"),
+                 QStringLiteral("Courier New"),
+                 QStringLiteral("Courier"),
+         }) {
+        if (!families.contains(family, Qt::CaseInsensitive)) continue;
+        QFont candidate(family);
+        if (QFontInfo(candidate).fixedPitch()) {
+            mono.setFamily(family);
+            break;
+        }
+    }
+    return mono;
+}
+
 ecvCustomQListWidget::ecvCustomQListWidget(QWidget* parent)
     : QListWidget(parent) {
-    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    QFont mono = consoleFixedFont();
     mono.setPointSize(qMax(font().pointSize(), 9));
     setFont(mono);
     // Emoji-aware line painting for model answers (see the delegate comment).

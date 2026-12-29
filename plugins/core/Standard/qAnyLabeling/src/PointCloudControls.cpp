@@ -407,6 +407,26 @@ void PointCloudListWidget::mousePressEvent(QMouseEvent* event) {
             event->accept();
             return;
         }
+        // ExtendedSelection Shift-click: Qt 6.10 toggles the anchor..clicked
+        // range instead of extending the selection like Qt 5 / 6.4, which
+        // drops already-selected rows inside the range. Apply the standard
+        // additive range selection explicitly on every Qt version.
+        if (m_toggleSelection && event->modifiers() == Qt::ShiftModifier &&
+            item != nullptr) {
+            const int clickedRow = row(item);
+            const int currentRow =
+                    this->currentRow() >= 0 ? this->currentRow() : clickedRow;
+            const int first = qMin(currentRow, clickedRow);
+            const int last = qMax(currentRow, clickedRow);
+            selectionModel()->select(
+                    QItemSelection(model()->index(first, 0),
+                                   model()->index(last, 0)),
+                    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+            setCurrentItem(item, QItemSelectionModel::NoUpdate);
+            m_skipRelease = true;
+            event->accept();
+            return;
+        }
     }
     QListWidget::mousePressEvent(event);
 }

@@ -16000,13 +16000,10 @@ void AnnotationWindow::runPromptPreview() {
 
 void AnnotationWindow::updateDownloadProgress(qint64 received, qint64 total) {
     m_downloadRow->show();
-    m_downloadProgress->setRange(0, total > 0 ? 100 : 0);
-    if (total > 0)
-        m_downloadProgress->setValue(
-                qBound(0, int(100.0 * received / total), 100));
-    m_downloadLabel->setText(
-            ecvModelDownloader::formatDownloadProgress(received, total));
-    m_status->setText(m_downloadLabel->text());
+    ecvAICoreUi::setDownloadProgress(m_downloadProgress, nullptr, received,
+                                     total);
+    m_downloadLabel->setText(tr("Downloading model..."));
+    m_status->setText(tr("Downloading model..."));
     updateActionState();
 }
 

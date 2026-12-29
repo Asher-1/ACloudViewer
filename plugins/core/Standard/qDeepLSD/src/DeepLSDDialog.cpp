@@ -91,18 +91,10 @@ DeepLSDDialog::DeepLSDDialog(QWidget* parent) : QDialog(parent) {
             &DeepLSDDialog::appendLog);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0 && m_progress) {
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
-                if (m_downloadLabel) {
-                    m_downloadLabel->setText(
-                            tr("Downloading %1 — %2")
-                                    .arg(m_modelCombo->currentData().toString())
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
-                }
+                ecvAICoreUi::setDownloadProgress(
+                        m_progress, m_downloadLabel, received, total,
+                        m_modelCombo ? m_modelCombo->currentData().toString()
+                                     : QString());
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {

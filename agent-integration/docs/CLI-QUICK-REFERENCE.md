@@ -434,8 +434,11 @@ cli-anything-acloudviewer reconstruct hierarchical-sparse --database db.db --ima
 ### Feed-Forward Multi-View Reconstruction (qMultiViewRecon, no GUI)
 
 Headless MultiViewRecon-family reconstruction (VGGT-Omega / VGGT / Pi3 / Pi3X /
-MapAnything / DUSt3R) — one child process, one model load, >= 2 views
-(single forward up to `MAX_FRAMES_PER_PASS`, default 64; larger sets stream
+MapAnything / Pi4 / DUSt3R / MoGe-2 / MoGe-3 / LoopMap; upstream reference
+<https://github.com/Asher-1/MultiViewRecon> plus loopmap-ggml) — one child process, one model
+load, exactly 1 image for the monocular MoGe-2/MoGe-3 models, exactly 2 for
+pair-wise DUSt3R, and >= 2 for the other multi-view families (single forward
+up to `MAX_FRAMES_PER_PASS`, default 64; larger sets stream
 Sim3-aligned overlap-2 chunks through the same driver as the GUI, and a pass
 the device cannot hold is halved automatically — `frames_per_pass` in the
 RESULT_JSON records what ran), merged world-frame colored PLY + RESULT_JSON. `RAW_OUTPUT_DIR` exports the
@@ -444,6 +447,14 @@ unfiltered inference tensors and camera-to-world matrices for upstream parity;
 2 cm voxel stage use valid units (the frame of the upstream reference
 e2e PLYs; the GUI applies it automatically for `<scene>/images` inputs next
 to `<scene>/scene_meta.json`, headless only when `GT_META` is given).
+Independent of anchoring, GT accuracy evaluation runs automatically when the
+input images sit under `<scene>/images/` beside `<scene>/scene_meta.json` (or
+`GT_META` points to a WAI scene): the command prints the aligned evaluation
+table (LoopMap per-decoded-pass evolution rows included), adds
+`accuracy_metrics` to RESULT_JSON (groups `depth`, `pose`, `intrinsics`,
+`cloud`, `ray`, `mask`, `normal`, `tracking`, plus `loop_passes` for
+LoopMap), and prints `No benchmark GT detected for
+current scene; accuracy evaluation skipped.` when no GT is present.
 `REF_IMAGES_PATH` + `REF_IS_GPS` place your own images in a real-world frame
 from known camera positions, in the COLMAP `model_aligner --ref_images_path`
 text format (`<image_name> X Y Z` per line, >= 3 images not on one line;
@@ -454,11 +465,23 @@ line, `0` keeps cartesian X Y Z; large coordinates make the PLY xyz double). Bat
 
 ```bash
 ACloudViewer -SILENT -NO_TIMESTAMP -MULTI_VIEW_RECONSTRUCT \
-    IMAGE img1.jpg IMAGE img2.jpg \          # repeat IMAGE (>= 2)
+    IMAGE img1.jpg [IMAGE img2.jpg] \        # MoGe needs 1, DUSt3R 2, others >= 2
     OUT_DIR /tmp/map_out \                   # output directory
     MODEL vggt-omega-1b-512-q8_0.gguf \      # path OR published catalog name
     DEVICE cuda \                            # auto|cpu|cuda|vulkan
-    IMAGE_SIZE 512 RESIZE_MODE balanced \    # balanced|max_size|square (default: catalog)
+    IMAGE_SIZE 512 RESIZE_MODE balanced \    # balanced|max_size|square|strict|stretch|crop_resize (default: catalog)
+    OUT_SIZE 731 1024 \                      # MoGe-2/MoGe-3 only: head output H W
+    LOOP_MAX_STEPS 32 \                      # LoopMap only: max refinement passes (official default 32)
+    LOOP_CUTOFF 0.2 LOOP_PATIENCE 1 \        # LoopMap only: adaptive stopping rule
+    LOOP_DECODE_STEPS 4,8 \                  # LoopMap only: extra decoded passes
+    LOOP_F32_ACCURACY 1 \                    # LoopMap only: 1 exact F32, 0 fast F16
+    NUM_GPUS 1 \                             # LoopMap only: sequence-parallel ranks/GPUs (upstream --num-gpus; >1 needs that many visible GPUs or an explicit indexed device/CPU)
+    ACCELERATE auto \                        # LoopMap: auto|balanced|sparse|low_vram|off
+    ACCELERATE_BACKEND auto \                # LoopMap: auto|triton|pytorch (native ggml; triton CUDA/Vulkan only)
+    MEMORY_MODE auto \                       # LoopMap: auto|off|on|offload|low_vram (default auto = GPU chunks + W8A16)
+    QUANTIZE_WEIGHTS 1 \                     # optional W8A16 override (unset follows the memory preset)
+    RETAINED_OUTPUTS auto \                  # auto|dense|camera|none (auto = dense on endpoint/decode passes)
+    # CHUNK_TOKENS / HOST_OFFLOAD_ABOVE_PATCHES are optional overrides; legacy MEMORY_EFFICIENT remains accepted
     MAX_FRAMES_PER_PASS 64 \                 # views per forward (>= 2)
     BA 1 \                                  # optional COLMAP bundle adjustment
     MIN_CONF 0.5 \                           # default: catalog entry
@@ -472,8 +495,110 @@ For your own images replace `GT_META` with, e.g.,
 `REF_IMAGES_PATH /data/site/cameras.txt REF_IS_GPS 1` (the two options are
 exclusive).
 
+MoGe-2/MoGe-3 are monocular (exactly one `IMAGE`). `OUT_SIZE H W` resamples
+the MoGe heads to that grid (upstream `vggt-cli --out-size H W`); the official
+model uses the original image dimensions, while omitting it keeps the
+patch-aligned preprocessing grid (the upstream C ABI default). The same
+option is available as `OUT_HEIGHT H` + `OUT_WIDTH W` (both positive, or
+both 0); `RAW_OUTPUT_DIR` then
+contains `depth.bin` / `local_points.bin` / `mask.bin` / `intrinsics.bin` /
+`scale.bin` (+ `normal.bin` for MoGe-3) sized to that output grid. Through
+`cli-anything-acloudviewer`:
+
+```bash
+cli-anything-acloudviewer --json --mode headless ai run multi-view-recon \
+  --image photo.jpg --out-dir ./moge-out --model moge3-q8_0.gguf \
+  --option OUT_SIZE=731 --option OUT_SIZE=1024 \
+  --option RAW_OUTPUT_DIR=raw
+```
+
 Headless runs do NOT trigger model downloads — pre-fetch through the GUI or
 place the GGUF in `~/cloudViewer_data/extract/multi_view_recon_models/`.
+
+LoopMap runs the upstream adaptive refinement loop (encode once, repeat the
+refinement passes until the latent-token RMSE stays below `LOOP_CUTOFF` for
+`LOOP_PATIENCE` consecutive transitions, at most `LOOP_MAX_STEPS`
+(default 32, the official `AdaptiveStopping` default; panel slider 1..64); the
+`K_stop` pass is the primary result and `LOOP_DECODE_STEPS` keeps extra
+decoded passes, exported as
+`pass<K>.{pose_enc,c2w,intrinsics,depth,points}.bin` under
+`RAW_OUTPUT_DIR`). `LOOP_F32_ACCURACY` (default 1) selects the upstream exact
+F32 profile; `ACCELERATE` selects the unified accelerate preset
+(`auto|balanced|sparse|low_vram|off`, default `auto` = balanced on GPU, off on
+CPU; explicit presets also run natively on CPU); `ACCELERATE_BACKEND` selects
+`auto|triton|pytorch` (default `auto`; `auto`/`pytorch` resolve to the native
+ggml path, `triton` only on CUDA/Vulkan); `MEMORY_MODE` (also accepted as
+`MEMORY_PRESET`) selects the unified memory_efficient preset
+(`auto|off|on|offload|low_vram`, default `auto`: GPU 65536-token chunks, host
+offload above 1,000,000 patches and W8A16, Metal unified memory disables host
+offload, CPU off); `QUANTIZE_WEIGHTS` overrides W8A16 (`-1` auto / `0` / `1`), and
+`ACCELERATE_BUDGET`/`ACCELERATE_DENSE_TOKEN_THRESHOLD`/
+`ACCELERATE_MIN_SAMPLED_KEYS`/`ACCELERATE_WARM_START_KMEANS`/
+`ACCELERATE_SEED` override the resolved accelerated fields.
+`MEMORY_EFFICIENT` and `HOST_OFFLOAD_ABOVE_PATCHES` remain legacy overrides.
+`CHUNK_TOKENS` (unset = follow the preset) and `RETAINED_OUTPUTS`
+(auto|dense|camera|none, default auto) tune the chunked schedule; the
+memory-efficient schedules stay one joint forward over all
+views by default (no shared-driver sliding windows unless
+`MAX_FRAMES_PER_PASS` is set explicitly). `NUM_GPUS` (alias `LOOP_NUM_GPUS`) wires the upstream sequence-parallel schedule: > 1 splits the views across that many visible GPUs of the selected family (`auto`/`cuda`/`vulkan` allocate `family:0..P-1`), or reuses one device when an explicit indexed device (e.g. `DEVICE cuda:0`) or `cpu` is requested for protocol validation; fewer views than ranks fall back to rank 0 and `MEMORY_MODE off` is rejected. The catalog default preprocessing is
+`resize_mode=strict` (first-image long-side grid, patch-multiple sides, >1%
+aspect mismatch rejected); `stretch` resizes every view to that grid without
+the aspect check, and `crop_resize` applies the official MapAnything ETH3D
+benchmark preprocessing (Lanczos cover-resize + centered crop). `RESULT_JSON`
+records the `loop` object `{stop_step, stopped,
+executed_steps, passes, signals, pass_steps, pass_timing_steps, pass_ms,
+timing_ms}` and the loop option values:
+
+```bash
+cli-anything-acloudviewer --json --mode headless ai run multi-view-recon \
+  --image a.jpg --image b.jpg --out-dir ./loopmap-out \
+  --model loopmap-q8_0.gguf \
+  --option LOOP_MAX_STEPS=16 --option LOOP_CUTOFF=0.2 \
+  --option LOOP_PATIENCE=1 --option RAW_OUTPUT_DIR=raw
+```
+
+LoopMap video input and keyframe SLAM follow upstream `demo_gradio.py` /
+`demo_slam.py` / `loopmap-infer`: `VIDEO` gives a video file instead of
+`IMAGE` entries; Reconstruction samples it with `VIDEO_FPS` (default 1.0
+frames/s, `round(source_fps / VIDEO_FPS)`) or `VIDEO_EVERY` (every N-th
+frame, exclusive with `VIDEO_FPS`), and `LOOP_DECODE_ALL` (default 1) keeps
+every executed pass `1..K_stop` (adaptive stop applies; `LOOP_MAX_STEPS` is
+the upper bound; `LOOP_DECODE_ALL 0` keeps only K_stop plus
+`LOOP_DECODE_STEPS`). `LOOP_MODE slam` runs LoopMap on uniformly strided
+keyframes of the sequence (video frames or the `IMAGE` list) and interpolates
+every other frame's camera: `LOOP_SLAM_FPS` (image sequence rate and VIDEO
+override, default 0 = unset like `demo_slam --fps`: image sequences use frame
+indices and a video keeps PTS / video fps / frame indices with `stream_hz`
+from the video fps or the PTS span; a positive value sets a constant image
+rate and overrides the video timeline),
+`LOOP_SLAM_MAX_KEYFRAMES` (default 0 = no limit like `demo_slam`; the Gradio GUI panel defaults 200),
+`LOOP_SLAM_TOKEN_BUDGET` (default 1147968 keyframes x patches, 0 = no limit),
+`LOOP_SLAM_KEYFRAME_HZ` / `LOOP_SLAM_MIN_KEYFRAME_HZ` (0 = off; the minimum
+may override the caps) and `LOOP_SLAM_STRIDE` (explicit stride overriding the
+rules), `MAX_POINTS` (cap for `keyframes.ply` / `scene.glb`, default
+2,000,000) and `NO_SCENE` (skip those two files). SLAM writes
+`trajectory.npz` (all frames' `camera_to_world`, `intrinsics`,
+`is_keyframe`, `keyframes`, `frames`, `timestamps`, `timestamp_source`,
+`stop_step`, `trajectory_step`, per-pass `camera_to_world_K<k>`; float64
+poses/intrinsics like upstream),
+`trajectory_tum.txt`, `keyframes_K_stop.npz` and `keyframes_K<k>.npz` per
+decoded pass, plus (unless `NO_SCENE 1`) `keyframes.ply`, `scene.glb` and
+`summary.json` into `OUT_DIR` (upstream `demo_slam` file set and schemas);
+RESULT_JSON adds a `loop_slam` object (including `keyframes_npz` and the
+artifact paths) plus `trajectory_npz` / `trajectory_tum` and a `video`
+object. The matching JSON-RPC keys are `video`, `video_fps`,
+`video_every`, `loop_decode_all` (default true), `loop_mode`, `loop_slam_fps`,
+`loop_slam_max_keyframes`, `loop_slam_token_budget`,
+`loop_slam_keyframe_hz`, `loop_slam_min_keyframe_hz`,
+`loop_slam_stride`, `max_points` and `no_scene`.
+
+```bash
+cli-anything-acloudviewer --json --mode headless ai run multi-view-recon \
+  --out-dir ./slam-out --model loopmap-q8_0.gguf \
+  --option VIDEO=/data/walk.mp4 --option LOOP_MODE=slam \
+  --option LOOP_SLAM_MAX_KEYFRAMES=40 --option LOOP_SLAM_TOKEN_BUDGET=1147968 \
+  --option LOOP_DECODE_ALL=1
+```
 
 `BA 1` adds an optional bundle-adjustment post-processing stage (off by
 default; needs `BUILD_RECONSTRUCTION=ON`, otherwise the command fails with the

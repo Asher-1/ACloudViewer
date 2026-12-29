@@ -573,8 +573,8 @@ bool WeVisOneDialog::fillDemoForCurrentTask() {
 }
 
 void WeVisOneDialog::onDownloadProgress(qint64 received, qint64 total) {
+    ecvAICoreUi::setDownloadProgress(m_progress, nullptr, received, total);
     if (total > 0) {
-        m_progress->setValue(int(received * 100 / total));
         m_statusLabel->setText(
                 tr("Downloading %1...").arg(m_downloadTargetFilename));
     }

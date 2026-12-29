@@ -1,0 +1,588 @@
+diff --git a/include/ggml.h b/include/ggml.h
+index b60f6ff..906004c 100644
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -2617,6 +2617,23 @@ GGML_API void ggml_l2_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hi
+             int                   lp3,
+             int                   rp3);
+ 
++    // pad each dimension by repeating the edge element (clamp / replicate):
++    // [a, b, c, d] -> [a, a, b, c, d, d]. Equivalent to torch's
++    // F.pad(mode='replicate') and to building the pad out of ggml_concat of
++    // edge views, but in ONE kernel instead of one full-tensor concat per
++    // padded side. Supported by the CPU, CUDA and Vulkan backends.
++    GGML_API struct ggml_tensor * ggml_pad_ext_replicate(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * a,
++            int                   lp0,
++            int                   rp0,
++            int                   lp1,
++            int                   rp1,
++            int                   lp2,
++            int                   rp2,
++            int                   lp3,
++            int                   rp3);
++
+     // pad each dimension with reflection: [a, b, c, d] -> [b, a, b, c, d, c]
+     GGML_API struct ggml_tensor * ggml_pad_reflect_1d(
+             struct ggml_context * ctx,
+diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
+index bf0b099..e7b38d1 100644
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -7652,6 +7652,381 @@ void ggml_compute_forward_col2im_1d(
+ // ggml_compute_forward_conv_2d
+ 
+ 
++#if defined(__AVX2__) && defined(__FMA__)
++
++// Direct 3x3 stride-1 F32 conv with replicate padding and optional fused
++// 1-D bias on a contiguous planar {W, H, C, 1} input. Selected through
++// ggml_conv_2d_direct() with op_params[6] == 1 (replicate pad) and
++// op_params[7] == 1 with src[2] holding the bias; used by the MoGe ConvStack
++// on CPU. It replaces the im2col materialization + GEMM with a
++// register-blocked implicit GEMM: 16 pixels (or 8) x 4 output channels per
++// tile, weights broadcast from a small kernel, input rows read once per
++// tile. Border columns x = 0 and x = W - 1 clamp their samples to the edge.
++static inline void acv_conv3x3_f32_tile16(
++        const float * in, const float * wt, const float * bias, float * out,
++        int64_t W, int64_t H, int64_t Win, int64_t Hin,
++        int64_t IC, int64_t OC, int64_t y, int64_t x0,
++        int64_t ro0, int64_t ro1, int64_t ro2, int64_t xs) {
++    const int64_t HW = W * H;
++    const int64_t kstride = IC * 9;
++    for (int64_t oc0 = 0; oc0 + 4 <= OC; oc0 += 4) {
++        __m256 a00 = _mm256_setzero_ps(), a01 = _mm256_setzero_ps();
++        __m256 a10 = _mm256_setzero_ps(), a11 = _mm256_setzero_ps();
++        __m256 a20 = _mm256_setzero_ps(), a21 = _mm256_setzero_ps();
++        __m256 a30 = _mm256_setzero_ps(), a31 = _mm256_setzero_ps();
++        const float * w0 = wt + (oc0 + 0) * kstride;
++        const float * w1 = wt + (oc0 + 1) * kstride;
++        const float * w2 = wt + (oc0 + 2) * kstride;
++        const float * w3 = wt + (oc0 + 3) * kstride;
++        for (int64_t ic = 0; ic < IC; ++ic) {
++            const float * sp = in + (ic * Hin + y) * Win + x0;
++            const float * q0 = w0 + ic * 9;
++            const float * q1 = w1 + ic * 9;
++            const float * q2 = w2 + ic * 9;
++            const float * q3 = w3 + ic * 9;
++            auto tap = [&](int64_t off, int64_t wi) {
++                const __m256 v0 = _mm256_loadu_ps(sp + off);
++                const __m256 v1 = _mm256_loadu_ps(sp + off + 8);
++                const __m256 b0 = _mm256_set1_ps(q0[wi]);
++                const __m256 b1 = _mm256_set1_ps(q1[wi]);
++                const __m256 b2 = _mm256_set1_ps(q2[wi]);
++                const __m256 b3 = _mm256_set1_ps(q3[wi]);
++                a00 = _mm256_fmadd_ps(v0, b0, a00); a01 = _mm256_fmadd_ps(v1, b0, a01);
++                a10 = _mm256_fmadd_ps(v0, b1, a10); a11 = _mm256_fmadd_ps(v1, b1, a11);
++                a20 = _mm256_fmadd_ps(v0, b2, a20); a21 = _mm256_fmadd_ps(v1, b2, a21);
++                a30 = _mm256_fmadd_ps(v0, b3, a30); a31 = _mm256_fmadd_ps(v1, b3, a31);
++            };
++            tap(ro0 + xs + 0, 0); tap(ro0 + xs + 1, 1); tap(ro0 + xs + 2, 2);
++            tap(ro1 + xs + 0, 3); tap(ro1 + xs + 1, 4); tap(ro1 + xs + 2, 5);
++            tap(ro2 + xs + 0, 6); tap(ro2 + xs + 1, 7); tap(ro2 + xs + 2, 8);
++        }
++        const int64_t oy = y * W + x0;
++        if (bias) {
++            const __m256 e0 = _mm256_set1_ps(bias[oc0 + 0]);
++            const __m256 e1 = _mm256_set1_ps(bias[oc0 + 1]);
++            const __m256 e2 = _mm256_set1_ps(bias[oc0 + 2]);
++            const __m256 e3 = _mm256_set1_ps(bias[oc0 + 3]);
++            a00 = _mm256_add_ps(a00, e0); a01 = _mm256_add_ps(a01, e0);
++            a10 = _mm256_add_ps(a10, e1); a11 = _mm256_add_ps(a11, e1);
++            a20 = _mm256_add_ps(a20, e2); a21 = _mm256_add_ps(a21, e2);
++            a30 = _mm256_add_ps(a30, e3); a31 = _mm256_add_ps(a31, e3);
++        }
++        _mm256_storeu_ps(out + (oc0 + 0) * HW + oy, a00);
++        _mm256_storeu_ps(out + (oc0 + 0) * HW + oy + 8, a01);
++        _mm256_storeu_ps(out + (oc0 + 1) * HW + oy, a10);
++        _mm256_storeu_ps(out + (oc0 + 1) * HW + oy + 8, a11);
++        _mm256_storeu_ps(out + (oc0 + 2) * HW + oy, a20);
++        _mm256_storeu_ps(out + (oc0 + 2) * HW + oy + 8, a21);
++        _mm256_storeu_ps(out + (oc0 + 3) * HW + oy, a30);
++        _mm256_storeu_ps(out + (oc0 + 3) * HW + oy + 8, a31);
++    }
++    for (int64_t oc = OC - (OC % 4); oc < OC; ++oc) {
++        const float * wp = wt + oc * kstride;
++        for (int64_t p = 0; p < 16; ++p) {
++            float acc = 0.0f;
++            const int64_t x = x0 + p;
++            for (int64_t ic = 0; ic < IC; ++ic) {
++                const float * sp = in + (ic * Hin + y) * Win + x;
++                const float * q = wp + ic * 9;
++                for (int ky = 0; ky < 3; ++ky) {
++                    const int64_t ro = ky == 0 ? ro0 : (ky == 1 ? ro1 : ro2);
++                    for (int kx = 0; kx < 3; ++kx)
++                        acc += sp[ro + xs + kx] * q[ky * 3 + kx];
++                }
++            }
++            if (bias) acc += bias[oc];
++            out[oc * HW + y * W + x] = acc;
++        }
++    }
++}
++
++static inline void acv_conv3x3_f32_tile8(
++        const float * in, const float * wt, const float * bias, float * out,
++        int64_t W, int64_t H, int64_t Win, int64_t Hin,
++        int64_t IC, int64_t OC, int64_t y, int64_t x0,
++        int64_t ro0, int64_t ro1, int64_t ro2, int64_t xs) {
++    const int64_t HW = W * H;
++    const int64_t kstride = IC * 9;
++    for (int64_t oc0 = 0; oc0 + 4 <= OC; oc0 += 4) {
++        __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps();
++        __m256 a2 = _mm256_setzero_ps(), a3 = _mm256_setzero_ps();
++        const float * w0 = wt + (oc0 + 0) * kstride;
++        const float * w1 = wt + (oc0 + 1) * kstride;
++        const float * w2 = wt + (oc0 + 2) * kstride;
++        const float * w3 = wt + (oc0 + 3) * kstride;
++        for (int64_t ic = 0; ic < IC; ++ic) {
++            const float * sp = in + (ic * Hin + y) * Win + x0;
++            const float * q0 = w0 + ic * 9;
++            const float * q1 = w1 + ic * 9;
++            const float * q2 = w2 + ic * 9;
++            const float * q3 = w3 + ic * 9;
++            for (int ky = 0; ky < 3; ++ky) {
++                const int64_t ro = ky == 0 ? ro0 : (ky == 1 ? ro1 : ro2);
++                for (int kx = 0; kx < 3; ++kx) {
++                    const int64_t off = ro + xs + kx;
++                    const int64_t wi  = ky * 3 + kx;
++                    const __m256 v = _mm256_loadu_ps(sp + off);
++                    a0 = _mm256_fmadd_ps(v, _mm256_set1_ps(q0[wi]), a0);
++                    a1 = _mm256_fmadd_ps(v, _mm256_set1_ps(q1[wi]), a1);
++                    a2 = _mm256_fmadd_ps(v, _mm256_set1_ps(q2[wi]), a2);
++                    a3 = _mm256_fmadd_ps(v, _mm256_set1_ps(q3[wi]), a3);
++                }
++            }
++        }
++        const int64_t oy = y * W + x0;
++        if (bias) {
++            a0 = _mm256_add_ps(a0, _mm256_set1_ps(bias[oc0 + 0]));
++            a1 = _mm256_add_ps(a1, _mm256_set1_ps(bias[oc0 + 1]));
++            a2 = _mm256_add_ps(a2, _mm256_set1_ps(bias[oc0 + 2]));
++            a3 = _mm256_add_ps(a3, _mm256_set1_ps(bias[oc0 + 3]));
++        }
++        _mm256_storeu_ps(out + (oc0 + 0) * HW + oy, a0);
++        _mm256_storeu_ps(out + (oc0 + 1) * HW + oy, a1);
++        _mm256_storeu_ps(out + (oc0 + 2) * HW + oy, a2);
++        _mm256_storeu_ps(out + (oc0 + 3) * HW + oy, a3);
++    }
++    for (int64_t oc = OC - (OC % 4); oc < OC; ++oc) {
++        const float * wp = wt + oc * kstride;
++        for (int64_t p = 0; p < 8; ++p) {
++            float acc = 0.0f;
++            const int64_t x = x0 + p;
++            for (int64_t ic = 0; ic < IC; ++ic) {
++                const float * sp = in + (ic * Hin + y) * Win + x;
++                const float * q = wp + ic * 9;
++                for (int ky = 0; ky < 3; ++ky) {
++                    const int64_t ro = ky == 0 ? ro0 : (ky == 1 ? ro1 : ro2);
++                    for (int kx = 0; kx < 3; ++kx)
++                        acc += sp[ro + xs + kx] * q[ky * 3 + kx];
++                }
++            }
++            if (bias) acc += bias[oc];
++            out[oc * HW + y * W + x] = acc;
++        }
++    }
++}
++
++static inline void acv_conv3x3_f32_tail4(
++        const float * in, const float * wt, const float * bias, float * out,
++        int64_t W, int64_t H, int64_t Win, int64_t Hin,
++        int64_t IC, int64_t OC, int64_t y, int64_t x0, int n,
++        int64_t ro0, int64_t ro1, int64_t ro2, int64_t xs) {
++    const int64_t HW = W * H;
++    const int64_t kstride = IC * 9;
++    const __m128i mask = _mm_set_epi32(n > 3 ? -1 : 0, n > 2 ? -1 : 0,
++                                       n > 1 ? -1 : 0, n > 0 ? -1 : 0);
++    for (int64_t oc0 = 0; oc0 + 4 <= OC; oc0 += 4) {
++        __m128 a0 = _mm_setzero_ps(), a1 = _mm_setzero_ps();
++        __m128 a2 = _mm_setzero_ps(), a3 = _mm_setzero_ps();
++        const float * w0 = wt + (oc0 + 0) * kstride;
++        const float * w1 = wt + (oc0 + 1) * kstride;
++        const float * w2 = wt + (oc0 + 2) * kstride;
++        const float * w3 = wt + (oc0 + 3) * kstride;
++        for (int64_t ic = 0; ic < IC; ++ic) {
++            const float * sp = in + (ic * Hin + y) * Win + x0;
++            const float * q0 = w0 + ic * 9;
++            const float * q1 = w1 + ic * 9;
++            const float * q2 = w2 + ic * 9;
++            const float * q3 = w3 + ic * 9;
++            for (int ky = 0; ky < 3; ++ky) {
++                const int64_t ro = ky == 0 ? ro0 : (ky == 1 ? ro1 : ro2);
++                for (int kx = 0; kx < 3; ++kx) {
++                    const int64_t off = ro + xs + kx;
++                    const int64_t wi  = ky * 3 + kx;
++                    const __m128 v = _mm_maskload_ps(sp + off, mask);
++                    a0 = _mm_fmadd_ps(v, _mm_set1_ps(q0[wi]), a0);
++                    a1 = _mm_fmadd_ps(v, _mm_set1_ps(q1[wi]), a1);
++                    a2 = _mm_fmadd_ps(v, _mm_set1_ps(q2[wi]), a2);
++                    a3 = _mm_fmadd_ps(v, _mm_set1_ps(q3[wi]), a3);
++                }
++            }
++        }
++        const int64_t oy = y * W + x0;
++        if (bias) {
++            a0 = _mm_add_ps(a0, _mm_set1_ps(bias[oc0 + 0]));
++            a1 = _mm_add_ps(a1, _mm_set1_ps(bias[oc0 + 1]));
++            a2 = _mm_add_ps(a2, _mm_set1_ps(bias[oc0 + 2]));
++            a3 = _mm_add_ps(a3, _mm_set1_ps(bias[oc0 + 3]));
++        }
++        _mm_maskstore_ps(out + (oc0 + 0) * HW + oy, mask, a0);
++        _mm_maskstore_ps(out + (oc0 + 1) * HW + oy, mask, a1);
++        _mm_maskstore_ps(out + (oc0 + 2) * HW + oy, mask, a2);
++        _mm_maskstore_ps(out + (oc0 + 3) * HW + oy, mask, a3);
++    }
++    for (int64_t oc = OC - (OC % 4); oc < OC; ++oc) {
++        const float * wp = wt + oc * kstride;
++        for (int64_t p = 0; p < n; ++p) {
++            float acc = 0.0f;
++            const int64_t x = x0 + p;
++            for (int64_t ic = 0; ic < IC; ++ic) {
++                const float * sp = in + (ic * Hin + y) * Win + x;
++                const float * q = wp + ic * 9;
++                for (int ky = 0; ky < 3; ++ky) {
++                    const int64_t ro = ky == 0 ? ro0 : (ky == 1 ? ro1 : ro2);
++                    for (int kx = 0; kx < 3; ++kx)
++                        acc += sp[ro + xs + kx] * q[ky * 3 + kx];
++                }
++            }
++            if (bias) acc += bias[oc];
++            out[oc * HW + y * W + x] = acc;
++        }
++    }
++}
++
++static inline float acv_hsum256_ps(__m256 v) {
++    __m128 lo = _mm256_castps256_ps128(v);
++    __m128 hi = _mm256_extractf128_ps(v, 1);
++    __m128 s  = _mm_add_ps(lo, hi);
++    __m128 sh = _mm_movehdup_ps(s);
++    s = _mm_add_ps(s, sh);
++    sh = _mm_movehl_ps(sh, s);
++    s = _mm_add_ss(s, sh);
++    return _mm_cvtss_f32(s);
++}
++
++// Left/right border columns (x == 0 and x == W - 1) of the replicate-pad
++// conv. Build the 9*IC patch once per pixel and dot it against the contiguous
++// weight rows (4 pixels share one weight-vector load), so the border stays
++// vectorized instead of a scalar 9*IC*OC loop.
++static void acv_conv3x3_f32_replicate_cols(
++        const ggml_compute_params * params,
++        const float * in, const float * wt, const float * bias, float * out,
++        int64_t W, int64_t H, int64_t IC, int64_t OC) {
++    const int64_t K  = IC * 9;
++    const int64_t HW = W * H;
++    const int64_t max_batch = std::max<int64_t>(1, std::min<int64_t>(8, (24 * 1024) / (K * (int64_t)sizeof(float))));
++    const int64_t nby = (H + max_batch - 1) / max_batch;
++    const int64_t ntasks = 2 * nby;
++    float * patch = (float *) malloc((size_t)(max_batch * K) * sizeof(float));
++    GGML_ASSERT(patch != NULL);
++    for (int64_t t = params->ith; t < ntasks; t += params->nth) {
++        const int64_t side = t >= nby ? 1 : 0;
++        const int64_t bi   = side ? t - nby : t;
++        const int64_t y0   = bi * max_batch;
++        const int64_t nb   = std::min<int64_t>(max_batch, H - y0);
++        const int64_t x    = side ? (W - 1) : 0;
++        const int64_t rx0  = side ? (W - 2) : 0;
++        const int64_t rx1  = x;
++        const int64_t rx2  = side ? (W - 1) : 1;
++        for (int64_t b = 0; b < nb; ++b) {
++            const int64_t y   = y0 + b;
++            const int64_t ry0 = y > 0 ? y - 1 : 0;
++            const int64_t ry1 = y;
++            const int64_t ry2 = y + 1 < H ? y + 1 : H - 1;
++            float * pb = patch + b * K;
++            for (int64_t ic = 0; ic < IC; ++ic) {
++                const float * pl = in + ic * HW;
++                float * q = pb + ic * 9;
++                q[0] = pl[ry0 * W + rx0]; q[1] = pl[ry0 * W + rx1]; q[2] = pl[ry0 * W + rx2];
++                q[3] = pl[ry1 * W + rx0]; q[4] = pl[ry1 * W + rx1]; q[5] = pl[ry1 * W + rx2];
++                q[6] = pl[ry2 * W + rx0]; q[7] = pl[ry2 * W + rx1]; q[8] = pl[ry2 * W + rx2];
++            }
++        }
++        for (int64_t oc = 0; oc < OC; ++oc) {
++            const float * wr = wt + oc * K;
++            const float bv = bias ? bias[oc] : 0.0f;
++            int64_t b = 0;
++            for (; b + 4 <= nb; b += 4) {
++                const float * p0 = patch + (b + 0) * K;
++                const float * p1 = patch + (b + 1) * K;
++                const float * p2 = patch + (b + 2) * K;
++                const float * p3 = patch + (b + 3) * K;
++                __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps();
++                __m256 a2 = _mm256_setzero_ps(), a3 = _mm256_setzero_ps();
++                int64_t k = 0;
++                for (; k + 8 <= K; k += 8) {
++                    const __m256 wv = _mm256_loadu_ps(wr + k);
++                    a0 = _mm256_fmadd_ps(_mm256_loadu_ps(p0 + k), wv, a0);
++                    a1 = _mm256_fmadd_ps(_mm256_loadu_ps(p1 + k), wv, a1);
++                    a2 = _mm256_fmadd_ps(_mm256_loadu_ps(p2 + k), wv, a2);
++                    a3 = _mm256_fmadd_ps(_mm256_loadu_ps(p3 + k), wv, a3);
++                }
++                float s0 = acv_hsum256_ps(a0), s1 = acv_hsum256_ps(a1);
++                float s2 = acv_hsum256_ps(a2), s3 = acv_hsum256_ps(a3);
++                for (; k < K; ++k) {
++                    const float w = wr[k];
++                    s0 += p0[k] * w; s1 += p1[k] * w;
++                    s2 += p2[k] * w; s3 += p3[k] * w;
++                }
++                if (bias) { s0 += bv; s1 += bv; s2 += bv; s3 += bv; }
++                out[oc * HW + (y0 + b + 0) * W + x] = s0;
++                out[oc * HW + (y0 + b + 1) * W + x] = s1;
++                out[oc * HW + (y0 + b + 2) * W + x] = s2;
++                out[oc * HW + (y0 + b + 3) * W + x] = s3;
++            }
++            for (; b < nb; ++b) {
++                const float * p0 = patch + b * K;
++                __m256 a0 = _mm256_setzero_ps();
++                int64_t k = 0;
++                for (; k + 8 <= K; k += 8) {
++                    a0 = _mm256_fmadd_ps(_mm256_loadu_ps(p0 + k),
++                                         _mm256_loadu_ps(wr + k), a0);
++                }
++                float s0 = acv_hsum256_ps(a0);
++                for (; k < K; ++k) s0 += p0[k] * wr[k];
++                if (bias) s0 += bv;
++                out[oc * HW + (y0 + b) * W + x] = s0;
++            }
++        }
++    }
++    free(patch);
++}
++
++static void acv_conv3x3_f32_direct(const ggml_compute_params * params,
++                                   const ggml_tensor * kernel,
++                                   const ggml_tensor * src,
++                                   ggml_tensor * dst) {
++    const float * in  = (const float *) src->data;
++    const float * wt  = (const float *) kernel->data;
++    float * out       = (float *) dst->data;
++    const bool has_bias = dst->src[2] != NULL && ggml_get_op_params_i32(dst, 7) == 1;
++    const float * bias = has_bias ? (const float *) dst->src[2]->data : nullptr;
++    const int64_t IC = src->ne[2];
++    const int64_t OC = kernel->ne[3];
++    const int64_t W  = dst->ne[0];
++    const int64_t H  = dst->ne[1];
++    const int64_t Win = src->ne[0];
++    const int64_t Hin = src->ne[1];
++    // Source is WxH: interior tiles cover x = 1..W-2 with xs = -1, border
++    // columns x = 0 and x = W-1 run in acv_conv3x3_f32_replicate_cols.
++    const int64_t start = 1;
++    const int64_t end   = W - 1;
++    const int64_t count = end - start;
++    const int64_t n_full = count / 16;
++    const int64_t x_after16 = start + n_full * 16;
++    const int64_t rem = count - n_full * 16;
++    const int64_t nx = n_full + (rem > 0 ? 1 : 0);
++    const int64_t ntiles = H * nx;
++    const int64_t xs = -1;
++    for (int64_t t = params->ith; t < ntiles; t += params->nth) {
++        const int64_t y = t / nx;
++        const int64_t c = t - y * nx;
++        const int64_t ro0 = y > 0 ? -Win : 0;
++        const int64_t ro1 = 0;
++        const int64_t ro2 = y + 1 < H ? Win : 0;
++        if (c < n_full) {
++            acv_conv3x3_f32_tile16(in, wt, bias, out, W, H, Win, Hin,
++                                   IC, OC, y, start + c * 16,
++                                   ro0, ro1, ro2, xs);
++        } else {
++            int64_t x0 = x_after16;
++            if (rem >= 8) {
++                acv_conv3x3_f32_tile8(in, wt, bias, out, W, H, Win, Hin,
++                                      IC, OC, y, x0, ro0, ro1, ro2, xs);
++                x0 += 8;
++            }
++            while (x0 < end) {
++                const int n = (int) std::min<int64_t>(4, end - x0);
++                acv_conv3x3_f32_tail4(in, wt, bias, out, W, H, Win, Hin,
++                                      IC, OC, y, x0, n, ro0, ro1, ro2, xs);
++                x0 += n;
++            }
++        }
++    }
++    acv_conv3x3_f32_replicate_cols(params, in, wt, bias, out,
++                                   W, H, IC, OC);
++}
++#endif
++
+ static void ggml_compute_forward_conv_2d_impl(const ggml_compute_params * params,
+                                               const ggml_tensor *         kernel,  // [KW, KH, IC, OC]
+                                               const ggml_tensor *         src,     // [W, H, C, N]
+@@ -7681,6 +8056,31 @@ static void ggml_compute_forward_conv_2d_impl(const ggml_compute_params * params
+     const int64_t knl_h = kernel->ne[1];
+     const int64_t dst_w = dst->ne[0];
+     const int64_t dst_h = dst->ne[1];
++    // MoGe ConvStack replicate-padded direct conv: op_params[6] == 1 makes
++    // out-of-range samples clamp to the edge and op_params[7] == 1 reads a
++    // fused 1-D bias from src[2]. Gated on rep_pad so every other CPU model
++    // keeps its existing path and numerics.
++    const bool rep_pad = ggml_get_op_params_i32(dst, 6) == 1;
++
++#if defined(__AVX2__) && defined(__FMA__)
++    if (rep_pad && kernel_type == GGML_TYPE_F32 && src->type == GGML_TYPE_F32 &&
++        dst->type == GGML_TYPE_F32 && knl_w == 3 && knl_h == 3 &&
++        stride_x == 1 && stride_y == 1 && dilation_x == 1 && dilation_y == 1 &&
++        pad_x == 1 && pad_y == 1 && dst_w >= 3 && dst->ne[3] == 1 &&
++        src_w == dst_w && src_h == dst_h &&
++        src->nb[0] == sizeof(float) && src->nb[1] == src_w * sizeof(float) &&
++        src->nb[2] == src_w * src_h * sizeof(float) &&
++        dst->nb[0] == sizeof(float) && dst->nb[1] == dst_w * sizeof(float) &&
++        dst->nb[2] == dst_w * dst_h * sizeof(float)) {
++        acv_conv3x3_f32_direct(params, kernel, src, dst);
++        return;
++    }
++#endif
++
++    const float * bias = rep_pad && dst->src[2] != NULL &&
++                                 ggml_get_op_params_i32(dst, 7) == 1
++                                 ? (const float *) dst->src[2]->data
++                                 : nullptr;
+ 
+     const float * src_data = (float *) src->data;
+     void  * knl_data       = kernel->data;
+@@ -7728,7 +8128,13 @@ static void ggml_compute_forward_conv_2d_impl(const ggml_compute_params * params
+ 
+                         float src_val;
+                         if (sy < 0 || sy >= src_h || sx < 0 || sx >= src_w) {
+-                            src_val = 0.0f;
++                            if (rep_pad) {
++                                const int64_t cy = std::max<int64_t>(0, std::min<int64_t>(src_h - 1, sy));
++                                const int64_t cx = std::max<int64_t>(0, std::min<int64_t>(src_w - 1, sx));
++                                src_val = *(const float *)((const char *)src_base + cx * src->nb[0] + cy * src->nb[1] + ic * src->nb[2]);
++                            } else {
++                                src_val = 0.0f;
++                            }
+                         } else {
+                             const float * src_ptr = (const float *)((const char *)src_base + sx * src->nb[0] + sy * src->nb[1] + ic * src->nb[2]);
+                             src_val               = *src_ptr;
+@@ -7769,7 +8175,8 @@ static void ggml_compute_forward_conv_2d_impl(const ggml_compute_params * params
+             const int64_t dst_x   = p % dst_w;
+ 
+             for (int64_t oc = 0; oc < c_out; ++oc) {
+-                const float value = gemm_output[i * c_out + oc];
++                float value = gemm_output[i * c_out + oc];
++                if (bias) value += bias[oc];
+                 float * dst_ptr = (float *)((char *)dst_data + dst_x * dst->nb[0] + dst_y * dst->nb[1] + oc * dst->nb[2] + batch_n * dst->nb[3]);
+                 *dst_ptr = value;
+             }
+@@ -8845,16 +9252,84 @@ static void ggml_compute_forward_pad_f32(
+ }
+ 
+ 
++// ggml_compute_forward_pad_f32_replicate
++//
++// GGML_OP_PAD mode 2 (ggml_pad_ext_replicate): clamp out-of-range
++// coordinates to the edge element. One destination row per iteration so the
++// interior is a straight memcpy and only the two clamped edge elements are
++// scalar.
++static void ggml_compute_forward_pad_f32_replicate(
++    const ggml_compute_params * params,
++          ggml_tensor * dst) {
++
++    const ggml_tensor * src0 = dst->src[0];
++
++    assert(dst->nb[0] == sizeof(float));
++
++    const int ith = params->ith;
++    const int nth = params->nth;
++
++    GGML_TENSOR_UNARY_OP_LOCALS
++
++    float * dst_ptr = (float *) dst->data;
++    const int32_t lp0 = ggml_get_op_params_i32(dst, 0);
++    const int32_t rp0 = ggml_get_op_params_i32(dst, 1);
++    const int32_t lp1 = ggml_get_op_params_i32(dst, 2);
++    const int32_t rp1 = ggml_get_op_params_i32(dst, 3);
++    const int32_t lp2 = ggml_get_op_params_i32(dst, 4);
++    const int32_t rp2 = ggml_get_op_params_i32(dst, 5);
++    const int32_t lp3 = ggml_get_op_params_i32(dst, 6);
++    const int32_t rp3 = ggml_get_op_params_i32(dst, 7);
++
++    for (int64_t i1 = ith; i1 < ne1; i1 += nth) {
++        int64_t src_i1 = i1 - lp1;
++        src_i1 = src_i1 < 0 ? 0 : (src_i1 > ne01 - 1 ? ne01 - 1 : src_i1);
++        for (int64_t i3 = 0; i3 < ne3; ++i3) {
++            int64_t src_i3 = i3 - lp3;
++            src_i3 = src_i3 < 0 ? 0 : (src_i3 > ne03 - 1 ? ne03 - 1 : src_i3);
++            for (int64_t i2 = 0; i2 < ne2; ++i2) {
++                int64_t src_i2 = i2 - lp2;
++                src_i2 = src_i2 < 0 ? 0 : (src_i2 > ne02 - 1 ? ne02 - 1 : src_i2);
++
++                const char * src_row = (const char *) src0->data
++                                     + src_i3*nb03 + src_i2*nb02 + src_i1*nb01;
++                float * dst_row = dst_ptr + ((i3*ne2 + i2)*ne1 + i1)*ne0;
++
++                const float * first = (const float *) src_row;
++                const float * last  = (const float *)(src_row + (ne00 - 1)*nb00);
++
++                for (int64_t i0 = 0; i0 < lp0; ++i0) {
++                    dst_row[i0] = *first;
++                }
++                if (nb00 == sizeof(float)) {
++                    memcpy(dst_row + lp0, first, ne00*sizeof(float));
++                } else {
++                    for (int64_t i0 = 0; i0 < ne00; ++i0) {
++                        dst_row[lp0 + i0] = *(const float *)(src_row + i0*nb00);
++                    }
++                }
++                for (int64_t i0 = ne0 - rp0; i0 < ne0; ++i0) {
++                    dst_row[i0] = *last;
++                }
++            }
++        }
++    }
++}
++
++
+ void ggml_compute_forward_pad(
+     const ggml_compute_params * params,
+     ggml_tensor * dst) {
+     const ggml_tensor * src0 = dst->src[0];
+-    const bool circular = (bool) ggml_get_op_params_i32(dst, 8);
++    // 0 = zero, 1 = circular, 2 = replicate (ggml_pad_ext_replicate).
++    const int32_t mode = ggml_get_op_params_i32(dst, 8);
+     switch (src0->type) {
+         case GGML_TYPE_F32:
+             {
+-                if (circular) {
++                if (mode == 1) {
+                     ggml_compute_forward_pad_f32<true>(params, dst);
++                } else if (mode == 2) {
++                    ggml_compute_forward_pad_f32_replicate(params, dst);
+                 } else {
+                     ggml_compute_forward_pad_f32<false>(params, dst);
+                 }
+diff --git a/src/ggml.c b/src/ggml.c
+index 625680a..02eda53 100644
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -5626,6 +5626,25 @@ struct ggml_tensor * ggml_pad_ext_circular(
+     return result;
+ }
+ 
++// ggml_pad_ext_replicate
++
++struct ggml_tensor * ggml_pad_ext_replicate(
++        struct ggml_context * ctx,
++        struct ggml_tensor  * a,
++        int                  lp0,
++        int                  rp0,
++        int                  lp1,
++        int                  rp1,
++        int                  lp2,
++        int                  rp2,
++        int                  lp3,
++        int                  rp3
++        ) {
++    struct ggml_tensor * result = ggml_pad_ext(ctx, a, lp0, rp0, lp1, rp1, lp2, rp2, lp3, rp3);
++    ggml_set_op_params_i32(result, 8, 2); // replicate (edge clamp)
++    return result;
++}
++
+ // ggml_pad_reflect_1d
+ 
+ struct ggml_tensor * ggml_pad_reflect_1d(

@@ -8,6 +8,10 @@ patches:
     note: "Elementwise, RMSNorm, vector-dot, no-TF32, GroupNorm, SQRT, ONNX F32, GELU_ERF and SkipLayerNorm hints; typed F16 get-rows and BatchNorm vocabulary/API/CPU fallback. Preserve default arithmetic, original task-specific GPU truth, frames-pi4 upstream parity, all-backend bitwise regression and same-host A/B gates."
   - file: 0004-acv-openpcdet-bn-fold-relu.patch
     note: "OpenPCDet folded BatchNorm/ReLU API, CPU fallback and CUDA implementation, with BN_FOLD_RELU immediately before BATCH_NORM. Preserve original GPU enum IDs and task numerical gates; not registered for CPU-only or Metal chains."
+  - file: 0005-acv-moge-pad-replicate-cpu.patch
+    note: "MoGe support: ggml_pad_ext_replicate (GGML_OP_PAD mode 2) and the CPU replicate-pad path, plus CPU direct 3x3 replicate-padded conv with fused bias gated on op_params[6]==1. Preserve every non-MoGe CPU model's existing path and numerics."
+  - file: 0006-acv-cpu-moge-numerics.patch
+    note: "MoGe CPU parity with upstream MultiViewRecon: owner-scoped (moge_gelu_erf / parity_moge_convT node-name gated) AVX2 GELU_ERF polynomial and k==s==2 F32 conv_transpose tinyBLAS GEMM fast path with its graph-plan scratch, the explicit AVX2 4x3 F32 SGEMM microkernel (bit-exact), and narrowed conv_transpose scratch memset. Preserve every non-MoGe CPU model's existing arithmetic and paths."
   - file: 0010-acv-cuda-operators.patch
     note: "CUDA operators/dispatch/attention, native strides, SAM3D allocation size, spatial im2col, rounded DW bias/DW7, AVG pooling, model-owned IGEMM plans, profiler, ADD/GELU epilogue and empty graph keys. Preserve independent pool oracles, bitwise bias/epilogue/DW gates, public-ABI model-switch, empty/leaf/add transitions, RT-DETR L/X source and original accuracy/performance gates."
   - file: 0011-acv-cuda-openpcdet.patch
@@ -18,9 +22,29 @@ patches:
     note: "PI4 CUDA sparse-refiner index/submconv/pool fast paths, F16 NORM/GroupNorm/im2col, multi-block GroupNorm and strict F32 no-TF32 cuBLAS math. Preserve frames-pi4 upstream parity including S=88, F32/other-backend bitwise regression and same-host baseline-build A/B gates."
   - file: 0014-acv-cuda-strict-onnx-ops.patch
     note: "CUDA strict GroupNorm, BatchNorm/DIV/SQRT, original ONNX F32 arithmetic, Grounding deformable attention, SkipLayerNorm and ROIAlign. Preserve identical-input original-framework operator truth, repeated GPU execution and complete original UPN/SAM3/YOLOE/task model gates; default and unmarked routing remains unchanged."
+  - file: 0015-acv-cuda-moge-pad-replicate.patch
+    note: "MoGe support: CUDA GGML_OP_PAD mode 2 (replicate / edge clamp) selected by op_params[8]==2, used by the MoGe ConvStack. Mode 0 zero and mode 1 circular remain unchanged."
   - file: 0020-acv-vulkan-operators.patch
     note: "Vulkan operators/ALIKED shaders, Q4_K copy, optimizer/fusion/dependency metadata, spatial im2col, ADD/GELU epilogue, DW bias/rounding/debug/DW7, pooling, SDDH origin and exit cleanup. Preserve independent operator truth, original ALIKED/RelateAnything task accuracy, repeated scheduler/lifecycle and original performance gates."
   - file: 0021-acv-vulkan-pi4-refiner-f16.patch
     note: "PI4 Vulkan precise LayerNorm, F16 norm/im2col, refiner conv0/bins/pool/pool-chain/fill, coopmat2 submconv, fused synchronization and procedure whitelist. Preserve frames-pi4 upstream parity, original non-refiner bitwise/numerical gates and same-host baseline-build A/B."
   - file: 0022-acv-vulkan-strict-ops.patch
     note: "Vulkan BatchNorm, zero-padded GridSample, POW, Grounding deformable attention and owner-scoped strict F32 LayerNorm/matmul/softmax/SQRT/DIV/GELU_ERF. Preserve independent CUDA original-source operator truth, bit-pattern/offset/broadcast and repeated scheduler gates, InternImage/image-family regression and frozen full UPN gates."
+  - file: 0023-acv-vulkan-moge-pad-replicate.patch
+    note: "MoGe support: Vulkan pad.comp mode 2 (replicate / edge clamp) selected by op_params[8]==2, used by the MoGe ConvStack. Mode 0 zero and mode 1 circular remain unchanged."
+  - file: 0024-acv-vulkan-moge-perf.patch
+    note: "MoGe Vulkan parity with upstream MultiViewRecon: adjacent-ow im2col tiling (s0==1, bit-exact with tile==1) and a pristine coopmat1 FMHA route for the MoGe flash-attention nodes while GEMMs keep the device coopmat2 path. Preserve existing non-MoGe dispatch and numerics."
+  - file: 0025-acv-cuda-moge-im2col-tp4.patch
+    note: "MoGe CUDA parity with upstream MultiViewRecon: adjacent-iow tiled im2col (s0==1, bit-exact with im2col_kernel, 2.4x on 3x3 ConvStack shapes). Preserve the spatial im2col path and every non-MoGe kernel selection."
+  - file: 0026-acv-cuda-moge-numerics.patch
+    note: "MoGe CUDA parity with upstream MultiViewRecon: owner-scoped (parity_moge_f16acc / parity_moge_convT node-name gated) F16 GEMM FP32 accumulation (CUBLAS_COMPUTE_32F with F16 operands/intermediate output) and the F16 k==s==2 conv_transpose phase-GEMM route. Preserve the existing pi4 F16-island accumulation and every non-MoGe CUDA kernel selection."
+  - file: 0027-acv-ggml-alloc-chunk-reserve.patch
+    note: "ggml gallocr per-chunk size query / explicit chunk pool reservation API (ggml_gallocr_get_chunk_sizes, ggml_gallocr_reserve_chunks) for the LoopMap memory-efficient graph inventory. Preserve every existing gallocr reserve/alloc path and numerics."
+  - file: 0028-acv-ggml-mul-mat-ext.patch
+    note: "ggml_mul_mat_ext explicit scale operands (src[2] F32 per-output-row scale) API for weight-only Q8_0 W8A16. Preserve ggml_mul_mat/ggml_mul_mat_cast behavior and all backend defaults."
+  - file: 0029-acv-cuda-loopmap-w8a16.patch
+    note: "CUDA exact W8A16 resident dequantization (Q8_0 int8 payload with block d = 1 plus src[2] F32 per-row scale to F16 cuBLAS), explicit F16 destination compute type, GGML_PREC_F32 not downgraded by the global compute-type knob, and ggml_backend_cuda_f16_prefers_f32_output. Preserve every non-W8A16 mul_mat path and existing task numerics."
+  - file: 0032-acv-cuda-loopmap-fusion.patch
+    note: "CUDA LoopMap fast path: owner-marker-gated fusion kernels (post-GEMM chain with LayerScale/residual/NORM, QKV bias+per-head norm+rope with F16 KV layout, bias+GELU with F16 output; graph builder marks lin() MUL_MAT outputs loopmap.mm so VLX/DA3/shared multi-view graphs reusing bb./agg./cam. prefixes never match), the QKV raw-output graph alloc dependency, a bit-identical warp-chunked softmax for 256 < ncols <= 1024 (LOOPMAP_NO_FAST_SOFTMAX control), and the long-sequence F32-VKQ flash-attention variant selected by GGML_PREC_F32 only on loopmap.attn nodes (LOOPMAP_NO_CUDA_ME_FA_F32ACC control). Kernel rounding matches the pinned ggml 0.27 NORM/MUL/ADD launch shape and reduction order. Preserve every non-LoopMap graph path and numerics."
+  - file: 0033-acv-vulkan-loopmap-w8a16.patch
+    note: "Vulkan LoopMap fast path: W8A16 resident dequantization (dequant_q8_0_scale shader/pipeline consuming the F32 per-output-channel scale in binding 2 and routing Q8_0 src[2]-scaled matmuls through the F16 dequant GEMM path with the same B-kernel selection as the staged-F16 reference) plus the owner-marked (loopmap.norm) non-strict NORM+MUL+ADD fusion (norm_f32_mul_add pipeline, 4 bindings, precise three-step rounding, LOOPMAP_NO_VK_NORM_FUSION control) and row-width matched F32 norm launch-size variants (BLOCK_SIZE 64/128/256 for plain and fused norm; with BLOCK_SIZE >= ne00 each active thread reduces one element, so the tree pairing and results stay bit-identical; LOOPMAP_NO_VK_NORM_LAUNCH same-binary A/B control). Preserve every non-W8A16/non-LoopMap Vulkan matmul and norm path and existing task numerics."

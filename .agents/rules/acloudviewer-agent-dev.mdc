@@ -30,6 +30,20 @@ alwaysApply: false
 - The server listens on loopback only and refuses `Origin` (browser)
   handshakes; methods are unauthenticated
 - After visual changes, always call `redraw()` to update the viewport
+- RPC handlers are transient drivers: never persist user preferences into
+  `QSettings`. `JsonRPCPlugin::execute()` and deferred child completions run
+  under `ecvRpcSettingsGuard` (snapshot/restore of every application
+  `QSettings` domain, including `PythonRuntime*` + suppression of
+  `ecvSettingManager` / browse-dir writes). ACloudViewer children spawned by
+  RPC inherit `ACLOUDVIEWER_RPC_CHILD=1` from `headlessChildEnvironment()`;
+  `app/main.cpp` redirects every `QSettings` domain to a throwaway INI folder.
+  An RPC-triggered main-window close keeps a shutdown guard through plugin
+  stop / dialog destruction. Any RPC-invokable widget mutation that outlives
+  the request (e.g.
+  `rpcRunLoopMap`, `rpcStartTestScene`, studio auto-save) must mark the
+  dialog transient, skip only the RPC-injected keys while active, and restore
+  the persisted values on task finish. Add a regression check that
+  `defaults`/`QSettings` keys are unchanged before and after RPC operations.
 - Use `ecvMainAppInterface` methods for app interaction, not direct MainWindow access
 - The WebSocket server listens on `127.0.0.1:$ACV_RPC_PORT` (default 6001)
 

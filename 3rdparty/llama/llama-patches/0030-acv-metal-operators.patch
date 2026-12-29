@@ -1205,12 +1205,15 @@ index 344882e..5b2bb55 100644
  static ggml_backend_i ggml_backend_metal_i = {
      /* .get_name                = */ ggml_backend_metal_name,
      /* .free                    = */ ggml_backend_metal_free,
-@@ -981,6 +990,9 @@ static void * ggml_backend_metal_get_proc_address(ggml_backend_reg_t reg, const
+@@ -981,6 +990,12 @@ static void * ggml_backend_metal_get_proc_address(ggml_backend_reg_t reg, const
      if (strcmp(name, "ggml_backend_fusion_set_enabled") == 0) {
          return (void *)ggml_backend_metal_fusion_set_enabled;
      }
 +    if (strcmp(name, "ggml_backend_metal_set_progress_callback") == 0) {
 +        return (void *)ggml_backend_metal_set_progress_callback;
++    }
++    if (strcmp(name, "ggml_backend_metal_set_abort_callback") == 0) {
++        return (void *)ggml_backend_metal_set_abort_callback;
 +    }
  
      return NULL;

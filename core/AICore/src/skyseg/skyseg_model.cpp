@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
-#include "tasks/lingbot/lingbot_skyseg.h"
+#include "skyseg/skyseg_model.h"
 
 #include <ggml-alloc.h>
 #include <ggml-backend.h>
@@ -20,9 +20,11 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "aicore/runtime_capi.h"
 #include "common/gguf_file_io.hpp"
 
-namespace lingbot {
+namespace aicore {
+namespace skyseg {
 
 namespace {
 
@@ -121,9 +123,29 @@ std::vector<std::string> split(const std::string &line) {
     return out;
 }
 
+// CPU backend abort hook: checked between graph nodes on the compute thread
+// that calls back into ggml, so it sees the caller's thread-bound AICore
+// cancel scope (aicore_cancel_scope_begin). Lets a pending sky-mask job stop
+// mid-image instead of waiting for the current 320x320 graph to finish.
+void set_cpu_abort_callback(ggml_backend_t backend, bool enable) {
+    if (backend == nullptr) return;
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    ggml_backend_reg_t reg =
+            dev != nullptr ? ggml_backend_dev_backend_reg(dev) : nullptr;
+    if (reg == nullptr) return;
+    using Setter = void (*)(ggml_backend_t, ggml_abort_callback, void *);
+    auto setter = reinterpret_cast<Setter>(ggml_backend_reg_get_proc_address(
+            reg, "ggml_backend_cpu_set_abort_callback"));
+    if (setter == nullptr) return;
+    static constexpr ggml_abort_callback kAbortCallback = [](void *) -> bool {
+        return aicore_cancel_requested() != 0;
+    };
+    setter(backend, enable ? kAbortCallback : nullptr, nullptr);
+}
+
 }  // namespace
 
-struct skyseg::impl {
+struct model::impl {
     gguf_context *guf = nullptr;
     ggml_context *wctx = nullptr;          // weight tensors with CPU data
     ggml_context *dctx = nullptr;          // device-side weight mirrors
@@ -142,10 +164,10 @@ struct skyseg::impl {
     std::string output_name;
 };
 
-skyseg::skyseg() : p_(new impl) {}
-skyseg::~skyseg() { release(); }
+model::model() : p_(new impl) {}
+model::~model() { release(); }
 
-void skyseg::release() {
+void model::release() {
     if (!p_) return;
     if (p_->galloc) ggml_gallocr_free(p_->galloc);
     if (p_->graph_ctx) ggml_free(p_->graph_ctx);
@@ -159,7 +181,7 @@ void skyseg::release() {
     error_.clear();
 }
 
-bool skyseg::load(const std::string &gguf_path, ggml_backend_t backend) {
+bool model::load(const std::string &gguf_path, ggml_backend_t backend) {
     release();
     p_->be = backend;
     if (!backend) {
@@ -273,7 +295,7 @@ bool skyseg::load(const std::string &gguf_path, ggml_backend_t backend) {
     return build_graph();
 }
 
-bool skyseg::build_graph() {
+bool model::build_graph() {
     // Node lookup: weight tensors from the weight context plus the input.
     std::unordered_map<std::string, ggml_tensor *> nodes;
     for (ggml_tensor *t = ggml_get_first_tensor(p_->wctx); t;
@@ -405,10 +427,10 @@ bool skyseg::build_graph() {
     return true;
 }
 
-bool skyseg::infer(const float *rgb_hwc,
-                   int height,
-                   int width,
-                   std::vector<float> &sky_map) {
+bool model::infer(const float *rgb_hwc,
+                  int height,
+                  int width,
+                  std::vector<float> &sky_map) {
     if (!p_->graph) {
         error_ = "skyseg: model not loaded";
         return false;
@@ -438,7 +460,15 @@ bool skyseg::infer(const float *rgb_hwc,
     }
     ggml_backend_tensor_set(p_->input, chw.data(), 0,
                             chw.size() * sizeof(float));
-    ggml_backend_graph_compute(p_->be, p_->graph);
+    set_cpu_abort_callback(p_->be, true);
+    const enum ggml_status status =
+            ggml_backend_graph_compute(p_->be, p_->graph);
+    set_cpu_abort_callback(p_->be, false);
+    if (status != GGML_STATUS_SUCCESS) {
+        error_ = status == GGML_STATUS_ABORTED ? "skyseg: inference cancelled"
+                                               : "skyseg: inference failed";
+        return false;
+    }
     sky_map.assign(static_cast<size_t>(kInput) * kInput, 0.f);
     ggml_backend_tensor_get(p_->output, sky_map.data(), 0,
                             sky_map.size() * sizeof(float));
@@ -448,13 +478,14 @@ bool skyseg::infer(const float *rgb_hwc,
 // Convenience wrapper used by the CLI: brings the 320x320 u8 mask back to
 // the frame size with the same bit-exact cv2 u8 INTER_LINEAR semantics as
 // the official segment_sky_from_array postprocess.
-void skyseg_resize_mask_u8(const unsigned char *src,
-                           int sw,
-                           int sh,
-                           unsigned char *dst,
-                           int dw,
-                           int dh) {
+void resize_mask_u8(const unsigned char *src,
+                    int sw,
+                    int sh,
+                    unsigned char *dst,
+                    int dw,
+                    int dh) {
     resize_u8_exact(src, sw, sh, 1, dst, dw, dh);
 }
 
-}  // namespace lingbot
+}  // namespace skyseg
+}  // namespace aicore

@@ -292,6 +292,7 @@ void ccClipBox::reset() {
     if (m_entityContainer.getChildrenNumber()) {
         m_box = m_entityContainer.getBB_recursive();
     }
+    ccHObject::notifyDisplayBBoxChanged();
 
     update();
 
@@ -497,8 +498,7 @@ bool ccClipBox::move2D(
                             CCVector3d::fromArray(C.u));
 
     // rotateGL(transMat);
-    m_glTrans = ccGLMatrix(transMat.inverse().data()) * m_glTrans;
-    enableGLTransformation(true);
+    rotateGL(ccGLMatrix(transMat.inverse().data()));
 
     m_lastOrientation = currentOrientation;
 
@@ -635,6 +635,7 @@ bool ccClipBox::move3D(const CCVector3d& uInput) {
         return false;
     }
 
+    ccHObject::notifyDisplayBBoxChanged();
     update();
 
     return true;
@@ -642,6 +643,7 @@ bool ccClipBox::move3D(const CCVector3d& uInput) {
 
 void ccClipBox::setBox(const ccBBox& box) {
     m_box = box;
+    ccHObject::notifyDisplayBBoxChanged();
 
     update();
 
@@ -652,6 +654,7 @@ void ccClipBox::setBox(const ccBBox& box) {
 void ccClipBox::shift(const CCVector3& v) {
     m_box.minCorner() += v;
     m_box.maxCorner() += v;
+    ccHObject::notifyDisplayBBoxChanged();
 
     update();
 

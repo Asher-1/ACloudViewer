@@ -22457,7 +22457,7 @@
     {
       "id": "multi_view_recon",
       "task": "multi_view_recon",
-      "selector": "multi_view_recon_models/(?!pi4-)(?<architecture>.+)-(?:f16|q8_0|q6_K|q5_K)\\.gguf",
+      "selector": "multi_view_recon_models/(?!pi4-|moge|loopmap)(?<architecture>.+)-(?:f16|q8_0|q6_K|q5_K)\\.gguf",
       "mode": "{architecture}",
       "session": "MultiViewReconSession",
       "method": "infer",
@@ -22522,6 +22522,79 @@
           "path": "pi4_examples/figure_skating.mp4"
         }
       ]
+    },
+    {
+      "id": "multi_view_recon",
+      "task": "multi_view_recon",
+      "selector": "multi_view_recon_models/(?<architecture>moge[23])-(?:f16|q8_0)\\.gguf",
+      "mode": "{architecture}",
+      "session": "MultiViewReconSession",
+      "method": "infer",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0286.png"
+        }
+      ],
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false,
+      "default_model": "multi_view_recon_models/moge2-q8_0.gguf"
+    },
+    {
+      "id": "multi_view_recon",
+      "task": "multi_view_recon",
+      "selector": "multi_view_recon_models/(?<architecture>loopmap)-(?:f16|q8_0)\\.gguf",
+      "mode": "{architecture}",
+      "session": "MultiViewReconSession",
+      "method": "infer",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0286.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0287.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0288.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0289.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0290.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0291.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0292.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0293.png"
+        }
+      ],
+      "options": {
+        "resize_mode": "strict"
+      },
+      "call": {},
+      "default_enabled": false,
+      "batch_default_enabled": false,
+      "default_model": "multi_view_recon_models/loopmap-q8_0.gguf"
     },
     {
       "id": "gkd",

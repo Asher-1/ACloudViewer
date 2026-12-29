@@ -434,13 +434,27 @@ Report refine(int viewCount,
     for (int v = 0; v < viewCount; ++v) {
         const View& view = views[v];
         if (!geom[(size_t)v].posed || view.points == nullptr) continue;
+        // Confidence-less architectures may arrive with a NaN-filled dense
+        // confidence array (the model has no confidence head): treat an
+        // all-non-finite array as absent instead of rejecting every sample.
+        const float* conf = view.conf;
+        if (conf != nullptr) {
+            bool anyFinite = false;
+            for (size_t i = 0; i < (size_t)W * H; ++i) {
+                if (std::isfinite(conf[i])) {
+                    anyFinite = true;
+                    break;
+                }
+            }
+            if (!anyFinite) conf = nullptr;
+        }
         // Per-view confidence floor over the SAMPLED population only.
         float thr = -std::numeric_limits<float>::infinity();
-        if (view.conf != nullptr && options.confPercentile > 0.0f) {
+        if (conf != nullptr && options.confPercentile > 0.0f) {
             confScratch.clear();
             for (int y = stride / 2; y < H; y += stride) {
                 for (int x = stride / 2; x < W; x += stride) {
-                    const float c = view.conf[(size_t)y * W + x];
+                    const float c = conf[(size_t)y * W + x];
                     if (std::isfinite(c)) confScratch.push_back(c);
                 }
             }
@@ -456,8 +470,8 @@ Report refine(int viewCount,
                 const size_t idx = (size_t)y * W + x;
                 const float* P = view.points + idx * 3;
                 if (!finite3(P)) continue;
-                if (view.conf != nullptr) {
-                    const float c = view.conf[idx];
+                if (conf != nullptr) {
+                    const float c = conf[idx];
                     if (!std::isfinite(c) || c < thr) continue;
                 }
                 const double X[3] = {double(P[0]), double(P[1]), double(P[2])};

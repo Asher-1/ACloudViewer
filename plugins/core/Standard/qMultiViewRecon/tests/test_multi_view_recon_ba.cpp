@@ -421,6 +421,40 @@ TEST(multiviewrecon_ba, RefusesANonPinholeCameraFrame) {
     EXPECT_NE(rep.message.find("pinhole"), std::string::npos) << rep.message;
 }
 
+TEST(multiviewrecon_ba, AllNaNOmittedConfidenceIsTreatedAsAbsent) {
+    if (!MultiViewReconBundleAdjust::available()) GTEST_SKIP() << "no BA";
+    // Confidence-less architectures (LoopMap) publish no confidence head; a
+    // NaN-filled dense conf array must behave exactly like nullptr instead of
+    // filtering out every sampled pixel.
+    Scene s = make_scene(16, true, 1.0);
+    const size_t n = s.views.size();
+    std::vector<float> c2wA(n * 16, 0.0f), c2wB(n * 16, 0.0f);
+    std::vector<float> KA(n * 4, 0.0f), KB(n * 4, 0.0f);
+    std::vector<float> K0A(n * 4, 0.0f), K0B(n * 4, 0.0f);
+    std::string error;
+    MultiViewReconBundleAdjust::Options options;
+    options.depthRtol = 0.05f;
+    options.preferCaspar = false;
+    const MultiViewReconBundleAdjust::Report a =
+            MultiViewReconBundleAdjust::refine((int)n, kW, kH, s.views.data(),
+                                               0, options, c2wA.data(),
+                                               KA.data(), K0A.data(), &error);
+    ASSERT_TRUE(a.ok) << a.message;
+    std::vector<std::vector<float>> nanConf(
+            n, std::vector<float>((size_t)kW * kH,
+                                  std::numeric_limits<float>::quiet_NaN()));
+    for (size_t v = 0; v < n; ++v) s.views[v].conf = nanConf[v].data();
+    const MultiViewReconBundleAdjust::Report b =
+            MultiViewReconBundleAdjust::refine((int)n, kW, kH, s.views.data(),
+                                               0, options, c2wB.data(),
+                                               KB.data(), K0B.data(), &error);
+    ASSERT_TRUE(b.ok) << b.message;
+    EXPECT_EQ(a.tracks, b.tracks);
+    EXPECT_EQ(c2wA, c2wB);
+    EXPECT_EQ(KA, KB);
+    EXPECT_EQ(K0A, K0B);
+}
+
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();

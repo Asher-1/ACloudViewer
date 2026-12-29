@@ -14,6 +14,7 @@
 #include <ecvGenericGLDisplay.h>
 #include <ecvMainAppInterface.h>
 #include <ecvMesh.h>
+#include <ecvPersistentSettings.h>
 #include <ecvPointCloud.h>
 #include <ecvRedrawScope.h>
 #include <ecvViewManager.h>
@@ -24,6 +25,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMainWindow>
 #include <cmath>
 #include <memory>
 
@@ -566,7 +568,7 @@ void JsonRPCPlugin::registerMethods() {
         [this](auto& p){ return rpcYoloTrack(p); });
     reg("sam3d.generate",    "Batch SAM 3D Objects image-to-3D (Gaussian PLY + optional FlexiCubes mesh, single model load): {images[], ?masks[], output_dir, ?device: auto|cpu|cuda|vulkan, ?dtype: f16|q8_0|q4_k, ?steps, ?seed, ?mesh: 0|1, ?rmbg: 0|1, ?moge_cache: 0|1, ?threads, ?models_dir, ?result_json, ?timeout_ms}",
         [this](auto& p){ return rpcSam3dGenerate(p); });
-    reg("multiviewrecon.reconstruct", "Multi-view metric 3D reconstruction (MultiViewRecon family, single model load): {images[>=2], output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device, ?image_size, ?resize_mode: balanced|max_size|square (default: catalog entry), ?min_conf (default: catalog entry), ?max_frames_per_pass (default 64; larger sets stream overlap-2 Sim3-aligned chunks, halved automatically when the device cannot hold a pass; same driver as the GUI), ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text '<image_name> X Y Z' per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}",
+    reg("multiviewrecon.reconstruct", "Multi-view metric 3D reconstruction (MultiViewRecon family incl. LoopMap, single model load): {images[>=1] | video, output_dir, ?model: path|catalog filename (default vggt-omega-1b-512-q8_0), ?device, ?image_size, ?resize_mode: balanced|max_size|max_size_nocrop|square|strict|stretch|crop_resize (default: catalog entry; LoopMap defaults to strict), ?out_size: [height, width] or 'H W' for MoGe-2/MoGe-3 head-output resize (default: patch-aligned input grid; official model uses the original image size), ?out_height, ?out_width, ?video: video file instead of images[] (mutually exclusive; LoopMap demo), ?video_fps (VIDEO Reconstruction frames/s, default 1.0), ?video_every (VIDEO Reconstruction every N-th frame, exclusive with video_fps), ?loop_max_steps (LoopMap, default 32; official AdaptiveStopping default, panel 1..64), ?loop_cutoff (LoopMap latent-token RMSE cutoff, default 0.2), ?loop_patience (default 1), ?loop_decode_steps: array or 'k,k' (extra decoded passes when loop_decode_all is false), ?loop_decode_all: bool (default true, upstream 'Decode all passes': decode/retain every executed pass 1..K_stop, adaptive stopping still ends the loop at K_stop <= loop_max_steps; takes precedence over loop_decode_steps; writes keyframes_K*.npz, keyframes.ply, scene.glb and summary.json in SLAM mode), ?loop_mode: reconstruction|slam (LoopMap keyframe SLAM; default reconstruction), ?loop_slam_fps (image sequence Hz / VIDEO override, default unset/0 like demo_slam --fps: image sequences use frame indices and videos keep PTS/video-fps/frame-index with stream_hz = video fps or the PTS-derived rate; positive sets the image rate and overrides VIDEO timestamps), ?loop_slam_max_keyframes (default 0 = no limit like demo_slam; Gradio GUI panel 200), ?loop_slam_token_budget (default 1147968; 0 = no limit), ?loop_slam_keyframe_hz (max rate, default 0 off), ?loop_slam_min_keyframe_hz (min rate, default 0 off), ?loop_slam_stride (explicit stride overriding the rules, default 0 auto), ?max_points (LoopMap SLAM: cap for keyframes.ply/scene.glb points, default 2000000), ?no_scene (LoopMap SLAM: skip keyframes.ply/scene.glb), ?loop_f32_accuracy (LoopMap F32-accuracy profile, default true), ?loop_accelerate: auto|balanced|sparse|low_vram|off (default auto = balanced on GPU, off on CPU; explicit presets also run natively on CPU), ?loop_accelerate_backend: auto|triton|pytorch (default auto; auto/pytorch resolve to the native ggml path, triton only CUDA/Vulkan), ?loop_memory_mode: auto|off|on|offload|low_vram (LoopMap unified memory_efficient preset; default auto = GPU 65536 chunks, offload > 1,000,000 patches, W8A16; CPU off), ?loop_memory_preset (alias of loop_memory_mode), ?loop_quantize_weights: bool (W8A16 INT8 trunk; unset follows the memory preset), ?loop_accelerate_budget, ?loop_accelerate_dense_token_threshold, ?loop_accelerate_min_sampled_keys, ?loop_accelerate_warm_start_kmeans, ?loop_accelerate_seed, ?loop_memory_efficient (legacy schedule override), ?loop_chunk_tokens (override; unset follows the preset), ?loop_host_offload_above_patches (legacy threshold override), ?loop_retained_outputs: auto|dense|camera|none (default auto), ?loop_num_gpus (LoopMap sequence-parallel rank/device count, default 1; > 1 splits views across that many visible GPUs of the selected family or reuses an explicit indexed device/cpu for protocol validation; requires loop_memory_mode != off), ?min_conf (default: catalog entry), ?max_frames_per_pass (default 64; larger sets stream overlap-2 Sim3-aligned chunks, halved automatically when the device cannot hold a pass; same driver as the GUI), ?threads, ?cloud_ply, ?per_view, ?raw_output_dir, ?stage_dump_dir, ?gt_meta, ?ref_images_path: COLMAP model_aligner text '<image_name> X Y Z' per line, ?ref_is_gps: 0|1 (required with ref_images_path), ?result_json, ?timeout_ms}",
         [this](auto& p){ return rpcMultiViewReconReconstruct(p); });
     reg("querysplat.predict", "Batch QuerySplat image-to-3DGS prediction (single model load): {images[], output_dir, ?model: path|catalog filename (default querysplat-paper-q8_0), ?encoder, ?device, ?image_size, ?multiview: 0|1 (all images as ONE upstream-style scene), ?tto: 0|1, ?tto_steps, ?tto_lr, ?tto_lpips, ?tto_save_steps: '0,5,10' (step-checkpoint PLYs, needs tto_snapshot_dir), ?tto_snapshot_dir, ?opacity_threshold, ?export_ply: 0|1, ?export_render: 0|1, ?export_cameras: 0|1 (JSON+NPZ), ?export_input_depths: 0|1 (NPZ), ?export_depth_ply: 0|1, ?threads, ?stage_dump_dir, ?result_json, ?timeout_ms}",
         [this](auto& p){ return rpcQuerySplat(p); });
@@ -785,7 +787,22 @@ JsonRPCResult JsonRPCPlugin::execute(QString method,
         return result;
     }
 
+    // RPC automation is a transient driver: no handler may persist user
+    // preferences into QSettings. The guard snapshots every application
+    // settings domain, suppresses the long-lived settings manager while
+    // running, and restores any changes before the reply returns.
+    QMainWindow* mainWindow =
+            m_app != nullptr ? m_app->getMainWindow() : nullptr;
+    const bool mainWindowWasVisible =
+            mainWindow != nullptr && mainWindow->isVisible();
+    ecvRpcSettingsGuard settingsGuard;
     auto result = it.value().handler(params);
+    if (mainWindowWasVisible && !mainWindow->isVisible()) {
+        // The request closed the main window. Plugin stop and window/dialog
+        // destruction run after this guard is gone; main() holds a shutdown
+        // guard through that teardown so those writes are rolled back too.
+        ecvPS::markRpcShutdown();
+    }
     if (result.pending) {
         // Logged when the child ends, with the whole duration.
         auto logged = std::make_shared<JsonRPCDeferred>();

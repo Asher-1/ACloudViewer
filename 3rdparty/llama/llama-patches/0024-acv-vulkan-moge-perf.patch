@@ -1,0 +1,227 @@
+--- a/src/ggml-vulkan/ggml-vulkan-common.h
++++ b/src/ggml-vulkan/ggml-vulkan-common.h
+@@ -34,7 +34,7 @@
+ 
+ // shaders
+ void ggml_vk_destroy_pipeline(vk::Device& device, vk_pipeline& pipeline);
+-vk_fa_tuning_params get_fa_tuning_params(const vk_device& device, uint32_t hsk, uint32_t hsv, uint32_t n_rows, uint32_t n_kv, ggml_type k_type, ggml_type v_type, bool f32acc, bool pristine = false);
++vk_fa_tuning_params get_fa_tuning_params(const vk_device& device, uint32_t hsk, uint32_t hsv, uint32_t n_rows, uint32_t n_kv, ggml_type k_type, ggml_type v_type, bool f32acc, bool pristine = false, bool force_cm1 = false);
+ vk_fa_pipeline_state get_fa_pipeline_state(const vk_device& device, const vk_fa_tuning_params& params, uint32_t hsk, uint32_t hsv, bool aligned, bool f32acc, bool use_mask, bool use_mask_opt, bool use_logit_softcap, bool use_sparse, ggml_type k_type, ggml_type v_type, bool pristine = false);
+ uint32_t get_subgroup_size(const std::string &pipeline_name, const vk_device_architecture &arch);
+ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested = nullptr);
+--- a/src/ggml-vulkan/ggml-vulkan-push-constants.h
++++ b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+@@ -614,6 +614,8 @@
+     int32_t p0; int32_t p1;
+     int32_t d0; int32_t d1;
+     uint32_t batch_IC;
++    // Adjacent-ow tile width; 1 reproduces the one-ow-per-workgroup mapping.
++    uint32_t tile;
+ };
+ 
+ struct vk_op_rmbg_gather_push_constants {
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1373,12 +1373,16 @@
+     return result;
+ }
+ 
+-vk_fa_tuning_params get_fa_tuning_params(const vk_device& device, uint32_t hsk, uint32_t hsv, uint32_t n_rows, uint32_t n_kv, ggml_type k_type, ggml_type v_type, bool f32acc, bool pristine) {
++vk_fa_tuning_params get_fa_tuning_params(const vk_device& device, uint32_t hsk, uint32_t hsv, uint32_t n_rows, uint32_t n_kv, ggml_type k_type, ggml_type v_type, bool f32acc, bool pristine, bool force_cm1) {
+     // The cooperative-matrix modules use F16/BF16 multiplicands.  F32 K/V is
+     // still useful for accuracy-sensitive attention, but must run through the
+     // scalar module whose packed-F32 decode path preserves those inputs.
+-    // Parity: pristine nodes keep the upstream device-based path.
++    // Parity: pristine nodes keep the upstream device-based path. force_cm1
++    // pins a pristine node to the coopmat1 FMHA kernel: upstream runs with
++    // coopmat2 disabled, and coopmat2 FMHA is slower for MoGe's F32 K/V shape
++    // while its GEMMs stay on the coopmat2 path.
+     FaCodePath path = (!pristine && (k_type == GGML_TYPE_F32 || v_type == GGML_TYPE_F32)) ? FA_SCALAR :
++                      force_cm1 ? (device->coopmat1_fa_support ? FA_COOPMAT1 : FA_SCALAR) :
+                       device->coopmat2 ? FA_COOPMAT2 :
+                       device->coopmat1_fa_support ? FA_COOPMAT1 : FA_SCALAR;
+ 
+@@ -8734,7 +8738,10 @@
+     // For scalar/coopmat1 FA, we can use the "large" size to accommodate qga.
+     // For coopmat2 FA, we always use the small size (which is still pretty large for gqa).
+     const bool parity_pristine = ggml_vk_parity_pristine_node(dst);
+-    vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc, parity_pristine);
++    // MoGe's upstream configuration disables coopmat2; route only its FMHA
++    // node to coopmat1 so the device stays on coopmat2 for the GEMMs.
++    const bool force_cm1 = strncmp(dst->name, "parity_fa_cm1", 13) == 0;
++    vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc, parity_pristine, force_cm1);
+     const uint32_t max_gqa = std::min(tuning_params.block_rows, 32u);
+ 
+     if (N <= 8 && qk_ratio > 1 && qk_ratio <= max_gqa &&
+@@ -8747,7 +8754,7 @@
+         workgroups_y /= gqa_ratio;
+     }
+ 
+-    tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, parity_pristine);
++    tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, parity_pristine, force_cm1);
+ 
+     float scale         = 1.0f;
+     float max_bias      = 0.0f;
+@@ -10225,7 +10232,11 @@
+             // AMD prefers a lower limit
+             const uint32_t min_cap = ctx->device->vendor_id == VK_VENDOR_ID_AMD ? 512u : 4096u;
+             const uint32_t x_elements = std::min(CHW, std::max(min_cap, OW * KH * KW));
+-            elements = { x_elements, OW, OH * batch };
++            // The grid must use the same adjacent-ow tile width pushed by
++            // ggml_vk_im2col; s0 != 1 keeps the original one-ow mapping.
++            const int32_t s0 = dst->op_params[0];
++            const uint32_t tile = s0 == 1 ? 4u : 1u;
++            elements = { x_elements, (OW + tile - 1) / tile, OH * batch };
+             elements[1] = std::min(elements[1], ctx->device->properties.limits.maxComputeWorkGroupCount[1]);
+             elements[2] = std::min(elements[2], ctx->device->properties.limits.maxComputeWorkGroupCount[2]);
+         } break;
+@@ -12753,6 +12764,11 @@
+ 
+     const bool is_2D = dst->op_params[6] == 1;
+ 
++    // Adjacent-ow tile width: s0 == 1 lets neighbouring ow share one cache
++    // line. The shader trusts this value, so it must match the grid tile in
++    // ggml_vk_op_f32. Bit-exact with tile == 1.
++    const uint32_t tile = s0 == 1 ? 4u : 1u;
++
+     const uint32_t IC = src1->ne[is_2D ? 2 : 1];
+     const uint32_t IH = is_2D ? src1->ne[1] : 1;
+     const uint32_t IW =         src1->ne[0];
+@@ -12781,7 +12797,8 @@
+         IC, IW, IH, OW, OH, KW, KH,
+         OH * batch,
+         IC * KH * KW,
+-        s0, s1, p0, p1, d0, d1, batch * IC
++        s0, s1, p0, p1, d0, d1, batch * IC,
++        tile
+     });
+ }
+ 
+--- a/src/ggml-vulkan/vulkan-shaders/im2col.comp
++++ b/src/ggml-vulkan/vulkan-shaders/im2col.comp
+@@ -19,12 +19,17 @@
+     int p0; int p1;
+     int d0; int d1;
+     uint batch_IC;
++    // Actual adjacent-ow tile width, pushed from the dispatch (1 == one
++    // (ow, oh) per workgroup, the original mapping). TILE is the unroll bound.
++    uint tile;
+ } p;
+ 
+ layout(constant_id = 0) const uint BLOCK_SIZE = 32;
+ 
+ const uint NUM_ITER = 512 / BLOCK_SIZE;
+ 
++const uint TILE = 4u;
++
+ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+ layout (binding = 0) readonly buffer X {A_TYPE data_a[];};
+@@ -34,18 +39,17 @@
+ layout (buffer_reference, buffer_reference_align = D_SIZE) buffer D_ptr {D_TYPE d;};
+ #endif
+ 
+-void im2col(const uint ow, const uint z_idx) {
++void im2col(const uint ow0, const uint z_idx) {
+     const uint oh = z_idx % p.OH;
+     const uint batch_idx = z_idx / p.OH;
+ 
+     const uint gidx = gl_LocalInvocationID.x;
+     const uint src_batch = batch_idx * p.batch_offset;
+-    const BDA_OFFSET_T dst_row = ((BDA_OFFSET_T(batch_idx) * p.OH + oh) * p.OW + ow) * p.CHW;
++    const BDA_OFFSET_T dst_row = ((BDA_OFFSET_T(batch_idx) * p.OH + oh) * p.OW + ow0) * p.CHW;
+ 
+     const uint KHKW = p.KH * p.KW;
+ 
+     // Precompute base input coordinates
+-    const int base_iw = int(ow * p.s0) - p.p0;
+     const int base_ih = int(oh * p.s1) - p.p1;
+ 
+     // Precompute step deltas
+@@ -57,10 +61,8 @@
+ 
+     const uint delta_ic_offset = delta_ic * p.offset_delta;
+ 
+-    // If using BDA mode, precompute the base pointer  and step size
+ #if BDA
+     const BDA_STORAGE_T base_dst_addr = p.dst_addr + D_SIZE * dst_row;
+-    const uint bda_step = D_SIZE * BLOCK_SIZE;
+ #endif
+ 
+     uint wg_x = gl_WorkGroupID.x;
+@@ -77,37 +79,36 @@
+ 
+         uint ic_offset = src_batch + ic * p.offset_delta;
+ 
+-        // Initialize running pointer/index for the destination buffer
+-#if BDA
+-        BDA_STORAGE_T current_dst_addr = base_dst_addr + D_SIZE * chw_idx;
+-#else
+-        uint current_dst_idx = dst_row + chw_idx;
+-#endif
+-
+         [[unroll]] for (uint i = 0; i < NUM_ITER; ++i) {
+             if (chw_idx >= p.CHW) {
+                 return;
+             }
+ 
+-            const int iiw = base_iw + int(kx * p.d0);
+             const int iih = base_ih + int(ky * p.d1);
++            const bool hok = uint(iih) < p.IH;
+ 
+-            // ACV 0042: float local instead of A_TYPE — a float16_t local
+-            // needs GL_EXT_shader_explicit_arithmetic_types (16bit_storage
+-            // only covers buffer members). half->float->half is lossless,
+-            // and the f32 instantiation is codegen-identical.
+-            float val = 0.0;
+-            if (uint(iih) < p.IH && uint(iiw) < p.IW) {
+-                val = float(data_a[ic_offset + uint(iih) * p.IW + uint(iiw)]);
+-            }
+-
++            // Adjacent-ow tile: for s0 == 1 the TILE loads of one (ic, ky, kx)
++            // are at iiw, iiw+1, ... on the same cache line.
++            [[unroll]] for (uint t = 0; t < TILE; t++) {
++                if (t < p.tile) {
++                    const uint ow = ow0 + t;
++                    if (ow < p.OW) {
++                        const int iiw = int(ow * p.s0) - p.p0 + int(kx * p.d0);
++                        // ACV 0042: float local instead of A_TYPE — a float16_t
++                        // local needs GL_EXT_shader_explicit_arithmetic_types
++                        // (16bit_storage only covers buffer members).
++                        float val = 0.0;
++                        if (hok && uint(iiw) < p.IW) {
++                            val = float(data_a[ic_offset + uint(iih) * p.IW + uint(iiw)]);
++                        }
+ #if BDA
+-            D_ptr(current_dst_addr).d = D_TYPE(val);
+-            current_dst_addr += bda_step;
++                        D_ptr(base_dst_addr + D_SIZE * (BDA_OFFSET_T(t) * p.CHW + chw_idx)).d = D_TYPE(val);
+ #else
+-            data_d[current_dst_idx] = D_TYPE(val);
+-            current_dst_idx += BLOCK_SIZE;
++                        data_d[dst_row + BDA_OFFSET_T(t) * p.CHW + chw_idx] = D_TYPE(val);
+ #endif
++                    }
++                }
++            }
+ 
+             chw_idx   += BLOCK_SIZE;
+             ic_offset += delta_ic_offset;
+@@ -175,13 +176,13 @@
+         im2col_spatial();
+         return;
+     }
+-    uint ow = gl_GlobalInvocationID.y;
+-    while (ow < p.OW) {
++    uint ow0 = gl_GlobalInvocationID.y * p.tile;
++    while (ow0 < p.OW) {
+         uint z = gl_GlobalInvocationID.z;
+         while (z < p.OH_batch) {
+-            im2col(ow, z);
++            im2col(ow0, z);
+             z += gl_NumWorkGroups.z;
+         }
+-        ow += gl_NumWorkGroups.y;
++        ow0 += gl_NumWorkGroups.y * p.tile;
+     }
+ }

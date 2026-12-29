@@ -403,7 +403,7 @@ protected:  // members
     //! Current GL transformation activation state
     /** See ccDrawableObject::setGLTransformation.
      **/
-    bool m_glTransEnabled;
+    bool m_glTransEnabled = false;
 
     //! Whether name is displayed in 3D or not
     bool m_showNameIn3D;

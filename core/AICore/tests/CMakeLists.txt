@@ -506,6 +506,17 @@ aicore_add_capi_test(test_gkd_capi_contract gkd)
 aicore_add_capi_test(test_gkd_capi_load gkd LABELS capi;model)
 aicore_add_capi_test(test_anycalib_capi_contract anycalib)
 aicore_add_capi_test(test_multi_view_recon_capi_contract multi_view_recon)
+aicore_add_capi_test(test_multi_view_recon_metrics multi_view_recon)
+aicore_add_capi_test(test_multi_view_recon_loopmap_schedule multi_view_recon
+    LIBS gtest_main)
+target_sources(test_multi_view_recon_loopmap_schedule PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/multi_view_recon/multi_view_recon_loopmap_schedule.cpp)
+target_include_directories(test_multi_view_recon_loopmap_schedule PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+aicore_add_capi_test(test_multi_view_recon_backend_caps multi_view_recon
+    LIBS gtest_main)
+target_include_directories(test_multi_view_recon_backend_caps PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 aicore_add_capi_test(test_multi_view_recon_capi_load multi_view_recon LABELS capi;model)
 aicore_add_capi_test(test_querysplat_capi querysplat
     LIBS Qt::Core LABELS capi;model)
@@ -549,6 +560,7 @@ aicore_add_capi_tool(test_multi_view_recon_upstream_images
     multi_view_recon/test_multi_view_recon_upstream_images.cpp)
 
 aicore_add_capi_test(test_lingbot_capi_contract lingbot)
+aicore_add_capi_test(test_skyseg_capi_contract skyseg)
 aicore_add_capi_test(test_lingbot_capi_load lingbot LABELS capi;model)
 # Upstream numeric-parity probe (pinned courthouse fixtures + captured
 # upstream goldens; see tests/lingbot/gen_stream_parity_golden.py). Needs

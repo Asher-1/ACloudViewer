@@ -1,0 +1,130 @@
+diff --git a/src/ggml-cuda/conv2d-transpose.cu b/src/ggml-cuda/conv2d-transpose.cu
+index 8818b97..f1fb21c 100644
+--- a/src/ggml-cuda/conv2d-transpose.cu
++++ b/src/ggml-cuda/conv2d-transpose.cu
+@@ -386,6 +386,84 @@ static bool conv2d_transpose_gemm_path(ggml_backend_cuda_context & ctx,
+     return true;
+ }
+ 
++// MoGe parity: upstream MultiViewRecon conv_transpose k==s==2 F16-kernel GEMM
++// (phase repack + F16 operands/FP32 accumulate + F16 phase buffers). Owner
++// scoped by the node name so every other task keeps its existing routing.
++static __global__ void moge_convt_gemm_repack(const half * __restrict__ W,
++                                              half * __restrict__ Wp,
++                                              int Cout, int Cin) {
++    const long i   = (long) blockIdx.x * blockDim.x + threadIdx.x;
++    const long tot = 4L * Cout * Cin;
++    if (i >= tot) return;
++    const int  p  = (int) (i / ((long) Cout * Cin));
++    const long rc = i - (long) p * Cout * Cin;
++    const int  co = (int) (rc / Cin);
++    const int  ci = (int) (rc - (long) co * Cin);
++    const int  kh = p >> 1, kw = p & 1;
++    Wp[i] = W[kw + 2 * kh + 4 * co + (long) 4 * Cout * ci];
++}
++
++static __global__ void moge_convt_gemm_cast(const float * __restrict__ s,
++                                            half * __restrict__ d, long n) {
++    const long i = (long) blockIdx.x * blockDim.x + threadIdx.x;
++    if (i < n) d[i] = __float2half(s[i]);
++}
++
++static __global__ void moge_convt_gemm_scatter(const half * __restrict__ Op,
++                                               float * __restrict__ O,
++                                               int IW, int IH, int Cout, long NP) {
++    const long i   = (long) blockIdx.x * blockDim.x + threadIdx.x;
++    const long tot = 4L * Cout * NP;
++    if (i >= tot) return;
++    const int  p   = (int) (i / ((long) Cout * NP));
++    const long rc  = i - (long) p * Cout * NP;
++    const int  co  = (int) (rc / NP);
++    const int  pix = (int) (rc - (long) co * NP);
++    const int  n   = pix / (IW * IH);
++    const int  rem = pix - n * IW * IH;
++    const int  ih  = rem / IW, iw = rem - ih * IW;
++    const int  kh  = p >> 1, kw = p & 1;
++    const int  OW  = 2 * IW, OH = 2 * IH;
++    O[(2 * iw + kw) + (long) OW * (2 * ih + kh) +
++      (long) OW * OH * (co + (long) Cout * n)] = __half2float(Op[i]);
++}
++
++static void ggml_cuda_moge_convt_gemm_ks(ggml_backend_cuda_context & ctx,
++                                         const float * input,
++                                         const void * kernel_data,
++                                         float * output,
++                                         int IW, int IH, int OW, int OH,
++                                         int s, int Cin, int Cout, int N) {
++    GGML_ASSERT(s == 2 && OW == 2 * IW && OH == 2 * IH);
++    const long NP = (long) IW * IH * N;
++    const long nX = (long) IW * IH * Cin * N;
++    const long nW = 4L * Cout * Cin;
++    const long nO = 4L * Cout * NP;
++    ggml_cuda_pool_alloc<half> Wp(ctx.pool());
++    ggml_cuda_pool_alloc<half> Xh(ctx.pool());
++    ggml_cuda_pool_alloc<half> Op(ctx.pool());
++    half * Wp_d = Wp.alloc(nW);
++    half * Xh_d = Xh.alloc(nX);
++    half * Op_d = Op.alloc(nO);
++    cudaStream_t st = ctx.stream();
++    const int B = 256;
++    moge_convt_gemm_repack<<<(nW + B - 1) / B, B, 0, st>>>(
++        (const half *) kernel_data, Wp_d, Cout, Cin);
++    moge_convt_gemm_cast<<<(nX + B - 1) / B, B, 0, st>>>(input, Xh_d, nX);
++    const float alpha = 1.0f, beta = 0.0f;
++    for (int p = 0; p < 4; p++) {
++        CUBLAS_CHECK(cublasGemmEx(ctx.cublas_handle(), CUBLAS_OP_N, CUBLAS_OP_N,
++                                  (int) NP, Cout, Cin,
++                                  &alpha,
++                                  Xh_d,                         CUDA_R_16F, (int) NP,
++                                  Wp_d + (long) p * Cout * Cin, CUDA_R_16F, Cin,
++                                  &beta,
++                                  Op_d + (long) p * Cout * NP,  CUDA_R_16F, (int) NP,
++                                  CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
++    }
++    moge_convt_gemm_scatter<<<(nO + B - 1) / B, B, 0, st>>>(Op_d, output, IW, IH, Cout, NP);
++}
++
+ void ggml_cuda_conv_2d_transpose_p0(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const ggml_tensor * kernel = dst->src[0];
+     const ggml_tensor * input  = dst->src[1];
+@@ -399,6 +477,18 @@ void ggml_cuda_conv_2d_transpose_p0(ggml_backend_cuda_context & ctx, ggml_tensor
+     // internally, covering both the 1x1/s1 and 2x2/s2 SECONDFPN deblocks).
+     // f16 kernels (SAM3) and every other task keep the existing routing; the
+     // parity_* pristine exclusion is preserved for the 2x2/s2 fast path.
++    if (kernel->type == GGML_TYPE_F16 && input->type == GGML_TYPE_F32 &&
++        dst->type == GGML_TYPE_F32 &&
++        kernel->ne[0] == 2 && kernel->ne[1] == 2 &&
++        dst->op_params[0] == 2 &&
++        strncmp(dst->name, "parity_moge_convT", 17) == 0) {
++        ggml_cuda_moge_convt_gemm_ks(
++            ctx, (const float *) input->data, kernel->data,
++            (float *) dst->data, (int) input->ne[0], (int) input->ne[1],
++            (int) dst->ne[0], (int) dst->ne[1], 2, (int) input->ne[2],
++            (int) kernel->ne[2], (int) input->ne[3]);
++        return;
++    }
+     if (kernel->type == GGML_TYPE_F32 &&
+         strncmp(dst->name, "opcpd_deconv", 12) == 0 &&
+         !ggml_cuda_parity_pristine_node(dst->name) &&
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+index 5591151..61b7861 100644
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -1633,6 +1633,17 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
+     cudaDataType_t cu_data_type_b = traits::data_type;
+     const void * alpha = traits::get_alpha();
+     const void * beta = traits::get_beta();
++    // MoGe parity (upstream MultiViewRecon MAPGGML_F16_GEMM_ACC32): F16
++    // operands/intermediate output with FP32 accumulation; alpha/beta follow
++    // the compute type (float for CUBLAS_COMPUTE_32F). Owner-scoped by name.
++    static const float moge_alpha32 = 1.0f;
++    static const float moge_beta32 = 0.0f;
++    if (compute_type == GGML_TYPE_F16 && dst->name[0] != '\0' &&
++        strncmp(dst->name, "parity_moge_f16acc", 18) == 0) {
++        cu_compute_type = CUBLAS_COMPUTE_32F;
++        alpha = &moge_alpha32;
++        beta = &moge_beta32;
++    }
+ 
+     const int cc = ggml_cuda_info().devices[ctx.device].cc;
+     bool prefer_f32_output = false;

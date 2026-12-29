@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QFuture>
 #include <QJsonArray>
 #include <QVector>
 
@@ -190,6 +191,7 @@ private:
     qint64 m_markEnd = -1;
     int m_previewZoomPercent = 100;
     quint64 m_thumbnailRequest = 0;
+    QVector<QFuture<QVector<QImage>>> m_thumbnailFutures;
     bool m_updating = false;
     bool m_dirty = false;
     bool m_playing = false;

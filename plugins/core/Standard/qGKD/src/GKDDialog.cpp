@@ -559,15 +559,8 @@ void GKDDialog::setupUi() {
     });
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                m_progress->setVisible(true);
-                if (total > 0) {
-                    m_progress->setRange(0, 100);
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                    m_downloadLabel->setText(
-                            ecvModelDownloader::formatDownloadProgress(received,
-                                                                       total));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             &GKDDialog::appendLog);
@@ -967,7 +960,8 @@ void GKDDialog::startDownload(const GKDModelEntry& model,
     appendLog(tr("[GKD] Downloading %1 (%2)…")
                       .arg(model.filename, model.downloadUrl));
     m_downloadInProgress = true;
-    m_downloadLabel->setVisible(true);
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       model.filename);
     ecvModelDownloader::Request req;
     req.url = model.downloadUrl;
     req.destPath = dest;

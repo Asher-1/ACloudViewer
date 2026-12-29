@@ -3,10 +3,17 @@ target_sources( ${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/qMultiViewRecon.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconModelCatalog.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconPi4Sampling.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopSlam.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopState.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopMerge.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconReconstruction.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconBundleAdjust.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconEvaluation.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconSceneMeta.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconScene.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopExport.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopFilter.h
+        ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconLoopStudio.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconSceneExport.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconSceneStudio.h
         ${CMAKE_CURRENT_LIST_DIR}/MultiViewReconSceneOverlay.h

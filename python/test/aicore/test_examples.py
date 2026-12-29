@@ -56,6 +56,43 @@ def test_pi4_recipe_uses_plugin_official_video(ai):
                if r['mode'] != 'pi4')
 
 
+def test_loopmap_recipe_defaults_to_multiview_sample(ai):
+    recipes = [
+        r for r in ai.example_catalog()
+        if r['task'] == 'multi_view_recon' and r.get('mode') == 'loopmap'
+    ]
+    assert recipes
+    for recipe in recipes:
+        # LoopMap's adaptive refinement loop needs a multi-view graph; the
+        # default sample must not be the 2-view slice where the loop has
+        # almost no room to settle.
+        assert len(recipe['inputs']) >= 8
+        assert {item['asset'] for item in recipe['inputs']
+               } == {'querysplat-fixture-courtyard'}
+
+
+def test_loopmap_scene_autofill_keeps_multiview_sample(monkeypatch):
+    common = load_example('_common')
+    recipe_paths = [f'courtyard/images/DSC_0{n}.png' for n in range(286, 294)]
+    recipe = dict(task='multi_view_recon',
+                  inputs=[
+                      dict(asset='querysplat-fixture-courtyard', path=path)
+                      for path in recipe_paths
+                  ])
+    sample = dict(id='querysplat-fixture-courtyard',
+                  relative_paths=recipe_paths)
+    monkeypatch.setattr(common.cv.aicore, 'sample_catalog',
+                        lambda task: [sample])
+    monkeypatch.setattr(
+        common.cv.aicore, 'prepare_sample',
+        lambda *a: ['/cache/' + p for p in sample['relative_paths']])
+    args = SimpleNamespace(sample=['querysplat-fixture-courtyard'],
+                           inputs=None,
+                           data_root='cache')
+    assert common.input_paths(
+        args, recipe) == ['/cache/' + path for path in recipe_paths]
+
+
 def test_sample_selection_verifies_members_and_preserves_order(monkeypatch):
     common = load_example('_common')
     sample = dict(id='images',
@@ -763,9 +800,10 @@ def test_yolo_mode_selects_compatible_native_recipe(mode, method):
     assert args.device == 'auto' and args.visualize
 
 
-@pytest.mark.parametrize(
-    "family",
-    ["dust3r", "pi3", "pi3x", "pi4", "vggt", "vggt-omega", "mapanything"])
+@pytest.mark.parametrize("family", [
+    "dust3r", "pi3", "pi3x", "pi4", "vggt", "vggt-omega", "mapanything",
+    "moge2", "moge3", "loopmap"
+])
 def test_multiview_family_prefers_small_precision(family):
     common = load_example("_common")
     parser = common.parser_for("multi_view_recon", "example")
@@ -778,6 +816,9 @@ def test_multiview_family_prefers_small_precision(family):
 @pytest.mark.parametrize('task,mode,expected_model', [
     ('sam3', 'sam3-visual', 'sam3_models/sam3-visual-f16.gguf'),
     ('multi_view_recon', 'pi4', 'multi_view_recon_models/pi4-q8_0.gguf'),
+    ('multi_view_recon', 'moge3', 'multi_view_recon_models/moge3-q8_0.gguf'),
+    ('multi_view_recon', 'loopmap',
+     'multi_view_recon_models/loopmap-q8_0.gguf'),
 ])
 def test_explicit_family_uses_catalog_recommendation(task, mode,
                                                      expected_model):
@@ -1451,6 +1492,216 @@ def test_multi_view_recon_lists_eth3d_scenes_without_loading_models(capsys):
     assert 'courtyard: querysplat-fixture-courtyard' in output
     assert 'terrains: multi-view-recon-eth3d-terrains' in output
     assert len(output.strip().splitlines()) == 13
+
+
+def test_multi_view_recon_moge_out_size_reaches_session(monkeypatch):
+    import numpy as np
+    module = load_example('multi_view_recon_inference')
+    seen = []
+
+    class FakeSession:
+
+        def __init__(self, model_path, **kwargs):
+            seen.append(dict(model_path=model_path, **kwargs))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def infer(self, images):
+            seen[-1]['views'] = len(images)
+            return object()
+
+    monkeypatch.setattr(module, 'input_paths',
+                        lambda args, recipe: ['photo.png'])
+    monkeypatch.setattr(module, 'read_image', lambda path: np.zeros(
+        (8, 8, 3), dtype=np.uint8))
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: 'moge3-q8_0.gguf')
+    monkeypatch.setattr(module.cv.aicore, 'MultiViewReconSession', FakeSession)
+    monkeypatch.setattr(module, 'multi_view_data',
+                        lambda result, images, resize_mode: {})
+    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+
+    base = ['--model', 'moge3', '--no-visualize']
+    assert module.main([*base, '--out-size', '364', '518']) == 0
+    assert seen[-1]['out_height'] == 364
+    assert seen[-1]['out_width'] == 518
+    assert seen[-1]['views'] == 1
+    assert module.main([*base, '--out-height', '364', '--out-width',
+                        '518']) == 0
+    assert seen[-1]['out_height'] == 364
+    assert seen[-1]['out_width'] == 518
+    with pytest.raises(SystemExit):
+        module.main([*base, '--out-height', '364'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--out-size', '364'])
+
+
+def test_multi_view_recon_result_evaluate_demo(monkeypatch, tmp_path, capsys):
+    import numpy as np
+    module = load_example('multi_view_recon_inference')
+    seen = {}
+    image_dir = tmp_path / 'scene' / 'images'
+    image_dir.mkdir(parents=True)
+    (image_dir.parent / 'scene_meta.json').write_text('{"frames":[]}')
+
+    class FakeResult:
+        architecture = 'loopmap'
+        loop_stop_step = 4
+        loop_stopped = True
+        loop_executed_steps = 4
+        loop_signals = [0.5, 0.3, 0.2]
+        loop_pass_steps = [4]
+
+        def evaluate(self, gt_scene_dir, view_paths=None):
+            seen['gt'] = gt_scene_dir
+            seen['views'] = list(view_paths or [])
+            return {'depth': {'abs_rel': 0.0083}, 'cloud': {'chamfer': 0.078}}
+
+    class FakeSession:
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def infer(self, images):
+            return FakeResult()
+
+    paths = [str(image_dir / 'a.png'), str(image_dir / 'b.png')]
+    monkeypatch.setattr(module, 'input_paths', lambda args, recipe: list(paths))
+    monkeypatch.setattr(module, 'read_image', lambda path: np.zeros(
+        (8, 8, 3), dtype=np.uint8))
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: 'loopmap-q8_0.gguf')
+    monkeypatch.setattr(module.cv.aicore, 'MultiViewReconSession', FakeSession)
+    monkeypatch.setattr(module, 'multi_view_data',
+                        lambda result, images, resize_mode: {})
+    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+    assert module.main(['--model', 'loopmap', '--no-visualize']) == 0
+    assert seen['gt'] == str(tmp_path / 'scene')
+    assert seen['views'] == paths
+    out = capsys.readouterr().out
+    assert 'accuracy_metrics' in out and '"abs_rel": 0.0083' in out
+
+
+def test_multi_view_recon_loopmap_loop_options_reach_session(monkeypatch):
+    import numpy as np
+    module = load_example('multi_view_recon_inference')
+    seen = []
+
+    class FakeSession:
+
+        def __init__(self, model_path, **kwargs):
+            seen.append(dict(model_path=model_path, **kwargs))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def infer(self, images):
+            seen[-1]['views'] = len(images)
+            return object()
+
+    monkeypatch.setattr(module, 'input_paths',
+                        lambda args, recipe: ['a.png', 'b.png'])
+    monkeypatch.setattr(module, 'read_image', lambda path: np.zeros(
+        (8, 8, 3), dtype=np.uint8))
+    monkeypatch.setattr(module.cv.aicore, 'prepare_model',
+                        lambda *args: 'loopmap-q8_0.gguf')
+    monkeypatch.setattr(module.cv.aicore, 'MultiViewReconSession', FakeSession)
+    monkeypatch.setattr(module, 'multi_view_data',
+                        lambda result, images, resize_mode: {})
+    monkeypatch.setattr(module, 'show_result', lambda *args: None)
+
+    base = ['--model', 'loopmap', '--no-visualize']
+    assert module.main(base) == 0
+    assert seen[-1]['views'] == 2
+    assert seen[-1]['resize_mode'] == 'strict'
+    assert seen[-1]['loop_max_steps'] == 32
+    assert seen[-1]['loop_cutoff'] == 0.2
+    assert seen[-1]['loop_patience'] == 1
+    assert seen[-1]['loop_f32_accuracy'] is True
+    assert seen[-1]['loop_decode_steps'] == []
+    # Unified upstream schedule defaults.
+    assert seen[-1]['loop_memory_preset'] == 'auto'
+    assert seen[-1]['loop_chunk_tokens'] == 0
+    assert seen[-1]['loop_host_offload_above_patches'] == -2
+    assert seen[-1]['loop_retained_outputs'] == -1
+    assert seen[-1]['loop_accelerate'] == 'auto'
+    assert seen[-1]['loop_accelerate_backend'] == 'auto'
+    assert seen[-1]['loop_quantize_weights'] == -1
+    assert seen[-1]['loop_accelerate_budget'] == -1.0
+    assert seen[-1]['loop_accelerate_dense_token_threshold'] is None
+    assert seen[-1]['loop_accelerate_min_sampled_keys'] is None
+    assert seen[-1]['loop_accelerate_warm_start_kmeans'] is None
+    assert seen[-1]['loop_accelerate_seed'] is None
+    assert module.main([*base, '--loop-memory-mode', 'on']) == 0
+    assert seen[-1]['loop_memory_preset'] == 'on'
+    assert seen[-1]['loop_host_offload_above_patches'] == -2
+    assert module.main([*base, '--loop-memory-mode', 'off']) == 0
+    assert seen[-1]['loop_memory_preset'] == 'off'
+    assert seen[-1]['loop_host_offload_above_patches'] == -2
+    assert module.main([
+        *base, '--loop-max-steps', '12', '--loop-cutoff', '0.35',
+        '--loop-patience', '2', '--no-loop-f32-accuracy', '--loop-decode-steps',
+        '4,8', '--loop-memory-mode', 'offload', '--loop-chunk-tokens', '32768',
+        '--loop-host-offload-above-patches', '1024', '--loop-retained-outputs',
+        'camera', '--loop-accelerate', 'sparse', '--loop-accelerate-backend',
+        'triton', '--loop-quantize-weights', '--loop-accelerate-budget', '0.02',
+        '--loop-accelerate-dense-token-threshold', '1000',
+        '--loop-accelerate-min-sampled-keys', '64',
+        '--no-loop-accelerate-warm-start-kmeans', '--loop-accelerate-seed', '7'
+    ]) == 0
+    assert seen[-1]['loop_max_steps'] == 12
+    assert seen[-1]['loop_cutoff'] == 0.35
+    assert seen[-1]['loop_patience'] == 2
+    assert seen[-1]['loop_f32_accuracy'] is False
+    assert seen[-1]['loop_decode_steps'] == [4, 8]
+    assert seen[-1]['loop_memory_preset'] == 'offload'
+    assert seen[-1]['loop_chunk_tokens'] == 32768
+    assert seen[-1]['loop_host_offload_above_patches'] == 1024
+    assert seen[-1]['loop_retained_outputs'] == 1
+    assert seen[-1]['loop_accelerate'] == 'sparse'
+    assert seen[-1]['loop_accelerate_backend'] == 'triton'
+    assert seen[-1]['loop_quantize_weights'] == 1
+    assert seen[-1]['loop_accelerate_budget'] == 0.02
+    assert seen[-1]['loop_accelerate_dense_token_threshold'] == 1000
+    assert seen[-1]['loop_accelerate_min_sampled_keys'] == 64
+    assert seen[-1]['loop_accelerate_warm_start_kmeans'] is False
+    assert seen[-1]['loop_accelerate_seed'] == 7
+    assert seen[-1]['resize_mode'] == 'strict'
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-memory-mode', 'bogus'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-accelerate', 'bogus'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-accelerate-backend', 'bogus'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-max-steps', '0'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-cutoff', '-1'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-patience', '0'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-decode-steps', '4,33'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-chunk-tokens', '0'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-accelerate-budget', '0'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-accelerate-dense-token-threshold', '-1'])
+    with pytest.raises(SystemExit):
+        module.main([*base, '--loop-accelerate-min-sampled-keys', '1'])
 
 
 @pytest.mark.parametrize('script,flags', [

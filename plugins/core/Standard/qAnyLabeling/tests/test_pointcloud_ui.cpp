@@ -299,6 +299,13 @@ double projectedHeight(const PointCloudView& view,
     }
     return high - low;
 }
+// PointCloudView has no Q_OBJECT (it exposes no signals/slots), so Qt 6.10's
+// QObject::findChild static_assert rejects it. Locate the uniquely named main
+// view through its QOpenGLWidget base and cast at the call site.
+QOpenGLWidget* findPointCloudView(QWidget* root) {
+    return root->findChild<QOpenGLWidget*>(
+            QStringLiteral("PointCloudMainView"));
+}
 QByteArray fileBytes(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
@@ -7782,7 +7789,7 @@ TEST(PointCloudUiDetails, DrawCuboidIconIsDistinctFromViewIcons) {
 // asserted once the show sequence has run rather than at the Show event.
 TEST(PointCloudUiDetails, WorkspaceShowsReadyRendererAndThemeBackground) {
     PointCloudWindow window;
-    auto* view = window.findChild<PointCloudView*>();
+    auto* view = dynamic_cast<PointCloudView*>(findPointCloudView(&window));
     ASSERT_TRUE(view);
     ShowPaletteProbe probe;
     window.installEventFilter(&probe);
@@ -7898,7 +7905,8 @@ protected:
         labels = workspace->findChild<PointCloudListWidget*>("pointcloudList");
         objects = workspace->findChild<PointCloudListWidget*>(
                 "PointCloudCuboids");
-        view = workspace->findChild<PointCloudView*>();
+        view = dynamic_cast<PointCloudView*>(
+                findPointCloudView(workspace.get()));
         ASSERT_TRUE(tabs && labels && objects && view);
         ASSERT_EQ(objects->count(), 3);
         ASSERT_EQ(labels->count(), 2);
@@ -8544,7 +8552,8 @@ protected:
             EXPECT_TRUE(warnings.warnings.first().contains(
                     "3 points have nonfinite intensity"));
         }
-        view = workspace->findChild<PointCloudView*>();
+        view = dynamic_cast<PointCloudView*>(
+                findPointCloudView(workspace.get()));
         ASSERT_TRUE(view && view->isValid());
         ASSERT_TRUE(workspace->findChild<QComboBox*>("PointCloudColorMode"));
         view->grabFramebuffer();
@@ -8962,7 +8971,8 @@ TEST_F(PointCloudWorkspaceControlsTest,
     selectClass(10);
     workspace->applySelection({6});
     ASSERT_TRUE(triggerAction(workspace.get(), "PointCloudToolPolygon"));
-    auto* view = workspace->findChild<PointCloudView*>();
+    auto* view =
+            dynamic_cast<PointCloudView*>(findPointCloudView(workspace.get()));
     ASSERT_TRUE(view);
     sendMouse(view, QEvent::MouseButtonPress, {100, 100}, Qt::LeftButton,
               Qt::LeftButton);
@@ -9018,7 +9028,8 @@ TEST_F(PointCloudWorkspaceControlsTest, CloseHidesAndReopenPreservesSession) {
     auto* polygon = workspace->findChild<QAction*>("PointCloudToolPolygon");
     ASSERT_TRUE(polygon);
     polygon->trigger();
-    auto* view = workspace->findChild<PointCloudView*>();
+    auto* view =
+            dynamic_cast<PointCloudView*>(findPointCloudView(workspace.get()));
     ASSERT_TRUE(view);
     auto& camera = const_cast<PointCloudViewTransform&>(view->camera());
     camera.center = {{1, 2, 3}};

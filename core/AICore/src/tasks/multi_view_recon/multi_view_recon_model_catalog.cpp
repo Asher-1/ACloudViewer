@@ -12,8 +12,9 @@
 //
 // Row order is the qMultiViewRecon UI contract: the model-variant grouping
 // (`variant`) lists vggt-omega first (the accuracy pick of the published
-// family) and dust3r last (the throughput pick); the first variant is the
-// dialog's first tab. The catalog default row is the vggt-omega-512 Q8_0
+// family), then the multi-view families in release order, with dust3r, the
+// monocular MoGe-2/MoGe-3 families and LoopMap last; the first variant is
+// the dialog's first tab. The catalog default row is the vggt-omega-512 Q8_0
 // checkpoint (its quant note carries the visible "(recommended)" marker).
 
 #include <array>
@@ -25,13 +26,12 @@
 
 namespace {
 
-// Pin the complete catalog before upstream retired its F32 and K-tier files
-// from main. All 25 LFS digests and sizes were read from this immutable
-// revision, which still carries every retired file (re-checked 2026-12-07:
-// all 25 rows answer 200 to a redirect-following HEAD).
+// Pin the complete catalog to the revision that carries both the retired
+// F32/K-tier files and the MoGe-2/MoGe-3 + LoopMap additions. All 31 LFS
+// digests and sizes were read from this immutable revision.
 static constexpr const char* kDownloadBase =
         "https://huggingface.co/Asher-1/multi_view_recon/resolve/"
-        "a54f959a7eea99d0030a7ad0787781e3674c16e8/";
+        "976ce5caef872e2e8c36976002827d21d8f256a4/";
 
 struct ModelRow {
     const char* filename;
@@ -155,6 +155,33 @@ static constexpr ModelRow kModels[] = {
          "Q6_K - high-precision compact, better than Q5_K",
          "CC-BY-NC (upstream DUSt3R); non-commercial", "dust3r", 604344960,
          "balanced", "normalized", 0.5f},
+        {"moge2-f16.gguf", "MoGe-2", "F16 - near-lossless reference",
+         "CC-BY-NC-SA 4.0 (upstream Ruicheng/moge-2-vitl weights); "
+         "non-commercial",
+         "moge2", 696695136, "balanced", "normalized", 0.5f},
+        {"moge2-q8_0.gguf", "MoGe-2",
+         "Q8_0 - near-lossless, smallest fast default (recommended)",
+         "CC-BY-NC-SA 4.0 (upstream Ruicheng/moge-2-vitl weights); "
+         "non-commercial",
+         "moge2", 411612576, "balanced", "normalized", 0.5f},
+        {"moge3-f16.gguf", "MoGe-3", "F16 - near-lossless reference",
+         "CC-BY-NC-SA 4.0 (upstream Ruicheng/moge-3-vitl weights); "
+         "non-commercial",
+         "moge3", 715467904, "balanced", "normalized", 0.5f},
+        {"moge3-q8_0.gguf", "MoGe-3",
+         "Q8_0 - near-lossless, smallest fast default (recommended)",
+         "CC-BY-NC-SA 4.0 (upstream Ruicheng/moge-3-vitl weights); "
+         "non-commercial",
+         "moge3", 430385344, "balanced", "normalized", 0.5f},
+        {"loopmap-f16.gguf", "LoopMap", "F16 - near-lossless reference",
+         "FAIR Noncommercial Research License (upstream facebook/loopmap "
+         "weights); non-commercial",
+         "loopmap", 2294529312LL, "strict", "normalized", 0.5f},
+        {"loopmap-q8_0.gguf", "LoopMap",
+         "Q8_0 - near-lossless, smallest fast default (recommended)",
+         "FAIR Noncommercial Research License (upstream facebook/loopmap "
+         "weights); non-commercial",
+         "loopmap", 1318697856LL, "strict", "normalized", 0.5f},
 };
 
 static constexpr int kModelCount = sizeof(kModels) / sizeof(kModels[0]);

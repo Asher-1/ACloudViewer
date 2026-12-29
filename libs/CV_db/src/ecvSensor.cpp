@@ -67,6 +67,7 @@ bool ccSensor::addPosition(ccGLMatrix& trans, double index) {
 
     if (sort) m_posBuffer->sort();
 
+    ccHObject::notifyDisplayBBoxChanged();
     return true;
 }
 
@@ -83,6 +84,7 @@ void ccSensor::applyGLTransformation(const ccGLMatrix& trans) {
 
     // we update the rigid transformation
     m_rigidTransformation = trans * m_rigidTransformation;
+    ccHObject::notifyDisplayBBoxChanged();
 }
 
 void ccSensor::getIndexBounds(double& minIndex, double& maxIndex) const {

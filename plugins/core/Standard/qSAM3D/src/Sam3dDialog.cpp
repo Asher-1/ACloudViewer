@@ -580,11 +580,8 @@ Sam3dDialog::Sam3dDialog(QWidget* parent) : QDialog(parent) {
             &ecvModelDownloader::cancel);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0) {
-                    m_progress->setRange(0, 100);
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, nullptr, received,
+                                                 total);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             [this](const QString& message) { appendLog(message); });

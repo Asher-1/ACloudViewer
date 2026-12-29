@@ -6,7 +6,211 @@ patches:
     note: "OpenPCDet sparse gather and scatter-add vocabulary, CPU fallback and CUDA lowering. Preserve unconditional shared-task compilation and original sparse-backbone accuracy gates."
   - file: 0003-acv-op-hints-and-batch-norm-api.patch
     note: "Elementwise, RMSNorm, vector-dot, no-TF32, GroupNorm, SQRT, ONNX F32, GELU_ERF and SkipLayerNorm hints; typed F16 get-rows and BatchNorm vocabulary/API/CPU fallback. Preserve default arithmetic, original task-specific GPU truth, frames-pi4 upstream parity, all-backend bitwise regression and same-host A/B gates."
+  - file: 0005-acv-moge-pad-replicate-cpu.patch
+    note: "MoGe support: ggml_pad_ext_replicate (GGML_OP_PAD mode 2) and the CPU replicate-pad path, plus CPU direct 3x3 replicate-padded conv with fused bias gated on op_params[6]==1. Preserve every non-MoGe CPU model's existing path and numerics."
+  - file: 0006-acv-cpu-moge-numerics.patch
+    note: "MoGe CPU parity with upstream MultiViewRecon: owner-scoped (moge_gelu_erf / parity_moge_convT node-name gated) AVX2 GELU_ERF polynomial and k==s==2 F32 conv_transpose tinyBLAS GEMM fast path with its graph-plan scratch, the explicit AVX2 4x3 F32 SGEMM microkernel (bit-exact), and narrowed conv_transpose scratch memset. Preserve every non-MoGe CPU model's existing arithmetic and paths."
   - file: 0030-acv-metal-operators.patch
-    note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads and norm fusion operand ownership. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
+    note: "Metal operators, batched GroupNorm, DW channel/batch/bias, tiled transposed convolution, kquant copy, im2col3d/scatter, true-F32 mul_mm/vectorized loads, norm fusion operand ownership and the Metal backend proc-address export for the graph abort callback. Preserve original operator/task gates, LingBot 12-frame bands (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3) and native Apple-host compilation/device/performance acceptance."
   - file: 0031-acv-metal-vision-ops.patch
     note: "Metal F32 BatchNorm, contiguous zero-padded GridSample and original UPN Grounding deformable attention. Require identical-input GPU operator truth and full original-source model gates on an Apple host; static replay is not native compilation or device acceptance."
+  - file: 0027-acv-ggml-alloc-chunk-reserve.patch
+    note: "ggml gallocr per-chunk size query / explicit chunk pool reservation API (ggml_gallocr_get_chunk_sizes, ggml_gallocr_reserve_chunks) for the LoopMap memory-efficient graph inventory. Preserve every existing gallocr reserve/alloc path and numerics."
+  - file: 0028-acv-ggml-mul-mat-ext.patch
+    note: "ggml_mul_mat_ext explicit scale operands (src[2] F32 per-output-row scale) API for weight-only Q8_0 W8A16. Preserve ggml_mul_mat/ggml_mul_mat_cast behavior and all backend defaults."
+  - file: 0059-acv-metal-pi4-optimizations.patch
+    note: "Consolidated pi4 Metal optimization chain (merges 0059 and
+      0061-0068; the former 0060 yield-to-display slice submitter is
+      superseded by the native n_cb auto-tune below and is not carried):
+      report-once on killed command buffers; n_cb auto-tune by
+      the real KV length; half8x8 query-tile fix; group_norm width /
+      batched im2col / strided copy dispatch; fa_steel flash attention plus
+      small-row get_rows, softmax and vec4 cpy; tiled im2col,
+      stride-specialised and k == s pixel-shuffle conv_transpose_2d, narrow
+      steel tiles, short-KV takeover, vec4 F32<->F16 cpy, strided gather,
+      q8_0 x F32 K=32 batched mul_mm and concat row batching; F16
+      norm/group_norm kernels for the F16 islands; fa_steel merged softmax
+      reduction, grid swap and dk=dv=96 F16-KV at BK 32 plus direct F16
+      mul_mm store; fused refiner submconv gather+GEMM custom op
+      acv_refiner_gather_mm (bit-identical to gather+GEMM). Model tested
+      and optimized: pi4-q8_0.gguf (Q8_0 mixed quantization: 1193 F32
+      conv/island tensors, 366 Q8_0 linear/attention tensors), 512x288
+      frames with dense motion tracking on M2 Max / Metal. Hash offset
+      records: cb0adb5a85799ca3 (NaN, F16 norm bug) -> 304ffd85f3e2b7da
+      (valid, correctness fix; 2-frame Metal vs CPU depth rel-L2 1.7e-2,
+      pose 1.7e-2) -> 3672af963fb16f12 (FA steel softmax sum order + F16 KV
+      dk96 + companion F16 islands); 150-frame deltas vs 304ffd: depth
+      rel-L2 1.5e-3, pose 2.4e-4, conf 9.1e-4, dynamic_mask 9.2e-6, tracks
+      mean 0.65-0.71 px, visibility 4.5-5.0e-4, track_conf 2.7-3.1e-4,
+      tracks_3d mean 0.064-0.069 (NaN mismatch 0.17%), all inside
+      frames-pi4-tracking ceilings. Timing: 150-frame joint forward
+      309.13 s -> 231.09 -> 202.28 -> 209.94 (valid corrected baseline) ->
+      189.71 -> 184.35 -> 183.37 s (backbone 98.09, tracking 44.26,
+      refiner 18.90, point_head 7.04, mmask 11.69); 16-frame steady state
+      12.50 s, output hash 76661ca900e96b32 (all 11 candidate outputs
+      bit-identical to the pre-gather-GEMM path). Additional pi4 Metal
+      optimizations in the same consolidated patch: fa_steel threadgroup
+      memory alias (Q then K/V reuse; dk64 9.73 -> 10.26 TF) and dk=dv=96
+      F16-KV BQ64 instantiation with generic 16-byte vector staging (T=4096,
+      32 heads 6.01 -> 8.86 TF); fused F16 RoPE custom op acv_pi4_rope
+      (periodic and 2-axis grid; native half with volatile temporaries to
+      block FMA contraction, 16-frame geometry bit-identical, backbone
+      3126 -> 2753 ms); replicate-pad 2D custom op acv_pad_replicate_2d
+      (F16/F32 bit-identical, point_head 747 -> 591 ms, tracking 4670 ->
+      4607 ms). Further pi4 Metal optimizations in the same patch: fa_steel
+      key smem row padding BK+8 -> BK+10 breaks the transposed K staging
+      bank conflict (isolated 87150x16/64 10.26 -> 10.33 TF); fused F16
+      linear bias custom op acv_linear_f16 appends the double-rounded bias
+      epilogue to the non-tensor mul_mm F16 store (main graph 6659 -> 5841
+      nodes, motion-mask 1564 -> 1364, bit-identical); acv_refiner_gather_mm
+      transposes the 64x32 f32 tile through padded smem and folds the f32
+      bias into the channel-contiguous {C, cap} result (refiner graph B 371
+      -> 291 nodes; 16-frame hash unchanged 76661ca900e96b32, refiner 1973
+      -> 1886 ms, 16-frame total 11.38 -> 11.16 s). Companion AICore graph
+      changes keep the motion-mask Hiera stack in channel-fastest token
+      layout (motion-mask 1364 -> 1196 nodes, bit-identical). 150-frame joint
+      forward: 173.27 s at hash 3672af963fb16f12 before the refiner epilogue,
+      170.24 s after it (backbone 89.85, point_head 5.56, refiner 18.16,
+      tracking 43.08, mmask 10.36), hash offset 3672af963fb16f12 ->
+      750459008bc81ebb (pose/conf/scale bit-identical; depth-derived mean
+      shift 0.0057; deltas vs 304ffd baseline essentially unchanged: depth
+      rel-L2 1.39e-2, pose 1.51e-4, conf 9.1e-4, dynamic_mask 9.2e-6, tracks
+      mean 0.72 px, visibility 5.1e-4, track_conf 3.2e-4, tracks_3d mean
+      0.069, NaN mismatch 0.19%, all inside frames-pi4-tracking ceilings).
+      Further same-patch additions: fused conv transpose+bias
+      acv_conv_add_f16 and token maxpool acv_maxpool2_token_f16; implicit-
+      im2col F16 2D conv acv_conv2d_f16 (on-the-fly gather + direct NCHW
+      {OW,OH,Cout,B} F16 store with bias epilogue, no im2col buffer, bit-
+      identical accumulation order; 150-frame joint forward 167.92 ->
+      163.51 s: point_head 5.12 -> 4.22, tracking 41.74 -> 38.47, DEC
+      13.71 -> 10.26, T0 5.20 -> 4.22 s; hash stays 750459008bc81ebb;
+      companion AICore adds fused tracking QKV linear, strided Q/K/V views,
+      conv_p16 fast path and faster refiner index fill; 16-frame steady
+      state 10.43 s, hash 76661ca900e96b32); fa_steel unpadded 8 KiB K/V
+      smem for dk64/BQ64 (isolated 10.34 -> 10.66-10.68 TFLOPS, padded
+      strides kept for narrower/dk96 tiles). Wider 64x64 implicit conv
+      tile (Cout%32 tails masked) plus fused replicate-pad gathers and
+      tracking frame chunk 8 -> 32 (bit-identical independent frames;
+      isolated conv 512x288 C64 7.5 -> 8.5 TFLOPS). Further same-patch additions: implicit F16 conv supports arbitrary K via
+      zero-padded tail blocks (bit-identical; removes the im2col+GEMM
+      fallback for trk.head.dpt.layer1_rn Cin=48 K=432, mmask patch_embed
+      K=147 and the 1x1 head input blocks; 16-frame point_head 428.8 ->
+      400.7 ms, mmask 1006.6 -> 981.8 ms); Metal k == s conv_transpose_2d
+      with F16 activation/result and F32 weights on 8x4 output tiles
+      (bit-identical accumulation order and single fp16 rounding; removes
+      F32 cast round trips and halves weight reloads; 16-frame tracking
+      3940 -> 3855 ms, DEC 1039 -> 955 ms). Final verified 150-frame runs: 151.68 s and 151.90 s (backbone 87.3-87.4,
+      point_head 3.55, refiner 18.14-18.17 + host 1.5-1.7, tracking
+      31.79-32.11, mmask 8.00-8.36; thermal band +/-0.2 s), hash
+      750459008bc81ebb unchanged; 16-frame steady state 9.40-9.48 s
+      (9402-9481 ms), hash 76661ca900e96b32. Also in this
+      patch: fused tracker warp-path linear (acv_warp_linear_f32: ref/sampled/
+      hidden/flow channels computed on the fly with exact F32 mul/add
+      rounding and the legacy 64x32 mul_mm tile/MMA order; FW0 480.1 ->
+      373.7 ms/16f), fused F32 head_conv conv3x3 with F32 bias + ReLU + F16
+      output (acv_conv2d_f32_relu_f16; DEC 901.3 -> 856.6 ms/16f, 8442 ->
+      7658 ms/150f), and companion AICore bit-identical work: unified-memory
+      in-place token/condition consumption, packed refiner slot coords with
+      pool/up maps recorded during the level build (idx 1285 -> 1093 ms),
+      fused point-head host loop and hoisted/pre-clamped motion-mask prep
+      (339.6 -> 163 ms). A 64x64/128-thread linear tile (11.5 vs 11.75
+      TFLOPS) and refiner F16 weight staging (changed S=150 numerics via
+      graph topology) were tried and reverted. Target 150-frame joint
+      forward <= 150 s. Follow-up companion AICore work (bit-identical, no
+      ggml/Metal file changes): DEC intermediate iterations skip the
+      convex-upsampling branch (final-only fields) and the final iteration
+      reuses one convex mask for flow+information; motion-mask prep writes
+      F16 directly and drops the in-graph cast; refiner fills write Metal
+      shared buffers in place (upload 0.44 -> 0.02 s per 150f) and depth is
+      written in the local-points loop. Verified 150-frame 149.27 s
+      (backbone 87.20, point_head 3.55, refiner 18.17, tracking 30.26,
+      mmask 7.98), hash 750459008bc81ebb unchanged; 16-frame 9.21 s,
+      hash 76661ca900e96b32; target <= 150 s met. GUI watchdog fix:
+      command buffers of an auto-tuned graph are encoded in parallel but
+      committed one at a time with a short GPU idle yield between them;
+      ranges are built from per-node GPU cost (long-KV FA cost scaled by
+      head count, ~3.5 ms for other nodes) with a 1.7 s budget and the
+      heaviest ranges are split further with any free buffer slots (63
+      ranges / 64 buffers on 150-frame, measured max ~1.6 s per buffer vs
+      the ~2 s watchdog). The companion AICore graph change splits long-KV
+      global attention into four independent head chunks (head-slice
+      q/k/v views plus F16 concat), so no single FA node exceeds the
+      watchdog budget; per-head arithmetic is unchanged and a failed
+      buffer still commits the remaining buffers and records has_error
+      instead of leaving an uncommitted tail that blocks synchronize.
+      Fixes kIOGPUCommandBufferCallbackErrorImpactingInteractivity in a
+      visible 512x288 window: headless 150f 150.32 s, hash
+      750459008bc81ebb unchanged; 16f 9.23 s, hash 76661ca900e96b32;
+      real ACloudViewer GUI 150f tracking-on run completed with Scene
+      studio output and no status 5. Superseding adaptive watchdog scheduler (replaces the fixed 1.7 s budget and per-node-cost range split above): every non-capture long-KV graph runs runtime calibration (phase 0 safe-cut prefix ranges measure per-node cost, phase 1 one long-KV attention site measures FA cost, phase 2 derives each command buffer budget from remaining predicted work / 63 and updates node/FA rates with an EWMA scale after every buffer). Range boundaries only fall on fusion-safe cuts computed with ggml_metal_fusion_next(GGML_METAL_FUSION_FULL); visible interactive windows (CoreGraphics plus AppKit occlusion query through dlopen/objc runtime, no link change) wait half a display refresh period between buffers while headless or hidden/minimized/occluded windows do not sleep; display topology/HiDPI/refresh changes are re-read every wave. Watchdog failures (MTLCommandBufferErrorInternal/Timeout or Impacting Interactivity wording) halve the budget (bounded to at most a 1/16 shrink), update measured/model scale and restart the graph from node 0 so storage reused inside the failed range is never read stale; calibration failures refine the uniform prefix split. The small-graph partition regime (legacy n_sites buffers vs fusion-safe cuts) is chosen from the failure-independent dimensionless ratio of predicted single-site attention time to the natural per-buffer budget, so retry feedback cannot flip it. Companion AICore long-KV global attention splits into 4 head x runtime-selected query chunks (8/16/32/64 chosen at init from a small measured F16 FA probe against a universal single-node guard; pi4 main graph 9129/12201/18345/24489 nodes, strided q/k/v views plus F16 concat; per-head/per-query arithmetic and F16 rounding unchanged; fast GPUs keep 8, slow/throttled M1-class GPUs automatically refine, and 16/45/150-frame runs are bit-identical across the splits). A persistent single-node watchdog rejection leaves the Metal backend healthy and AICore rebuilds only the main graph with the next finer query split (weights/backend reused) to retry the backbone in the same run. Verified on M2 Max: 16-frame 9.96 s / hash 76661ca900e96b32 (11 outputs bit-identical; injected watchdog failure restarts and stays bit-identical), 45-frame 32.27 s / hash f4004c42b98f3cce (11 outputs bit-identical), 150-frame native 156.05 s / hash 750459008bc81ebb (depth/conf/local_points/points/pose/scale bit-identical), and real ACloudViewer GUI visible-window 150-frame tracking run completed with 1111 entities, scene studio loaded 150/150 frames, total 174.75 s including visible-window yield, no status 5/Impacting Interactivity/Task failed and zero error log lines. Foreground visible-window watchdog hardening (supersedes the per-wave/half-frame yield detail above): every command buffer yields one full display refresh period (1000/refresh_hz re-read from the active display mode each wave) whenever the process owns a visible, non-minimized AppKit window with occlusionState Visible; AppKit is resolved through NSApp via dlsym without linking or initializing it so headless runs return immediately without sleeping or scanning the system window list. macOS 26 IOGPU/AGX foreground kills under WindowServer compositing are additionally mitigated by setting AGX_RELAX_CDM_CTXSTORE_TIMEOUT=1 before Qt/Metal initialization in app/main.cpp (user override preserved) plus a ggml-metal library-load constructor fallback. Short interactivity rejections now halve the budget instead of shrinking to fail_ms/2, single-node ranges retry twice after an idle gap before failing, calibration single-attention rejections also retry twice after an idle display-frame gap (replaying the calibrated prefix from node 0) before failing, and watchdog retries still restart the graph from node 0. Verified on M2 Max with the display awake and app frontmost without external environment variables: real ACloudViewer GUI 150-frame tracking run completed with 1111 entities, Scene studio loaded 150/150 frames, zero status 5/Impacting Interactivity/Task failed log lines, ~180 s including per-buffer display-frame yields; headless 16-frame hash 76661ca900e96b32 (11 outputs bit-identical), 45-frame f4004c42b98f3cce (11 outputs bit-identical), 150-frame hash 750459008bc81ebb (geometry outputs bit-identical). Metal-only."
+  - file: 0069-acv-metal-vggt-omega.patch
+    note: "Metal optimization pass for the qMultiViewRecon vggt_omega / vggt
+      builders: F32 k == s == 4 conv_transpose_2d threadgroup-staged kernel
+      (coalesced float4 weight staging, 2 adjacent input pixels per lane,
+      bit-identical ascending in_c accumulation order) and fused F32 VGGT
+      rotary custom op acv_vggt_rope (mode 0 vggt_omega pair halves, mode 1
+      original VGGT four 16-wide segments; volatile F32 products preserve
+      per-op rounding, bit-identical). Companion AICore graph changes: strided
+      q/k/v into fa_steel, fused rope call sites, Metal F16 attention K/V
+      cast before permute (fa_steel reads F16 KV). Model tested:
+      vggt-omega-1b-512-q8_0.gguf, courtyard 38 views, balanced 512 ->
+      624x416, M2 Max / Metal: prep 11263 -> 568-664 ms, infer 27713 ->
+      21321-21689 ms, wall 39507 -> 22257-22465 ms; hash
+      a04d973f155d1262 -> 9abb840fdb298bc1 (16-frame 5d839ea724188a38 ->
+      be979ba5728e65b3) recorded for the Metal F16 attention K/V change;
+      measured drift vs F32-KV baseline: depth rel-L2 9.2e-4, depth_conf
+      rel-L2 8.0e-4, pose rel-L2 5.6e-5, all outputs finite (smaller than the
+      accepted pi4 Metal F16-island drift). Bit-identical changes alone keep
+      the 16-frame hash 5d839ea724188a38 unchanged. im2col F16 was prototyped
+      for the vggt convs and rejected: depth rel-L2 4.0e-5 / conf 9.9e-5
+      drift (hash 4fa1348300effbc7) for ~1% speedup, so the bit-exact F32
+      im2col is kept. Metal-only."
+  - file: 0070-acv-metal-loopmap.patch
+    note: "Metal optimization pass for the qMultiViewRecon LoopMap builder
+      (ordered after 0059 pi4 and 0069 vggt_omega). F32 bias epilogue in the
+      non-tensor kernel_mul_mm store path (FC_mul_mm_bias,
+      !FC_mul_mm_dst_f16; bit-identical to the unfused MUL_MAT + ADD chain),
+      128-thread coalesced float4 store through the shared staging tile, and
+      the acv_linear_f32 custom op (F16/F32 weight x F32 activation + F32
+      bias -> F32, same 64x32 mul_mm tile/accumulator as ggml_mul_mat; 8192 B
+      staging smem sized for with_bias; supports_op rejects the tensor API).
+      F32 k == s == 2 conv_transpose_2d fast kernel
+      (kernel_acv_conv_transpose_2d_ks2_f32, bit-identical to the generic ks2
+      kernel) and conflict-free [tap][oc] ks4 threadgroup weight staging
+      (bit-identical), selected only for contiguous F32/F32/F32 shapes with
+      unchanged fallback otherwise. F32 fused norm recomputes (x - mean) in
+      passes 2/3 (bit-identical); F16 NORM + MUL + ADD fusion is enabled for
+      F16 affine operands (RMS_NORM and NORM_SCALE stay F32) and the fused
+      F16 norm_mul / norm_mul_add math rounds exactly like the unfused chain
+      (half intermediate after each op, volatile float temporaries).
+      Companion AICore Metal changes: W8A16 trunk weights staged F16 in both
+      profiles (bit-identical; mul_mm f32_f32 already rounds operands to half
+      for simdgroup MMA; weights buffer 4.58 -> 2.77 GB); acv_linear_f32
+      bias-fused linears on the Metal F32 path (encode/refine/camera/fusion/
+      DPT projects); fast-profile Metal F16 activation island (aggregator
+      dt=F16, F16-staged norm/bias/gamma parameters, acv_linear_f16, F16
+      norm/rope/attention/gelu); fast-profile F16 im2col for the conv path.
+      Model tested: loopmap-q8_0.gguf, 2 views 512x336 crop_resize,
+      MEMORY_MODE auto (W8A16), maxSteps=4, LOOP_CUTOFF=0, LOOP_DECODE_ALL=0,
+      M2 Max / Metal. Prior 0070 pass (guide baseline -> first patch): F32
+      infer 1077.7 -> 990.9 ms (encode 134.9 -> 119.1, refine 889.0 -> 819.8
+      ms = 204.5 ms/pass, decode 53.7 -> 51.9), PLY sha256
+      39392876e774576969c7a39245bb5799016753867744ea558355b1b58f6d9e85
+      bit-identical; fast infer 1008.9 -> 902.2 ms (encode 124.3 -> 116.9,
+      refine 831.8 -> 736.6 ms = 183.4 ms/pass, decode 52.6 -> 48.6), 2-view
+      courtyard depth abs_rel 0.00860 -> 0.00869, pose ATE 0.00120 -> 0.00112,
+      f-score 0.96329 -> 0.96325, all finite. Follow-up A/B (prior 0070 build
+      -> this patch, 2 alternating rounds): F32 infer 986.8 -> 978.2 ms,
+      encode 115.7 -> 114.7, refine 819.4 -> 814.1, decode 51.6 -> 49.3
+      (-4.6%); F32 PLY sha256 and metrics unchanged (depth abs_rel
+      0.008594558901857126, pose ATE 0.001206244351881998, f-score
+      0.9632299026655763). Fast decode 48.5 -> 46.4 ms (-4.2%), infer/refine
+      within noise; fast PLY sha256 56611efc... unchanged. F16 im2col on the
+      F32-accuracy profile is not bit-identical (4e54bc4a... vs 39392876...)
+      and stays fast-profile only. Rejected after measurement: F16 norm
+      volatile removal (fast hash 56611efc -> 68067f29, no real gain,
+      reverted), FA BQ64 for T=677/689 (F32 encode FA 16.59 -> 19.73 ms,
+      reverted), implicit F32 conv (slower, reverted). Upstream
+      loopmap-ggml@2523b8a Metal reference (ggml v1.2.0, same host/inputs):
+      encode 117.1 ms, refine 938.7 ms (234.7 ms/pass), decode 17152.6 ms,
+      total 18208 ms; no upstream Metal patch/benchmark exists. Metal-only."

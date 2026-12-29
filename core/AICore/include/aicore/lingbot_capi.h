@@ -216,6 +216,9 @@ AICORE_CAPI int aicore_lingbot_last_sky_mask(aicore_lingbot_ctx* ctx,
                                              unsigned char* buf,
                                              int buf_size);
 
+/** Standalone sky segmentation (without a Lingbot-Map checkpoint) lives in
+ *  the shared SkySeg module: aicore/skyseg_capi.h. */
+
 /** Model introspection. */
 /** Backend-RESOLVED device name ("CUDA0", "Vulkan0", "cpu", ...). Owned by
  *  ctx; copy before freeing. */

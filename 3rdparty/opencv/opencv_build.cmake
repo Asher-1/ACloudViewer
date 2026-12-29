@@ -7,6 +7,75 @@ set(CONTRIB_MD5 "a3969f1db6732340e492c0323178f6f1")
 set(OPENCV_MD5 "481a9ee5b0761978832d02d8861b8156")
 
 set(OPENCV_VERSION_FILE "${OPENCV_MAJOR_VERSION}.${OPENCV_MINOR_VERSION}.${OPENCV_PATCH_VERSION}.zip")
+
+# GitHub's codeload host rate-limits concurrent archive downloads (HTTP 429,
+# curl status 22). ExternalProject's retry list excludes HTTP errors, so one
+# 429 aborts the whole CI build. Prefetch both archives with bounded,
+# hash-verified retries at configure time (same pattern as filament): a
+# corrupt or partial cached archive is removed and re-downloaded, and
+# ExternalProject then finds a valid archive in DOWNLOAD_DIR and skips its
+# own download.
+function(_opencv_prefetch_archive URL DOWNLOAD_DIR FILE_NAME HASH_ALGO EXPECTED_HASH)
+    set(_dest "${DOWNLOAD_DIR}/${FILE_NAME}")
+    # The codeload 429 window outlasted the original 4x10s retry budget
+    # (ubuntu focal 2026-12-22: five attempts over ~2 minutes all failed), so
+    # keep backing off progressively for roughly five minutes.
+    set(_attempt 1)
+    set(_max_attempts 7)
+    set(_delay 10)
+    set(_ok FALSE)
+    while(_attempt LESS_EQUAL _max_attempts AND NOT _ok)
+        if(EXISTS "${_dest}")
+            file(${HASH_ALGO} "${_dest}" _actual_hash)
+            if("${_actual_hash}" STREQUAL "${EXPECTED_HASH}")
+                set(_ok TRUE)
+                break()
+            endif()
+            message(STATUS "OpenCV: cached ${FILE_NAME} hash mismatch, re-downloading")
+            file(REMOVE "${_dest}")
+        endif()
+        message(STATUS "OpenCV: downloading ${URL} (attempt ${_attempt}/${_max_attempts})")
+        file(DOWNLOAD "${URL}" "${_dest}" STATUS _status)
+        list(GET _status 0 _rc)
+        if(_rc EQUAL 0)
+            file(${HASH_ALGO} "${_dest}" _actual_hash)
+            if("${_actual_hash}" STREQUAL "${EXPECTED_HASH}")
+                set(_ok TRUE)
+            else()
+                message(WARNING "OpenCV: ${FILE_NAME} hash mismatch "
+                        "(got ${_actual_hash}, expected ${EXPECTED_HASH})")
+                file(REMOVE "${_dest}")
+            endif()
+        else()
+            list(GET _status 1 _msg)
+            message(WARNING "OpenCV: ${FILE_NAME} download attempt "
+                    "${_attempt}/${_max_attempts} failed: ${_msg}")
+            file(REMOVE "${_dest}")
+        endif()
+        if(NOT _ok AND _attempt LESS _max_attempts)
+            message(STATUS "OpenCV: retrying ${FILE_NAME} in ${_delay}s")
+            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep ${_delay})
+            math(EXPR _delay "${_delay} + 10")
+        endif()
+        math(EXPR _attempt "${_attempt} + 1")
+    endwhile()
+    if(NOT _ok)
+        message(FATAL_ERROR "OpenCV: could not download a hash-valid ${FILE_NAME} "
+                "archive from ${URL} (attempts exhausted)")
+    endif()
+endfunction()
+
+_opencv_prefetch_archive(
+    "https://github.com/opencv/opencv_contrib/archive/${OPENCV_VERSION_FILE}"
+    "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/opencv_contrib"
+    "${OPENCV_VERSION_FILE}"
+    MD5 "${CONTRIB_MD5}")
+_opencv_prefetch_archive(
+    "https://github.com/opencv/opencv/archive/${OPENCV_VERSION_FILE}"
+    "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/opencv"
+    "${OPENCV_VERSION_FILE}"
+    MD5 "${OPENCV_MD5}")
+
 file(GLOB PATCH_FILES "${CloudViewer_3RDPARTY_DIR}/opencv/boostdesc_bgm/*.i")
 ExternalProject_Add(ext_opencv_contrib
         PREFIX opencv_contrib
@@ -67,6 +136,38 @@ set(_opencv_videoio_ffmpeg OFF)
 if(_opencv_videoio)
     # All current videoio plugins read container files (MP4/AVI).
     set(_opencv_videoio_ffmpeg ON)
+endif()
+
+# OpenCV's own configure step downloads the Windows FFmpeg wrapper binaries
+# from raw.githubusercontent.com with OPENCV_DOWNLOAD_TRIES_LIST=1. A
+# transient HTTP failure leaves opencv_videoio_ffmpeg470_64.dll missing and
+# breaks the ext_opencv install copy. Seed OpenCV's download cache with the
+# same pinned blobs through the retrying, MD5-verified helper above so
+# ocv_download() finds a verified copy instead of doing a single network try.
+set(_opencv_download_cache_args "")
+if(WIN32 AND _opencv_videoio_ffmpeg)
+    set(_opencv_download_cache
+            "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/opencv/download_cache")
+    set(_opencv_ffmpeg_cache "${_opencv_download_cache}/ffmpeg")
+    set(_opencv_ffmpeg_commit "7dd0d4f1d6fe75f05f3d3b5e38cbc96c1a2d2809")
+    set(_opencv_ffmpeg_names
+            opencv_videoio_ffmpeg.dll
+            opencv_videoio_ffmpeg_64.dll
+            ffmpeg_version.cmake)
+    set(_opencv_ffmpeg_hashes
+            e598ae2ece1ddf310bc49b58202fd87a
+            b2a40c142c20aef9fd663fc8f85c2971
+            8862c87496e2e8c375965e1277dee1c7)
+    foreach(_i RANGE 0 2)
+        list(GET _opencv_ffmpeg_names ${_i} _name)
+        list(GET _opencv_ffmpeg_hashes ${_i} _hash)
+        _opencv_prefetch_archive(
+                "https://raw.githubusercontent.com/opencv/opencv_3rdparty/${_opencv_ffmpeg_commit}/ffmpeg/${_name}"
+                "${_opencv_ffmpeg_cache}" "${_hash}-${_name}"
+                MD5 "${_hash}")
+    endforeach()
+    list(APPEND _opencv_download_cache_args
+            -DOPENCV_DOWNLOAD_PATH=${_opencv_download_cache})
 endif()
 
 # Live-camera backends: only the plugins exposing VideoPlaybackWidget's
@@ -142,6 +243,7 @@ ExternalProject_Add(ext_opencv
         CMAKE_ARGS
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             -DCMAKE_CXX_FLAGS=${_opencv_ext_cxx_flags}
+            ${_opencv_download_cache_args}
             ${ExternalProject_CMAKE_ARGS_hidden}
             # -DBUILD_SHARED_LIBS=$<$<PLATFORM_ID:Linux>:ON:OFF>
             -DBUILD_SHARED_LIBS=${SHARED_BUILD_OPENCV}

@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Official MapAnything preprocessing for the in-memory (borrowed views)
+// Official MultiViewRecon preprocessing for the in-memory (borrowed views)
 // integration path. NO third-party image codecs: the resize runs through
 // the in-tree separable Catmull-Rom resampler below and every file decode
 // belongs to the caller (aicore_multi_view_recon_load_path_rgb uses Qt::Gui).
@@ -38,10 +38,20 @@ namespace multi_view_recon {
 //     official Pi4 Space load_images target: scale = max_size / longest
 //     side, each side round(v*scale/16)*16, full frame kept).
 //   square: original VGGT load_and_preprocess_images_square.
-// Bicubic resize; returns (S, 3, H, W) floats in [0, 1] plus the common
-// H, W. When \p valid_sizes is non-null it receives, per view, the
-// RESIZED content size (w, h) BEFORE the centered white pad to the common
-// grid — consumers use it to skip padded-border pixels.
+//   strict/stretch: LoopMap load_images semantics (long-side grid from the
+//     first image, every side snapped to a patch multiple, each view resized
+//     to that common grid; strict rejects a >1% aspect-ratio mismatch,
+//     stretch accepts mixed aspects).
+//   crop_resize: official MapAnything BaseDataset._crop_resize_if_necessary
+//     over the official ETH3D benchmark grid (512x336 at a 512 long side,
+//     32:21 patch ratio scaled by image_resolution; principal point centered
+//     crop disabled): cover-resize with Lanczos when downscaling / bicubic
+//     when upscaling, then centered crop to the target grid.
+// Bicubic resize (Lanczos for crop_resize downscaling); returns (S, 3, H, W)
+// floats in [0, 1] plus the common H, W. When \p valid_sizes is non-null it
+// receives, per view, the RESIZED content size (w, h) BEFORE the centered
+// white pad to the common grid — consumers use it to skip padded-border
+// pixels.
 bool load_images_official_views(
         const aicore_image_view* views,
         int n,

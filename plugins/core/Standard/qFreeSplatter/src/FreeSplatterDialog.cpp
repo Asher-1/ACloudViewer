@@ -174,14 +174,9 @@ FreeSplatterDialog::FreeSplatterDialog(QWidget* parent) : QDialog(parent) {
 
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                if (total > 0) {
-                    m_progressBar->setValue(
-                            static_cast<int>(received * 100 / total));
-                    m_downloadLabel->setText(
-                            tr("Downloading... %1 / %2")
-                                    .arg(formatFileSize(received))
-                                    .arg(formatFileSize(total)));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progressBar, m_downloadLabel,
+                                                 received, total,
+                                                 m_downloadTargetFilename);
             });
     connect(m_downloader, &ecvModelDownloader::finished, this,
             [this](bool ok, const QString& dest) {
@@ -190,7 +185,7 @@ FreeSplatterDialog::FreeSplatterDialog(QWidget* parent) : QDialog(parent) {
                 const bool shouldAutoRun = m_autoRunAfterDownload;
                 m_downloadInProgress = false;
                 m_downloadLabel->setVisible(false);
-                m_progressBar->setValue(ok ? 100 : 0);
+                ecvAICoreUi::finishDownloadProgress(m_progressBar, ok);
                 populateModelCombo(finishedFilename);
                 updateRunButtonState();
 

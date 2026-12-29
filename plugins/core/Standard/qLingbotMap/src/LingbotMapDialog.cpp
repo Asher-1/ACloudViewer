@@ -1003,15 +1003,8 @@ LingbotMapDialog::LingbotMapDialog(QWidget* parent)
             &ecvModelDownloader::cancel);
     connect(m_downloader, &ecvModelDownloader::progress, this,
             [this](qint64 received, qint64 total) {
-                m_progress->setVisible(true);
-                if (total > 0) {
-                    m_progress->setRange(0, 100);
-                    m_progress->setValue(
-                            static_cast<int>(received * 100 / total));
-                    m_downloadLabel->setText(
-                            ecvModelDownloader::formatDownloadProgress(received,
-                                                                       total));
-                }
+                ecvAICoreUi::setDownloadProgress(m_progress, m_downloadLabel,
+                                                 received, total);
             });
     connect(m_downloader, &ecvModelDownloader::logMessage, this,
             &LingbotMapDialog::appendLog);
@@ -1281,7 +1274,8 @@ void LingbotMapDialog::startDownload(const QString& filename) {
                       .arg(entry.filename, entry.downloadUrl));
     m_downloadInProgress = true;
     m_cancelButton->setEnabled(true);
-    m_downloadLabel->setVisible(true);
+    ecvAICoreUi::beginDownloadProgress(m_progress, m_downloadLabel,
+                                       entry.filename);
     ecvModelDownloader::Request req;
     req.url = entry.downloadUrl;
     req.destPath = dest;
@@ -1619,6 +1613,7 @@ void LingbotMapDialog::loadSettings() {
 }
 
 void LingbotMapDialog::saveSettings() const {
+    if (m_rpcTransientConfig) return;
     QSettings settings;
     settings.beginGroup(QStringLiteral("qLingbotMap"));
     settings.setValue(QStringLiteral("modelFilename"),
@@ -1685,6 +1680,10 @@ void LingbotMapDialog::setTaskRunning(bool running) {
         m_pauseButton->setText(tr("Pause"));
         m_progress->setVisible(false);
         m_downloadLabel->setVisible(false);
+        if (m_rpcTransientConfig) {
+            m_rpcTransientConfig = false;
+            loadSettings();
+        }
     }
 }
 
@@ -1776,8 +1775,16 @@ void LingbotMapDialog::rpcStartTestScene(const QVariant& scene) {
         }
     }
     if (m_runButton->isEnabled()) {
+        m_rpcTransientConfig = true;
         m_runButton->click();  // the REAL user path into executeTask
+        if (!m_taskRunning && m_rpcTransientConfig) {
+            m_rpcTransientConfig = false;
+            loadSettings();
+        }
     } else {
+        // The combo already populated the transient path fields; restore the
+        // persisted panel state since no task will consume it.
+        loadSettings();
         CVLog::Warning("[LingbotMap] rpcStartTestScene: Run button disabled");
     }
 }

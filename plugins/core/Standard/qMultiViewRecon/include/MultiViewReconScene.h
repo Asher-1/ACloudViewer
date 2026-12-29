@@ -46,7 +46,7 @@ constexpr int kEdgeKernelSize = 3;
 // min(2M, capacity) and its range adapts to the scene point count).
 constexpr int kDefaultPointBudget = 2000000;
 constexpr int kDefaultTrackCount = 256;
-constexpr double kDefaultTrailSeconds = 0.8;
+constexpr double kDefaultTrailSeconds = 1.5;
 constexpr double kDefaultPointSize = 2.0;
 constexpr double kImageListFps = 10.0;  // viewer fallback without timestamps
 // io.py POINT_SAMPLING_SEED == viewer point-sampling.js default seed: the
@@ -121,8 +121,11 @@ struct Scene {
 class NumpyPcg64 {
 public:
     explicit NumpyPcg64(quint32 seed);
-    /** Generator.choice(popSize, size, replace=False) (shuffle=True) with
-     *  the official np.sort applied; size is clamped to popSize. */
+    /** Generator.choice(popSize, size, replace=False) (shuffle=True) in the
+     *  generator's output order; size is clamped to popSize. */
+    QVector<qint64> choice(qint64 popSize, qint64 size);
+    /** Same draw followed by the official np.sort; size is clamped to
+     *  popSize. */
     QVector<qint64> choiceSorted(qint64 popSize, qint64 size);
 
 private:

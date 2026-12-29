@@ -38,6 +38,10 @@ integration gate, not a replacement for those owners.
   parameter coverage, native shutdown and artifact provenance.
 - [wheel-audit.md](references/wheel-audit.md): per-family native/wheel option
   dispositions and the still-open sample/parity audit items.
+- [upstream-behavior-parity.md](references/upstream-behavior-parity.md):
+  upstream defaults/presets/preprocessing protocol/long-sequence schedule/
+  headline benchmark protocol and model-regime extraction, comparative-claim
+  gate, reference revision policy and official-metric E2E gate.
 - `.agents/rules/acloudviewer-ggml-aicore.mdc`: ExternalProject, patch replay,
   backend loading, and platform constraints.
 - `.agents/rules/acloudviewer-plugin-dev.mdc`: Qt plugin structure and UI rules.
@@ -267,6 +271,7 @@ the plugin's manifest and documentation rather than in this general contract.
 | Python task or model variant | Existing facade and pybind registration, owned typed results/options, native recipe consumer, installed-wheel task tests, zero-argument example and task-appropriate interactive visualization; [wheel gate](references/python-wheel.md) |
 | New plugin | CMake option/registration, `info.json`, resources, README, focused worker/UI tests |
 | Automation | Native batch command + `HELP RESULT_JSON` schema, `aicore.batch` whitelist, Python AI registry/CLI, `AICORE_BATCH_COMMANDS` test row, four generic MCP tools, L1–L5 tests, docs; CLI-Anything lands first ([plugin-workflow.md](references/plugin-workflow.md#automation-delivery)) |
+| Upstream integration / default, preset, preprocessing or benchmark change | Upstream behavior inventory + cross-surface default/preset disposition matrix, named official preprocessing mode, long-sequence native schedule proof, official headline protocol + model-regime provenance, comparative-claim gate, official-metric E2E manifest scenarios, pinned/dynamic reference revision policy ([upstream-behavior-parity.md](references/upstream-behavior-parity.md)) |
 
 Do not claim coverage when any row is absent. A catalog model is incomplete
 until it is exposed by `test_catalog_dump_urls --json` and consumed by an
@@ -337,6 +342,14 @@ baseline; see [validation-gates.md](references/validation-gates.md). Run real
 checkpoints on every claimed backend and quantization. `--allow-incomplete`,
 exit 77, synthetic outputs, contract tests, parity alone, and stable hashes do
 not prove release accuracy or performance.
+
+Before declaring an upstream integration or default/schedule/preprocessing
+change complete, run the [upstream behavior parity gate](references/upstream-behavior-parity.md):
+record the upstream defaults/presets/protocol inventory, verify the production
+default across every delivery surface, validate any named benchmark
+preprocessing against upstream GT, prove the large-sequence default path keeps
+one joint forward with native chunking/offload, and pass an official-metric E2E
+manifest scenario on the shipped path.
 
 For every AICore-dependent plugin, also verify real headless inference before
 the still/live/cancel/stale/error/teardown UI workflow. Record model and input
@@ -437,6 +450,23 @@ and sampling protocol. Use p50/p95, repeated processes, warmups, and a
 controlled candidate/baseline A/B. Never publish a speedup from a single wall
 clock or from different model/input/quantization rows.
 
+Operator-level parity probes are not official end-to-end truth. When upstream
+ships an inference default preset, benchmark preprocessing protocol or
+long-sequence memory schedule, the production default path must reproduce it,
+and an official-metric E2E gate on the shipping path must pass both absolute
+bounds and upstream-reference deltas; see
+[upstream-behavior-parity.md](references/upstream-behavior-parity.md).
+
+Comparative and superlative claims ("best", "outperforms", accuracy/latency
+leader) additionally obey the
+[comparative-claim gate](references/upstream-behavior-parity.md#comparative-and-superlative-claim-gate):
+same protocol/assets/sampler/preprocessing/shipped path/production defaults and
+precision policy across all arms, the full official metric table, the model's
+native input-axis sweep (for example view-count), outlier accounting for
+heavy-tailed means, and explicit separation of paper context from locally
+reproduced evidence. A single-scene window, a legacy 2-view slice or a
+different upstream harness cannot support a cross-model ranking.
+
 ## Review Checklist
 
 - [ ] `python3 benchmarks/contracts/check_benchmark_boundaries.py --root .` passes;
@@ -460,6 +490,30 @@ clock or from different model/input/quantization rows.
       existing public interfaces and non-AICore regression evidence; task layout,
       filters and exports remain in the example adapter.
 - [ ] Structured accuracy checks identify their reference and required metrics.
+- [ ] Official headline benchmark protocol, model-native input regime (for
+      example view-count sweep), aggregation rule and upstream reference table
+      are recorded; paper-context, same-protocol cross-model and single-model
+      parity evidence are not mixed.
+- [ ] Any comparative/superlative claim (best, leads, outperforms, faster) has
+      same-protocol same-shipping-path evidence with matched precision policy,
+      the full metric table and the input-axis sweep; stale superlative docs
+      are corrected.
+- [ ] Upstream behavior inventory completed: every upstream default, preset,
+      preprocessing protocol, long-sequence schedule and export-order default
+      has a bound/native-only disposition on every surface (C ABI, facade/
+      pybind, example CLI, GUI/worker, headless, JSON-RPC, docs/tests), with the
+      production default matching upstream and legacy overrides tested.
+- [ ] Official benchmark preprocessing is a named task-owned mode validated
+      against upstream GT transforms; prepared-input shortcuts are proven
+      identity-equivalent and documented.
+- [ ] Large-sequence default path keeps the upstream joint forward with native
+      chunking/offload (no silent shared-driver sliding-window split); a long
+      run report proves chunks/frames-per-pass, offload and memory bound, and
+      the other upstream presets are exercised.
+- [ ] Official-metric E2E gate runs the shipping path with production defaults
+      through the upstream benchmark protocol, registered as a structured
+      manifest scenario with absolute thresholds and reference deltas; reference
+      pins/dynamic revisions are enforced or recorded and docs match.
 - [ ] Real backend/model evidence exists; parity is not called truth.
 - [ ] Release performance has controlled A/B, p50/p95, and matching protocol.
 - [ ] `check_plugin_aicore_boundaries.py --strict` passes repository-wide.

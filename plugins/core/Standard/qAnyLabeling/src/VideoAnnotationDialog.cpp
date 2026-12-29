@@ -1781,7 +1781,16 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent)
     refreshActions();
 }
 
-VideoAnnotationDialog::~VideoAnnotationDialog() = default;
+VideoAnnotationDialog::~VideoAnnotationDialog() {
+    // Thumbnail prewarm runs on the global QThreadPool and captures only its
+    // input path, so destroying the watcher does not stop it. Wait for every
+    // in-flight task before QApplication/static teardown: a worker still
+    // decoding OpenCV frames during process exit segfaulted
+    // test_qanylabeling_video_ui after all tests had passed.
+    for (auto& future : m_thumbnailFutures) {
+        if (future.isRunning()) future.waitForFinished();
+    }
+}
 
 QWidget* VideoAnnotationDialog::buildPreviewPanel() {
     auto* panel = new QFrame(this);
@@ -2135,6 +2144,12 @@ bool VideoAnnotationDialog::openVideo(const QString& path) {
     applyLoadedVideo();
     refreshHistoryActions();
 
+    m_thumbnailFutures.erase(
+            std::remove_if(m_thumbnailFutures.begin(), m_thumbnailFutures.end(),
+                           [](const QFuture<QVector<QImage>>& future) {
+                               return future.isFinished();
+                           }),
+            m_thumbnailFutures.end());
     const quint64 request = ++m_thumbnailRequest;
     auto* watcher = new QFutureWatcher<QVector<QImage>>(this);
     connect(watcher, &QFutureWatcher<QVector<QImage>>::finished, this,
@@ -2143,8 +2158,10 @@ bool VideoAnnotationDialog::openVideo(const QString& path) {
                     setTimelineThumbnails(watcher->result());
                 watcher->deleteLater();
             });
-    watcher->setFuture(
-            QtConcurrent::run([path]() { return videoThumbnails(path); }));
+    QFuture<QVector<QImage>> future =
+            QtConcurrent::run([path]() { return videoThumbnails(path); });
+    watcher->setFuture(future);
+    m_thumbnailFutures.append(future);
     return true;
 }
 

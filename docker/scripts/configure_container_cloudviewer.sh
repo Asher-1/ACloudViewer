@@ -117,7 +117,19 @@ export PIP_TIMEOUT=1000
 export PYENV_ROOT=/root/.pyenv
 export PATH="$PYENV_ROOT/shims:$PYENV_ROOT/bin:$PYENV_ROOT/versions/$PYTHON_VERSION/bin:$PATH";
 
-curl https://pyenv.run | bash \
+for attempt in 1 2 3 4 5 6; do
+    if curl -fsSL --connect-timeout 20 --max-time 120 https://pyenv.run \
+            -o /tmp/pyenv-installer.sh; then
+        break
+    fi
+    rm -f /tmp/pyenv-installer.sh
+    if [ "${attempt}" = "6" ]; then
+        echo "pyenv installer download failed after ${attempt} attempts" >&2
+        exit 1
+    fi
+    sleep $((attempt * 10))
+done
+bash /tmp/pyenv-installer.sh \
         && pyenv update \
         && pyenv install $PYTHON_VERSION \
         && pyenv global $PYTHON_VERSION \

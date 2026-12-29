@@ -1,0 +1,138 @@
+diff --git a/include/ggml-cuda.h b/include/ggml-cuda.h
+--- a/include/ggml-cuda.h
++++ b/include/ggml-cuda.h
+@@ -35,6 +35,7 @@
+ 
+ GGML_BACKEND_API int  ggml_backend_cuda_get_device_count(void);
+ GGML_BACKEND_API void ggml_backend_cuda_get_device_description(int device, char * description, size_t description_size);
++GGML_BACKEND_API bool ggml_backend_cuda_f16_prefers_f32_output(int device);
+ GGML_BACKEND_API void ggml_backend_cuda_get_device_memory(int device, size_t * free, size_t * total);
+ 
+ GGML_BACKEND_API bool ggml_backend_cuda_register_host_buffer(void * buffer, size_t size);
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -1799,6 +1799,62 @@
+     }
+ }
+ 
++static void ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
++
++// Exact W8A16 resident dequantization. The Q8_0 blocks hold only the exact
++// int8 payload (block d = 1) while `scale` (mul_mat src[2]) is the per-output-
++// channel F32 scale. Producing fp16(q * scale_f32) matches the staged W8A16
++// reference bit-for-bit instead of folding the scale through Q8_0's fp16
++// block d (which adds up to one fp16 ulp of scale error per row).
++static __global__ void ggml_cuda_dequant_q8_0_f32scale(
++        const uint8_t * __restrict__ w, half * __restrict__ out,
++        const float * __restrict__ scale, const int64_t ne00,
++        const int64_t ne01) {
++    const int64_t row = blockIdx.x;
++    if (row >= ne01) return;
++    const float d = scale[row];
++    const int64_t nblocks = ne00 / QK8_0;
++    const uint8_t * rowp = w + row * nblocks * sizeof(block_q8_0);
++    half * outp = out + row * ne00;
++    for (int64_t j = (int64_t) threadIdx.x * 2; j < ne00;
++         j += (int64_t) blockDim.x * 2) {
++        const uint8_t * blk = rowp + (j >> 5) * sizeof(block_q8_0);
++        const int8_t * qs = reinterpret_cast<const int8_t *>(blk + sizeof(ggml_fp16_t));
++        const int64_t off = j & 31;
++        const float v0 = (float) qs[off] * d;
++        const float v1 = (float) qs[off + 1] * d;
++        *reinterpret_cast<half2 *>(outp + j) = __floats2half2_rn(v0, v1);
++    }
++}
++
++static void ggml_cuda_mul_mat_cublas_w8a16_f32scale(
++        ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
++        const ggml_tensor * src1, ggml_tensor * dst,
++        const ggml_tensor * scale) {
++    GGML_ASSERT(src0->type == GGML_TYPE_Q8_0);
++    GGML_ASSERT(src0->ne[2] == 1 && src0->ne[3] == 1);
++    GGML_ASSERT(src0->ne[0] % QK8_0 == 0);
++    GGML_ASSERT(scale != nullptr && scale->type == GGML_TYPE_F32 &&
++                ggml_nelements(scale) == src0->ne[1]);
++    const int64_t ne00 = src0->ne[0];
++    const int64_t ne01 = src0->ne[1];
++    cudaStream_t stream = ctx.stream();
++    ggml_cuda_pool_alloc<half> src0_f16(ctx.pool());
++    src0_f16.alloc(ggml_nelements(src0));
++    ggml_cuda_dequant_q8_0_f32scale<<<(unsigned) ne01, 256, 0, stream>>>(
++            (const uint8_t *) src0->data, src0_f16.get(),
++            (const float *) scale->data, ne00, ne01);
++    CUDA_CHECK(cudaGetLastError());
++    ggml_tensor src0_view = *src0;
++    src0_view.type = GGML_TYPE_F16;
++    src0_view.data = src0_f16.get();
++    src0_view.nb[0] = sizeof(half);
++    src0_view.nb[1] = (size_t) ne00 * sizeof(half);
++    src0_view.nb[2] = src0_view.nb[1] * (size_t) ne01;
++    src0_view.nb[3] = src0_view.nb[2] * (size_t) src0->ne[2];
++    ggml_cuda_mul_mat_cublas(ctx, &src0_view, src1, dst);
++}
++
+ static void ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+     const int cc = ggml_cuda_info().devices[ctx.device].cc;
+     const ggml_prec prec = (ggml_prec) ggml_get_op_params_i32(dst, 0);
+@@ -1823,7 +1879,9 @@
+     }
+ 
+     const char * env_c = getenv("GGML_CUDA_CUBLAS_COMPUTE_TYPE");
+-    if (env_c != nullptr) {
++    // An explicit GGML_PREC_F32 request is never downgraded by the env-wide
++    // compute-type knob.
++    if (env_c != nullptr && prec != GGML_PREC_F32) {
+         std::string env_cpp = env_c;
+         for (char & c : env_cpp) {
+             c = std::tolower(c);
+@@ -1849,6 +1907,12 @@
+     constexpr size_t max_src0_convert_size = 512ull * 1024 * 1024;
+     const size_t src0_f32_size = ggml_nelements(src0) * sizeof(float);
+ 
++    // An explicit F16 destination always computes in F16 and writes the half
++    // result directly (see ggml_cuda_mul_mat_cublas_impl).
++    if (dst->type == GGML_TYPE_F16) {
++        compute_type = GGML_TYPE_F16;
++    }
++
+     if (compute_type == GGML_TYPE_F32 &&
+             (src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16) &&
+             src0_f32_size > max_src0_convert_size) {
+@@ -2312,6 +2376,20 @@
+         return;
+     }
+ 
++    // W8A16 resident weights: Q8_0 holds the exact int8 payload (block
++    // d = 1) and src[2] carries the per-output-channel F32 scale from
++    // ggml_mul_mat_ext. Dequantize to F16 and run the cuBLAS path instead of
++    // MMQ, whose q8_1 activation quantization is a second rounding the W8A16
++    // contract forbids.
++    if (src0->type == GGML_TYPE_Q8_0 && dst->src[2] != nullptr &&
++        dst->src[2]->type == GGML_TYPE_F32 && src0->ne[2] == 1 &&
++        src0->ne[3] == 1 && src0->ne[0] % QK8_0 == 0 &&
++        ggml_nelements(dst->src[2]) == src0->ne[1]) {
++        ggml_cuda_mul_mat_cublas_w8a16_f32scale(ctx, src0, src1, dst,
++                                                dst->src[2]);
++        return;
++    }
++
+     // If src0 is a temporary compute buffer it may have some padding that needs to be cleared for mul_mat_vec_q or mul_mat_q.
+     // But if src0 is also a view of another tensor then this cannot be done safely because it may overwrite valid tensor data.
+     // Therefore, in such cases use cuBLAS.
+@@ -6309,6 +6387,15 @@
+     snprintf(description, description_size, "%s", ggml_cuda_device_description(device).c_str());
+ }
+ 
++// Query whether F16-compute cuBLAS linears on this device go through the
++// direct-F32-output path (Volta/RDNA4/CDNA) rather than the F16 temp path.
++bool ggml_backend_cuda_f16_prefers_f32_output(int device) {
++    const ggml_cuda_device_info & info = ggml_cuda_info();
++    if (device < 0 || device >= info.device_count) return true;
++    const int cc = info.devices[device].cc;
++    return cc == GGML_CUDA_CC_VOLTA || GGML_CUDA_CC_IS_RDNA4(cc) || GGML_CUDA_CC_IS_CDNA(cc);
++}
++
+ static int ggml_cuda_physical_device_share_count(int device) {
+     const ggml_cuda_device_info & info = ggml_cuda_info();
+     GGML_ASSERT(device >= 0 && device < info.device_count);

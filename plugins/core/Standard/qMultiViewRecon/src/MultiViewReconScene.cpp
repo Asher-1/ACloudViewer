@@ -292,7 +292,7 @@ void NumpyPcg64::shuffleTail(QVector<qint64>& data, qint64 first) {
     }
 }
 
-QVector<qint64> NumpyPcg64::choiceSorted(qint64 popSize, qint64 size) {
+QVector<qint64> NumpyPcg64::choice(qint64 popSize, qint64 size) {
     QVector<qint64> idx;
     if (popSize <= 0 || size <= 0) return idx;
     size = std::min(size, popSize);
@@ -323,6 +323,11 @@ QVector<qint64> NumpyPcg64::choiceSorted(qint64 popSize, qint64 size) {
         }
         shuffleTail(idx, 1);  // choice(shuffle=True)
     }
+    return idx;
+}
+
+QVector<qint64> NumpyPcg64::choiceSorted(qint64 popSize, qint64 size) {
+    QVector<qint64> idx = choice(popSize, size);
     std::sort(idx.begin(), idx.end());
     return idx;
 }
@@ -426,10 +431,20 @@ bool build(const MultiViewReconResult& r, Scene* scene, QString* error) {
     *scene = Scene();
     const int T = r.framePoints.size();
     const int H = r.denseHeight, W = r.denseWidth;
-    if (T <= 0 || H <= 0 || W <= 0 || r.frameConf.size() != T ||
-        r.frameImages.size() != T) {
+    if (T <= 0 || H <= 0 || W <= 0) {
         if (error)
             *error = QStringLiteral("no per-frame dense points in the result");
+        return false;
+    }
+    if (r.frameConf.size() != T) {
+        if (error)
+            *error = QStringLiteral("per-frame dense confidence is missing");
+        return false;
+    }
+    if (r.frameImages.size() != T) {
+        if (error)
+            *error = QStringLiteral(
+                    "per-frame images are missing for the scene studio");
         return false;
     }
     const size_t plane = (size_t)H * W;

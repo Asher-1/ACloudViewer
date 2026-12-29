@@ -1,0 +1,61 @@
+diff --git a/include/ggml.h b/include/ggml.h
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -1567,6 +1567,18 @@
+             struct ggml_tensor  * b,
+             enum ggml_type        type);
+ 
++    // Matrix multiplication with explicit operands scales. scale_a is an
++    // optional F32 scalar or {a->ne[1]} vector (the per-output-row scale of a
++    // weight-only quantized src0); scale_b is an optional F32 scalar. Backends
++    // that support weight-only Q8_0 with an F32 row scale consume src[2] in
++    // their dequantization instead of Q8_0's fp16 block scale.
++    GGML_API struct ggml_tensor * ggml_mul_mat_ext(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * a,
++            struct ggml_tensor  * b,
++            struct ggml_tensor  * scale_a,
++            struct ggml_tensor  * scale_b);
++
+     // change the precision of a matrix multiplication
+     // set to GGML_PREC_F32 for higher precision (useful for phi-2)
+     GGML_DEPRECATED(GGML_API void ggml_mul_mat_set_prec(
+diff --git a/src/ggml.c b/src/ggml.c
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -3461,6 +3461,35 @@
+     return result;
+ }
+ 
++struct ggml_tensor * ggml_mul_mat_ext(
++        struct ggml_context * ctx,
++        struct ggml_tensor  * a,
++        struct ggml_tensor  * b,
++        struct ggml_tensor  * scale_a,
++        struct ggml_tensor  * scale_b) {
++    GGML_ASSERT(ggml_can_mul_mat(a, b));
++    GGML_ASSERT(!ggml_is_transposed(a));
++    GGML_ASSERT(scale_a == NULL || scale_a->type == GGML_TYPE_F32);
++    GGML_ASSERT(scale_b == NULL || (ggml_is_scalar(scale_b) && scale_b->type == GGML_TYPE_F32));
++
++    const int64_t ne[4] = { a->ne[1], b->ne[1], b->ne[2], b->ne[3] };
++    struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
++
++    result->op     = GGML_OP_MUL_MAT;
++    result->src[0] = a;
++    result->src[1] = b;
++
++    if (scale_a) {
++        GGML_ASSERT(ggml_is_scalar(scale_a) || (ggml_is_vector(scale_a) && scale_a->ne[0] == a->ne[1]));
++        result->src[2] = scale_a;
++    }
++    if (scale_b) {
++        result->src[3] = scale_b;
++    }
++
++    return result;
++}
++
+ struct ggml_tensor * ggml_mul_mat(
+         struct ggml_context * ctx,
+         struct ggml_tensor  * a,

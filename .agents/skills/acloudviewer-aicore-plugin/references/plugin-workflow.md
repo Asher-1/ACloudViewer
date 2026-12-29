@@ -91,6 +91,12 @@ only stable task name, native command, summary, and input shape. Read
 `agent-integration/README.md` and the CLI quick reference; do not invent
 undocumented binary arguments.
 
+New upstream modes, presets, defaults and preprocessing choices must appear in
+the native `OptionTable` with explicit choices/defaults and a JSON-RPC key
+mapping; L1 contract tests assert header/source/doc key presence, and result
+JSON carries the effective option values. Production defaults live only in the
+native schema/validator, never duplicated in the Python registry.
+
 An RPC handler that runs a child process (CLI, batch, Colmap) returns
 `jsonrpc::runChildProcess()`'s deferred result
 (`qJSonRPCPlugin/src/JsonRPCChildProcess.h`); its `finish` callback builds the

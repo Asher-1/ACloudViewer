@@ -18,7 +18,11 @@ endfunction()
 add_executable( test_qmultiviewrecon_helpers test_multi_view_recon_helpers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopSlam.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopExport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopFilter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconEvaluation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconScene.cpp
@@ -174,6 +178,47 @@ cloudviewer_set_bin_runtime_output_directory( test_qmultiviewrecon_studio )
 cloudviewer_add_test( NAME test_qmultiviewrecon_studio COMMAND test_qmultiviewrecon_studio )
 cloudviewer_set_plugin_test_env_offscreen( test_qmultiviewrecon_studio )
 
+# DB-tree export contract of the real plugin (QPluginLoader + mock app):
+# MoGe-2/MoGe-3 cloud/depth/mask (+ MoGe-3 normals) and intrinsics metadata
+# vs the posed-model depth/conf/camera folders.
+add_executable( test_qmultiviewrecon_db_export test_multi_view_recon_db_export.cpp
+)
+set_target_properties( test_qmultiviewrecon_db_export PROPERTIES AUTOMOC ON )
+target_include_directories( test_qmultiviewrecon_db_export PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${CMAKE_SOURCE_DIR}/core/AICore/include
+    ${CMAKE_SOURCE_DIR}/libs/CVPluginAPI/include
+    ${CMAKE_SOURCE_DIR}/libs/CVPluginStub/include
+    ${CMAKE_SOURCE_DIR}/libs/CV_db/include
+    ${CMAKE_SOURCE_DIR}/plugins/core/Standard/qMPlane/tests/mocks
+)
+target_link_libraries( test_qmultiviewrecon_db_export PRIVATE
+    CV_DB_LIB
+    CVCoreLib
+    CVPluginAPI
+    CVPluginStub
+    AICore
+    3rdparty_googletest
+    gmock
+    Qt${QT_VERSION_MAJOR}::Core
+    Qt${QT_VERSION_MAJOR}::Gui
+    Qt${QT_VERSION_MAJOR}::Widgets
+    Threads::Threads
+)
+if( NOT MSVC )
+    target_compile_options( test_qmultiviewrecon_db_export PRIVATE -Wall -Wextra -fPIC )
+    set_target_properties( test_qmultiviewrecon_db_export PROPERTIES
+        POSITION_INDEPENDENT_CODE ON )
+    if( UNIX AND NOT APPLE )
+        target_link_options( test_qmultiviewrecon_db_export PRIVATE "-no-pie" )
+    endif()
+endif()
+cloudviewer_set_bin_runtime_output_directory( test_qmultiviewrecon_db_export )
+cloudviewer_add_test( NAME test_qmultiviewrecon_db_export
+    COMMAND test_qmultiviewrecon_db_export QMULTIVIEWRECON_PLUGIN
+    LABELS "capi;qmultiviewrecon;cvpluginapi" )
+cloudviewer_set_plugin_test_env_offscreen( test_qmultiviewrecon_db_export )
+
 # GUI/headless closure harness: the REAL MultiViewReconWorker (dialog thread)
 # writing the merged cloud in the headless CLOUD_PLY byte layout. Driven by
 # check_gui_headless_parity.py against -MULTI_VIEW_RECONSTRUCT (needs a
@@ -184,7 +229,9 @@ add_executable( multi_view_recon_worker_parity_harness worker_parity_harness.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconWorker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconModelCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconPi4Sampling.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconLoopSlam.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconReconstruction.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconEvaluation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconBundleAdjust.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconSceneMeta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/MultiViewReconScene.cpp

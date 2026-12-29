@@ -72,6 +72,7 @@ void ccImage::setData(const QImage& image) {
     m_width = m_image.width();
     m_height = m_image.height();
     updateAspectRatio();
+    ccHObject::notifyDisplayBBoxChanged();
     setRedraw(true);
 }
 
