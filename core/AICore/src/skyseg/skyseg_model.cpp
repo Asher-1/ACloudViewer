@@ -134,9 +134,8 @@ void set_cpu_abort_callback(ggml_backend_t backend, bool enable) {
             dev != nullptr ? ggml_backend_dev_backend_reg(dev) : nullptr;
     if (reg == nullptr) return;
     using Setter = void (*)(ggml_backend_t, ggml_abort_callback, void *);
-    auto setter = reinterpret_cast<Setter>(
-            ggml_backend_reg_get_proc_address(
-                    reg, "ggml_backend_cpu_set_abort_callback"));
+    auto setter = reinterpret_cast<Setter>(ggml_backend_reg_get_proc_address(
+            reg, "ggml_backend_cpu_set_abort_callback"));
     if (setter == nullptr) return;
     static const auto kAbortCallback = [](void *) -> bool {
         return aicore_cancel_requested() != 0;
@@ -466,9 +465,8 @@ bool model::infer(const float *rgb_hwc,
             ggml_backend_graph_compute(p_->be, p_->graph);
     set_cpu_abort_callback(p_->be, false);
     if (status != GGML_STATUS_SUCCESS) {
-        error_ = status == GGML_STATUS_ABORTED
-                         ? "skyseg: inference cancelled"
-                         : "skyseg: inference failed";
+        error_ = status == GGML_STATUS_ABORTED ? "skyseg: inference cancelled"
+                                               : "skyseg: inference failed";
         return false;
     }
     sky_map.assign(static_cast<size_t>(kInput) * kInput, 0.f);

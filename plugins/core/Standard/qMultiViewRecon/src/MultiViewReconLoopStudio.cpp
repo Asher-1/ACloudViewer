@@ -1101,21 +1101,20 @@ void MultiViewReconLoopStudio::startSkyMaskCompute(const QString& modelPath) {
     m_skyStatus = tr("computing SkySeg masks...");
     const quint64 generation = m_resultGeneration;
     const QVector<QImage> images = m_result.loopImages;
-    std::shared_ptr<aicore_cancel_token> cancel(
-            aicore_cancel_token_new(), aicore_cancel_token_free);
+    std::shared_ptr<aicore_cancel_token> cancel(aicore_cancel_token_new(),
+                                                aicore_cancel_token_free);
     m_skyCancel = cancel;
-    m_skyWatcher->setFuture(
-            QtConcurrent::run([images, modelPath, generation, cancel]() {
-                SkyMaskJob job;
-                job.generation = generation;
-                QString error;
-                job.ok = MultiViewReconLoopFilter::computeNonSkyMasks(
-                        images, modelPath, &job.masks, &error, cancel.get());
-                job.cancelled =
-                        aicore_cancel_token_requested(cancel.get()) != 0;
-                job.error = error;
-                return job;
-            }));
+    m_skyWatcher->setFuture(QtConcurrent::run([images, modelPath, generation,
+                                               cancel]() {
+        SkyMaskJob job;
+        job.generation = generation;
+        QString error;
+        job.ok = MultiViewReconLoopFilter::computeNonSkyMasks(
+                images, modelPath, &job.masks, &error, cancel.get());
+        job.cancelled = aicore_cancel_token_requested(cancel.get()) != 0;
+        job.error = error;
+        return job;
+    }));
 }
 
 void MultiViewReconLoopStudio::cancelSkyMaskCompute() {
