@@ -137,7 +137,7 @@ void set_cpu_abort_callback(ggml_backend_t backend, bool enable) {
     auto setter = reinterpret_cast<Setter>(ggml_backend_reg_get_proc_address(
             reg, "ggml_backend_cpu_set_abort_callback"));
     if (setter == nullptr) return;
-    static const auto kAbortCallback = [](void *) -> bool {
+    static constexpr ggml_abort_callback kAbortCallback = [](void *) -> bool {
         return aicore_cancel_requested() != 0;
     };
     setter(backend, enable ? kAbortCallback : nullptr, nullptr);
